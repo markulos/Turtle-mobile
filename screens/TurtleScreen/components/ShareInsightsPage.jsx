@@ -128,10 +128,12 @@ export function summarizeVisits(visits = [], now = Date.now()) {
   };
 }
 
-function Stat({ value, label, tint, styles }) {
+// `ink`, not `tint`: this one is drawn as a FIGURE, and naming it for what
+// it has to be stops the next person passing the fill colour in.
+function Stat({ value, label, ink, styles }) {
   return (
     <View style={styles.stat}>
-      <Text style={[styles.statValue, tint ? { color: tint } : null]}>{value}</Text>
+      <Text style={[styles.statValue, ink ? { color: ink } : null]}>{value}</Text>
       <Text style={styles.statLabel}>{label}</Text>
     </View>
   );
@@ -203,6 +205,11 @@ export default function ShareInsightsPage({
 }) {
   const c = theme.colors;
   const tint = c.accentInfo || c.primary;
+  // The fills (chart bars, breakdown bars) keep `tint` — bright is the job
+  // there. The FIGURES and glyphs take the conditioned ink, because a pale
+  // or fluorescent highlight is not a faint number on the light page, it is
+  // no number (STYLE-RULES §10).
+  const tintInk = c.accentInk || tint;
   const styles = useMemo(() => makeStyles(theme), [theme]);
 
   const [state, setState] = useState({ loading: true, error: null, shares: [], visits: [], geoEnabled: false, truncated: false });
@@ -341,7 +348,7 @@ export default function ShareInsightsPage({
             {/* Headline counts. People only — bots are reported separately
                 below, never folded into these. */}
             <View style={styles.statRow}>
-              <Stat value={roll.opens} label="opens" tint={tint} styles={styles} />
+              <Stat value={roll.opens} label="opens" ink={tintInk} styles={styles} />
               <Stat value={roll.visitors} label="visitors" styles={styles} />
               <Stat value={roll.downloads} label="downloads" styles={styles} />
               <Stat value={whenLabel(roll.lastSeen)} label="last open" styles={styles} />
@@ -351,7 +358,7 @@ export default function ShareInsightsPage({
               <View style={styles.section}>
                 <View style={styles.sectionHead}>
                   <Text style={styles.sectionTitle}>Opens · last 30 days</Text>
-                  <Text style={[styles.trend, { color: trend > 0 ? (c.accentSuccess || tint) : c.textTertiary }]}>
+                  <Text style={[styles.trend, { color: trend > 0 ? (c.accentSuccess || tintInk) : c.textTertiary }]}>
                     {trend > 0 ? `+${trend}` : trend < 0 ? `${trend}` : '—'} vs prior week
                   </Text>
                 </View>
@@ -388,7 +395,7 @@ export default function ShareInsightsPage({
                     <MaterialCommunityIcons
                       name={s.hasPassword ? 'lock' : 'web'}
                       size={14}
-                      color={s.hasPassword ? (c.accentWarning || c.textSecondary) : tint}
+                      color={s.hasPassword ? (c.accentWarning || c.textSecondary) : tintInk}
                     />
                     <Text style={[styles.linkUrl, styles.linkUrlTappable]} numberOfLines={1}>{s.url}</Text>
                     <MaterialCommunityIcons name="open-in-new" size={13} color={c.textSecondary} />

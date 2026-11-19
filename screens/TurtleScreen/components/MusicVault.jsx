@@ -2451,7 +2451,7 @@ export default function MusicVault({
               onPress={retrySetup}
               style={{ marginTop: 8, alignSelf: 'flex-start' }}
             >
-              <Text style={{ color: MUSIC_TINT(c), fontWeight: '700' }}>
+              <Text style={{ color: c.accentInk || MUSIC_TINT(c), fontWeight: '700' }}>
                 Retry player
               </Text>
             </TouchableOpacity>

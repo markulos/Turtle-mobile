@@ -86,7 +86,7 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress }) {
           },
         ]}
       />
-      <Text style={[styles.sharedPillText, { color: tint }]}>SHARED</Text>
+      <Text style={[styles.sharedPillText, { color: theme.colors.accentInk }]}>SHARED</Text>
     </Pressable>
   );
 });

@@ -1684,7 +1684,9 @@ export const TaskForm = ({
 // called with an empty object.
 function Chip({ theme, icon, label, active, tint, onPress, onClear }) {
   const c = theme.colors;
-  const color = tint || (active ? (c.accentInfo || '#4ADE80') : c.textSecondary);
+  // The caller's own tint wins; our own default is the conditioned ink,
+  // because this is drawn as a 15pt glyph on a light chip (STYLE-RULES §10).
+  const color = tint || (active ? (c.accentInk || '#4ADE80') : c.textSecondary);
   const styles = createStyles(theme, {});
   return (
     <TouchableOpacity

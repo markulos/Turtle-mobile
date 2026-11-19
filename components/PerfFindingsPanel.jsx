@@ -183,6 +183,11 @@ export default function PerfFindingsPanel() {
 
   const styles = makeStyles(theme);
   const tint = c.accent || c.accentInfo;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = c.accentInk || tint;
   const track = c.surfaceHighlight || c.border;
 
   const colorFor = useCallback((severity) => (
@@ -210,7 +215,7 @@ export default function PerfFindingsPanel() {
         accessibilityState={{ expanded: open }}
         accessibilityLabel="Performance findings from the app's own measurements"
       >
-        <Icon name="speedometer" size={18} color={tint} />
+        <Icon name="speedometer" size={18} color={tintInk} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.discloseTitle}>Performance findings</Text>
           <Text

@@ -1599,7 +1599,11 @@ const DayPane = React.memo(function DayPane({
           <View style={styles.occasionSection}>
             <Text style={styles.occasionLabel}>Events & Birthdays</Text>
             {occasions.map((item) => {
-              const color = itemColorOf(item) || theme.colors.accentInfo;
+              // accentInk as the FALLBACK, not the raw accent: a board's own
+              // colour is deliberate and stands, but an event with none is
+              // drawn in the highlight — and that is an 18pt glyph on the
+              // cream page (STYLE-RULES §10).
+              const color = itemColorOf(item) || theme.colors.accentInk;
               const kind = itemTypeOf(item);
               const guestCount = Array.isArray(item.meta?.guests) ? item.meta.guests.length : 0;
               const sub = kind === 'birthday'

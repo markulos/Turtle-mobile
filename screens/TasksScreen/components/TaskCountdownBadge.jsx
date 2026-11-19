@@ -91,7 +91,15 @@ const TaskCountdownBadge = ({ task, palette }) => {
         ? theme.colors.accentWarning
         : pending
           ? pal.text
-          : theme.colors.accentInfo;
+          // accentInk, not the accent: `color` is drawn as 11pt TEXT and an
+          // 11pt glyph, and the three alternatives beside it (error, warning,
+          // the palette's own text) are all already inks. The raw highlight
+          // was the one entry in this ternary that could come out invisible.
+          // STYLE-RULES §10.
+          : theme.colors.accentInk;
+  // The tile is derived from the SAME value the ink is — the one rule the
+  // Media Vault's invisible icons taught (see readableOn in accentColor), so
+  // the two can never drift onto different colours.
   const fill = pending ? pal.tile : `${color}22`;
 
   const icon =

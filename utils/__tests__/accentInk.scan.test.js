@@ -40,6 +40,27 @@ const DIRS = ['screens', 'components'];
 const COLOR_PROP = /(?<![A-Za-z])color:\s*([^,;\n}]*)/g;
 const COLOR_ATTR = /(?<![A-Za-z])color=\{([^}]*)\}?/g;
 
+/**
+ * THE THIRD SHAPE: a colour handed to a child under a key that is not
+ * spelled "color".
+ *
+ * Mark, 2026-11-19, with a screenshot of a note's link in fluorescent yellow
+ * on the cream page: "if a highlight colour is too light / fluorescent, in
+ * light mode make the hyperlink and other elements that would use it on a
+ * light backdrop change the colour to a darker hue."
+ *
+ * The app had already been swept twice and the rule was already enforced —
+ * and the hyperlink was still raw accent, because MarkdownText builds a
+ * palette object and the key is `link:`. The two patterns above never looked
+ * at it. A rule with a hole in it reads as a rule that is being followed,
+ * which is worse than no rule: nobody re-checks.
+ *
+ * So these are the keys that MEAN ink. Not every key — `fill`, `tint`, `glow`
+ * and `bg` are fills and belong bright — just the ones whose value ends up as
+ * letterforms or a glyph.
+ */
+const INK_KEYS = /(?<![A-Za-z])(link|linkColor|codeText|textColor|inkColor|labelColor|glyphColor):\s*([^,;\n}]*)/g;
+
 function sources() {
   const out = [];
   const walk = (dir) => {
@@ -66,14 +87,60 @@ describe('the accent as INK', () => {
       for (const [i, line] of lines.entries()) {
         // Comments explain the rule; they are not the rule being broken.
         if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
-        for (const re of [COLOR_PROP, COLOR_ATTR]) {
+        for (const re of [COLOR_PROP, COLOR_ATTR, INK_KEYS]) {
           for (const m of line.matchAll(re)) {
-            const value = m[1];
+            // INK_KEYS captures the key in [1] and the value in [2]; the other
+            // two capture the value in [1].
+            const value = m[2] ?? m[1];
             if (!/\.accent(Info)?\b/.test(value)) continue;
             if (/inkOn\(|readableOn\(|neutralInk\(|accentFrostInk\(/.test(value)) continue;
             offenders.push(`${path.relative(ROOT, file)}:${i + 1}  ${line.trim()}`);
           }
         }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  /**
+   * THE FOURTH SHAPE: the accent put in a variable first.
+   *
+   * `const accent = theme.colors.accentInfo` and then `color={accent}` forty
+   * lines down is the same bug wearing a name, and no line-at-a-time pattern
+   * can see it. This one reads the whole file: if a local is assigned the raw
+   * accent AND that local is later drawn as a colour, it is an offender —
+   * unless the assignment already conditions it.
+   *
+   * Deliberately per-FILE rather than per-scope. A false positive here costs
+   * one comment or one rename; the miss it is replacing cost four invisible
+   * avatars and a hyperlink nobody could read.
+   */
+  test('no screen launders the raw accent through a variable first', () => {
+    const ASSIGN = /(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*\.accent(?:Info)?\b[^;\n]*)/g;
+    /**
+     * The one thing this heuristic cannot know is the SURFACE, and there is
+     * exactly one place where `color=` does not mean "on the page":
+     * TabBarPill's `spotColor` is the glow under the dock's chip, drawn on
+     * the DARK dock in both modes. Conditioning it for a light page would
+     * darken the one thing whose whole job is to be light.
+     *
+     * Named rather than pattern-matched, so adding a second exception is a
+     * decision somebody has to write down.
+     */
+    const ON_A_DARK_SURFACE = new Set(['components/TabBarPill.jsx:spotColor']);
+    const offenders = [];
+    for (const file of sources()) {
+      const src = fs.readFileSync(file, 'utf8');
+      for (const m of src.matchAll(ASSIGN)) {
+        const [, name, value] = m;
+        if (/inkOn\(|readableOn\(|neutralInk\(|accentFrostInk\(|accentInk/.test(value)) continue;
+        const drawn = new RegExp(
+          `(?<![A-Za-z])color:\\s*${name}\\b|(?<![A-Za-z])color=\\{${name}\\}`,
+        );
+        if (!drawn.test(src)) continue; // only ever a fill — the bright colour is right
+        const rel = path.relative(ROOT, file).split(path.sep).join('/');
+        if (ON_A_DARK_SURFACE.has(`${rel}:${name}`)) continue;
+        offenders.push(`${rel}  ${name} = ${value.trim()}`);
       }
     }
     expect(offenders).toEqual([]);

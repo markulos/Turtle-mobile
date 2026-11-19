@@ -107,6 +107,11 @@ export default function TrackActionsSheet({
   // Same highlight tint the player itself uses (MusicVault's MUSIC_TINT): the
   // user's chosen accent, not a fixed green.
   const tint = c.accent || c.accentInfo || c.primary;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = c.accentInk || tint;
   // 0 = fully off-screen (below the edge), 1 = resting open. Drives both the
   // card's slide and the scrim's fade so they can never disagree.
   const anim = useRef(new Animated.Value(0)).current;
@@ -231,7 +236,7 @@ export default function TrackActionsSheet({
       testID="playlist-create"
       icon="plus"
       label={`New playlist “${picks.createName}”`}
-      color={tint}
+      color={tintInk}
       style={rowBorder}
       onPress={() => {
         impactHaptic('medium');
@@ -283,7 +288,7 @@ export default function TrackActionsSheet({
           <>
             <View style={styles.headerRow}>
               <View style={[styles.art, { backgroundColor: tint + '22' }]}>
-                <Icon name="music-note" size={20} color={tint} />
+                <Icon name="music-note" size={20} color={tintInk} />
               </View>
               <View style={styles.headerText}>
                 <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>
@@ -513,7 +518,7 @@ export default function TrackActionsSheet({
                   accessibilityLabel="Save track name"
                   onPress={commitRename}
                 >
-                  <Text style={[styles.createText, { color: tint }]}>Save</Text>
+                  <Text style={[styles.createText, { color: tintInk }]}>Save</Text>
                 </TouchableOpacity>
               ) : null}
             </View>

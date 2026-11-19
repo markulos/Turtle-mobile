@@ -162,6 +162,9 @@ export default function ChatBlocks({ blocks, theme, api, onAsk, onNavigate }) {
 
     const danger = action.style === 'danger';
     const tint = danger ? (c.accentError || '#F87171') : (c.accent || c.accentInfo);
+    // See STYLE-RULES §10 — and the condition is mirrored so a danger red
+    // stays red rather than becoming the highlight.
+    const tintInk = danger ? tint : (c.accentInk || tint);
 
     // A form's submit stays disabled until its required fields are filled. The
     // alternative is a round trip that comes back as the server's 400 — the
@@ -192,14 +195,14 @@ export default function ChatBlocks({ blocks, theme, api, onAsk, onNavigate }) {
               (blocked || done) && styles.buttonMuted,
             ]}
           >
-            {running && <ActivityIndicator size="small" color={tint} />}
+            {running && <ActivityIndicator size="small" color={tintInk} />}
             {done && <Icon name="check" size={14} color={c.accentSuccess || '#34D399'} />}
             {failed && <Icon name="alert-circle-outline" size={14} color={c.accentError || '#F87171'} />}
             <Text
               style={[
                 styles.buttonText,
                 armed && { color: c.onPrimary || '#000' },
-                !armed && (danger || action.style === 'primary') && { color: tint },
+                !armed && (danger || action.style === 'primary') && { color: tintInk },
                 done && { color: c.textTertiary },
               ]}
               numberOfLines={2}

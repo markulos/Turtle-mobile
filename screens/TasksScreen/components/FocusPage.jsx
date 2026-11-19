@@ -733,7 +733,9 @@ function FocusPage({
    * the tick lands. The screen prunes its stored copy on the same rule.
    */
   const livePins = useMemo(() => prunePins(pins, taskOfId), [pins, taskOfId]);
-  const accent = theme.colors.accentInfo || theme.colors.textPrimary;
+  // Conditioned to be READ — this is drawn as glyphs and figures on the
+  // light page, not as a fill (STYLE-RULES §10).
+  const accent = theme.colors.accentInk || theme.colors.accentInfo || theme.colors.textPrimary;
   // The break's own colour, and the chat timer card's exactly (TimerMessage):
   // the same two modes wearing the same two colours wherever they are shown.
   const breakAccent = theme.colors.accentSuccess || '#4ECDC4';

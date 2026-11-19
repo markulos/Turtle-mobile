@@ -624,6 +624,11 @@ export default function TranscriptionPanel({
 
   const styles = useMemo(() => makeStyles(theme), [theme]);
   const tint = c.accent || c.accentInfo;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = c.accentInk || tint;
   const summary = summariseRecordings(recordings);
   const asking = !capabilities && !capStatus;
   const runtime = capabilities ? runtimeState(capabilities) : null;
@@ -644,7 +649,7 @@ export default function TranscriptionPanel({
         <View style={styles.iconContainer}>
           {/* The scribe's nib — the same mark the music vault's Transcribe
               row wears, so the two doors to this look like one feature. */}
-          <Icon name="signature-freehand" size={20} color={tint} />
+          <Icon name="signature-freehand" size={20} color={tintInk} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.title}>Transcribe audio</Text>
@@ -689,8 +694,8 @@ export default function TranscriptionPanel({
             accessibilityState={{ expanded: sourceOpen }}
             accessibilityLabel="Choose an audio to transcribe"
           >
-            <Icon name={sourceOpen ? 'close' : 'plus'} size={16} color={tint} />
-            <Text style={[styles.primaryButtonText, { color: tint }]}>
+            <Icon name={sourceOpen ? 'close' : 'plus'} size={16} color={tintInk} />
+            <Text style={[styles.primaryButtonText, { color: tintInk }]}>
               {sourceOpen ? 'Cancel' : 'Send an audio'}
             </Text>
           </TouchableOpacity>

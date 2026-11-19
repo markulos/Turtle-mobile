@@ -685,6 +685,30 @@ neon yellow on black, it is just yellow. The token is gated on the mode.
 **A colour that already reads is returned untouched**, so a navy or a deep
 teal theme is never quietly restyled.
 
+**The two ways it still got past the scan** (Mark, 2026-11-19, with a
+screenshot of a note's hyperlink in fluorescent yellow on the cream page —
+*after* two sweeps had already "fixed" this):
+
+1. **Under a key that is not spelled `color`.** `MarkdownText` builds a
+   palette and hands the renderer `link: …`; the line-at-a-time patterns
+   never looked at it, so the one piece of accent-coloured text every note
+   and to-do can contain stayed raw. The scan now also reads `link`,
+   `linkColor`, `codeText`, `textColor`, `inkColor`, `labelColor` and
+   `glyphColor`.
+2. **Through a variable.** `const tint = c.accent || c.accentInfo` and then
+   `color={tint}` forty lines down is the same bug wearing a name. The scan
+   now reads whole files for that shape. **The convention when a local is
+   used for both:** keep `tint` for the fills and add a `tintInk` beside it
+   (`const tintInk = c.accentInk || tint`) — the two are declared together
+   so they cannot drift onto different colours.
+
+**A tinted tile does not need its own measurement — up to α 0.24.** Ink
+chosen for the page still clears WCAG's 3:1 non-text floor on an avatar at
+20 %, a chip at 13 %, a badge at 14 %. That is a *proved* fact, swept over
+the whole colour space in `accentColor.test`, not an assumption — draw a
+heavier wash than that and the sweep fails, which is your signal to measure
+against the composite with `readableOn` instead.
+
 **Three functions, three surfaces — do not mix them up:**
 
 | the ink sits on… | use | bar |

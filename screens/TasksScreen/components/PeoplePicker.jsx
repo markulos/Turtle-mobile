@@ -183,7 +183,7 @@ export default function PeoplePicker({
         testID={`people-row-${f.id}`}
         leadingStyle={styles.avatar}
         leading={<Text style={styles.avatarText}>{initialsOf(label)}</Text>}
-        trailing={on ? <Icon name="check-circle" size={22} color={accent} /> : null}
+        trailing={on ? <Icon name="check-circle" size={22} color={theme.colors.accentInk} /> : null}
       />
     );
   };
@@ -286,7 +286,7 @@ export default function PeoplePicker({
               <TouchableOpacity style={styles.contacts} onPress={addFromContacts} disabled={busy} testID="people-contacts">
                 {busy
                   ? <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-                  : <Icon name="card-account-phone-outline" size={20} color={accent} />}
+                  : <Icon name="card-account-phone-outline" size={20} color={theme.colors.accentInk} />}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.contactsText}>Add from contacts</Text>
                   <Text style={styles.contactsHint}>They get the reminder as a text message</Text>
@@ -322,7 +322,7 @@ const makeStyles = (theme, accent) =>
     panel: { flex: 1, backgroundColor: theme.colors.background, paddingHorizontal: 16 },
     head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
     title: { fontSize: 22, fontWeight: '700', color: theme.colors.textPrimary },
-    done: { fontSize: 16, fontWeight: '700', color: accent },
+    done: { fontSize: 16, fontWeight: '700', color: theme.colors.accentInk },
     // The vault's own pill, at the vault's own proportions.
     search: {
       flexDirection: 'row', alignItems: 'center', gap: 8, height: 38,
@@ -339,7 +339,11 @@ const makeStyles = (theme, accent) =>
     empty: { fontSize: 14, color: theme.colors.textTertiary, fontStyle: 'italic', paddingVertical: 20, paddingHorizontal: 2 },
     // The vault row's square, made ROUND: a face is round here.
     avatar: { borderRadius: ROW_COVER / 2, backgroundColor: accent + '33' },
-    avatarText: { fontSize: 16, fontWeight: '700', color: accent },
+    // The INITIALS, on a 20% wash of the accent over the page — two shades
+    // of one hue, and for a pale highlight both of them cream. accentInk is
+    // measured against the page and holds above 3:1 on a wash this light
+    // (swept in accentColor.test). STYLE-RULES §10.
+    avatarText: { fontSize: 16, fontWeight: '700', color: theme.colors.accentInk },
     contacts: {
       flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16,
       paddingVertical: 12, paddingHorizontal: 12, borderRadius: 12,

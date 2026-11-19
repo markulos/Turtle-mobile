@@ -377,7 +377,7 @@ export default function AlbumActionsSheet({
                     accessibilityLabel="Save board name"
                     onPress={commitRename}
                   >
-                    <Text style={[styles.saveText, { color: tint }]}>Save</Text>
+                    <Text style={[styles.saveText, { color: c.accentInk || tint }]}>Save</Text>
                   </TouchableOpacity>
                 ) : null}
               </View>

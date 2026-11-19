@@ -128,7 +128,16 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
   const colors = useMemo(() => ({
     codeBg: 'rgba(127,127,127,0.18)',
     codeText: textColor,
-    link: theme?.colors?.accentInfo || '#60A5FA',
+    // accentInk, NOT the accent. A link is TEXT, and on the light page a pale
+    // or fluorescent highlight drawn raw is not a faint link — it is no link
+    // at all (Mark's fluorescent yellow measures 1.01:1 against the cream
+    // page, where 4.5 is the floor for letterforms). STYLE-RULES §10.
+    //
+    // This one survived the two sweeps that fixed the rest of the app because
+    // the colour is handed to a CHILD under a key called `link`, and the scan
+    // that enforces the rule was looking for `color:` and `color={`. The scan
+    // now reads this shape too.
+    link: theme?.colors?.accentInk || '#60A5FA',
     quoteBar: 'rgba(127,127,127,0.5)',
     rule: 'rgba(127,127,127,0.35)',
     muted: theme?.colors?.textSecondary || textColor,

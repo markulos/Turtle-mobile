@@ -4,6 +4,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../../context/ThemeContext';
 import { useServer } from '../../../context/ServerContext';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { inkOn } from '../../../utils/accentColor';
 
 /**
  * CalendarPartners — manage "partner accounts" (whole-calendar shares) from the
@@ -139,7 +140,7 @@ export default function CalendarPartners() {
                     <TouchableOpacity key={f.id} style={styles.pickRow} onPress={() => addPartner(f.id)} activeOpacity={0.6}>
                       <View style={styles.avatar}><Text style={styles.avatarText}>{initials(label)}</Text></View>
                       <Text style={styles.rowText} numberOfLines={1}>{label}</Text>
-                      <Icon name="plus" size={18} color={accent} />
+                      <Icon name="plus" size={18} color={theme.colors.accentInk} />
                     </TouchableOpacity>
                   );
                 })
@@ -166,7 +167,11 @@ const makeStyles = (theme, accent) =>
     row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
     pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 10 },
     avatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: accent + '33', alignItems: 'center', justifyContent: 'center' },
-    avatarText: { fontSize: 12, fontWeight: '700', color: accent },
+    // The INITIALS, which sit on a 20% wash of the accent over the page —
+    // two shades of one hue, and for a pale highlight both of them cream.
+    // accentInk is measured against the page and holds above 3:1 on a wash
+    // this light (swept in accentColor.test). STYLE-RULES §10.
+    avatarText: { fontSize: 12, fontWeight: '700', color: theme.colors.accentInk },
     rowText: { flex: 1, fontSize: 15, color: theme.colors.textPrimary },
     removeText: { fontSize: 13, fontWeight: '600', color: theme.colors.textTertiary },
     addBtn: {
@@ -182,5 +187,7 @@ const makeStyles = (theme, accent) =>
     sheetSub: { fontSize: 12, color: theme.colors.textTertiary, lineHeight: 17, marginBottom: 10 },
     empty: { fontSize: 14, color: theme.colors.textTertiary, fontStyle: 'italic', paddingVertical: 12 },
     doneBtn: { marginTop: 12, paddingVertical: 12, borderRadius: 10, backgroundColor: accent, alignItems: 'center' },
-    doneText: { fontSize: 15, fontWeight: '700', color: '#fff' },
+    // ON the accent, so the opposite question — and a fixed white vanishes
+    // the moment the highlight is pale. inkOn picks black or white for it.
+    doneText: { fontSize: 15, fontWeight: '700', color: inkOn(accent) },
   });

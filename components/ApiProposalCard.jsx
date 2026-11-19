@@ -38,7 +38,16 @@ export default function ApiProposalCard({ proposal, theme, onConfirm, onDismiss 
 
   const destructive = proposal.risk === 'destructive';
   const tint = destructive ? (c.accentError || '#F87171') : (c.accent || c.accentInfo);
-  const styles = makeStyles(theme, tint);
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  // The condition is mirrored, not dropped: a destructive card's red is
+  // already an ink and must not become the highlight.
+  const tintInk = destructive ? tint : (c.accentInk || tint);
+  // Both, because the sheet needs both: `tint` is the card's border and its
+  // confirm fill, `tintInk` is the METHOD label drawn on the page.
+  const styles = makeStyles(theme, tint, tintInk);
   const fields = fieldsOf(proposal);
   const hidden = hiddenFieldCount(proposal);
 
@@ -62,7 +71,7 @@ export default function ApiProposalCard({ proposal, theme, onConfirm, onDismiss 
         <Icon
           name={destructive ? 'alert-octagon-outline' : 'shield-check-outline'}
           size={18}
-          color={tint}
+          color={tintInk}
         />
         <Text style={styles.title} numberOfLines={2}>{summarise(proposal)}</Text>
       </View>
@@ -117,7 +126,7 @@ export default function ApiProposalCard({ proposal, theme, onConfirm, onDismiss 
 
       {state === 'running' && (
         <View style={styles.status}>
-          <ActivityIndicator size="small" color={tint} />
+          <ActivityIndicator size="small" color={tintInk} />
           <Text style={styles.statusText}>Running…</Text>
         </View>
       )}
@@ -143,7 +152,7 @@ export default function ApiProposalCard({ proposal, theme, onConfirm, onDismiss 
   );
 }
 
-const makeStyles = (theme, tint) => {
+const makeStyles = (theme, tint, tintInk) => {
   const c = theme.colors;
   return StyleSheet.create({
     card: {
@@ -172,7 +181,7 @@ const makeStyles = (theme, tint) => {
 
     requestRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
     method: {
-      fontSize: 10.5, fontWeight: '800', color: tint, letterSpacing: 0.5,
+      fontSize: 10.5, fontWeight: '800', color: tintInk, letterSpacing: 0.5,
       paddingTop: 1,
     },
     path: { flex: 1, minWidth: 0, fontSize: 11.5, color: c.textTertiary },

@@ -1110,6 +1110,13 @@ function FriendsPage({
 }) {
   const c = theme.colors;
   const tint = c.accent || c.accentInfo;
+  // The same colour conditioned to be READ — see STYLE-RULES §10. `tint`
+  // stays the fill (bars, chips, the level track), where bright is the
+  // job; this is the one the icons and figures are drawn in, because a
+  // pale or fluorescent highlight on the cream page is not a faint glyph,
+  // it is no glyph. Identical to `tint` in dark mode and for any colour
+  // that already passes.
+  const tintInk = c.accentInk || tint;
   const top = leaderboard[0];
   // Totals across the whole pond — the "look what we did together" line, and
   // the reason this page is worth opening when you're not winning.
@@ -1222,7 +1229,7 @@ function FriendsPage({
                         {gap > 0 ? ` · ${gap} behind` : ''}
                       </Text>
                     </View>
-                    <Text style={[statStyles.boardPoints, { color: r.isMe ? tint : c.textPrimary }]}>{pts}</Text>
+                    <Text style={[statStyles.boardPoints, { color: r.isMe ? tintInk : c.textPrimary }]}>{pts}</Text>
                   </Pressable>
                 );
               })}
@@ -1271,6 +1278,13 @@ function StatDetailPage({
   const [sub, setSub] = useState(null);
   const c = theme.colors;
   const tint = c.accent || c.accentInfo;
+  // The same colour conditioned to be READ — see STYLE-RULES §10. `tint`
+  // stays the fill (bars, chips, the level track), where bright is the
+  // job; this is the one the icons and figures are drawn in, because a
+  // pale or fluorescent highlight on the cream page is not a faint glyph,
+  // it is no glyph. Identical to `tint` in dark mode and for any colour
+  // that already passes.
+  const tintInk = c.accentInk || tint;
   useEffect(() => { if (!metric) setSub(null); }, [metric]);
 
   const meta = METRICS[metric] || METRICS.done;
@@ -1399,7 +1413,7 @@ function StatDetailPage({
           {/* Hero. The metric's icon sits above the figure so the three pages
               are distinguishable at a glance rather than by their title alone. */}
           <View style={statStyles.hero}>
-            <Icon name={meta.icon} size={22} color={tint} style={{ marginBottom: 6 }} />
+            <Icon name={meta.icon} size={22} color={tintInk} style={{ marginBottom: 6 }} />
             <Text style={[statStyles.heroValue, { color: c.textPrimary }]}>{value}</Text>
             <Text style={[statStyles.heroUnit, { color: c.textTertiary }]}>{meta.unit}</Text>
             {/* Week-on-week, right under the headline: the difference between a
@@ -1409,9 +1423,9 @@ function StatDetailPage({
                 <Icon
                   name={weekDelta > 0 ? 'trending-up' : weekDelta < 0 ? 'trending-down' : 'trending-neutral'}
                   size={13}
-                  color={weekDelta >= 0 ? tint : c.textSecondary}
+                  color={weekDelta >= 0 ? tintInk : c.textSecondary}
                 />
-                <Text style={[statStyles.deltaText, { color: weekDelta >= 0 ? tint : c.textSecondary }]}>
+                <Text style={[statStyles.deltaText, { color: weekDelta >= 0 ? tintInk : c.textSecondary }]}>
                   {weekDelta === 0
                     ? 'level with last week'
                     : `${weekDelta > 0 ? '+' : ''}${weekDelta} vs last week`}
@@ -1426,7 +1440,7 @@ function StatDetailPage({
           {metric === 'points' && !!level && (
             <View style={[statStyles.card, { backgroundColor: c.surface, borderColor: c.border }]}>
               <View style={statStyles.levelHead}>
-                <Icon name="shield-star" size={20} color={tint} />
+                <Icon name="shield-star" size={20} color={tintInk} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={[statStyles.levelName, { color: c.textPrimary }]} numberOfLines={1}>
                     {level.name}
@@ -1437,7 +1451,7 @@ function StatDetailPage({
                       : 'Top tier — nothing left to climb'}
                   </Text>
                 </View>
-                <Text style={[statStyles.levelPct, { color: tint }]}>
+                <Text style={[statStyles.levelPct, { color: tintInk }]}>
                   {Math.round((level.progress || 0) * 100)}%
                 </Text>
               </View>
@@ -1504,7 +1518,7 @@ function StatDetailPage({
           {!!streak && (
             <View style={[statStyles.streakRow, { borderColor: c.border }]}>
               <View style={statStyles.streakCell}>
-                <Icon name="fire" size={18} color={streak.current > 0 ? tint : c.textMuted} />
+                <Icon name="fire" size={18} color={streak.current > 0 ? tintInk : c.textMuted} />
                 <Text style={[statStyles.streakNum, { color: c.textPrimary }]}>{streak.current}</Text>
                 <Text style={[statStyles.streakLabel, { color: c.textTertiary }]}>
                   {metric === 'focus' ? 'focus streak' : 'day streak'}
@@ -1534,7 +1548,7 @@ function StatDetailPage({
           {/* Personal best — the record to beat, with the day it happened. */}
           {!!bestLine && metric !== 'points' && (
             <View style={[statStyles.bestCard, { backgroundColor: tint + '14', borderColor: tint + '33' }]}>
-              <Icon name="medal-outline" size={22} color={tint} />
+              <Icon name="medal-outline" size={22} color={tintInk} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[statStyles.linkTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   Best day: {bestLine}
@@ -1558,7 +1572,7 @@ function StatDetailPage({
               accessibilityRole="button"
               accessibilityLabel="Open the leaderboard"
             >
-              <Icon name="podium" size={22} color={tint} />
+              <Icon name="podium" size={22} color={tintInk} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[statStyles.linkTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {ordinal(rank)} of {fieldSize} in the pond
@@ -1642,7 +1656,7 @@ function StatDetailPage({
               accessibilityRole="button"
               accessibilityLabel={meta.logTitle}
             >
-              <Icon name="history" size={20} color={tint} />
+              <Icon name="history" size={20} color={tintInk} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[statStyles.linkTitle, { color: c.textPrimary }]}>{meta.logTitle}</Text>
                 <Text style={[statStyles.linkSub, { color: c.textTertiary }]} numberOfLines={1}>
@@ -1660,7 +1674,7 @@ function StatDetailPage({
               accessibilityRole="button"
               accessibilityLabel="How points are scored"
             >
-              <Icon name="calculator-variant-outline" size={20} color={tint} />
+              <Icon name="calculator-variant-outline" size={20} color={tintInk} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[statStyles.linkTitle, { color: c.textPrimary }]}>How points are scored</Text>
                 <Text style={[statStyles.linkSub, { color: c.textTertiary }]} numberOfLines={1}>
@@ -1676,7 +1690,7 @@ function StatDetailPage({
               accessibilityRole="button"
               accessibilityLabel="Open tasks"
             >
-              <Icon name="check-circle-outline" size={20} color={tint} />
+              <Icon name="check-circle-outline" size={20} color={tintInk} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[statStyles.linkTitle, { color: c.textPrimary }]}>Open the task list</Text>
                 <Text style={[statStyles.linkSub, { color: c.textTertiary }]} numberOfLines={1}>
@@ -1713,7 +1727,7 @@ function StatDetailPage({
                   <Icon
                     name={metric === 'focus' ? 'timer' : 'check-circle'}
                     size={18}
-                    color={tint}
+                    color={tintInk}
                   />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[statStyles.logTitle, { color: c.textPrimary }]} numberOfLines={1}>{r.title}</Text>
@@ -1764,7 +1778,7 @@ function StatDetailPage({
                 },
               ].map((row) => (
                 <View key={row.label} style={[statStyles.ledgerRow, { borderColor: c.border }]}>
-                  <Icon name={row.icon} size={20} color={tint} />
+                  <Icon name={row.icon} size={20} color={tintInk} />
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={[statStyles.linkTitle, { color: c.textPrimary }]}>{row.label}</Text>
                     <Text style={[statStyles.linkSub, { color: c.textTertiary }]}>
@@ -1777,7 +1791,7 @@ function StatDetailPage({
               <View style={[statStyles.ledgerRow, { borderColor: 'transparent' }]}>
                 <View style={{ width: 20 }} />
                 <Text style={[statStyles.linkTitle, { flex: 1, color: c.textPrimary }]}>Total</Text>
-                <Text style={[statStyles.ledgerTotal, { color: tint }]}>
+                <Text style={[statStyles.ledgerTotal, { color: tintInk }]}>
                   {totals?.points ?? headline?.points ?? 0}
                 </Text>
               </View>
@@ -1794,13 +1808,13 @@ function StatDetailPage({
                       <Icon
                         name={i <= level.index ? 'shield-star' : 'shield-outline'}
                         size={20}
-                        color={i <= level.index ? tint : c.textMuted}
+                        color={i <= level.index ? tintInk : c.textMuted}
                       />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text
                           style={[
                             statStyles.linkTitle,
-                            { color: i === level.index ? tint : c.textPrimary },
+                            { color: i === level.index ? tintInk : c.textPrimary },
                           ]}
                         >
                           {l.name}{i === level.index ? ' · you are here' : ''}

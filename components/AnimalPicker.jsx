@@ -80,7 +80,7 @@ export default function AnimalPicker({
               accessibilityLabel="Done"
               testID={`${testID}-done`}
             >
-              <Text style={[s.done, { color: accent }]}>Done</Text>
+              <Text style={[s.done, { color: c.accentInk || accent }]}>Done</Text>
             </TouchableOpacity>
           </View>
 

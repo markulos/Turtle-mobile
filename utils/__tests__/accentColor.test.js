@@ -329,6 +329,42 @@ describe('neutralInk — the accent as ink on a pale page', () => {
     }
   });
 
+  /**
+   * THE CLAIM THAT LETS ONE TOKEN SERVE A TINTED TILE.
+   *
+   * `accentInk` is computed against the PAGE, but half the places it is now
+   * drawn are not the page — they are a wash of the accent over it: an
+   * avatar at 20%, a chip at 13%, a countdown pill at 13%, a SHARED badge at
+   * 14%. The careful answer for each is readableOn against the composite,
+   * and `accentColor`'s own doc warns that measuring against the wrong
+   * surface is how the Media Vault shipped four invisible icons.
+   *
+   * The reason one token is nonetheless enough HERE is a fact about those
+   * alphas, and a fact has to be proved rather than asserted: a wash that
+   * light barely moves the surface, so ink that clears 4.5:1 on the page
+   * still clears WCAG's 3:1 non-text floor on the tile. This sweeps the
+   * whole colour space to show it — if a future tile is drawn at a heavier
+   * alpha than 0.24, this fails and that tile needs its own measurement.
+   */
+  test('ink chosen for the page still clears 3:1 on every tint drawn over it', () => {
+    const ALPHAS = [0.08, 0.13, 0.14, 0.2, 0.24];
+    let worst = { ratio: Infinity };
+    for (let h = 0; h < 360; h += 15) {
+      for (let s = 0; s <= 100; s += 20) {
+        for (let l = 5; l <= 95; l += 10) {
+          const accent = hslToHex({ h, s, l });
+          const ink = neutralInk(accent, PAGE, 4.5);
+          for (const alpha of ALPHAS) {
+            const tile = mixHex(PAGE, accent, alpha);
+            const ratio = contrastRatio(ink, tile);
+            if (ratio < worst.ratio) worst = { ratio, accent, ink, tile, alpha };
+          }
+        }
+      }
+    }
+    expect(worst.ratio).toBeGreaterThanOrEqual(3);
+  });
+
   test('it is the LEAST change that works, not the first rung of a ladder', () => {
     // A colour that barely fails is barely moved — same discipline readableOn
     // has. A fixed step ladder would drag it much darker than it needs.

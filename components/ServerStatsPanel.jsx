@@ -162,6 +162,11 @@ export default function ServerStatsPanel() {
 
   const styles = makeStyles(theme);
   const tint = c.accent || c.accentInfo;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = c.accentInk || tint;
 
   if (status === 'forbidden' || status === 'absent') return null;
   if (!isConnected) return null;
@@ -203,7 +208,7 @@ export default function ServerStatsPanel() {
         accessibilityState={{ expanded: open }}
         accessibilityLabel="More info about the database"
       >
-        <Icon name="database-outline" size={18} color={tint} />
+        <Icon name="database-outline" size={18} color={tintInk} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.discloseTitle}>More info</Text>
           <Text style={styles.discloseSub} numberOfLines={1}>
@@ -327,7 +332,7 @@ export default function ServerStatsPanel() {
               {understoodPct != null && (
                 <Meter
                   styles={styles}
-                  color={tint}
+                  color={tintInk}
                   pct={understoodPct}
                   caption={`${formatCount(lib.understood)} of ${formatCount(lib.items)} understood`}
                   detail={`${understoodPct}%`}

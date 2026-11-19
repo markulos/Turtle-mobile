@@ -101,6 +101,11 @@ export default function SmsDebugPanel() {
 
   const styles = makeStyles(theme);
   const tint = c.accentInfo;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = c.accentInk || tint;
   const local = cfg?.local;
   const prov = cfg?.provider;
   const activeProfile = prov?.profiles?.find((p) => p.id === prov?.fromNumber?.messagingProfileId)
@@ -117,10 +122,10 @@ export default function SmsDebugPanel() {
         accessibilityRole="button"
         accessibilityLabel="SMS debugger"
       >
-        <Icon name="message-alert-outline" size={18} color={tint} />
+        <Icon name="message-alert-outline" size={18} color={tintInk} />
         <Text style={styles.title}>SMS debugger</Text>
         <View style={{ flex: 1 }} />
-        {loading ? <ActivityIndicator size="small" color={tint} /> : null}
+        {loading ? <ActivityIndicator size="small" color={tintInk} /> : null}
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={20} color={c.textSecondary} />
       </TouchableOpacity>
 

@@ -27,6 +27,11 @@ const when = (ms) => {
 function Action({ icon, label, onPress, theme, primary }) {
   const c = theme.colors;
   const tint = primary ? (c.accentInfo || c.primary) : c.textPrimary;
+  // The same colour conditioned to be READ. On the light page a pale or
+  // fluorescent highlight drawn raw is a glyph that is not there; in dark
+  // mode, and for any colour that already passes, accentInk IS the accent,
+  // so nothing changes for most themes. STYLE-RULES §10.
+  const tintInk = primary ? (c.accentInk || tint) : tint;
   return (
     <Pressable
       onPress={onPress}
@@ -36,8 +41,8 @@ function Action({ icon, label, onPress, theme, primary }) {
       style={({ pressed }) => [styles.action, { opacity: pressed ? 0.6 : 1 }]}
       testID={`peek-${label.toLowerCase().replace(/[^a-z]+/g, '-')}`}
     >
-      <Icon name={icon} size={22} color={tint} />
-      <Text style={[styles.actionText, { color: tint, fontWeight: primary ? '700' : '600' }]} numberOfLines={1}>{label}</Text>
+      <Icon name={icon} size={22} color={tintInk} />
+      <Text style={[styles.actionText, { color: tintInk, fontWeight: primary ? '700' : '600' }]} numberOfLines={1}>{label}</Text>
     </Pressable>
   );
 }
