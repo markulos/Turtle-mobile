@@ -94,7 +94,13 @@ export default function DocumentPeek({ visible, item, thumbUri, onClose, onOpen,
           </View>
           <View style={[styles.actions, { borderTopColor: c.border }]}>
             <Action icon="open-in-app" label="Open" onPress={onOpen} theme={theme} primary />
-            <Action icon="checkbox-multiple-marked-circle-outline" label="Select" onPress={onSelect} theme={theme} />
+            {/* Only where selecting LEADS somewhere. Select is the way into
+                Move / Tag / Delete, and in a folder somebody shared with you
+                none of the three is yours to do — so the caller passes no
+                handler and the key is not drawn, rather than drawn dead. */}
+            {!!onSelect && (
+              <Action icon="checkbox-multiple-marked-circle-outline" label="Select" onPress={onSelect} theme={theme} />
+            )}
             <Action icon="export-variant" label="Share" onPress={onShare} theme={theme} />
           </View>
         </Pressable>

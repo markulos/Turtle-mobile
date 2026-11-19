@@ -120,6 +120,7 @@ import VaultImagePicker from './VaultImagePicker';
 import { commonAlbums, tagsToAdd } from '../../../utils/albumPicker';
 import FilesVault from './FilesVault/FilesVault';
 import FolderPage from './FilesVault/FolderPage';
+import SharedFolderPage from './FilesVault/SharedFolderPage';
 import { isDocument } from './FilesVault/filesUtils';
 // The folder ⋯ menu's second source: the OS file browser, for the documents
 // the photo picker above cannot see. Lazily loads its own native module —
@@ -2797,7 +2798,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // C1: the Files folder-page stack, controlled here (not inside FilesVault)
   // so the actual FolderPage overlays can be rendered at the gallery root —
   // see the hoisted render near the photos page below for why.
-  const [filesStack, setFilesStack] = useState([]); // [{ parent }]
+  // A level is EITHER a folder of mine — `{ parent }` — or a level inside a
+  // folder somebody shared with me: `{ share, folderId }`, addressed by the
+  // SHARE id, which is the only handle the server accepts for one (see
+  // SharedFolderPage). One stack rather than two so the left-edge swipe pops
+  // exactly one level whichever kind it is.
+  const [filesStack, setFilesStack] = useState([]); // [{ parent } | { share, folderId }]
   useEffect(() => {
     if (!pendingTarget) return;
     if (pendingTarget.kind === 'media' && pendingTarget.item) {
@@ -5362,6 +5368,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               onTargetConsumed={() => setFilesTarget(null)}
               stack={filesStack}
               onStackChange={setFilesStack}
+              onOpenShare={(s) => setFilesStack((st) => [...st, { share: s, folderId: s.folderId }])}
             />
           </View>
 
@@ -5921,7 +5928,26 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           which is the identical bug the photos page already solved. */}
       {filesStack.length > 0 && (
         <View style={[StyleSheet.absoluteFillObject, { zIndex: 40 }]} pointerEvents="box-none">
-          {filesStack.map((level, i) => (
+          {filesStack.map((level, i) => (level.share ? (
+            /* A level inside a folder somebody shared with me. Same slot and
+               same chrome as the folder pages beside it — the eye should not
+               be able to tell — over a completely separate, read-only data
+               path. See SharedFolderPage for why it is not FolderPage with a
+               flag on it. */
+            <SharedFolderPage
+              key={`${level.share.shareId}-${level.folderId || 'root'}-${i}`}
+              visible
+              share={level.share}
+              folderId={level.folderId}
+              onClose={() => setFilesStack((s) => s.slice(0, -1))}
+              onOpenFolder={(f) => setFilesStack((s) => [...s, { share: level.share, folderId: f.id }])}
+              getFullUrl={getFullUrl}
+              base={(getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl()).replace(/\/api$/, '')}
+              theme={theme}
+              topInset={0}
+              bottomInset={tabBarH}
+            />
+          ) : (
             <FolderPage
               key={`${level.parent}-${i}`}
               visible
@@ -5938,7 +5964,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               topInset={0}
               bottomInset={tabBarH}
             />
-          ))}
+          )))}
         </View>
       )}
 

@@ -277,3 +277,74 @@ describe('FilesVault share mark', () => {
     await waitFor(() => expect(queryByText('a.pdf')).toBeNull());
   });
 });
+
+/**
+ * SHARED WITH YOU — the other direction, which the Files tab drew nowhere at
+ * all until 2026-11-19 (Mark: "for files, shared with you for files and
+ * folders doesn't show in the mobile app").
+ *
+ * It is a SECOND list from a second endpoint, below your own folders and
+ * under its own heading. Mixed into the list above, a row you cannot rename,
+ * move or fill would read as one that is broken rather than as a guest.
+ */
+describe('FilesVault shared with you', () => {
+  const given = [
+    {
+      shareId: 'share_1',
+      folderId: 'fld_given',
+      name: 'Shop Drawings',
+      ownerUserId: 'user_alif',
+      ownerName: 'Alif',
+      permission: 'view',
+      canEdit: false,
+      itemCount: 13,
+      folderCount: 1,
+      covers: [],
+    },
+  ];
+
+  const withShares = (folders) => {
+    mockApi.get.mockImplementation((p) => {
+      if (p.includes('/shared-folders')) return Promise.resolve({ success: true, folders });
+      if (p.includes('/folder-access/mine')) return Promise.resolve({ success: true, folders: {} });
+      return Promise.resolve(p.includes('parent=root') ? root : scans);
+    });
+  };
+
+  it('lists a folder somebody gave me, with their name and what is in it', async () => {
+    withShares(given);
+    const { getByTestId, getByText } = await render(<Host theme={theme} getFullUrl={(p) => p} base="" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} />);
+    await waitFor(() => getByTestId('files-shared-share_1'));
+    expect(getByText('SHARED WITH YOU · 1')).toBeTruthy();
+    // Whose it is comes FIRST on the meta line: "48 items" without "from
+    // Alif" is the question the row exists to answer.
+    expect(getByText('Alif · 1 folder · 13 items')).toBeTruthy();
+  });
+
+  it('hands the whole share up on a tap — the share id is the handle', async () => {
+    withShares(given);
+    const onOpenShare = jest.fn();
+    const { getByTestId } = await render(<Host theme={theme} getFullUrl={(p) => p} base="" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} onOpenShare={onOpenShare} />);
+    await waitFor(() => getByTestId('files-shared-share_1'));
+    await fireEvent.press(getByTestId('files-shared-share_1'));
+    expect(onOpenShare).toHaveBeenCalledWith(expect.objectContaining({ shareId: 'share_1', folderId: 'fld_given' }));
+  });
+
+  it('draws no heading at all when nobody has shared anything', async () => {
+    withShares([]);
+    const { queryByText, getByText } = await render(<Host theme={theme} getFullUrl={(p) => p} base="" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} />);
+    await waitFor(() => getByText('Scans'));
+    expect(queryByText(/SHARED WITH YOU/)).toBeNull();
+  });
+
+  it('a share list that will not load does not take your own folders with it', async () => {
+    mockApi.get.mockImplementation((p) => {
+      if (p.includes('/shared-folders')) return Promise.reject(new Error('offline'));
+      if (p.includes('/folder-access/mine')) return Promise.resolve({ success: true, folders: {} });
+      return Promise.resolve(p.includes('parent=root') ? root : scans);
+    });
+    const { getByText, queryByText } = await render(<Host theme={theme} getFullUrl={(p) => p} base="" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} />);
+    await waitFor(() => getByText('Scans'));
+    expect(queryByText(/SHARED WITH YOU/)).toBeNull();
+  });
+});

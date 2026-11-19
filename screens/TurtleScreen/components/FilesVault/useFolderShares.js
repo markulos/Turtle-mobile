@@ -8,10 +8,11 @@
  *
  * ── What this is NOT ──────────────────────────────────────────────────────
  * It is the OUT direction only: folders of mine that others can see. Folders
- * other people have shared WITH me are `GET /api/shared-folders`, a different
- * list that the Files tab does not yet draw at all. Keep the two apart — a
- * folder you were given is not a folder you shared, and a badge that conflated
- * them would say "shared" on someone else's folder sitting in your grid.
+ * other people have shared WITH me are `GET /api/shared-folders`, read by
+ * `useSharedFolders` beside this one and drawn as its own section of the
+ * Files root. Keep the two apart — a folder you were given is not a folder
+ * you shared, and a badge that conflated them would say "shared" on someone
+ * else's folder sitting in your grid.
  *
  * ── Failing quietly is the right failure ──────────────────────────────────
  * A share map that will not load must not take the folder grid down with it:

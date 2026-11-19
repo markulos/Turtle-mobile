@@ -16,6 +16,11 @@
  * the field rather than a sheet, so the name you type is also a search, and you
  * find out you already have a "Receipts" before you make the second one.
  *
+ * SHARED WITH YOU is the second list on this page: folders other people have
+ * given me (`useSharedFolders`), below my own and under their own heading.
+ * They are not mixed in — a row you cannot rename, move or fill, sitting
+ * among ones you can, reads as a broken row rather than a guest.
+ *
  * The folder-page STACK is controlled by the caller (`stack`/`onStackChange`)
  * — MediaGallery owns the state and renders the actual FolderPage stack at
  * the gallery root, above the vault's own floating header, instead of here.
@@ -35,6 +40,8 @@ import { useServer } from '../../../../context/ServerContext';
 import { impactHaptic, tapHaptic } from '../../../../utils/haptics';
 import useFolderData from './useFolderData';
 import useFolderShares from './useFolderShares';
+import useSharedFolders, { sharedMeta } from './useSharedFolders';
+import AnimalAvatar from '../../../../components/AnimalAvatar';
 import { TILE_RADIUS } from './FolderTile';
 import VaultShareSheet from '../VaultShareSheet';
 import { insetRule } from '../../../../utils/surfaceDepth';
@@ -129,7 +136,7 @@ export function matchFolders(folders, query) {
   return { matches, exact: matches.some((f) => normalise(f.name) === q) };
 }
 
-export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopInset, chromePx, onScroll, onSearchActiveChange, onOpenMedia, onBulkTag, onUploadHere, getFullUrl, base, target = null, onTargetConsumed, theme: themeProp, stack = [], onStackChange = () => {} }) {
+export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopInset, chromePx, onScroll, onSearchActiveChange, onOpenMedia, onBulkTag, onUploadHere, getFullUrl, base, target = null, onTargetConsumed, theme: themeProp, stack = [], onStackChange = () => {}, onOpenShare = () => {} }) {
   const themeCtx = useTheme();
   const theme = themeProp || themeCtx.theme;
   const c = theme.colors;
@@ -139,6 +146,11 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
   // Which of these folders other people can already see. Independent of the
   // folder fetch on purpose — see useFolderShares on why it fails quietly.
   const { sharedCount } = useFolderShares();
+  // The OTHER direction — folders somebody gave me. A separate list from a
+  // separate endpoint, drawn as its own section rather than mixed in with my
+  // own: a folder I was given is not mine, it has an owner's name on it, and
+  // it cannot be renamed, moved or filled from here. See useSharedFolders.
+  const { shared, refreshShared } = useSharedFolders();
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
   // A create that the server rejected ("already exists here"), shown under the
@@ -246,6 +258,44 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
     return made ? `${made} · ${count}` : count;
   };
 
+  /**
+   * A folder somebody shared with me.
+   *
+   * The same row shape as my own folders — it IS a folder and should read as
+   * one — with two differences that come from the one fact that matters: it
+   * has an owner. Their avatar sits where my folder's share mark would, and
+   * the meta line says their name, because "48 items" without "from Michelle"
+   * is the question this row exists to answer.
+   */
+  const renderSharedRow = (s, index) => {
+    const hasCovers = (s.covers || []).length > 0;
+    const meta = `${s.ownerName} · ${sharedMeta(s)}`;
+    return (
+      <View key={s.shareId}>
+        {index > 0 && <View pointerEvents="none" style={insetRule(theme)} />}
+        <VaultResultRow
+          name={s.name}
+          meta={meta}
+          theme={theme}
+          onPress={() => { Keyboard.dismiss(); onOpenShare(s); }}
+          leadingStyle={styles.rowTile}
+          trailing={(
+            <AnimalAvatar id={s.ownerUserId} size={22} fallbackLabel={s.ownerName} />
+          )}
+          accessibilityLabel={`Open ${s.name}, shared with you by ${s.ownerName}, ${sharedMeta(s)}`}
+          testID={`files-shared-${s.shareId}`}
+          leading={hasCovers
+            ? <RowCollage covers={s.covers} base={base} theme={theme} testID={`files-shared-${s.shareId}`} />
+            : (
+              <View style={[styles.rowInitial, { backgroundColor: folderTint(s.name, 0.22) }]}>
+                <Text style={[styles.rowInitialText, { color: folderColor(s.name) }]}>{String(s.name || '?').trim().charAt(0).toUpperCase()}</Text>
+              </View>
+            )}
+        />
+      </View>
+    );
+  };
+
   const renderRow = (f, index) => {
     const shared = sharedCount(f.id);
     const hasCovers = (f.covers || []).length > 0;
@@ -317,7 +367,7 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
               // first folder. The fallback is for the frame before it measures.
               { paddingTop: dockH || (topInset + PICKER_GAP), paddingBottom: Math.max(insets.bottom, bottomInset) + 24 + lift },
             ]}
-            refreshControl={searching ? undefined : <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} tintColor={c.textSecondary} />}
+            refreshControl={searching ? undefined : <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await Promise.all([refresh(), refreshShared()]); } finally { setRefreshing(false); } }} tintColor={c.textSecondary} />}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             {...SCROLL_INDICATOR}
@@ -357,7 +407,22 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
                   leading={<Icon name="file-outline" size={22} color={c.textSecondary} />}
                 />
                 {folders.map(renderRow)}
-                {data && folders.length === 0 && (
+                {/* SHARED WITH YOU — below your own folders, not above them:
+                    this is your Files tab, and somebody else's folder is a
+                    guest in it. Its own heading because the rows carry an
+                    owner's name and cannot be renamed, moved or filled; mixed
+                    into the list above, a row you cannot act on would look
+                    like one that is broken. Absent entirely when nobody has
+                    shared anything, which is most ponds most of the time. */}
+                {shared.length > 0 && (
+                  <>
+                    <Text style={[styles.sectionLabel, { color: c.textMuted }]}>
+                      {`SHARED WITH YOU · ${shared.length}`}
+                    </Text>
+                    {shared.map(renderSharedRow)}
+                  </>
+                )}
+                {data && folders.length === 0 && shared.length === 0 && (
                   <Text style={[styles.empty, { color: c.textMuted }]}>No folders yet. Folders you watch on your PC appear here on their own; name one in the field above.</Text>
                 )}
                 {!!error && <Text style={[styles.empty, { color: c.accentError || '#e5484d' }]}>{error}</Text>}
@@ -460,6 +525,9 @@ const styles = StyleSheet.create({
   // nor a decision, and a two-point stagger between a field and the rows under
   // it is the kind of thing you see without being able to name.
   rows: { paddingHorizontal: 16 },
+  // The heading over "Shared with you". FolderPage's own section label,
+  // to the point — two lists on one page should be captioned the same way.
+  sectionLabel: { fontSize: 10.5, letterSpacing: 0.9, fontWeight: '700', paddingTop: 22, paddingBottom: 8 },
   unfiled: { alignItems: 'center', width: 88, paddingVertical: 6 },
   // Unfiled is a folder that happens to have no name, so it is the same shape
   // as the folders beside it — same 72, same corner, taken from FolderTile so
