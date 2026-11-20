@@ -1,10 +1,17 @@
 # The lock-screen Live Activity layout
 
 `LiveActivityView.swift` here is Turtle's copy of expo-live-activity's widget
-view, with the pomodoro COUNTDOWN moved to the top right and set at 44 pt bold
-rounded (it was the small caption label under the progress bar, bottom-left —
-the least prominent spot on the card for the one number the card exists to
-show). The bar stays, without labels, so the time is not printed twice.
+view, with the pomodoro COUNTDOWN moved to the top right and set at **64 pt,
+bold, compressed width** (it was the small caption label under the progress
+bar, bottom-left — the least prominent spot on the card for the one number
+the card exists to show). The bar stays, without labels, so the time is not
+printed twice.
+
+The compressed width is the "stretched upward" look of the iPhone Lock
+Screen clock: SF Pro's compressed width narrows each glyph while the cap
+height holds. It is a WIDTH, not a separate typeface — and it is why the
+`design: .rounded` this once carried had to go, since SF Pro Rounded ships
+no compressed width and asking for both silently drops the compression.
 
 Everything else in the file is the library's, untouched, so a version bump is a
 re-diff rather than a rewrite.

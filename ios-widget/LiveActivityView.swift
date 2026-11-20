@@ -12,7 +12,8 @@
 //      the small label ProgressView(timerInterval:) draws under its own bar —
 //      bottom-left, caption-sized, which is the least prominent spot on the
 //      card for the one number the card exists to show. It is now a
-//      Text(timerInterval:) in the header row: 44pt, bold, rounded,
+//      Text(timerInterval:) in the header row: 64pt, bold, COMPRESSED
+//      width (the Lock Screen clock's tall, stretched-upward numerals),
 //      monospaced digits so it does not jiggle as the digits change.
 //    • The bar keeps its place but loses its labels (EmptyView for both), so
 //      the time is not printed twice.
@@ -256,7 +257,24 @@ import WidgetKit
           if !hasImage, let date = contentState.timerEndDateInMilliseconds {
             Spacer(minLength: 8)
             Text(timerInterval: Date.toTimerInterval(miliseconds: date), countsDown: true)
-              .font(.system(size: 44, weight: .bold, design: .rounded))
+              // 64pt, bold, and COMPRESSED — Mark, 2026-11-20: "much larger
+              // and bold so it can be read very easily … that font where the
+              // numbers are stretched upward, the iPhone stretched numbers
+              // font."
+              //
+              // That look is a WIDTH, not a typeface: SF Pro's compressed
+              // width narrows each glyph while the cap height stays, so the
+              // digits read as stretched upward. It is what the Lock Screen
+              // clock's tall styles use, and `.width(.compressed)` (iOS 16+,
+              // and this extension targets 16.0) is how SwiftUI asks for it.
+              //
+              // `design: .rounded` is GONE with it, and deliberately: SF Pro
+              // Rounded ships no compressed width, so asking for both gets
+              // the rounded face at its normal width and the instruction is
+              // silently dropped. Compressed is the one that was asked for.
+              .font(.system(size: 64, weight: .bold).width(.compressed))
+              // Tabular figures, so the card does not re-lay out every second
+              // as the digits change width.
               .monospacedDigit()
               .lineLimit(1)
               // Shrinks rather than truncating: "59:59" is wider than "9:59",
