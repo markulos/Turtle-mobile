@@ -81,30 +81,46 @@ describe('the notes list reads as paper', () => {
     expect(row).toMatch(/paddingVertical: 18/);
   });
 
-  test('the checkbox is a hairline square, and a visible one', () => {
-    // Three passes, and the last word is the shape. Mark, 2026-11-19:
-    // "a hairline thin box no border radius" — after "more elegant and
-    // premium looking" (which a tinted fill and a pressed well answered)
-    // and "a different color if the highlight color is too light".
+  test('the checkbox: smaller, rounded, filled, with a placeholder tick', () => {
+    // Four passes on this box (Mark, 2026-11-19 → 20), the last being
+    // "a bit smaller and border radius the edges and give it an infill and
+    // placeholder checkmark".
     const box = block('checkbox', 'const noteRowStyles');
     expect(box).not.toBeNull();
-    expect(box).toMatch(/borderRadius: 0/);
+    expect(box).toMatch(/width: CHECK_BOX/);
+    expect(box).toMatch(/borderRadius: 5/);
     expect(box).toMatch(/borderWidth: StyleSheet\.hairlineWidth/);
+    expect(box).toMatch(/backgroundColor: checkboxFill\(theme, isDark\)/);
 
-    // NOTHING INSIDE IT. The fill and the inner shadow are gone rather than
-    // thinned: on a fluorescent accent the wash swallowed the hairline and
-    // the box read as a filled tile, which is the opposite of the point.
-    expect(box).not.toMatch(/backgroundColor/);
-    expect(box).not.toMatch(/neuPressed/);
+    // SMALLER WITHOUT MOVING THE COLUMN. ICON_COL is a layout agreement
+    // between three places — both leading keys and the footer's inset — so
+    // the box shrinks inside it rather than shrinking it.
+    expect(box).toMatch(/marginHorizontal: \(ICON_COL - CHECK_BOX\) \/ 2/);
+    expect(SRC).toMatch(/const CHECK_BOX = 20;/);
+    expect(SRC).toMatch(/const ICON_COL = 22;/);
+  });
 
-    // The edge colour is now doing ALL the work, so it is the one thing
-    // here that must not drift. 3:1 against the surface the row sits on —
-    // WCAG's floor for non-text, which sets no minimum stroke width, so a
-    // hairline that clears it is a hairline you can see. Without it this
-    // square is invisible on a fluorescent theme, which is where the whole
-    // thread started.
-    expect(box).toMatch(/neutralInk\(theme\.colors\.accent, PANEL_SURFACE\(theme, isDark\), 3\)/);
-    expect(box).toMatch(/\? theme\.colors\.borderStrong/);
+  test('the tick is ALWAYS drawn — faint when open, inked when done', () => {
+    // The placeholder: the box shows the shape of what a tap will do rather
+    // than being an empty square you have to know about. A conditional
+    // `{isDone && <Icon …>}` is the thing being guarded against here.
+    expect(SRC).toMatch(/color=\{isDone \? inkOn\(theme\.colors\.accentSuccess\) : checkboxGhost\(theme, isDark\)\}/);
+    expect(SRC).not.toMatch(/\{isDone && <Icon name="check"/);
+  });
+
+  test('the box’s three colours are derived once, from the surface it sits on', () => {
+    // The stylesheet draws the box and the JSX colours its tick, so without
+    // one source the edge maths exists twice and the ghost gets mixed
+    // against a fill some other line decided.
+    expect(SRC).toMatch(/export const checkboxEdge = \(theme, isDark\) =>/);
+    expect(SRC).toMatch(/export const checkboxFill = \(theme, isDark\) =>/);
+    expect(SRC).toMatch(/export const checkboxGhost = \(theme, isDark\) =>/);
+    // The edge is still conditioned to 3:1 — that is what makes the box
+    // visible at all on a pale or fluorescent highlight, and every later
+    // pass has been a change of SHAPE on top of it.
+    expect(SRC).toMatch(/neutralInk\(theme\.colors\.accent, PANEL_SURFACE\(theme, isDark\), 3\)/);
+    // A placeholder that reads as ticked is worse than none.
+    expect(SRC).toMatch(/const GHOST_TICK = 0\.35;/);
   });
 
   test('the panel fill is named once, so the two cannot measure differently', () => {

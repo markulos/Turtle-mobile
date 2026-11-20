@@ -93,7 +93,7 @@ import { keyboardScrollProps } from '../../components/KeyboardSafeView';
 import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
-import { inkOn, neutralInk } from '../../utils/accentColor';
+import { inkOn, mixHex, neutralInk } from '../../utils/accentColor';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
 import { fuzzyRank } from '../../utils/trigram';
 import { noteShareText } from '../../utils/noteShareText';
@@ -150,6 +150,41 @@ const PANEL_FILL_LIGHT = '#FCFBF9';
 
 /** The surface a row actually sits on, which is what anything on it is measured against. */
 const PANEL_SURFACE = (theme, isDark) => (isDark ? theme.colors.surface : PANEL_FILL_LIGHT);
+
+/**
+ * THE CHECKBOX'S THREE COLOURS, derived in one place.
+ *
+ * The box is drawn by the stylesheet and its tick is coloured in the JSX, so
+ * without this the edge maths would exist twice and the ghost tick would be
+ * mixed against a fill some other line had decided. Each is a function of the
+ * surface the row actually sits on — see PANEL_SURFACE.
+ */
+const CHECKBOX_TINT = 0.12;
+/** How far the placeholder tick is carried from the fill toward the edge. */
+const GHOST_TICK = 0.35;
+
+/** The outline. Conditioned to 3:1 so a pale or fluorescent accent is still a box. */
+export const checkboxEdge = (theme, isDark) => (isDark
+  ? theme.colors.borderStrong
+  : neutralInk(theme.colors.accent, PANEL_SURFACE(theme, isDark), 3));
+
+/** The body. Quiet on purpose: the tick is the signal, not the fill. */
+export const checkboxFill = (theme, isDark) => mixHex(
+  PANEL_SURFACE(theme, isDark), theme.colors.accent, CHECKBOX_TINT,
+);
+
+/**
+ * THE PLACEHOLDER TICK — the shape of what a tap will do, drawn faintly in
+ * the empty box. Mark, 2026-11-20.
+ *
+ * 0.35 of the way from the fill to the edge, chosen off a render of three
+ * accents at three strengths: 0.25 disappears on a pastel, and by 0.50 the
+ * box starts to read as already ticked, which is the one thing a
+ * PLACEHOLDER must never do.
+ */
+export const checkboxGhost = (theme, isDark) => mixHex(
+  checkboxFill(theme, isDark), checkboxEdge(theme, isDark), GHOST_TICK,
+);
 
 // Timeline thumbnails: which picture a row shows for its attachments, and the
 // bulk resolver that gets the whole loaded page's thumbnails in one go.
@@ -2155,10 +2190,20 @@ function NoteRowImpl({ note, onPress, onToggleDone, onLongPress, onSendToClaude,
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
             style={[styles.checkbox, isDone && styles.checkboxDone]}
           >
-            {/* A ticked todo stays GREEN — that box is a done state, not a
-                selection, so it keeps its own colour whatever the accent is; the
-                tick is inked against THAT fill. */}
-            {isDone && <Icon name="check" size={14} color={inkOn(theme.colors.accentSuccess)} />}
+            {/* ALWAYS DRAWN — faintly when the todo is open, which is the
+                "placeholder checkmark": the box shows the shape of what a
+                tap will do instead of being an empty square you have to
+                know about. See checkboxGhost for why it is 0.35 and not
+                more; a placeholder that reads as ticked is worse than none.
+
+                A ticked todo stays GREEN — that box is a done state, not a
+                selection, so it keeps its own colour whatever the accent is;
+                the tick is inked against THAT fill. */}
+            <Icon
+              name="check"
+              size={13}
+              color={isDone ? inkOn(theme.colors.accentSuccess) : checkboxGhost(theme, isDark)}
+            />
           </TouchableOpacity>
         ) : (
           <View style={styles.noteIcon}>
@@ -2351,6 +2396,13 @@ const NoteRow = React.memo(NoteRowImpl, (prev, next) =>
  */
 const ICON_COL = 22;
 
+/**
+ * The BOX, which is smaller than the column it sits in. Separate from
+ * ICON_COL on purpose: that one is a layout agreement between three
+ * places, and this is just how big the square looks.
+ */
+const CHECK_BOX = 20;
+
 /** The space between that column and the note's words. */
 const ICON_GAP = 12;
 
@@ -2399,36 +2451,30 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
   /**
    * THE BOX YOU HAVE TO FIND AND HIT.
    *
-   * Mark, three passes on this one, and the last word is the shape:
-   *   · "let the checkboxes be a different color if the highlight color is
-   *     too light" — the edge colour, below;
-   *   · "more elegant and premium looking" — which the fill-and-well
-   *     answered, and which this replaces;
-   *   · "a hairline thin box no border radius" — this.
+   * Four passes, and this is where it landed (Mark, 2026-11-19 → 20):
+   *   · "a different color if the highlight color is too light" → the edge
+   *     is conditioned to 3:1, which is what makes it visible at all;
+   *   · "more elegant and premium looking" → a body, not a wireframe;
+   *   · "a hairline thin box no border radius" → the stroke;
+   *   · "a bit smaller and border radius the edges and give it an infill
+   *     and placeholder checkmark" → this.
    *
-   * So it is a drafting square: one hairline, four right angles, nothing
-   * inside it. The tinted fill and the pressed inner shadow are GONE rather
-   * than thinned — on a fluorescent accent the wash swallowed the hairline
-   * completely and the box read as a filled tile, which is the opposite of
-   * what a hairline is for.
-   *
-   * THE EDGE COLOUR IS UNCHANGED and it is now doing all the work. The
-   * accent conditioned to 3:1 against the surface the row sits on — WCAG's
-   * floor for non-text, which has no minimum stroke width, so a hairline
-   * that clears it is a hairline you can see. `neutralInk` returns a colour
-   * untouched when it already passes, so a blue or a violet theme draws its
-   * own accent and only the pale and fluorescent ones move (#E8FF00 →
-   * #8D962C). Without that this square would be invisible on Mark's theme,
-   * which is where this thread started.
+   * SMALLER WITHOUT MOVING THE COLUMN. 20 inside the 22 the column is, with
+   * a point of margin each side — ICON_COL is agreed on by three things
+   * (both leading keys and the footer's inset, see its own note), so
+   * shrinking it would step the timestamp out from under the note's first
+   * word and misalign a to-do against a note in the same list.
    */
   checkbox: {
-    width: ICON_COL,
-    height: ICON_COL,
-    borderRadius: 0,
+    width: CHECK_BOX,
+    height: CHECK_BOX,
+    // Keeps the leading column exactly ICON_COL wide while the box inside
+    // it is smaller — (22 − 20) / 2.
+    marginHorizontal: (ICON_COL - CHECK_BOX) / 2,
+    borderRadius: 5,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: isDark
-      ? theme.colors.borderStrong
-      : neutralInk(theme.colors.accent, PANEL_SURFACE(theme, isDark), 3),
+    borderColor: checkboxEdge(theme, isDark),
+    backgroundColor: checkboxFill(theme, isDark),
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,

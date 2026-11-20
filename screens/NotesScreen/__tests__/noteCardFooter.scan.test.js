@@ -82,8 +82,21 @@ describe('the footer steps over the leading key by measurement, not by eye', () 
     expect(SRC).toMatch(/const ICON_COL = \d+;/);
     expect(SRC).toMatch(/const ICON_GAP = \d+;/);
     expect(styleNamed('const noteRowStyles', 'footer')).toMatch(/paddingLeft: ICON_COL \+ ICON_GAP/);
+    // Each leading key must OCCUPY the column — two ways to do that, and
+    // both keep the agreement:
+    //
+    //   · be it: `width: ICON_COL` (the note glyph);
+    //   · fill it: a smaller box plus the margin that makes up the
+    //     difference (the checkbox, 20 inside 22 since 2026-11-20).
+    //
+    // What must never happen is a key that is narrower than the column with
+    // nothing making up the rest — the footer's inset is computed from
+    // ICON_COL, so the timestamp would stop landing under the first word.
     for (const key of ['checkbox', 'noteIcon']) {
-      expect(styleNamed('const noteRowStyles', key)).toMatch(/width: ICON_COL/);
+      const block = styleNamed('const noteRowStyles', key);
+      const isColumn = /width: ICON_COL/.test(block);
+      const fillsColumn = /marginHorizontal: \(ICON_COL - [A-Z_]+\) \/ 2/.test(block);
+      expect(isColumn || fillsColumn).toBe(true);
     }
   });
 });
