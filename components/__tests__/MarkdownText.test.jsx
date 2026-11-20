@@ -175,3 +175,77 @@ describe('every block can be selected by hand', () => {
     expect(selectables(view).length).toBeGreaterThanOrEqual(6);
   });
 });
+
+/**
+ * THE WEIGHT HAS TO REACH THE SPAN.
+ *
+ * Mark, 2026-11-19: "can you make it actual bold titles", after the notes
+ * timeline's titles had been set to 700 and came out looking exactly as they
+ * had. They were regular, and every caller that passed a weight into this
+ * component had been getting regular all along.
+ *
+ * The app's face is Figtree, installed by wrapping Text globally: the
+ * wrapper reads a Text's OWN fontWeight and appends the matching FAMILY,
+ * because iOS picks a face by name and will not synthesise a bold for a
+ * custom font. It appends `fontWeight: 'normal'` with it. A span here is a
+ * Text nested inside the paragraph's Text, and a nested Text with no style
+ * of its own was therefore handed Figtree_400Regular — which does not
+ * inherit the parent's bold, it overrides it.
+ *
+ * Pinned on the SPANS rather than on the paragraph, because the paragraph
+ * was always right and that is exactly why this was invisible.
+ */
+describe('MarkdownText carries its weight down to the spans', () => {
+  /** Every leaf Text node's flattened style in the tree. */
+  const leafStyles = (tree) => {
+    const out = [];
+    const walk = (node) => {
+      if (!node || typeof node !== 'object') return;
+      const kids = node.children || [];
+      const isLeaf = kids.length > 0 && kids.every((k) => typeof k === 'string');
+      if (node.type === 'Text' && isLeaf) out.push([].concat(node.props?.style || []).flat(9).filter(Boolean));
+      kids.forEach(walk);
+    };
+    walk(tree);
+    return out;
+  };
+  const weightsOf = (tree) => leafStyles(tree)
+    .map((styles) => styles.reduce((w, s) => (s && s.fontWeight ? s.fontWeight : w), null));
+
+  it('a plain span inherits the weight the caller asked for', async () => {
+    const { toJSON } = await render(
+      <MarkdownText text="get three AAA batteries" theme={theme} style={{ fontSize: 16.5, fontWeight: '700' }} />,
+    );
+    // Not null: a span left weightless is a span the global font wrapper
+    // hands Figtree_400Regular, and the title silently stops being a title.
+    expect(weightsOf(toJSON())).toEqual(['700']);
+  });
+
+  it('**bold** still wins inside text that is already weighted', async () => {
+    const { toJSON } = await render(
+      <MarkdownText text="plain **louder**" theme={theme} style={{ fontSize: 15, fontWeight: '500' }} />,
+    );
+    expect(weightsOf(toJSON())).toEqual(['500', '700']);
+  });
+
+  it('a caller that asks for no weight is left alone', async () => {
+    // The chat bubble and the console pass colour and size only; forcing a
+    // weight on them here would be this bug in the other direction.
+    const { toJSON } = await render(
+      <MarkdownText text="just words" theme={theme} style={{ fontSize: 15 }} />,
+    );
+    expect(weightsOf(toJSON())).toEqual([null]);
+  });
+
+  it('a list item carries it too, not only a paragraph', async () => {
+    const { toJSON } = await render(
+      <MarkdownText text={'- one\n- two'} theme={theme} style={{ fontSize: 15, fontWeight: '700' }} />,
+    );
+    // Four leaves, not two: each row is a bullet MARKER and its words, and
+    // both are Texts. The marker taking the weight too is right — a regular
+    // bullet beside bold words is the mismatch this whole fix is about.
+    const weights = weightsOf(toJSON());
+    expect(weights.length).toBe(4);
+    expect(weights.every((w) => w === '700')).toBe(true);
+  });
+});

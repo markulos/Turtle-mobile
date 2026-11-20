@@ -40,9 +40,34 @@ function openLink(url) {
   Linking.openURL(url).catch(() => {});
 }
 
-function Spans({ spans, colors }) {
+/**
+ * `weight` is NOT a style nicety — without it nothing drawn here can be bold.
+ *
+ * Mark, 2026-11-19: "can you make it actual bold titles", after the notes
+ * timeline's titles were set to 700 and came out looking exactly as they
+ * had. They were regular, and had been all along.
+ *
+ * The app's face is Figtree, installed by wrapping Text globally
+ * (utils/fonts): the wrapper reads a Text's OWN fontWeight and appends the
+ * matching family — `Figtree_700Bold` — because iOS picks a face by family
+ * name and will not synthesise a bold for a custom font. The catch is that
+ * it also appends `fontWeight: 'normal'`, so that iOS does not fake a second
+ * bold on top of the real one.
+ *
+ * A span here is a Text NESTED inside the paragraph's Text. With no style of
+ * its own it flattens to `{}`, the wrapper reads no weight, and it is handed
+ * `Figtree_400Regular` + `fontWeight: 'normal'` — which does not inherit the
+ * parent's bold, it OVERRIDES it. Every caller that passed a weight into
+ * MarkdownText was quietly getting regular: the notes titles, and anything
+ * else drawn through it.
+ *
+ * So the paragraph's weight is passed down and applied to each span, and
+ * `**bold**` still wins over it because styles.bold comes after.
+ */
+function Spans({ spans, colors, weight }) {
   return spans.map((s, i) => {
     const style = [
+      weight ? { fontWeight: weight } : null,
       s.bold && styles.bold,
       s.italic && styles.italic,
       s.strike && styles.strike,
@@ -125,6 +150,9 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
   const textColor = flat.color || theme?.colors?.textPrimary || '#fff';
   const fontSize = flat.fontSize || 15;
   const lineHeight = flat.lineHeight || Math.round(fontSize * 1.35);
+  // Read off the caller's style and handed to every span — see Spans for
+  // why inheriting it is not enough.
+  const fontWeight = flat.fontWeight || null;
   const colors = useMemo(() => ({
     codeBg: 'rgba(127,127,127,0.18)',
     codeText: textColor,
@@ -160,7 +188,7 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
             const size = b.level === 1 ? fontSize + 4 : b.level === 2 ? fontSize + 2 : fontSize + 1;
             return (
               <Text key={i} selectable {...clamp} style={[base, styles.bold, { fontSize: size, lineHeight: Math.round(size * 1.3) }, gap, i > 0 && { marginTop: 4 }]}>
-                <Spans spans={b.spans} colors={colors} />
+                <Spans spans={b.spans} colors={colors} weight={fontWeight} />
               </Text>
             );
           }
@@ -171,7 +199,7 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
                   <View key={j} style={[styles.listRow, { paddingLeft: 4 + it.depth * 14 }]}>
                     <Text selectable style={[base, styles.marker]}>{b.ordered ? `${it.number ?? j + 1}.` : '•'}</Text>
                     <Text selectable {...clamp} style={[base, styles.listText]}>
-                      <Spans spans={it.spans} colors={colors} />
+                      <Spans spans={it.spans} colors={colors} weight={fontWeight} />
                     </Text>
                   </View>
                 ))}
@@ -183,7 +211,7 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
             return (
               <View key={i} style={[styles.quote, { borderLeftColor: colors.quoteBar }, gap]}>
                 <Text selectable style={[base, { color: colors.muted }]}>
-                  <Spans spans={b.spans} colors={colors} />
+                  <Spans spans={b.spans} colors={colors} weight={fontWeight} />
                 </Text>
               </View>
             );
@@ -192,7 +220,7 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
           default:
             return (
               <Text key={i} selectable {...clamp} style={[base, gap]}>
-                <Spans spans={b.spans} colors={colors} />
+                <Spans spans={b.spans} colors={colors} weight={fontWeight} />
               </Text>
             );
         }
