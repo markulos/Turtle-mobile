@@ -39,10 +39,13 @@
  * the tab you started on is the tab you stay on.
  */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AppTextInput from '../../../components/AppTextInput';
+// Why the Lock Screen may be empty while this clock runs — see the notice
+// in FocusDeck, and services/liveActivity for what it is reporting.
+import { useLiveActivityBlocked } from '../../../services/liveActivity';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../utils/haptics';
 import { playFocusComplete } from '../../../services/focusChime';
@@ -120,6 +123,9 @@ function FocusDeck({
   allTasks, sessions, taskOfId, pins, onTogglePin, onPickRecent,
   onStartFocus, onStartBreak, onStop,
 }) {
+  // Has the Live Activity been refused? Subscribed rather than read once:
+  // the answer only exists after a block has tried to start one.
+  const liveActivityBlocked = useLiveActivityBlocked();
   // The thought being parked. Local: it is a scratch line, not screen state,
   // and it exists only while a block is running.
   const [jot, setJot] = useState('');
@@ -198,6 +204,28 @@ function FocusDeck({
             ? `${todaySessions === 1 ? '1 block' : `${todaySessions} blocks`} today`
             : 'ready when you are'}
       </Text>
+
+      {/* WHY THERE IS NO COUNTDOWN ON THE LOCK SCREEN.
+          Mark, 2026-11-20. The Live Activity is built and the binary carries
+          it; the one way it silently does not appear is the iOS switch being
+          off, which `startActivity` throws about and this app used to
+          swallow. Shown only while a block is RUNNING and only when that
+          throw actually happened — it is a repair instruction, not a
+          standing notice, and a phone where it works never sees it. */}
+      {running && liveActivityBlocked && (
+        <Pressable
+          onPress={() => Linking.openSettings().catch(() => {})}
+          accessibilityRole="button"
+          accessibilityLabel="Live Activities are off for Turtle. Open Settings to turn them on."
+          testID="focus-live-activity-blocked"
+          style={({ pressed }) => [styles.laNotice, { opacity: pressed ? 0.6 : 1 }]}
+        >
+          <Icon name="lock-outline" size={12} color={pal.muted} />
+          <Text style={[styles.laNoticeText, { color: pal.muted }]} numberOfLines={2}>
+            Live Activities are off, so this countdown can’t reach your Lock Screen. Tap to open Settings.
+          </Text>
+        </Pressable>
+      )}
 
       {running ? (
         /* THE BOX CHANGES JOB WHEN THE BLOCK STARTS. The task it picked is up
@@ -1282,6 +1310,16 @@ const styles = StyleSheet.create({
   // Thin, and it wraps. A truncated task name is the one thing on this deck
   // that cannot be inferred from anything else on it.
   runTask: { flex: 1, fontSize: 14.5, lineHeight: 19, fontWeight: '200', paddingTop: 8 },
+  // The Lock Screen repair line. Quiet — it is an aside under the clock,
+  // not a warning — and it only exists on a phone where the switch is off.
+  laNotice: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 2,
+  },
+  laNoticeText: { flex: 1, fontSize: 11.5, lineHeight: 16 },
   deckNote: { fontSize: 11.5 },
 
   // The bar. The chat timer card's proportions, a hair taller because this one
