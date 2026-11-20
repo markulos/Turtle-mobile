@@ -81,20 +81,29 @@ describe('the notes list reads as paper', () => {
     expect(row).toMatch(/paddingVertical: 18/);
   });
 
-  test('the checkbox is a control you can see, not a 45% hairline', () => {
-    // Mark, 2026-11-19: "in light mode, let the checkboxes be a different
-    // color if the highlight color is too light." It was `borderStrong` —
-    // the accent at 45% — which measured 1.06:1 on his yellow and never
-    // better than 1.80:1 on ANY preset, against the panel it sits on.
+  test('the checkbox is a hairline square, and a visible one', () => {
+    // Three passes, and the last word is the shape. Mark, 2026-11-19:
+    // "a hairline thin box no border radius" — after "more elegant and
+    // premium looking" (which a tinted fill and a pressed well answered)
+    // and "a different color if the highlight color is too light".
     const box = block('checkbox', 'const noteRowStyles');
     expect(box).not.toBeNull();
-    expect(box).toMatch(/borderColor: isDark/);
-    // 3:1 — WCAG's floor for non-text, which is what a box is. Measured
-    // against the PANEL, not the page: the control sits on the panel, and
-    // measuring against the wrong surface is how a glyph goes missing.
-    expect(box).toMatch(/neutralInk\(theme\.colors\.accent, PANEL_FILL_LIGHT, 3\)/);
-    // Dark mode is left exactly as it was — a bright accent is the legible
-    // one on a black page.
+    expect(box).toMatch(/borderRadius: 0/);
+    expect(box).toMatch(/borderWidth: StyleSheet\.hairlineWidth/);
+
+    // NOTHING INSIDE IT. The fill and the inner shadow are gone rather than
+    // thinned: on a fluorescent accent the wash swallowed the hairline and
+    // the box read as a filled tile, which is the opposite of the point.
+    expect(box).not.toMatch(/backgroundColor/);
+    expect(box).not.toMatch(/neuPressed/);
+
+    // The edge colour is now doing ALL the work, so it is the one thing
+    // here that must not drift. 3:1 against the surface the row sits on —
+    // WCAG's floor for non-text, which sets no minimum stroke width, so a
+    // hairline that clears it is a hairline you can see. Without it this
+    // square is invisible on a fluorescent theme, which is where the whole
+    // thread started.
+    expect(box).toMatch(/neutralInk\(theme\.colors\.accent, PANEL_SURFACE\(theme, isDark\), 3\)/);
     expect(box).toMatch(/\? theme\.colors\.borderStrong/);
   });
 
@@ -103,32 +112,6 @@ describe('the notes list reads as paper', () => {
     // ONE function answers "what is this row sitting on", and both the
     // panel that draws it and the checkbox measured against it call it.
     expect(SRC).toMatch(/const PANEL_SURFACE = \(theme, isDark\) => \(isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT\);/);
-  });
-
-  test('the empty checkbox is a well, not four lines around nothing', () => {
-    // Mark, 2026-11-19: "can you make the checkbox be more elegant and
-    // premium looking." The app had already argued this with itself — the
-    // dark palette's note says a surface separated from the page by a
-    // hairline alone "is a wireframe: the eye finds the outline first and
-    // the surface second", and moves the weight to the fill. This box was
-    // the wireframe.
-    const box = block('checkbox', 'const noteRowStyles');
-    // A body of its own, tinted from the accent, over the surface the row
-    // actually sits on.
-    expect(box).toMatch(/mixHex\(PANEL_SURFACE\(theme, isDark\), theme\.colors\.accent, CHECKBOX_TINT\)/);
-    // The house idiom for a pressed surface, scaled to a 22pt control —
-    // neumorph's own 3/7 is tuned for a panel and at this size the shadow
-    // would be the whole box.
-    expect(box).toMatch(/\.\.\.neuPressed\(/);
-    expect(box).toMatch(/\{ offset: 1\.5, blur: 3 \}/);
-    // The fill lets the edge be finer without the control getting harder to
-    // find — it now has a body as well as an outline.
-    expect(box).toMatch(/borderWidth: 1\.25/);
-    expect(box).toMatch(/borderRadius: 7/);
-
-    // Ticked, it is a filled chip: an inner shadow there would dent the green.
-    const done = block('checkboxDone', 'const noteRowStyles');
-    expect(done).toMatch(/boxShadow: \[\]/);
   });
 
   test('the written line starts where the header above it does', () => {

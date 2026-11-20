@@ -93,8 +93,7 @@ import { keyboardScrollProps } from '../../components/KeyboardSafeView';
 import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
-import { inkOn, mixHex, neutralInk } from '../../utils/accentColor';
-import { neuPressed } from '../../utils/neumorph';
+import { inkOn, neutralInk } from '../../utils/accentColor';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
 import { fuzzyRank } from '../../utils/trigram';
 import { noteShareText } from '../../utils/noteShareText';
@@ -152,15 +151,6 @@ const PANEL_FILL_LIGHT = '#FCFBF9';
 /** The surface a row actually sits on, which is what anything on it is measured against. */
 const PANEL_SURFACE = (theme, isDark) => (isDark ? theme.colors.surface : PANEL_FILL_LIGHT);
 
-/**
- * How much accent is in an empty checkbox.
- *
- * Low on purpose: this is the box's BODY, not a state. At 0.12 over the
- * panel it is a tint you notice only beside an empty one, which is the
- * point — the tick is the signal, and a fill loud enough to compete with it
- * would make every unticked row look half-done.
- */
-const CHECKBOX_TINT = 0.12;
 // Timeline thumbnails: which picture a row shows for its attachments, and the
 // bulk resolver that gets the whole loaded page's thumbnails in one go.
 import { rowThumb } from './attachments';
@@ -2409,63 +2399,43 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
   /**
    * THE BOX YOU HAVE TO FIND AND HIT.
    *
-   * Mark, 2026-11-19: "in light mode, let the checkboxes be a different
-   * color if the highlight color is too light."
+   * Mark, three passes on this one, and the last word is the shape:
+   *   · "let the checkboxes be a different color if the highlight color is
+   *     too light" — the edge colour, below;
+   *   · "more elegant and premium looking" — which the fill-and-well
+   *     answered, and which this replaces;
+   *   · "a hairline thin box no border radius" — this.
    *
-   * It was `borderStrong` — the accent at 45% — which is the right weight
-   * for a HAIRLINE and the wrong one for a control. Measured against the
-   * panel it sits on, that edge scores 1.06:1 on a fluorescent yellow and
-   * never better than 1.80:1 on ANY of the presets; the box was faint for
-   * everybody and absent for Mark.
+   * So it is a drafting square: one hairline, four right angles, nothing
+   * inside it. The tinted fill and the pressed inner shadow are GONE rather
+   * than thinned — on a fluorescent accent the wash swallowed the hairline
+   * completely and the box read as a filled tile, which is the opposite of
+   * what a hairline is for.
    *
-   * So the edge is the accent conditioned to 3:1 — WCAG's floor for
-   * non-text, which is what a box is. `neutralInk` returns a colour
-   * untouched when it already clears the bar, so a blue or a violet theme
-   * draws its own accent and only the pale and fluorescent ones are moved
-   * (same hue, chroma pulled back: #E8FF00 → #8D962C). That is exactly
-   * "a different colour if the highlight is too light".
-   *
-   * LIGHT MODE ONLY, as asked. On the black page a bright accent is the
-   * legible one and darkening it is the wrong direction.
+   * THE EDGE COLOUR IS UNCHANGED and it is now doing all the work. The
+   * accent conditioned to 3:1 against the surface the row sits on — WCAG's
+   * floor for non-text, which has no minimum stroke width, so a hairline
+   * that clears it is a hairline you can see. `neutralInk` returns a colour
+   * untouched when it already passes, so a blue or a violet theme draws its
+   * own accent and only the pale and fluorescent ones move (#E8FF00 →
+   * #8D962C). Without that this square would be invisible on Mark's theme,
+   * which is where this thread started.
    */
   checkbox: {
     width: ICON_COL,
     height: ICON_COL,
-    borderRadius: 7,
-    borderWidth: 1.25,
+    borderRadius: 0,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: isDark
       ? theme.colors.borderStrong
-      : neutralInk(theme.colors.accent, PANEL_FILL_LIGHT, 3),
+      : neutralInk(theme.colors.accent, PANEL_SURFACE(theme, isDark), 3),
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
-    // A WELL, not a wireframe — and the app already argued this with itself.
-    // The dark palette's own note: surfaces "were near-black and separated
-    // from the page by a hairline, which is a wireframe: the eye finds the
-    // outline first and the surface second. The weight moved to the fill."
-    // The same was true of this box, drawn as four lines around nothing.
-    //
-    // So the fill carries it now and the edge can be finer (1.5 → 1.25),
-    // which is what makes it read as refined rather than as a form control
-    // — and the box is MORE findable than before, not less, because it has
-    // a body as well as an outline.
-    //
-    // `neuPressed` is the house idiom for a surface pressed into the page
-    // (utils/neumorph): the two tones derived from the fill, shadow where
-    // the light was. Scaled down hard — its own 3/7 is tuned for a panel,
-    // and at that size on a 22pt box the shadow is the whole box.
-    ...neuPressed(
-      mixHex(PANEL_SURFACE(theme, isDark), theme.colors.accent, CHECKBOX_TINT),
-      theme.mode,
-      { offset: 1.5, blur: 3 },
-    ),
   },
   checkboxDone: {
     backgroundColor: theme.colors.accentSuccess,
     borderColor: theme.colors.accentSuccess,
-    // The well is for the EMPTY box. Ticked, it is a filled chip — leaving
-    // an inner shadow on it would dent the green.
-    boxShadow: [],
   },
   noteIcon: {
     width: ICON_COL,
