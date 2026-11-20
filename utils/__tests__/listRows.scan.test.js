@@ -56,6 +56,22 @@ const LISTS = [
     what: 'the Profile page’s options',
   },
   { file: 'screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', row: 'canvasRow', what: 'New album / Canvases' },
+  // The notes timeline. It was de-carded before §8 was written down and
+  // was never pinned; it gained a READING PANEL on 2026-11-19 — one light,
+  // grained surface under the whole list — and the distinction §8 turns on
+  // is exactly the one that change could erode. A panel under the list is
+  // fine; a panel per row is not.
+  {
+    file: 'screens/NotesScreen/index.jsx',
+    row: 'row',
+    after: 'const noteRowStyles',
+    what: 'the notes timeline',
+    // Its leading element is a CHECKBOX, not a door glyph — a control with a
+    // state of its own (ticked is accentSuccess, and stays green whatever
+    // the highlight is). listGlyphInk is for the glyph that means "this row
+    // opens something", which this list does not have.
+    glyph: false,
+  },
 ];
 
 describe('STYLE-RULES §8 — rows are a list, not a stack of cards', () => {
@@ -75,13 +91,31 @@ describe('STYLE-RULES §8 — rows are a list, not a stack of cards', () => {
   test.each(LISTS)('$what separates its rows with insetRule', ({ file }) => {
     const src = read(file);
     expect(src).toMatch(/insetRule\(theme\)/);
-    // An ELEMENT between rows, not a border on one: insetRule is two
-    // hairlines a point apart and as a border it draws across the top edge
-    // too. The giveaway is that it is spread into a style array on a View.
-    expect(src).toMatch(/style=\{\[insetRule\(theme\)/);
+    // An ELEMENT between rows, never a border on the row: insetRule is two
+    // hairlines a point apart, so as a border it draws across the top edge
+    // as well.
+    //
+    // TWO spellings count, because there are two kinds of list here and each
+    // has a right answer:
+    //
+    //   · a hand-rolled column spreads it into a View's style array between
+    //     its children — `style={[insetRule(theme)`;
+    //   · a FlatList hands it to `ItemSeparatorComponent`, which is strictly
+    //     better where it applies: the platform then draws no line above the
+    //     first row or below the last, for free.
+    //
+    // The notes timeline is the second kind. Requiring the first spelling
+    // would have meant un-writing a better one to satisfy a regex.
+    const inlined = /style=\{\[insetRule\(theme\)/.test(src);
+    const separatorComponent = /ItemSeparatorComponent=/.test(src)
+      && /\.\.\.insetRule\(theme\)/.test(src);
+    expect(inlined || separatorComponent).toBe(true);
   });
 
-  test.each(LISTS)('$what inks its glyph from the one source', ({ file }) => {
+  // Opt-out, not opt-in: a list is assumed to have a door glyph unless it
+  // says otherwise, so forgetting the flag fails loudly rather than skipping
+  // the check silently.
+  test.each(LISTS.filter((l) => l.glyph !== false))('$what inks its glyph from the one source', ({ file }) => {
     expect(read(file)).toMatch(/listGlyphInk\(theme\)/);
   });
 

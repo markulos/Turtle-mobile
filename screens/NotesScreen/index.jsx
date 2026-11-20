@@ -130,6 +130,15 @@ import {
 // takes URLs and so never routes through the media vault.
 import NoteAttachments from './NoteAttachments';
 import AttachmentViewer from '../../components/AttachmentViewer';
+import Grain from '../../components/Grain';
+
+/**
+ * The reading panel's corner — shared by the panel and by the Grain it
+ * clips, which is the whole reason it is a constant: the tooth is an
+ * absolutely-filled overlay, and a radius the two disagreed about would
+ * show as four square flecks in the rounded corners.
+ */
+const PANEL_RADIUS = 18;
 // Timeline thumbnails: which picture a row shows for its attachments, and the
 // bulk resolver that gets the whole loaded page's thumbnails in one go.
 import { rowThumb } from './attachments';
@@ -319,7 +328,7 @@ export default function NotesScreen() {
   // clear, which is the one thing the underlay rule forbids.
   const insets = useSafeAreaInsets();
   const dockH = dockOccupied(insets.bottom);
-  const { theme, isDark } = useTheme();
+  const { theme, isDark, grain } = useTheme();
   const { api, isConnected, getBaseUrl, getMediaBaseUrl } = useServer();
   // Cross-device change pings off the app-level socket (context/DownloadsContext).
   // Both matter here: this timeline is notes AND tasks.
@@ -1678,7 +1687,26 @@ export default function NotesScreen() {
         >
           {NOTE_PAGES.map((kind) => (
             <View key={kind} style={{ width: pagerBox.width, height: pagerBox.height || undefined }}>
-              {renderPageBody(kind)}
+              {/* THE READING SURFACE. Mark, 2026-11-19, with Apple Notes
+                  beside it: "make the notes list more easy to read with
+                  more bold easy to read headers and margins between each
+                  and light colour but keep the grain effect."
+
+                  ONE panel under the whole list, not a card per row —
+                  STYLE-RULES §8 still holds, and Apple's own reference is
+                  one grouped surface with hairlines inside it rather than
+                  a stack of tiles. So the rows still meet and the groove
+                  still separates them; what changed is the paper they are
+                  written on.
+
+                  And it is PAPER, which is the whole reason the grain is
+                  on it: a flat near-white rectangle on a warm page reads
+                  as plastic, and the tooth is what makes a lighter surface
+                  look lit rather than cut out. */}
+              <View style={styles.readingPanel}>
+                <Grain level={grain} fine radius={PANEL_RADIUS} />
+                {renderPageBody(kind)}
+              </View>
             </View>
           ))}
         </Animated.ScrollView>
@@ -2336,7 +2364,13 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
     // Taller than the card's 12 was. A card's gap did part of this job from
     // outside; with the gap gone the row has to hold it itself, or two notes
     // sit a hairline apart and the groove has nothing to separate.
-    paddingVertical: 14,
+    //
+    // 14 → 18 (Mark, 2026-11-19: "margins between each"). A list of six
+    // hundred is read by scanning the titles, and four points of air either
+    // side of each is what lets the eye land on one instead of on a block of
+    // text. It is the only thing here that costs rows-per-screen, which is
+    // why it is four rather than the eight Apple's own list uses.
+    paddingVertical: 18,
     // NO horizontal padding. The card had 14 of its own INSIDE the list's 16,
     // which was right when there was an edge at 16 for it to sit in from. With
     // the card gone that is 30pt of gutter marked by nothing, and the note's
@@ -2397,21 +2431,29 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
     padding: 4,
   },
   body: { flex: 1, minWidth: 0 },
+  // THE HEADER OF THE ROW, and the thing the list is scanned by. 15/500 was
+  // a line of body text that happened to be first; at 16.5/700 it is a
+  // title, and the description under it becomes the second thing rather
+  // than a continuation. The negative tracking is what stops a bold 16.5
+  // reading wider than the line beneath it.
   content: {
-    fontSize: 15,
-    fontWeight: '500',
+    fontSize: 16.5,
+    fontWeight: '700',
     color: theme.colors.textPrimary,
-    lineHeight: 20,
+    lineHeight: 22,
+    letterSpacing: -0.1,
   },
   contentDone: {
     color: theme.colors.textMuted,
     textDecorationLine: 'line-through',
   },
+  // Half a point up with the title, so the gap between the two sizes stays
+  // the same ratio and the second line does not turn into fine print.
   description: {
-    fontSize: 13,
+    fontSize: 13.5,
     color: theme.colors.textSecondary,
-    marginTop: 4,
-    lineHeight: 18,
+    marginTop: 5,
+    lineHeight: 19,
   },
   // Attached-media thumbnail, trailing edge. Aligned to the row's top like the
   // checkbox and the send button, so a two-line note and a ten-line one hang
@@ -4303,6 +4345,33 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  /**
+   * The page the notes are written on.
+   *
+   * LIGHTER than the page in light mode — which is the one direction this
+   * palette has no token for, because every named surface here is DARKER
+   * than the background (see LIGHT_THEME: #EEECE9, #E7E5E2 …). The theme's
+   * own note says a white-card system would be a different design system
+   * and would land on every surface at once; this is deliberately not that
+   * — one near-white panel, on one screen, with no shadow, so nothing else
+   * has to be re-tuned around it.
+   *
+   * In DARK mode the direction is already available and already named:
+   * `surface` is a lit rung above the black page, so the same intent — a
+   * reading surface standing off the page — costs no new colour there.
+   *
+   * Square at the bottom on purpose: the list runs under the floating dock
+   * and a rounded foot would be a corner nobody ever sees, cutting the
+   * final row short for it.
+   */
+  readingPanel: {
+    flex: 1,
+    marginHorizontal: 10,
+    borderTopLeftRadius: PANEL_RADIUS,
+    borderTopRightRadius: PANEL_RADIUS,
+    overflow: 'hidden',
+    backgroundColor: isDark ? theme.colors.surface : '#FCFBF9',
+  },
   // The groove between two notes. A View whose ONLY job is to be the two
   // hairlines insetRule draws — it takes no height of its own, because the
   // borders already give it exactly the height it should have.
@@ -4459,8 +4528,10 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
   },
+  // 14, not 16: the reading panel is inset 10 from the page, so the written
+  // line would otherwise start 26 in and the header above it at 16.
   list: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     // The gap between the chrome and the first card. It used to come from the
     // topic rail's bottom padding; with the rails gone the list has to carry
     // its own, or an unfiltered timeline starts flush against the rule.
