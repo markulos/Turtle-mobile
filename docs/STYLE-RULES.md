@@ -580,10 +580,26 @@ it is not this style.
 the panel is *exactly* its page and only the light separates them. That is
 how this shipped and it did not survive the grain — on a speckled ground the
 shading is too quiet to find an edge through, and the tiles went missing in
-the texture. So a panel is **one step lighter than its ground**, and carries
-a **finer dusting** of the same grain (Mark, 2026-11-16: "just for them to be
-a lighter colour and finer grain"). A flat step, not a gradient: a sheen on
-the upper face was tried first and was more than the job needed.
+the texture. So a panel is **one step lighter than its ground** (Mark,
+2026-11-16: "just for them to be a lighter colour and finer grain"). A flat
+step, not a gradient: a sheen on the upper face was tried first and was more
+than the job needed.
+
+**The grain is now the SAME fine tooth everywhere**, ground included. It was
+coarse on the ground and fine in the panels, which worked while the ground
+was graphite; the ground is pure black since 2026-11-20 ("make the backdrop
+true black so it matches the header but match the fine grain") and the
+coarse tooth that was quiet on #141618 is loud on #000000. Two speckles
+across one continuous material is a seam. The panel is still distinguished
+by its STEP and its light — which is what those are for.
+
+**Dark mode is graphite, not clay** (2026-11-20). #000000 ground, #1E2022
+panel, #2A2C2E tile: a constant four points of blue over red, which is about
+the least a cast can be and still be one. Neutral charcoal on a pure-black
+OLED page reads as an absence of colour rather than a lit surface, so the
+cast stays. The highlight is 13 to the shadow's 8 — clay is matte all the
+way, graphite is matte with a sheen, and on a dark body that highlight is
+the only thing saying milled rather than moulded. Light mode is still cream.
 
 The step is a real pair out of the palette — in light mode the panel is the
 app's PAGE colour over the app's SURFACE colour — so it reads as material

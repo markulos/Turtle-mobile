@@ -668,7 +668,7 @@ function ScopePage({ scope, tasks, todayStr, pal, grain, theme, onBack, onOpenTa
   const rows = useMemo(() => scopeTasks(tasks, scope, todayStr), [tasks, scope, todayStr]);
   return (
     <View style={[styles.page, { backgroundColor: pal.card }]}>
-      <Grain level={grain} />
+      <Grain level={grain} fine />
       <PageHeader title={`${copy.title} · ${rows.length}`} onBack={onBack} theme={theme} />
       <ScrollView
         contentContainerStyle={styles.body}
@@ -780,7 +780,7 @@ function BoardTagsPage({ rows, selected, pal, neu, grain, theme, onBack, onPick 
   const totalDone = rows.reduce((n, r) => n + r.done, 0);
   return (
     <View style={[styles.page, { backgroundColor: pal.card }]}>
-      <Grain level={grain} />
+      <Grain level={grain} fine />
       <PageHeader title={`Tags · ${rows.length}`} onBack={onBack} theme={theme} />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator {...SCROLL_INDICATOR} indicatorStyle={theme.mode === 'dark' ? 'white' : 'black'}>
         <TagPick
@@ -898,7 +898,7 @@ function BoardDetail({
   const c = theme.colors;
   return (
     <View style={[styles.page, { backgroundColor: pal.card }]}>
-      <Grain level={grain} />
+      <Grain level={grain} fine />
       <PageHeader
         title={boardLabel(row.name)}
         onBack={onBack}
@@ -1371,7 +1371,7 @@ function OverviewPage({
       <EdgeSwipePage overlay visible={overviewOpen} onClose={() => setOverviewOpen(false)}>
         {overviewOpen && (
           <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.card }}>
-            <Grain level={grain} />
+            <Grain level={grain} fine />
             <PageHeader title="Overview" onBack={() => setOverviewOpen(false)} theme={theme} />
             <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={[styles.body, { paddingBottom: 32 + Math.max(insets.bottom, bottomInset) }]}>
               <View style={styles.tiles}>

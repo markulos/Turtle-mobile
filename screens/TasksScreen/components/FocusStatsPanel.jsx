@@ -363,7 +363,7 @@ function FocusStatsPanel({
 
   return (
     <View style={[styles.page, { backgroundColor: pal.card, paddingTop: insetTop }]}>
-      <Grain level={grain} />
+      <Grain level={grain} fine />
       <View style={[styles.topBar, { borderBottomColor: c.border }]}>
         <Pressable
           onPress={onClose}

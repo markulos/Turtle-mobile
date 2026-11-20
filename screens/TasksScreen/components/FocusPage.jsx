@@ -918,8 +918,15 @@ function FocusPage({
   return (
     <View style={[styles.root, { backgroundColor: pal.card }]}>
       {/* The surface's tooth. Over the ground, under everything else: a flat
-          fill beneath soft shadows reads as plastic. */}
-      <Grain level={grain} />
+          fill beneath soft shadows reads as plastic — and on a ground that
+          is now pure black, this is the only thing keeping it a SURFACE
+          rather than a hole in the screen.
+
+          `fine`, matching every panel on the page (Mark: "match the fine
+          grain"). It was the coarse default, which was invisible against
+          graphite and is not against black: two different tooths on one
+          continuous material is the seam this change exists to remove. */}
+      <Grain level={grain} fine />
     <ScrollView
       style={styles.page}
       contentContainerStyle={[styles.body, { paddingBottom: 32 + bottomInset }]}

@@ -51,7 +51,25 @@ const LIGHT_BASE = '#EEECE9';
  * The STEPS between the three rungs are unchanged, so the material
  * relationships — ground to panel to tile — survive the hue change intact.
  */
-const DARK_BASE = '#141618';
+/**
+ * THE GROUND IS THE PAGE. Mark, 2026-11-20: "make the backdrop true black
+ * so it matches the header but match the fine grain."
+ *
+ * It was #141618 — graphite, a step off the app's pure-black page — and
+ * against the header, which IS that page, it read as a panel laid over the
+ * app rather than as the app. One surface with a seam across it.
+ *
+ * So the ground is the page's own black now and the step moved entirely to
+ * the PANEL. That is not a retreat from the neumorphic claim: the claim is
+ * that figure and ground share a material, and they still do — the same
+ * graphite, the same tooth, the same light. The ground is simply its
+ * darkest value, which is what a page is.
+ *
+ * The grain is what keeps it MATERIAL rather than a hole. Pure black with
+ * nothing on it is where a neumorphic page falls apart, because there is
+ * no surface left for the light to be on.
+ */
+const DARK_BASE = '#000000';
 /**
  * THE PANEL, one step LIGHTER than the ground.
  *
@@ -90,7 +108,11 @@ export function focusSkin(theme) {
       // A step DOWN from the panel, not from the ground — the panel moved up
       // and at one step it had almost nothing left to say against it.
       tile: '#2A2C2E',
-      onText: DARK_BASE,
+      // The ink on the white key. It used to be DARK_BASE and followed it
+      // down to pure black when the ground did — which is a different
+      // black from everything else on this page. Pinned to the panel's
+      // graphite instead, so the key reads as cut from the same material.
+      onText: DARK_PANEL,
     }
     : {
       card: LIGHT_BASE,

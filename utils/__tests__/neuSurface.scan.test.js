@@ -125,19 +125,25 @@ describe('STYLE-RULES §9 — the neumorphic surfaces', () => {
     expect(skin).toMatch(/LIGHT_PANEL|DARK_PANEL/);
   });
 
-  test('A PANEL IS FINER-GRAINED THAN THE GROUND', () => {
-    // The speckle is already one device pixel at @3x, so "finer" cannot mean
-    // smaller — it means less of the same tooth. Every grain laid inside a
-    // panel (the ones carrying its radius) takes `fine`; the page's own does
-    // not, or there is no difference between them.
+  test('ONE TOOTH ACROSS THE WHOLE PAGE', () => {
+    // WAS "a panel is finer-grained than the ground", and that was right
+    // while the ground was graphite: the coarse tooth gave the page a
+    // material the panels could sit a finer dusting on top of.
+    //
+    // The ground is pure black now (Mark, 2026-11-20: "make the backdrop
+    // true black so it matches the header but match the fine grain"), and
+    // the same coarse tooth that was quiet on #141618 is loud on #000000 —
+    // two visibly different speckles across one continuous material, which
+    // is the seam that change exists to remove. So `fine` everywhere.
+    //
+    // The speckle is already one device pixel at @3x, so "fine" never meant
+    // smaller; it means less of the same tooth.
     const { FINE_GRAIN } = require('../../components/Grain');
     expect(FINE_GRAIN).toBeGreaterThan(0);
     expect(FINE_GRAIN).toBeLessThan(1);
     for (const rel of PANELS) {
-      const src = code(rel);
-      for (const tag of src.match(/<Grain\s[^/]*\/>/g) || []) {
-        if (/radius=/.test(tag)) expect(tag).toMatch(/\sfine\s/);
-        else expect(tag).not.toMatch(/\sfine\s/);
+      for (const tag of code(rel).match(/<Grain\s[^/]*\/>/g) || []) {
+        expect(tag).toMatch(/\sfine[\s/]/);
       }
     }
   });
