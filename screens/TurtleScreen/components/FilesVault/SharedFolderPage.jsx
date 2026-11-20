@@ -46,7 +46,7 @@ import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import EdgeSwipePage from '../EdgeSwipePage';
-import AnimalAvatar from '../../../../components/AnimalAvatar';
+import PersonAvatar from '../../../../components/PersonAvatar';
 import AttachmentViewer from '../../../../components/AttachmentViewer';
 import MediaLightbox from '../../../../components/MediaLightbox';
 import FolderTile from './FolderTile';
@@ -209,7 +209,14 @@ export default function SharedFolderPage({
           state, and the first thing you need here — a card said it on the way
           in and the page has to keep saying it. */}
       <View style={styles.owner}>
-        <AnimalAvatar id={share?.ownerUserId} size={26} fallbackLabel={share?.ownerName} />
+        <PersonAvatar
+          id={share?.ownerUserId}
+          avatarUrl={share?.ownerAvatarUrl}
+          baseUrl={base}
+          name={share?.ownerName}
+          size={26}
+          testID="shared-folder-owner"
+        />
         <Text style={[styles.ownerText, { color: c.textSecondary }]} numberOfLines={1}>
           {`Shared by ${share?.ownerName || 'someone in your pond'}`}
         </Text>

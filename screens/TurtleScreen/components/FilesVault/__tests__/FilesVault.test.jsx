@@ -321,6 +321,21 @@ describe('FilesVault shared with you', () => {
     expect(getByText('Alif · 1 folder · 13 items')).toBeTruthy();
   });
 
+  it('shows the owner’s own photo, not their generated animal', async () => {
+    // Mark, 2026-11-19: "make shared show the user thumbnail instead of their
+    // generic assigned icon." Michelle has a picture and came out as a bee.
+    withShares([{ ...given[0], ownerAvatarUrl: '/api/avatars/user_alif.jpg?v=3' }]);
+    const { getByTestId } = await render(<Host theme={theme} getFullUrl={(p) => p} base="http://pond" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} />);
+    await waitFor(() => getByTestId('files-shared-share_1-owner-photo'));
+  });
+
+  it('falls back to the generated face for somebody with no photo', async () => {
+    withShares([{ ...given[0], ownerAvatarUrl: null }]);
+    const { getByTestId, queryByTestId } = await render(<Host theme={theme} getFullUrl={(p) => p} base="http://pond" onOpenMedia={jest.fn()} onBulkTag={jest.fn()} onUploadHere={jest.fn()} />);
+    await waitFor(() => getByTestId('files-shared-share_1-owner'));
+    expect(queryByTestId('files-shared-share_1-owner-photo')).toBeNull();
+  });
+
   it('hands the whole share up on a tap — the share id is the handle', async () => {
     withShares(given);
     const onOpenShare = jest.fn();

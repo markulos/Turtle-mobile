@@ -41,7 +41,7 @@ import { impactHaptic, tapHaptic } from '../../../../utils/haptics';
 import useFolderData from './useFolderData';
 import useFolderShares from './useFolderShares';
 import useSharedFolders, { sharedMeta } from './useSharedFolders';
-import AnimalAvatar from '../../../../components/AnimalAvatar';
+import PersonAvatar from '../../../../components/PersonAvatar';
 import { TILE_RADIUS } from './FolderTile';
 import VaultShareSheet from '../VaultShareSheet';
 import { insetRule } from '../../../../utils/surfaceDepth';
@@ -279,8 +279,18 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
           theme={theme}
           onPress={() => { Keyboard.dismiss(); onOpenShare(s); }}
           leadingStyle={styles.rowTile}
+          // Their FACE where my own folder's share mark would be. The photo
+          // when they have one, the generated animal underneath it when they
+          // do not (or while it loads) — see PersonAvatar.
           trailing={(
-            <AnimalAvatar id={s.ownerUserId} size={22} fallbackLabel={s.ownerName} />
+            <PersonAvatar
+              id={s.ownerUserId}
+              avatarUrl={s.ownerAvatarUrl}
+              baseUrl={base}
+              name={s.ownerName}
+              size={22}
+              testID={`files-shared-${s.shareId}-owner`}
+            />
           )}
           accessibilityLabel={`Open ${s.name}, shared with you by ${s.ownerName}, ${sharedMeta(s)}`}
           testID={`files-shared-${s.shareId}`}

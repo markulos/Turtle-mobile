@@ -20,8 +20,7 @@ import React, { memo } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import AnimalAvatar from '../../../components/AnimalAvatar';
-import { resolveAvatarUrl } from '../../../utils/avatarUrl';
+import PersonAvatar from '../../../components/PersonAvatar';
 import { insetRule } from '../../../utils/surfaceDepth';
 
 export const CARD_W = 132;
@@ -94,7 +93,6 @@ function SharedWithYouStrip({ boards, theme, resolveCoverUrl, baseUrl, onOpen, w
       >
         {boards.map((board) => {
           const owner = { userId: board.ownerUserId, name: board.ownerName, avatarUrl: board.ownerAvatarUrl };
-          const avatar = resolveAvatarUrl(board.ownerAvatarUrl, baseUrl);
           return (
             <Pressable
               key={board.shareId}
@@ -107,18 +105,13 @@ function SharedWithYouStrip({ boards, theme, resolveCoverUrl, baseUrl, onOpen, w
               <Covers covers={board.covers} resolveCoverUrl={resolveCoverUrl} theme={theme} />
               <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={1}>{board.album}</Text>
               <View style={styles.byline}>
-                <View style={styles.disc}>
-                  <AnimalAvatar id={owner.userId} size={14} fallbackLabel={owner.name} />
-                  {avatar ? (
-                    <Image
-                      source={{ uri: avatar }}
-                      style={StyleSheet.absoluteFillObject}
-                      contentFit="cover"
-                      transition={120}
-                      recyclingKey={`owner:${avatar}`}
-                    />
-                  ) : null}
-                </View>
+                <PersonAvatar
+                  id={owner.userId}
+                  avatarUrl={board.ownerAvatarUrl}
+                  baseUrl={baseUrl}
+                  name={owner.name}
+                  size={14}
+                />
                 <Text style={[styles.byText, { color: c.textTertiary || c.textSecondary }]} numberOfLines={1}>
                   {board.ownerName}
                 </Text>
@@ -150,7 +143,6 @@ const styles = StyleSheet.create({
   mosaicCell: { width: '50%', height: '50%' },
   name: { fontSize: 13, fontWeight: '600', marginTop: 6 },
   byline: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2 },
-  disc: { width: 14, height: 14, borderRadius: 7, overflow: 'hidden' },
   byText: { fontSize: 11, flex: 1, minWidth: 0 },
 });
 
