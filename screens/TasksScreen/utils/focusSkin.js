@@ -35,7 +35,15 @@ const LIGHT_BASE = '#EEECE9';
  * The ramp was warm — #241F1D / #2E2825 / #3A3330, red highest and blue
  * lowest — which on a neumorphic page reads as modelling clay: soft, matte,
  * slightly brown. Graphite is the same material argument with the cast
- * turned the other way: blue highest, red lowest, by the same few points.
+ * turned the other way: blue highest, red lowest.
+ *
+ * BLACK graphite, not blue. The first pass turned the cast over but kept
+ * the old lightness and leaned hard — #1E2124 / #282C30 / #34393E, up to
+ * ten points of blue over red — and Mark read it as exactly that: "can it
+ * be closer to black graphite more than light blue graphite?" So every
+ * rung dropped ten points and the lean is now a constant FOUR, which is
+ * about the least a cast can be and still be one.
+ *
  * It is still not NEUTRAL, and deliberately so — the dark palette's own note
  * is right that neutral charcoal on a pure-black OLED page reads as an
  * absence of colour rather than as a lit surface. A cool cast is a cast.
@@ -43,7 +51,7 @@ const LIGHT_BASE = '#EEECE9';
  * The STEPS between the three rungs are unchanged, so the material
  * relationships — ground to panel to tile — survive the hue change intact.
  */
-const DARK_BASE = '#1E2124';
+const DARK_BASE = '#141618';
 /**
  * THE PANEL, one step LIGHTER than the ground.
  *
@@ -62,7 +70,7 @@ const DARK_BASE = '#1E2124';
  * step in the other palette.
  */
 const LIGHT_PANEL = '#F5F3F0';
-const DARK_PANEL = '#282C30';
+const DARK_PANEL = '#1E2022';
 /** The ink on cream: the same warm near-black the cards are made of. */
 const LIGHT_INK = '#211C1B';
 
@@ -81,7 +89,7 @@ export function focusSkin(theme) {
       edge: 'rgba(255,255,255,0.04)',
       // A step DOWN from the panel, not from the ground — the panel moved up
       // and at one step it had almost nothing left to say against it.
-      tile: '#34393E',
+      tile: '#2A2C2E',
       onText: DARK_BASE,
     }
     : {
