@@ -26,9 +26,24 @@
  * different plane.
  */
 
-/** The GROUND — the app's cream, and the charcoal the dark mode already used. */
+/** The GROUND — the app's cream, and the graphite the dark mode wears. */
 const LIGHT_BASE = '#EEECE9';
-const DARK_BASE = '#241F1D';
+/**
+ * GRAPHITE, not clay. Mark, 2026-11-20: "fix the neoclay style to be more
+ * like shiny matte graphite style … in dark mode."
+ *
+ * The ramp was warm — #241F1D / #2E2825 / #3A3330, red highest and blue
+ * lowest — which on a neumorphic page reads as modelling clay: soft, matte,
+ * slightly brown. Graphite is the same material argument with the cast
+ * turned the other way: blue highest, red lowest, by the same few points.
+ * It is still not NEUTRAL, and deliberately so — the dark palette's own note
+ * is right that neutral charcoal on a pure-black OLED page reads as an
+ * absence of colour rather than as a lit surface. A cool cast is a cast.
+ *
+ * The STEPS between the three rungs are unchanged, so the material
+ * relationships — ground to panel to tile — survive the hue change intact.
+ */
+const DARK_BASE = '#1E2124';
 /**
  * THE PANEL, one step LIGHTER than the ground.
  *
@@ -47,7 +62,7 @@ const DARK_BASE = '#241F1D';
  * step in the other palette.
  */
 const LIGHT_PANEL = '#F5F3F0';
-const DARK_PANEL = '#2E2825';
+const DARK_PANEL = '#282C30';
 /** The ink on cream: the same warm near-black the cards are made of. */
 const LIGHT_INK = '#211C1B';
 
@@ -65,8 +80,8 @@ export function focusSkin(theme) {
       control: 'rgba(255,255,255,0.22)',
       edge: 'rgba(255,255,255,0.04)',
       // A step DOWN from the panel, not from the ground — the panel moved up
-      // and at #302A28 this had almost nothing left to say against it.
-      tile: '#3A3330',
+      // and at one step it had almost nothing left to say against it.
+      tile: '#34393E',
       onText: DARK_BASE,
     }
     : {

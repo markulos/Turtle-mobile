@@ -116,9 +116,22 @@ export const NEU_SECTION_GAP = NEU_GAP * 2;
  */
 const TONES = {
   light: { down: 9, up: 7 },
-  // A charcoal panel can barely go lighter before it looks lit from inside,
-  // and can go a long way darker before it hits the page.
-  dark: { down: 7, up: 9 },
+  /**
+   * SHINY MATTE — the sheen that makes graphite read as graphite.
+   *
+   * Mark, 2026-11-20: "more like shiny matte graphite style". Clay is matte
+   * all the way: light falls on it and stops. Graphite is matte with a
+   * SHEEN — the lit edge catches noticeably more than the body does, which
+   * is the whole difference between a moulded surface and a milled one.
+   *
+   * So the highlight gained four points and the shadow one (9/7 → 13/8).
+   * Only the dark side: this is a claim about a dark, cool, slightly
+   * polished material, and the cream page in light mode is still clay.
+   *
+   * A charcoal panel can still barely go lighter before it looks lit from
+   * inside, which is why 13 and not more.
+   */
+  dark: { down: 8, up: 13 },
 };
 
 /** The same colour, moved `points` of HSL lightness. Hue and saturation hold. */
