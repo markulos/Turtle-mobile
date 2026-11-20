@@ -44,7 +44,10 @@ describe('the notes list reads as paper', () => {
     // LIGHT_THEME is DARKER than the background — so the one near-white is
     // written here, on one screen, with no shadow. Dark mode already has a
     // lit rung above the black page and uses it by name.
-    expect(panel).toMatch(/isDark \? theme\.colors\.surface : '#FCFBF9'/);
+    // The literal itself is pinned by the "named once" case below; here it is
+    // the DIRECTION that matters — a named light fill in light mode, and dark
+    // mode reaching for a rung it already has.
+    expect(panel).toMatch(/isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT/);
     expect(panel).toMatch(/marginHorizontal: 10/);
     // Square at the foot: the list runs under the floating dock, and a
     // rounded bottom would be a corner nobody sees cutting the last row.
@@ -76,6 +79,29 @@ describe('the notes list reads as paper', () => {
   test('there is room between one note and the next', () => {
     const row = block('row', 'const noteRowStyles');
     expect(row).toMatch(/paddingVertical: 18/);
+  });
+
+  test('the checkbox is a control you can see, not a 45% hairline', () => {
+    // Mark, 2026-11-19: "in light mode, let the checkboxes be a different
+    // color if the highlight color is too light." It was `borderStrong` —
+    // the accent at 45% — which measured 1.06:1 on his yellow and never
+    // better than 1.80:1 on ANY preset, against the panel it sits on.
+    const box = block('checkbox', 'const noteRowStyles');
+    expect(box).not.toBeNull();
+    expect(box).toMatch(/borderColor: isDark/);
+    // 3:1 — WCAG's floor for non-text, which is what a box is. Measured
+    // against the PANEL, not the page: the control sits on the panel, and
+    // measuring against the wrong surface is how a glyph goes missing.
+    expect(box).toMatch(/neutralInk\(theme\.colors\.accent, PANEL_FILL_LIGHT, 3\)/);
+    // Dark mode is left exactly as it was — a bright accent is the legible
+    // one on a black page.
+    expect(box).toMatch(/\? theme\.colors\.borderStrong/);
+  });
+
+  test('the panel fill is named once, so the two cannot measure differently', () => {
+    expect(SRC).toMatch(/const PANEL_FILL_LIGHT = '#FCFBF9';/);
+    // The panel draws it and the checkbox measures against it.
+    expect(SRC).toMatch(/isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT/);
   });
 
   test('the written line starts where the header above it does', () => {

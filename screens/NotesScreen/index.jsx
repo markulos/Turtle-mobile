@@ -93,7 +93,7 @@ import { keyboardScrollProps } from '../../components/KeyboardSafeView';
 import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
-import { inkOn } from '../../utils/accentColor';
+import { inkOn, neutralInk } from '../../utils/accentColor';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
 import { fuzzyRank } from '../../utils/trigram';
 import { noteShareText } from '../../utils/noteShareText';
@@ -139,6 +139,14 @@ import Grain from '../../components/Grain';
  * show as four square flecks in the rounded corners.
  */
 const PANEL_RADIUS = 18;
+
+/**
+ * The reading panel's fill in LIGHT mode, named because two things read it:
+ * the panel itself, and the checkbox edge that has to be visible ON it.
+ * Measuring a control against the page while it sits on the panel is the
+ * mistake that puts an invisible glyph on a tinted tile — see readableOn.
+ */
+const PANEL_FILL_LIGHT = '#FCFBF9';
 // Timeline thumbnails: which picture a row shows for its attachments, and the
 // bulk resolver that gets the whole loaded page's thumbnails in one go.
 import { rowThumb } from './attachments';
@@ -2384,12 +2392,36 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
     alignItems: 'flex-start',
     gap: ICON_GAP,
   },
+  /**
+   * THE BOX YOU HAVE TO FIND AND HIT.
+   *
+   * Mark, 2026-11-19: "in light mode, let the checkboxes be a different
+   * color if the highlight color is too light."
+   *
+   * It was `borderStrong` — the accent at 45% — which is the right weight
+   * for a HAIRLINE and the wrong one for a control. Measured against the
+   * panel it sits on, that edge scores 1.06:1 on a fluorescent yellow and
+   * never better than 1.80:1 on ANY of the presets; the box was faint for
+   * everybody and absent for Mark.
+   *
+   * So the edge is the accent conditioned to 3:1 — WCAG's floor for
+   * non-text, which is what a box is. `neutralInk` returns a colour
+   * untouched when it already clears the bar, so a blue or a violet theme
+   * draws its own accent and only the pale and fluorescent ones are moved
+   * (same hue, chroma pulled back: #E8FF00 → #8D962C). That is exactly
+   * "a different colour if the highlight is too light".
+   *
+   * LIGHT MODE ONLY, as asked. On the black page a bright accent is the
+   * legible one and darkening it is the wrong direction.
+   */
   checkbox: {
     width: ICON_COL,
     height: ICON_COL,
     borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: theme.colors.borderStrong,
+    borderColor: isDark
+      ? theme.colors.borderStrong
+      : neutralInk(theme.colors.accent, PANEL_FILL_LIGHT, 3),
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
@@ -4370,7 +4402,7 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     borderTopLeftRadius: PANEL_RADIUS,
     borderTopRightRadius: PANEL_RADIUS,
     overflow: 'hidden',
-    backgroundColor: isDark ? theme.colors.surface : '#FCFBF9',
+    backgroundColor: isDark ? theme.colors.surface : PANEL_FILL_LIGHT,
   },
   // The groove between two notes. A View whose ONLY job is to be the two
   // hairlines insetRule draws — it takes no height of its own, because the
