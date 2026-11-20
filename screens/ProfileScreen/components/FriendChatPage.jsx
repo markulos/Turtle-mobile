@@ -70,7 +70,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, BackHandler, Linking, Pressable, StyleSheet, Text, View,
+  ActivityIndicator, Alert, BackHandler, Keyboard, Linking, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
@@ -274,8 +274,8 @@ function FriendChatPage({
   // The full-size viewer. It holds the pictures of the ONE message that was
   // tapped, so paging walks that message rather than the whole conversation.
   const [viewer, setViewer] = useState(null);
-  const openPhotos = useCallback((images, index) => {
-    if (images?.length) { impactHaptic('light'); setViewer({ images, index }); }
+  const openPhotos = useCallback((images, index, from = null) => {
+    if (images?.length) { impactHaptic('light'); setViewer({ images, index, from }); }
   }, []);
 
   // A video plays in the chat's own lightbox — an in-tree overlay like the
@@ -298,21 +298,28 @@ function FriendChatPage({
    * only, so the index has to be re-counted among those or a tap on the third
    * tile in a bubble whose first is a video opens the wrong picture.
    */
-  const openFrame = useCallback((message, index) => {
+  const openFrame = useCallback((message, index, rect = null) => {
     const frames = photoFramesOf(message);
     const frame = frames[index];
     if (!frame) return;
+    // THE KEYBOARD GOES FIRST (Mark, 2026-11-20). A viewer that opens over a
+    // raised keyboard is a picture in the top two thirds of the screen with
+    // a keyboard under it — and on dismiss the keyboard would still be there,
+    // so the photo would appear to close into the wrong place.
+    Keyboard.dismiss();
     if (frame.video) {
       impactHaptic('light');
       const token = getApiAuthToken();
       setPlaying({
         uri: viewerVideoUrl(photoOrigin, { id: frame.key }),
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        // Where it came from, so pulling down lands it back on its tile.
+        from: rect,
       });
       return;
     }
     const stillsBefore = frames.slice(0, index).filter((f) => !f.video).length;
-    openPhotos(photosOf(message), stillsBefore);
+    openPhotos(photosOf(message), stillsBefore, rect);
   }, [photoFramesOf, photosOf, openPhotos, photoOrigin]);
 
   // ── Reading the thread ────────────────────────────────────────────────────
@@ -935,6 +942,7 @@ function FriendChatPage({
         visible={!!viewer}
         images={viewer?.images || []}
         index={viewer?.index || 0}
+        from={viewer?.from || null}
         onClose={() => setViewer(null)}
       />
 
@@ -946,6 +954,7 @@ function FriendChatPage({
         visible={!!playing}
         uri={playing?.uri}
         headers={playing?.headers}
+        from={playing?.from || null}
         isVideo
         onClose={() => setPlaying(null)}
       />

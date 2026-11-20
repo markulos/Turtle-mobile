@@ -31,7 +31,7 @@
  * frame is never waiting on it. Playing it is the page's job: the bytes live at
  * /api/media/video/:id, which the lightbox is pointed at.
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -45,6 +45,22 @@ const SOLO_H = 165;
 
 function Photo({ frameKey, uri, video, box, frameColor, wellColor, quietFg, onPress }) {
   const [broken, setBroken] = useState(false);
+  // Where this tile IS, so the viewer can close back onto it. Measured on the
+  // press rather than on layout: a tile in a scrolling list moves, and the
+  // only rect that is true is the one taken when it was tapped.
+  const tile = useRef(null);
+  const open = () => {
+    const node = tile.current;
+    if (!node?.measureInWindow) { onPress?.(null); return; }
+    let answered = false;
+    const go = (rect) => { if (!answered) { answered = true; onPress?.(rect); } };
+    try {
+      node.measureInWindow((x, y, width, height) => go({ x, y, width, height }));
+    } catch { go(null); }
+    // Never hang an open on a measurement that does not come back — the
+    // viewer opening matters more than where it flies back to.
+    setTimeout(() => go(null), 48);
+  };
 
   if (broken) {
     return (
@@ -59,8 +75,9 @@ function Photo({ frameKey, uri, video, box, frameColor, wellColor, quietFg, onPr
 
   return (
     <Pressable
+      ref={tile}
       onPressIn={() => tapHaptic()}
-      onPress={onPress}
+      onPress={open}
       accessibilityRole="imagebutton"
       accessibilityLabel={video ? 'Video' : 'Photo'}
       testID={`message-photo-${frameKey}`}
@@ -118,7 +135,7 @@ export default function MessagePhotos({ photos, mine, theme, onOpen }) {
           frameColor={frameColor}
           wellColor={wellColor}
           quietFg={quietFg}
-          onPress={() => onOpen?.(index)}
+          onPress={(rect) => onOpen?.(index, rect)}
         />
       ))}
     </View>

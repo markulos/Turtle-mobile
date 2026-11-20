@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo } from 'react';
 import {
-  View, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions, BackHandler, Pressable, StatusBar,
+  Animated, View, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions, BackHandler, Pressable, StatusBar,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { useHideDock } from '../context/ChromeContext';
+import useDragToDismiss from '../utils/useDragToDismiss';
 
 /**
  * MediaLightbox — a lightweight full-screen image/video viewer for chat.
@@ -41,8 +43,12 @@ function LightboxVideo({ uri, headers }) {
   return <VideoView player={player} style={styles.media} contentFit="contain" nativeControls />;
 }
 
-export default function MediaLightbox({ visible, uri, isVideo = false, headers, onClose }) {
+export default function MediaLightbox({ visible, uri, isVideo = false, headers, from = null, onClose }) {
   const insets = useSafeAreaInsets();
+  // The floating dock is rendered above every screen's tree, so no zIndex
+  // here can cover it — ChromeContext's latch is the only thing that moves
+  // it (Mark, 2026-11-20: "allow the media viewer to overlay them").
+  useHideDock(visible);
   // Reactive — re-reads on rotation / iPad window resize (Dimensions.get is a
   // one-shot snapshot that goes stale where insets don't change, e.g. iPad).
   const { width, height } = useWindowDimensions();
@@ -63,14 +69,24 @@ export default function MediaLightbox({ visible, uri, isVideo = false, headers, 
     [width, height],
   );
 
+  // Pull down to close, landing on the tile it was opened from. Vertical
+  // only, so the player's own scrub bar keeps its horizontal drags.
+  const dismiss = useDragToDismiss({ width, height, from, onClose });
+
   if (!visible || !uri) return null;
 
   return (
-    <View style={styles.overlay} pointerEvents="box-none">
+    <View style={styles.overlay} pointerEvents="box-none" {...dismiss.panHandlers}>
       <StatusBar hidden />
-      {/* Backdrop — tap to dismiss. */}
+      {/* Its own layer, because it thins as the picture is pulled away. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFillObject, styles.backdrop, dismiss.backdropStyle]}
+      />
+      {/* Tap to dismiss. */}
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
+      <Animated.View style={[StyleSheet.absoluteFillObject, dismiss.contentStyle]} pointerEvents="box-none">
       {isVideo ? (
         <LightboxVideo uri={uri} headers={headers} />
       ) : (
@@ -98,6 +114,7 @@ export default function MediaLightbox({ visible, uri, isVideo = false, headers, 
           </Pressable>
         </ScrollView>
       )}
+      </Animated.View>
 
       {/* Close button — top-right, in the safe area. */}
       <TouchableOpacity
@@ -116,10 +133,12 @@ export default function MediaLightbox({ visible, uri, isVideo = false, headers, 
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#000000F2',
     zIndex: 1000,
     elevation: 1000,
   },
+  // Off the container and onto its own layer, so a drag can thin it
+  // without fading the picture with it.
+  backdrop: { backgroundColor: '#000000F2' },
   media: { ...StyleSheet.absoluteFillObject },
   closeBtn: {
     position: 'absolute',

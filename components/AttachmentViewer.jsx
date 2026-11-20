@@ -23,12 +23,14 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  View, Text, ScrollView, StyleSheet, Pressable, TouchableOpacity,
+  Animated, View, Text, ScrollView, StyleSheet, Pressable, TouchableOpacity,
   BackHandler, StatusBar, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { useHideDock } from '../context/ChromeContext';
+import useDragToDismiss from '../utils/useDragToDismiss';
 
 const HIT_SLOP_12 = { top: 12, bottom: 12, left: 12, right: 12 };
 
@@ -81,7 +83,19 @@ function ViewerPage({ image, width, height, onClose }) {
   );
 }
 
-export default function AttachmentViewer({ visible, images, index = 0, onClose }) {
+export default function AttachmentViewer({ visible, images, index = 0, from = null, onClose }) {
+  /**
+   * THE DOCK GOES. Mark, 2026-11-20: "allow the media viewer to overlay
+   * them."
+   *
+   * It cannot be covered by any zIndex this overlay owns — the floating tab
+   * dock is rendered by the Tab.Navigator, ABOVE every screen's tree, so the
+   * only thing that moves it is `tabBarStyle.display` up in App.js. That is
+   * what ChromeContext's latch is for, and the PDF and Word readers already
+   * pull it. A picture that fills the screen with a dock still sitting on it
+   * is not full-screen.
+   */
+  useHideDock(visible);
   const insets = useSafeAreaInsets();
   // Reactive — re-reads on rotation / iPad window resize (Dimensions.get is a
   // one-shot snapshot that goes stale where insets don't change).
@@ -94,9 +108,23 @@ export default function AttachmentViewer({ visible, images, index = 0, onClose }
   // the content is wide enough for that seek to land.
   const positioned = useRef(false);
 
+  /**
+   * PULL DOWN TO CLOSE, landing on the tile it came from.
+   *
+   * `from` is that tile's rect, measured at the tap. Without one the picture
+   * shrinks in place, which is the honest fallback — flying to a remembered
+   * rect that has since scrolled away looks worse than not flying.
+   *
+   * The handlers go on the overlay, not on a page: `claimsGesture` only
+   * takes a clearly VERTICAL drag, so the horizontal pager between photos
+   * and the pinch-zoom inside each one are both untouched.
+   */
+  const dismiss = useDragToDismiss({ width, height, from, onClose });
+  const { reset } = dismiss;
+
   useEffect(() => {
-    if (visible) { setCurrent(start); positioned.current = false; }
-  }, [visible, start]);
+    if (visible) { setCurrent(start); positioned.current = false; reset(); }
+  }, [visible, start, reset]);
 
   // Android hardware back closes the viewer, not the page hosting it. This
   // subscribes AFTER the host's own handler (the viewer mounts later), and
@@ -124,11 +152,19 @@ export default function AttachmentViewer({ visible, images, index = 0, onClose }
   const shown = list[Math.min(current, list.length - 1)];
 
   return (
-    <View style={styles.overlay}>
+    <View style={styles.overlay} {...dismiss.panHandlers}>
       <StatusBar hidden />
-      {/* Backdrop — tap anywhere the pages don't cover to dismiss. */}
+      {/* The backdrop is its OWN layer now, because it thins as the picture
+          is pulled away — which is what makes the gesture read as lifting it
+          off the page rather than sliding a sheet over it. */}
+      <Animated.View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFillObject, styles.backdrop, dismiss.backdropStyle]}
+      />
+      {/* Tap anywhere the pages don't cover to dismiss. */}
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
 
+      <Animated.View style={[StyleSheet.absoluteFillObject, dismiss.contentStyle]}>
       <ScrollView
         ref={pagerRef}
         testID="attachment-pager"
@@ -152,6 +188,7 @@ export default function AttachmentViewer({ visible, images, index = 0, onClose }
           />
         ))}
       </ScrollView>
+      </Animated.View>
 
       {/* Chrome — which of the note's images this is, and the way out. */}
       <View style={[styles.topBar, { top: insets.top + 8 }]} pointerEvents="box-none">
@@ -180,10 +217,12 @@ export default function AttachmentViewer({ visible, images, index = 0, onClose }
 const styles = StyleSheet.create({
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#000000F2',
     zIndex: 1000,
     elevation: 1000,
   },
+  // The fill moved off `overlay` and onto its own layer so a drag can thin
+  // it. Leaving it on the container would have faded the picture with it.
+  backdrop: { backgroundColor: '#000000F2' },
   topBar: {
     position: 'absolute',
     left: 14,
