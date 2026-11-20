@@ -93,7 +93,8 @@ import { keyboardScrollProps } from '../../components/KeyboardSafeView';
 import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
-import { inkOn, neutralInk } from '../../utils/accentColor';
+import { inkOn, mixHex, neutralInk } from '../../utils/accentColor';
+import { neuPressed } from '../../utils/neumorph';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
 import { fuzzyRank } from '../../utils/trigram';
 import { noteShareText } from '../../utils/noteShareText';
@@ -147,6 +148,19 @@ const PANEL_RADIUS = 18;
  * mistake that puts an invisible glyph on a tinted tile — see readableOn.
  */
 const PANEL_FILL_LIGHT = '#FCFBF9';
+
+/** The surface a row actually sits on, which is what anything on it is measured against. */
+const PANEL_SURFACE = (theme, isDark) => (isDark ? theme.colors.surface : PANEL_FILL_LIGHT);
+
+/**
+ * How much accent is in an empty checkbox.
+ *
+ * Low on purpose: this is the box's BODY, not a state. At 0.12 over the
+ * panel it is a tint you notice only beside an empty one, which is the
+ * point — the tick is the signal, and a fill loud enough to compete with it
+ * would make every unticked row look half-done.
+ */
+const CHECKBOX_TINT = 0.12;
 // Timeline thumbnails: which picture a row shows for its attachments, and the
 // bulk resolver that gets the whole loaded page's thumbnails in one go.
 import { rowThumb } from './attachments';
@@ -2417,18 +2431,41 @@ const noteRowStyles = (theme, isDark) => StyleSheet.create({
   checkbox: {
     width: ICON_COL,
     height: ICON_COL,
-    borderRadius: 6,
-    borderWidth: 1.5,
+    borderRadius: 7,
+    borderWidth: 1.25,
     borderColor: isDark
       ? theme.colors.borderStrong
       : neutralInk(theme.colors.accent, PANEL_FILL_LIGHT, 3),
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 2,
+    // A WELL, not a wireframe — and the app already argued this with itself.
+    // The dark palette's own note: surfaces "were near-black and separated
+    // from the page by a hairline, which is a wireframe: the eye finds the
+    // outline first and the surface second. The weight moved to the fill."
+    // The same was true of this box, drawn as four lines around nothing.
+    //
+    // So the fill carries it now and the edge can be finer (1.5 → 1.25),
+    // which is what makes it read as refined rather than as a form control
+    // — and the box is MORE findable than before, not less, because it has
+    // a body as well as an outline.
+    //
+    // `neuPressed` is the house idiom for a surface pressed into the page
+    // (utils/neumorph): the two tones derived from the fill, shadow where
+    // the light was. Scaled down hard — its own 3/7 is tuned for a panel,
+    // and at that size on a 22pt box the shadow is the whole box.
+    ...neuPressed(
+      mixHex(PANEL_SURFACE(theme, isDark), theme.colors.accent, CHECKBOX_TINT),
+      theme.mode,
+      { offset: 1.5, blur: 3 },
+    ),
   },
   checkboxDone: {
     backgroundColor: theme.colors.accentSuccess,
     borderColor: theme.colors.accentSuccess,
+    // The well is for the EMPTY box. Ticked, it is a filled chip — leaving
+    // an inner shadow on it would dent the green.
+    boxShadow: [],
   },
   noteIcon: {
     width: ICON_COL,
@@ -4402,7 +4439,7 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     borderTopLeftRadius: PANEL_RADIUS,
     borderTopRightRadius: PANEL_RADIUS,
     overflow: 'hidden',
-    backgroundColor: isDark ? theme.colors.surface : PANEL_FILL_LIGHT,
+    backgroundColor: PANEL_SURFACE(theme, isDark),
   },
   // The groove between two notes. A View whose ONLY job is to be the two
   // hairlines insetRule draws — it takes no height of its own, because the

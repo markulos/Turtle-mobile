@@ -47,7 +47,7 @@ describe('the notes list reads as paper', () => {
     // The literal itself is pinned by the "named once" case below; here it is
     // the DIRECTION that matters — a named light fill in light mode, and dark
     // mode reaching for a rung it already has.
-    expect(panel).toMatch(/isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT/);
+    expect(panel).toMatch(/backgroundColor: PANEL_SURFACE\(theme, isDark\)/);
     expect(panel).toMatch(/marginHorizontal: 10/);
     // Square at the foot: the list runs under the floating dock, and a
     // rounded bottom would be a corner nobody sees cutting the last row.
@@ -100,8 +100,35 @@ describe('the notes list reads as paper', () => {
 
   test('the panel fill is named once, so the two cannot measure differently', () => {
     expect(SRC).toMatch(/const PANEL_FILL_LIGHT = '#FCFBF9';/);
-    // The panel draws it and the checkbox measures against it.
-    expect(SRC).toMatch(/isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT/);
+    // ONE function answers "what is this row sitting on", and both the
+    // panel that draws it and the checkbox measured against it call it.
+    expect(SRC).toMatch(/const PANEL_SURFACE = \(theme, isDark\) => \(isDark \? theme\.colors\.surface : PANEL_FILL_LIGHT\);/);
+  });
+
+  test('the empty checkbox is a well, not four lines around nothing', () => {
+    // Mark, 2026-11-19: "can you make the checkbox be more elegant and
+    // premium looking." The app had already argued this with itself — the
+    // dark palette's note says a surface separated from the page by a
+    // hairline alone "is a wireframe: the eye finds the outline first and
+    // the surface second", and moves the weight to the fill. This box was
+    // the wireframe.
+    const box = block('checkbox', 'const noteRowStyles');
+    // A body of its own, tinted from the accent, over the surface the row
+    // actually sits on.
+    expect(box).toMatch(/mixHex\(PANEL_SURFACE\(theme, isDark\), theme\.colors\.accent, CHECKBOX_TINT\)/);
+    // The house idiom for a pressed surface, scaled to a 22pt control —
+    // neumorph's own 3/7 is tuned for a panel and at this size the shadow
+    // would be the whole box.
+    expect(box).toMatch(/\.\.\.neuPressed\(/);
+    expect(box).toMatch(/\{ offset: 1\.5, blur: 3 \}/);
+    // The fill lets the edge be finer without the control getting harder to
+    // find — it now has a body as well as an outline.
+    expect(box).toMatch(/borderWidth: 1\.25/);
+    expect(box).toMatch(/borderRadius: 7/);
+
+    // Ticked, it is a filled chip: an inner shadow there would dent the green.
+    const done = block('checkboxDone', 'const noteRowStyles');
+    expect(done).toMatch(/boxShadow: \[\]/);
   });
 
   test('the written line starts where the header above it does', () => {
