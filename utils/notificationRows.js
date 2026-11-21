@@ -107,6 +107,48 @@ export function notificationRows(payload) {
     });
 }
 
+/**
+ * Where a share notice goes when you tap it.
+ *
+ * Returns `{ kind, id, ownerId, tab }`, or null for a notice that opens
+ * nothing. `kind` is an OpenTarget kind for the screen that owns that sort of
+ * share (null means "just go to the tab"), and `tab` is the tab to navigate to
+ * — every vault share lives on Photos, whose gallery holds the whole pager
+ * (boards, music, files).
+ *
+ * THE OWNER IS PART OF THE ADDRESS. A board is a NAME, so two members can both
+ * have shared a "Trip" with you; the notice's actor is the owner, and the pair
+ * is what identifies the share row to open. Leaving it out would open whichever
+ * of the two happened to come back first.
+ *
+ * A kind this build has never heard of returns null rather than a guess: the
+ * pond ships ahead of the phone, and landing somewhere wrong is worse than a
+ * row that only tells you (which it still does — the sentence is the point).
+ */
+export function shareTarget(row) {
+  if (!row || row.kind !== 'share') return null;
+  const ownerId = row.actorId || '';
+  const id = row.subjectId || '';
+  switch (row.subjectType) {
+    case 'album': return { kind: 'sharedBoard', id, ownerId, tab: 'Photos' };
+    case 'playlist': return { kind: 'sharedPlaylist', id, ownerId, tab: 'Photos' };
+    case 'track': return { kind: 'sharedTrack', id, ownerId, tab: 'Photos' };
+    case 'folder': return { kind: 'sharedFolder', id, ownerId, tab: 'Photos' };
+    // A CANVAS has nowhere to go, and that is not an oversight here: the
+    // phone's canvas list is your own `settings.canvasBoards` (see
+    // utils/useCanvasBoards) and nothing in either client reads
+    // `/api/shared-canvases` yet, so a shared canvas is invisible in both.
+    // Opening the canvases page would land on a list that cannot contain it,
+    // which is worse than a row that only tells you.
+    case 'canvas': return null;
+    // A planner board and a whole calendar are already ON the planner, mixed
+    // into the lists there. There is nothing to open — only somewhere to go.
+    case 'project': return { kind: null, id, ownerId, tab: 'Tasks' };
+    case 'all-tasks': return { kind: null, id: '', ownerId, tab: 'Tasks' };
+    default: return null;
+  }
+}
+
 /** How many of these have not been seen. */
 export function unreadNotifications(rows) {
   return (rows || []).reduce((n, r) => n + (r && r.unread ? 1 : 0), 0);

@@ -168,7 +168,8 @@ test('a share is never struck through as a deleted task', async () => {
 
   const row = await waitFor(() => screen.getByTestId('notification-row-ntf-9'));
   expect(screen.queryByText('(deleted)')).toBeNull();
-  // It tells, it does not open: what it names lives in the vault on another tab.
+  // And it never goes looking for a task: what it opens is a share (see the
+  // tap-through test below), never onOpenTask with a null id.
   await act(async () => { fireEvent.press(row); });
   expect(onOpenTask).not.toHaveBeenCalled();
 });
@@ -194,4 +195,48 @@ test('shares and comments read as one list, newest first', async () => {
   expect(screen.getByText('Ana commented on your task')).toBeTruthy();
   // One mark-read covers both kinds — they are rows in the same table.
   await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith('/notifications/read', {}));
+});
+
+test('a share row OPENS the thing it names, on the tab that owns it', async () => {
+  mockApi.get.mockResolvedValue({ success: true, unread: 0, notifications: [shared({ readAt: 1 })] });
+  const onOpenShare = jest.fn();
+  const onOpenTask = jest.fn();
+  await mount({ onOpenShare, onOpenTask });
+
+  const row = await waitFor(() => screen.getByTestId('notification-row-ntf-9'));
+  await act(async () => { fireEvent.press(row); });
+
+  // The OWNER travels with it: a playlist is a name, and two members can both
+  // have shared a "Roadtrip" with you.
+  expect(onOpenShare).toHaveBeenCalledWith({
+    kind: 'sharedPlaylist', id: 'Roadtrip', ownerId: 'u3', tab: 'Photos', label: 'Roadtrip',
+  });
+  expect(onOpenTask).not.toHaveBeenCalled();
+});
+
+test('a shared calendar goes to the planner, with nothing to open', async () => {
+  mockApi.get.mockResolvedValue({
+    success: true, unread: 0,
+    notifications: [shared({ subjectType: 'all-tasks', subjectId: '*', subjectLabel: '', readAt: 1 })],
+  });
+  const onOpenShare = jest.fn();
+  await mount({ onOpenShare });
+  await act(async () => { fireEvent.press(screen.getByTestId('notification-row-ntf-9')); });
+  expect(onOpenShare).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: null, tab: 'Tasks' }),
+  );
+});
+
+test('a kind this build has never heard of is a row that only tells you', async () => {
+  // The pond ships ahead of the phone. The sentence still reads; the tap does
+  // nothing rather than landing somewhere wrong.
+  mockApi.get.mockResolvedValue({
+    success: true, unread: 0,
+    notifications: [shared({ subjectType: 'wormhole', subjectLabel: 'X', readAt: 1 })],
+  });
+  const onOpenShare = jest.fn();
+  await mount({ onOpenShare });
+  await waitFor(() => expect(screen.getByText('Bea shared an item with you')).toBeTruthy());
+  await act(async () => { fireEvent.press(screen.getByTestId('notification-row-ntf-9')); });
+  expect(onOpenShare).not.toHaveBeenCalled();
 });

@@ -9,10 +9,12 @@
  * calendar. That used to be entirely silent — the thing simply appeared in
  * your vault, to be found by chance.
  *
- * A share row TELLS, it does not open: what it names lives in the vault on
- * another tab, and landing somewhere approximate would be worse than a row
- * that is plainly just the news. Its label is also a snapshot, so it still
- * reads correctly after the owner takes the thing back.
+ * Tapping a row opens what it is about: a comment opens its task on the Tasks
+ * tab, and a share opens the thing it names — the board, the playlist, the
+ * folder — through the same OpenTarget channel a search hit uses
+ * (`shareTarget` says where each kind lives). A share's label is a SNAPSHOT,
+ * so the row still reads correctly after the owner takes the thing back; what
+ * it opens is then "gone", which the destination says for itself.
  *
  * ─── Opening it is reading it ──────────────────────────────────────────────
  *
@@ -43,7 +45,7 @@ import { insetRule } from '../../../utils/surfaceDepth';
 import { useServer } from '../../../context/ServerContext';
 import { threadWhen } from '../../../utils/messageThreads';
 import {
-  notificationLine, notificationRows, shareGlyph, unreadNotifications,
+  notificationLine, notificationRows, shareGlyph, shareTarget, unreadNotifications,
 } from '../../../utils/notificationRows';
 import { requestAttentionRefresh, setAttention } from '../../../utils/attention';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -56,10 +58,10 @@ function NotificationRow({ row, theme, onPress }) {
   // A SHARE is never "gone" — its label is a snapshot of what you were given,
   // which stays true even after the owner takes the board back.
   const gone = !shared && !row.taskExists;
-  // Shares do not open anything YET: the thing they name lives in the vault,
-  // on another tab, and landing somewhere approximate would be worse than a
-  // row that plainly only tells you. The sentence is the whole point of it.
-  const openable = !shared && !gone;
+  // A share opens the thing it names, wherever that lives (shareTarget says).
+  // A kind this build has not heard of has no target and stays a row that only
+  // tells you — which is still the point of it.
+  const openable = shared ? !!shareTarget(row) : !gone;
   return (
     <Pressable
       {...TAP_ONLY}
@@ -118,7 +120,7 @@ function NotificationRow({ row, theme, onPress }) {
   );
 }
 
-export default function NotificationsPage({ visible, onClose, onOpenTask, theme, insets }) {
+export default function NotificationsPage({ visible, onClose, onOpenTask, onOpenShare, theme, insets }) {
   const c = theme.colors;
   const { api } = useServer();
   const [payload, setPayload] = useState(null);
@@ -166,9 +168,17 @@ export default function NotificationsPage({ visible, onClose, onOpenTask, theme,
   useEffect(() => { if (visible) load(); }, [visible, load]);
 
   const open = useCallback((row) => {
+    if (row.kind === 'share') {
+      const target = shareTarget(row);
+      // The label travels with it so the destination can say what it is
+      // looking for while it looks — and so a share that has since been
+      // revoked can say WHICH one is gone.
+      if (target) onOpenShare?.({ ...target, label: row.title });
+      return;
+    }
     if (!row.taskExists) return;
     onOpenTask?.({ id: row.taskId, title: row.title });
-  }, [onOpenTask]);
+  }, [onOpenTask, onOpenShare]);
 
   return (
     <EdgeSwipePage overlay visible={visible} onClose={onClose}>

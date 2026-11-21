@@ -13,6 +13,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { useServer } from '../../../context/ServerContext';
+import { useOpenTarget } from '../../../context/OpenTargetContext';
 import { titleOf, sourceOf, resolveMediaUrl } from '../../../services/musicTrackMapper';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
@@ -831,6 +832,38 @@ export default function MusicVault({
     setOpenSharedPlaylist(album);
     setSharedPlaylistTracks(album.tracks || []);
   }, []);
+
+  /**
+   * A shared-playlist NOTICE, tapped in the bell: open that playlist.
+   *
+   * Consumed here rather than by the vault that renders this panel, because
+   * what has to happen is this component's own state — and this is the only
+   * screen that knows which of the boards shared with you are music (the pond
+   * has one endpoint for both; `refreshSharedPlaylists` is what sorts them).
+   *
+   * The target is matched on (OWNER, NAME) for the same reason the vault's own
+   * resolver is: two members can both have shared a "Roadtrip" with you.
+   *
+   * It waits for the list. The share is usually seconds old, so the first pass
+   * through here often runs before `refreshSharedPlaylists` has caught up —
+   * the effect re-runs when it does, and the target is only cleared once the
+   * playlist has actually been opened. The ONE case that must not hang on
+   * forever is a target this panel does not own, which is why it leaves
+   * anything but its own kind alone.
+   */
+  const { pending: pendingTarget, clear: clearTarget } = useOpenTarget();
+  useEffect(() => {
+    if (!pendingTarget || pendingTarget.kind !== 'sharedPlaylist') return;
+    const owner = String(pendingTarget.ownerId || '');
+    const name = String(pendingTarget.id || '').toLowerCase();
+    const row = sharedPlaylists.find((a) => (
+      (!owner || String(a.ownerUserId || '') === owner)
+      && String(a.album || '').toLowerCase() === name
+    ));
+    if (!row) return;
+    clearTarget();
+    openShared(row);
+  }, [pendingTarget, sharedPlaylists, clearTarget, openShared]);
 
   /** Hand a shared playlist back. The recipient's half of the same revoke. */
   const leaveSharedPlaylist = useCallback((album) => {

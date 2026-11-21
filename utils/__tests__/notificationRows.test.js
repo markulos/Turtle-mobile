@@ -8,7 +8,7 @@
  * no task, and the row must not claim one is missing.
  */
 import {
-  notificationLine, notificationRows, notificationsLabel, shareGlyph, unreadNotifications,
+  notificationLine, notificationRows, notificationsLabel, shareGlyph, shareTarget, unreadNotifications,
 } from '../notificationRows';
 
 const comment = (over = {}) => ({
@@ -127,5 +127,59 @@ describe('the list as a whole', () => {
   test('the card\'s subtitle names both kinds when nothing is waiting', () => {
     expect(notificationsLabel(0)).toBe('Comments and shares');
     expect(notificationsLabel(3)).toBe('3 new');
+  });
+});
+
+describe('where a tapped share goes', () => {
+  test('each vault kind names its own screen, on the Photos tab', () => {
+    // Every vault share lands on Photos: its gallery holds the whole pager —
+    // boards, music and files — and each panel consumes its own kind.
+    expect(shareTarget(one(share({ subjectType: 'album', subjectId: 'Trip' }))))
+      .toEqual({ kind: 'sharedBoard', id: 'Trip', ownerId: 'u3', tab: 'Photos' });
+    expect(shareTarget(one(share({ subjectType: 'playlist', subjectId: 'Roadtrip' }))))
+      .toEqual({ kind: 'sharedPlaylist', id: 'Roadtrip', ownerId: 'u3', tab: 'Photos' });
+    expect(shareTarget(one(share({ subjectType: 'track', subjectId: 'a2' }))))
+      .toEqual({ kind: 'sharedTrack', id: 'a2', ownerId: 'u3', tab: 'Photos' });
+    expect(shareTarget(one(share({ subjectType: 'folder', subjectId: 'fld_1' }))))
+      .toEqual({ kind: 'sharedFolder', id: 'fld_1', ownerId: 'u3', tab: 'Photos' });
+  });
+
+  test('THE OWNER travels with it — a board is a name, not an id', () => {
+    // Two members can both have shared a "Trip" with you. The notice's actor
+    // is the owner, and the pair is what identifies the row to open; the name
+    // alone would open whichever came back first.
+    const target = shareTarget(one(share({ actorId: 'u_bea', subjectId: 'Trip' })));
+    expect(target.ownerId).toBe('u_bea');
+    expect(target.id).toBe('Trip');
+  });
+
+  test('a planner share is somewhere to GO, with nothing to open', () => {
+    // Its rows are already mixed into the planner's own lists.
+    expect(shareTarget(one(share({ subjectType: 'project', subjectId: 'Kitchen' }))))
+      .toEqual({ kind: null, id: 'Kitchen', ownerId: 'u3', tab: 'Tasks' });
+    const cal = shareTarget(one(share({ subjectType: 'all-tasks', subjectId: '*' })));
+    expect(cal.kind).toBe(null);
+    expect(cal.tab).toBe('Tasks');
+    // The sentinel item_id is not an id anything can open.
+    expect(cal.id).toBe('');
+  });
+
+  test('a CANVAS opens nothing — neither client can show another member\'s', () => {
+    // The phone's canvas list is your own settings.canvasBoards, and nothing
+    // reads /api/shared-canvases yet. Opening the canvases page would land on
+    // a list that cannot contain it.
+    expect(shareTarget(one(share({ subjectType: 'canvas', subjectId: 'cnv_1' })))).toBe(null);
+  });
+
+  test('an unknown kind opens NOTHING rather than guessing', () => {
+    // The pond ships ahead of the phone. Landing somewhere wrong is worse than
+    // a row that only tells you — which it still does.
+    expect(shareTarget(one(share({ subjectType: 'wormhole' })))).toBe(null);
+    expect(shareTarget(one(share({ subjectType: null })))).toBe(null);
+  });
+
+  test('a comment row has no share target at all', () => {
+    expect(shareTarget(one(comment()))).toBe(null);
+    expect(shareTarget(null)).toBe(null);
   });
 });

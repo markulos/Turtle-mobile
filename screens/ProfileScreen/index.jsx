@@ -311,6 +311,26 @@ export default function ProfileScreen() {
     navigation.navigate('Tasks');
   }, [navigation, openTarget]);
 
+  /**
+   * A share notice, tapped: go to the tab that owns that sort of thing and
+   * hand it the share to open (`utils/notificationRows`.shareTarget decided
+   * which, from the subject's kind).
+   *
+   * Every vault share goes to Photos, whose gallery holds the whole pager —
+   * boards, music and files — and each of those panels consumes its own kind.
+   * A planner board or a shared calendar has nothing to open: its rows are
+   * already mixed into the planner, so the tab IS the destination and no
+   * target is published at all.
+   */
+  const openNotifiedShare = useCallback((target) => {
+    if (!target?.tab) return;
+    setNotificationsOpen(false);
+    if (target.kind) {
+      openTarget({ kind: target.kind, id: target.id, ownerId: target.ownerId, label: target.label });
+    }
+    navigation.navigate(target.tab);
+  }, [navigation, openTarget]);
+
   // Coming back from the background is the other moment the numbers are stale —
   // the tab never lost focus, so useFocusEffect alone would not re-ask.
   useEffect(() => {
@@ -796,6 +816,7 @@ export default function ProfileScreen() {
         visible={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
         onOpenTask={openNotifiedTask}
+        onOpenShare={openNotifiedShare}
         theme={theme}
         insets={insets}
       />

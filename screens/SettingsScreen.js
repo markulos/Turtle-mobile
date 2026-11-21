@@ -48,6 +48,7 @@ import { getAutoUploadSettings, setAutoUploadEnabled, runAutoUpload } from '../s
 import PondInvitesSection from '../components/PondInvitesSection';
 import { INPUT_FIELD } from '../utils/inputField';
 import { BackSwipePager } from '../utils/backSwipeZone';
+import { NOTIFICATION_PREFS, nextPrefs, prefsFromSettings } from '../utils/notificationPrefs';
 
 const MASTER_KEY_STORE = 'vault_master_key';
 const SALT_STORE = 'vault_salt';
@@ -317,6 +318,9 @@ export default function SettingsScreen({ active = true }) {
   const [savingName, setSavingName] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [defaultParticipants, setDefaultParticipants] = useState([]); // calendar: auto-added to new tasks
+  // The caller's whole settings blob, and the push switches derived from it.
+  const [userSettings, setUserSettings] = useState({});
+  const [notifPrefs, setNotifPrefs] = useState(() => prefsFromSettings(null));
   // Server origin (no /api) so a server-relative avatar_url resolves to a full URL.
   const serverBase = getBaseUrl().replace(/\/api$/, '');
   // A server-relative avatar ('/api/avatars/…') needs the origin prepended; an
@@ -336,9 +340,34 @@ export default function SettingsScreen({ active = true }) {
         setDefaultParticipants(
           Array.isArray(res.user.settings?.defaultParticipants) ? res.user.settings.defaultParticipants : [],
         );
+        // The whole settings blob is kept, not just the switches: a PATCH has
+        // to send back every notification key, including any a newer client
+        // wrote that this build has never heard of (utils/notificationPrefs).
+        setUserSettings(res.user.settings && typeof res.user.settings === 'object' ? res.user.settings : {});
+        setNotifPrefs(prefsFromSettings(res.user.settings));
       }
     } catch (e) { /* offline / not logged in — profile section just shows defaults */ }
   }, [api]);
+
+  /**
+   * Flip one push switch.
+   *
+   * Optimistic, and the whole notifications object goes back: `/me/settings`
+   * merges ONE level, so sending only the key that changed would un-mute
+   * everything else. On failure the switch goes back where it was rather than
+   * sitting there claiming something the pond never agreed to.
+   */
+  const toggleNotifPref = useCallback(async (key, value) => {
+    const notifications = nextPrefs(userSettings, key, value);
+    setNotifPrefs((p) => ({ ...p, [key]: !!value }));
+    setUserSettings((s) => ({ ...(s || {}), notifications }));
+    try {
+      await api.patch('/me/settings', { notifications });
+    } catch (e) {
+      setNotifPrefs((p) => ({ ...p, [key]: !value }));
+      setUserSettings((s) => ({ ...(s || {}), notifications: nextPrefs(s, key, !value) }));
+    }
+  }, [api, userSettings]);
 
   // Persist the calendar default-participants list (optimistic; next load reconciles).
   const handleChangeDefaults = useCallback(async (ids) => {
@@ -1344,6 +1373,35 @@ export default function SettingsScreen({ active = true }) {
                   {sendingTest ? 'Sending…' : 'Send test notification'}
                 </Text>
               </TouchableOpacity>
+              </SettingsItem>
+
+              {/* WHAT you are told about. The pond gated every push on these
+                  keys long before anything could set them, so they were a
+                  preference with no switch — on by default and impossible to
+                  turn off. One row each, defaults ON (an unwritten key is a
+                  notification you still get); utils/notificationPrefs holds
+                  the list and the read-modify-write. */}
+              <SettingsItem terms={SETTING_TERMS.notifications}>
+              <Text style={[styles.hint, { marginTop: 14 }]}>
+                Turn off anything you would rather not be buzzed about. Reminders you set on a
+                single task still text you if you asked them to.
+              </Text>
+              {NOTIFICATION_PREFS.map((pref) => (
+                <View key={pref.key} style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>{pref.label}</Text>
+                    <Text style={styles.settingDescription}>{pref.description}</Text>
+                  </View>
+                  <Switch
+                    value={notifPrefs[pref.key] !== false}
+                    onValueChange={(next) => toggleNotifPref(pref.key, next)}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={notifPrefs[pref.key] !== false ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                    testID={`notif-pref-${pref.key}`}
+                    accessibilityLabel={`${pref.label}, ${notifPrefs[pref.key] !== false ? 'on' : 'off'}`}
+                  />
+                </View>
+              ))}
               </SettingsItem>
             </SettingsSection>
             )}

@@ -10,9 +10,20 @@ import React, { createContext, useContext, useState, useCallback, useMemo } from
  * search hit opens exactly as a tap in that screen would.
  *
  *   kind: 'task' | 'note' | 'media' | 'board' | 'folder' | 'document'
+ *         | 'sharedBoard' | 'sharedPlaylist' | 'sharedTrack' | 'sharedFolder'
+ *         | 'sharedCanvas'
  *   id:   the item's id (board: its name)
  *   item: the object the producer holds (a search hit) — enough to open with
  *         when the owning screen has not loaded that row itself.
+ *
+ * The `shared*` kinds are a notification tapped (Profile → the bell): somebody
+ * gave you a thing and you want to see it. They carry `ownerId` instead of an
+ * `item`, because a share is addressed by (owner, subject) — a board is a NAME
+ * and two members can both have shared a "Trip" with you — and the consuming
+ * screen looks the share row up for itself. They are also the only kinds whose
+ * target may be consumed by a screen NESTED in the one the tab renders (the
+ * vault's music panel, its canvases page), so a consumer that is not the right
+ * one must leave `pending` alone rather than clearing it.
  */
 const OpenTargetContext = createContext({
   pending: null,

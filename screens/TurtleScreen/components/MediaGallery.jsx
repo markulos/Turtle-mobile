@@ -2804,6 +2804,51 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // SharedFolderPage). One stack rather than two so the left-edge swipe pops
   // exactly one level whichever kind it is.
   const [filesStack, setFilesStack] = useState([]); // [{ parent } | { share, folderId }]
+
+  /**
+   * A share notice, tapped: find the share row and open it.
+   *
+   * RE-READ rather than using the strip already in hand. The share is usually
+   * seconds old — that is why there is a notification — and the list on screen
+   * was loaded before it existed. One request, and it is the same one the
+   * strip uses.
+   *
+   * MATCHED ON (OWNER, SUBJECT), never the subject alone: a board is a NAME,
+   * so two members can both have shared a "Trip" with you, and the name on its
+   * own would open whichever came back first. Names are compared
+   * case-insensitively because that is how albums are matched everywhere else.
+   *
+   * Not found is not an error. The panel is already up by the time this runs,
+   * so a share that has since been revoked leaves you looking at the list of
+   * the ones you still have — which is the honest answer to "open this".
+   */
+  const openSharedFromNotice = useCallback(async (t) => {
+    const owner = String(t?.ownerId || '');
+    const sameOwner = (row) => !owner || String(row?.ownerUserId || '') === owner;
+    try {
+      if (t.kind === 'sharedBoard') {
+        const res = await api.get('/shared-albums');
+        const rows = Array.isArray(res?.albums) ? res.albums : [];
+        const name = String(t.id || '').toLowerCase();
+        const row = rows.find((b) => sameOwner(b) && String(b.album || '').toLowerCase() === name);
+        if (row) setOpenSharedBoard(row);
+        return;
+      }
+      if (t.kind === 'sharedFolder') {
+        const res = await api.get('/shared-folders');
+        const rows = Array.isArray(res?.folders) ? res.folders : [];
+        const row = rows.find((f) => sameOwner(f) && String(f.folderId) === String(t.id));
+        // REPLACES the stack rather than pushing onto it: a notification is a
+        // fresh way in, so the shared folder is the first page, and the
+        // left-edge swipe out of it lands on the Files root.
+        if (row) setFilesStack([{ share: row, folderId: row.folderId }]);
+      }
+    } catch {
+      /* The right panel is up either way; a read that failed is not a reason
+         to leave the user on the grid they tapped away from. */
+    }
+  }, [api]);
+
   useEffect(() => {
     if (!pendingTarget) return;
     if (pendingTarget.kind === 'media' && pendingTarget.item) {
@@ -2818,6 +2863,41 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       setPhotosOpen(false);
       handleTabPress('files');
       setFilesTarget(t);
+      return;
+    }
+    // A SHARE, tapped in the bell (Profile → notifications). This vault owns
+    // every panel one of those can live in, so it is the router: put the right
+    // panel up, and either open the thing here or leave the target for the
+    // panel that knows how.
+    //
+    // The one left UNCLEARED is deliberate: `sharedPlaylist` belongs to
+    // MusicVault, which is nested inside this component, and clearing the
+    // target here would take it away before the screen that can use it has
+    // mounted its effect.
+    if (pendingTarget.kind === 'sharedBoard') {
+      const t = pendingTarget;
+      clearTarget();
+      setPhotosOpen(false);
+      handleTabPress('albums');
+      openSharedFromNotice(t);
+      return;
+    }
+    if (pendingTarget.kind === 'sharedPlaylist' || pendingTarget.kind === 'sharedTrack') {
+      setPhotosOpen(false);
+      handleTabPress('music');
+      // A single track has no page of its own — the music panel's "Shared with
+      // you" list is where it is, and that is where this lands. The playlist
+      // kind stays pending for MusicVault, which opens it.
+      if (pendingTarget.kind === 'sharedTrack') clearTarget();
+      return;
+    }
+    if (pendingTarget.kind === 'sharedFolder') {
+      const t = pendingTarget;
+      clearTarget();
+      setPhotosOpen(false);
+      handleTabPress('files');
+      openSharedFromNotice(t);
+      return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingTarget]);
