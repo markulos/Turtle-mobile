@@ -30,6 +30,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useHideDock } from '../context/ChromeContext';
+import { useSuppressEdgeSwipe } from '../utils/edgeSwipeGuard';
 import useDragToDismiss from '../utils/useDragToDismiss';
 
 const HIT_SLOP_12 = { top: 12, bottom: 12, left: 12, right: 12 };
@@ -96,6 +97,13 @@ export default function AttachmentViewer({ visible, images, index = 0, from = nu
    * is not full-screen.
    */
   useHideDock(visible);
+  // THE PAGER OWNS HORIZONTAL DRAGS WHILE THIS IS UP, so the page underneath
+  // must not also close on one — swiping to the next photo would slide the note
+  // (or the chat) out from behind it and leave the viewer closing over a page
+  // that is already gone. Declared here rather than per host: four screens
+  // mount this viewer and most of them had to pass `swipeEnabled={!viewer}` by
+  // hand, which FriendChatPage never did. STYLE-RULES §3.
+  useSuppressEdgeSwipe(visible);
   const insets = useSafeAreaInsets();
   // Reactive — re-reads on rotation / iPad window resize (Dimensions.get is a
   // one-shot snapshot that goes stale where insets don't change).

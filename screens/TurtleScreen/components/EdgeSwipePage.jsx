@@ -9,17 +9,21 @@ import {
 } from 'react-native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useEdgeSwipeSuppressed } from '../../../utils/edgeSwipeGuard';
+import { BACK_SWIPE_ZONE_PX, BackSwipeZoneProvider } from '../../../utils/backSwipeZone';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 // Where a back-swipe may START. Not a bezel strip — the whole LEFT PANEL of the
 // page, app-wide: a 44pt bezel meant you had to hunt for the edge, and every
 // page in the app shares this default so the gesture feels the same everywhere.
 //
-// Safe to make this wide because the responder below is `onMoveShouldSetPanResponder`,
-// NOT the Capture variant: children get the gesture first, so a horizontal
-// ScrollView (chip rail, pager, carousel) sitting in the left panel still wins
-// its own drags. Only gestures no child claims reach the page.
-const EDGE_ZONE_PX = Math.round(SCREEN_W * 0.4);
+// Wide is safe for a child that takes its drag through the JS responder system,
+// because the responder below is `onMoveShouldSetPanResponder`, NOT the Capture
+// variant: those children get the gesture first. It is NOT safe for a native
+// horizontal ScrollView (a pager, a chip rail), whose own pan recogniser never
+// passes through that negotiation — it scrolls AND the page slides. Such a
+// child yields the zone instead, which is what the provider below is for; see
+// `utils/backSwipeZone`.
+const EDGE_ZONE_PX = BACK_SWIPE_ZONE_PX;
 // Commit thresholds — either drag a third of the way across, or flick rightward
 // fast enough.
 const COMMIT_DX = SCREEN_W * 0.3;
@@ -166,6 +170,13 @@ export default function EdgeSwipePage({ visible, onClose, children, overlay = fa
 
   const content = visible ? children : lastChildren.current;
 
+  // What this page is claiming of the left panel right now, published to
+  // everything inside it. A horizontal pager in there must not take drags that
+  // start in it, or closing the page also pages its tabs (STYLE-RULES §3).
+  // Zero while the page is closing or while its swipe is off — then nothing up
+  // here answers a horizontal drag and the pager should keep all of them.
+  const ownedZone = visible && swipeEnabled && !suppressed ? edgeZone : 0;
+
   const inner = (
     <View style={StyleSheet.absoluteFill}>
       <Animated.View
@@ -179,7 +190,7 @@ export default function EdgeSwipePage({ visible, onClose, children, overlay = fa
         ]}
         {...responder.panHandlers}
       >
-        {content}
+        <BackSwipeZoneProvider value={ownedZone}>{content}</BackSwipeZoneProvider>
       </Animated.View>
     </View>
   );

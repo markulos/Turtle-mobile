@@ -47,6 +47,7 @@ import { useOfflineMedia } from '../context/OfflineMediaContext';
 import { getAutoUploadSettings, setAutoUploadEnabled, runAutoUpload } from '../services/cameraRollAutoUpload';
 import PondInvitesSection from '../components/PondInvitesSection';
 import { INPUT_FIELD } from '../utils/inputField';
+import { BackSwipePager } from '../utils/backSwipeZone';
 
 const MASTER_KEY_STORE = 'vault_master_key';
 const SALT_STORE = 'vault_salt';
@@ -848,10 +849,16 @@ export default function SettingsScreen({ active = true }) {
           (native driver) which drives the pill above 1:1. Each page holds only
           its own tab's sections (the others render null via the tabKey gates),
           inside its own keyboard-aware vertical scroll. */}
-      <Animated.ScrollView
+      <BackSwipePager
         ref={pagerRef}
-        horizontal
-        pagingEnabled
+        // It lives inside a page that CLOSES on a rightward drag from the left
+        // (Profile pushes Settings as an EdgeSwipePage), which is the same
+        // finger movement as paging back a tab. The page gets it: slide-closing
+        // Settings must not also leave you on a tab you never chose. In
+        // TurtleScreen's pageSheet host nothing above closes on a drag and the
+        // pager keeps every one of them — the zone comes from context, so
+        // neither host passes a prop. STYLE-RULES §3.
+        //
         // One page while searching — there is nothing to swipe between, and a
         // bounce on a single page reads as a broken gesture.
         scrollEnabled={!searching}
@@ -1789,7 +1796,7 @@ export default function SettingsScreen({ active = true }) {
           </View>
           );
         })}
-      </Animated.ScrollView>
+      </BackSwipePager>
 
       {/* Mounted LAST, at the screen root: a sheet raised from inside the pager
           would be clipped by it. It opens on the LIVE accent — whatever colour

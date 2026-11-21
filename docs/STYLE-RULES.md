@@ -309,6 +309,42 @@ repo skill (loaded before any UI work) and by review.
   Use it on anything inside a scrolling or paging surface. NOT on stationary controls — a composer's
   send key, a dialog button — where the press cannot be the start of a scroll and the delay only adds
   lag. Pinned by `utils/__tests__/pressBehavior.test.jsx`.
+- **ONE DRAG HAS ONE OWNER — closing a page is never also paging inside it.** Every pushed
+  page closes on a rightward drag from the left panel (`EdgeSwipePage`, 40% of the screen).
+  That is the same finger movement as swiping a horizontal pager back a page. Where the two
+  meet, exactly ONE may move: slide Settings closed and its tabs must stay on the tab you
+  were reading. Both moving is the defect — Settings shipped it, and what you see is the page
+  sliding away while the tab bar slides underneath it, so you come back somewhere you never
+  chose.
+  - It is NOT visible in either file on its own. The page's grab zone is wide because
+    `onMoveShouldSetPanResponder` lets children claim a drag first — true for anything going
+    through the JS responder system, and NOT true for a native horizontal ScrollView, whose
+    own pan recogniser never enters that negotiation. And the collision can appear with
+    neither file changing: SettingsScreen was a dock tab for months, and the bug arrived the
+    day Profile re-hosted it as a page.
+  - Decide WHO OWNS IT, by which gesture that surface is mostly for:
+    - A page you close more often than you page through — Settings. The pager YIELDS: render
+      `<BackSwipePager>` from `utils/backSwipeZone` instead of a bare paging ScrollView. The
+      zone comes from context (`EdgeSwipePage` publishes what it is claiming, 0 when its
+      swipe is off or it is closing), so the same pager is free in a host that has no
+      back-swipe — Settings in TurtleScreen's pageSheet keeps every drag, with no prop either
+      side. Use the component, not the `useBackSwipePager` hook it wraps, unless the pager is
+      a list that cannot be swapped (FlatList, FlashList): deciding on finger-down is a state
+      change per touch, and a screen holding that state re-renders all of itself on every tap
+      in its left panel. Inside the pager, `children` stays referentially identical and React
+      skips it.
+    - A surface whose whole point is paging — a photo viewer. The pager TAKES it and the page
+      stands down: `useSuppressEdgeSwipe(visible)` from `utils/edgeSwipeGuard`, declared in
+      the viewer itself. `AttachmentViewer` does; four screens mount it and most were passing
+      `swipeEnabled={!viewer}` by hand, which `FriendChatPage` never did.
+  - DECIDE ON FINGER-DOWN, from where the touch landed — never from the direction it turns
+    out to travel. By the time a direction is known the native scroll has begun, and
+    cancelling it then IS the tab sliding and snapping back. The accepted cost is that a
+    page-FORWARD swipe can no longer start in the left panel; it barely wants to, since a
+    leftward drag naturally starts on the right, and the tab bar is one tap away.
+  - Pinned by `utils/__tests__/backSwipeZone.test.jsx` and
+    `components/__tests__/backSwipePagers.scan.test.js` — the scan makes every horizontal
+    pager in the app have answered the question, so a new one cannot quietly skip it.
 - **EVERY PANEL ENDS ABOVE THE DOCK, NEVER BEHIND IT.** The tab bar is a FLOATING
   capsule: it reserves no layout space, so any panel, sheet or page that simply fills the
   screen puts its last row underneath it — and the last row of a panel is where its verbs
@@ -762,6 +798,7 @@ against the **composited** surface, never the raw accent.
 3. Every tappable ≥ 44 pt with a label; pressed state; haptic on action buttons — and NO touch
    haptic while a finger is moving (scroll surfaces call `markGesture()` from `onScroll`).
    Every panel's last row clears the floating dock (`panelBottomInset`).
+   A horizontal pager inside a swipe-closable page: one of the two moves, not both (§3).
 4. Sheets: in-tree, two detents (opens at 60 %, drag up to full screen, drag down closes), top search, keyboard lift, scroll-indicator inset.
    Keyboard anywhere: no KeyboardAvoidingView, no LayoutAnimation on the event, body pads / pinned bar lifts on a native transform.
 5. Motion on the UI thread only; swift curve for shared-element moves.
