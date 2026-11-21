@@ -133,3 +133,65 @@ test('it loads again EVERY time it is opened', async () => {
   await view.rerender(<NotificationsPage visible {...props} />);
   await waitFor(() => expect(mockApi.get).toHaveBeenCalledTimes(2));
 });
+
+// ── Shares ──────────────────────────────────────────────────────────────────
+// Somebody in the pond gave you something. Until 2026-11-21 that was silent:
+// the board, playlist, song or folder just appeared in your vault.
+
+/** A share as the pond sends it — subject fields set, task fields EMPTY. */
+const shared = (over = {}) => ({
+  id: 'ntf-9', type: 'share', taskId: null, taskTitle: '', taskItemType: '', taskExists: false,
+  actorId: 'u3', actorName: 'Bea',
+  subjectType: 'playlist', subjectId: 'Roadtrip', subjectLabel: 'Roadtrip',
+  preview: '', createdAt: Date.now() - 30_000, readAt: null, ...over,
+});
+
+test('a share says who gave you what, and names it', async () => {
+  mockApi.get.mockResolvedValue({ success: true, unread: 1, notifications: [shared()] });
+  await mount();
+
+  await waitFor(() => expect(screen.getByText('Bea shared a playlist with you')).toBeTruthy());
+  // The name of the thing is the row's second line…
+  expect(screen.getByText('Roadtrip')).toBeTruthy();
+  // …with a glyph for what kind of thing it is.
+  expect(screen.getByTestId('notification-glyph-ntf-9')).toBeTruthy();
+  expect(screen.getByTestId('notification-unread-ntf-9')).toBeTruthy();
+});
+
+test('a share is never struck through as a deleted task', async () => {
+  // It carries no task, so the "(deleted)" path must not catch it — that would
+  // cross out a board that is perfectly fine. The absence of a task is the
+  // normal state of a share row, not a loss.
+  mockApi.get.mockResolvedValue({ success: true, unread: 0, notifications: [shared({ readAt: 1 })] });
+  const onOpenTask = jest.fn();
+  await mount({ onOpenTask });
+
+  const row = await waitFor(() => screen.getByTestId('notification-row-ntf-9'));
+  expect(screen.queryByText('(deleted)')).toBeNull();
+  // It tells, it does not open: what it names lives in the vault on another tab.
+  await act(async () => { fireEvent.press(row); });
+  expect(onOpenTask).not.toHaveBeenCalled();
+});
+
+test('a shared CALENDAR is the headline alone — there is nothing to name', async () => {
+  mockApi.get.mockResolvedValue({
+    success: true, unread: 0,
+    notifications: [shared({ subjectType: 'all-tasks', subjectId: '*', subjectLabel: '', readAt: 1 })],
+  });
+  await mount();
+  await waitFor(() => expect(screen.getByText('Bea shared their calendar with you')).toBeTruthy());
+  // No empty second line, and no glyph row left hanging on its own.
+  expect(screen.queryByTestId('notification-glyph-ntf-9')).toBeNull();
+});
+
+test('shares and comments read as one list, newest first', async () => {
+  mockApi.get.mockResolvedValue({
+    success: true, unread: 2,
+    notifications: [shared(), note({ id: 'ntf-1', createdAt: Date.now() - 90_000 })],
+  });
+  await mount();
+  await waitFor(() => expect(screen.getByText('Bea shared a playlist with you')).toBeTruthy());
+  expect(screen.getByText('Ana commented on your task')).toBeTruthy();
+  // One mark-read covers both kinds — they are rows in the same table.
+  await waitFor(() => expect(mockApi.post).toHaveBeenCalledWith('/notifications/read', {}));
+});

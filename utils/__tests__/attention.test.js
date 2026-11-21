@@ -142,9 +142,11 @@ describe('notification rows', () => {
   });
 
   test('the card says how many are new, or what the page is for', () => {
-    expect(notificationsLabel(0)).toBe('Comments on your tasks');
+    // The page carries shares as well as comments now (2026-11-21), so the
+    // resting line names both rather than only the kind it started with.
+    expect(notificationsLabel(0)).toBe('Comments and shares');
     expect(notificationsLabel(3)).toBe('3 new');
-    expect(notificationsLabel(-2)).toBe('Comments on your tasks');
-    expect(notificationsLabel('x')).toBe('Comments on your tasks');
+    expect(notificationsLabel(-2)).toBe('Comments and shares');
+    expect(notificationsLabel('x')).toBe('Comments and shares');
   });
 });

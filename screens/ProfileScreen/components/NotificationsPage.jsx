@@ -1,10 +1,18 @@
 /**
- * NotificationsPage — what happened on your tasks while you were elsewhere.
+ * NotificationsPage — what happened while you were elsewhere.
  *
- * The pond has kept these all along (a row per comment on a task that is
- * yours, or that you have commented on) and the web app shows them. The phone
- * had no page for them at all, so the only trace of a comment was a push that
- * was gone once dismissed.
+ * Two kinds of row. A COMMENT on a task that is yours or that you have
+ * commented on — the pond has kept those all along, and the phone had no page
+ * for them at all, so the only trace of one was a push that was gone once
+ * dismissed. And since 2026-11-21 a SHARE: somebody in the pond gave you a
+ * board, a playlist, a song, a folder, a planner board or their whole
+ * calendar. That used to be entirely silent — the thing simply appeared in
+ * your vault, to be found by chance.
+ *
+ * A share row TELLS, it does not open: what it names lives in the vault on
+ * another tab, and landing somewhere approximate would be worse than a row
+ * that is plainly just the news. Its label is also a snapshot, so it still
+ * reads correctly after the owner takes the thing back.
  *
  * ─── Opening it is reading it ──────────────────────────────────────────────
  *
@@ -34,25 +42,35 @@ import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { insetRule } from '../../../utils/surfaceDepth';
 import { useServer } from '../../../context/ServerContext';
 import { threadWhen } from '../../../utils/messageThreads';
-import { notificationLine, notificationRows, unreadNotifications } from '../../../utils/notificationRows';
+import {
+  notificationLine, notificationRows, shareGlyph, unreadNotifications,
+} from '../../../utils/notificationRows';
 import { requestAttentionRefresh, setAttention } from '../../../utils/attention';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
 function NotificationRow({ row, theme, onPress }) {
   const c = theme.colors;
   const line = notificationLine(row);
-  const gone = !row.taskExists;
+  const shared = row.kind === 'share';
+  // A task that has since been deleted: struck through, and nothing to open.
+  // A SHARE is never "gone" — its label is a snapshot of what you were given,
+  // which stays true even after the owner takes the board back.
+  const gone = !shared && !row.taskExists;
+  // Shares do not open anything YET: the thing they name lives in the vault,
+  // on another tab, and landing somewhere approximate would be worse than a
+  // row that plainly only tells you. The sentence is the whole point of it.
+  const openable = !shared && !gone;
   return (
     <Pressable
       {...TAP_ONLY}
-      onPressIn={() => { if (!gone) tapHaptic(); }}
-      onPress={gone ? undefined : onPress}
-      disabled={gone}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: gone }}
-      accessibilityLabel={`${row.unread ? 'New. ' : ''}${line}: ${row.title}.${row.preview ? ` ${row.preview}` : ''}`}
+      onPressIn={() => { if (openable) tapHaptic(); }}
+      onPress={openable ? onPress : undefined}
+      disabled={!openable}
+      accessibilityRole={openable ? 'button' : 'text'}
+      accessibilityState={{ disabled: !openable }}
+      accessibilityLabel={`${row.unread ? 'New. ' : ''}${line}${row.title ? `: ${row.title}` : ''}.${row.preview ? ` ${row.preview}` : ''}`}
       testID={`notification-row-${row.id}`}
-      style={({ pressed }) => [styles.row, pressed && !gone && styles.pressed]}
+      style={({ pressed }) => [styles.row, pressed && openable && styles.pressed]}
     >
       <AnimalAvatar id={row.actorId || row.id} size={44} fallbackLabel={row.actor || '?'} />
       <View style={styles.rowText}>
@@ -67,17 +85,29 @@ function NotificationRow({ row, theme, onPress }) {
             {threadWhen(row.at)}
           </Text>
         </View>
-        <View style={styles.rowBottom}>
-          <Text
-            style={[styles.title, { color: gone ? c.textTertiary : c.textSecondary }, gone && styles.gone]}
-            numberOfLines={1}
-          >
-            {row.title}
-          </Text>
-          {row.unread && (
-            <View style={[styles.dot, { backgroundColor: c.accent || c.accentInfo }]} testID={`notification-unread-${row.id}`} />
-          )}
-        </View>
+        {/* The thing itself. A partner share names nothing, so the row is the
+            headline alone rather than a blank second line. */}
+        {(row.title || row.unread) ? (
+          <View style={styles.rowBottom}>
+            {shared ? (
+              <Icon
+                name={shareGlyph(row.subjectType)}
+                size={14}
+                color={c.listGlyphInk || c.textTertiary}
+                testID={`notification-glyph-${row.id}`}
+              />
+            ) : null}
+            <Text
+              style={[styles.title, { color: gone ? c.textTertiary : c.textSecondary }, gone && styles.gone]}
+              numberOfLines={1}
+            >
+              {row.title}
+            </Text>
+            {row.unread && (
+              <View style={[styles.dot, { backgroundColor: c.accent || c.accentInfo }]} testID={`notification-unread-${row.id}`} />
+            )}
+          </View>
+        ) : null}
         {row.preview ? (
           <Text style={[styles.preview, { color: c.textTertiary }]} numberOfLines={2}>
             {row.preview}
@@ -176,7 +206,7 @@ export default function NotificationsPage({ visible, onClose, onOpenTask, theme,
                 <Text style={[styles.emptyHint, { color: c.textTertiary }]}>
                   {error
                     ? 'Pull down to try again.'
-                    : 'When someone comments on one of your tasks, it shows up here.'}
+                    : 'When someone shares a board, a song or a folder with you — or comments on one of your tasks — it shows up here.'}
                 </Text>
               </View>
             )
