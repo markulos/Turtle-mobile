@@ -125,6 +125,31 @@ describe('STYLE-RULES §9 — the neumorphic surfaces', () => {
     expect(skin).toMatch(/LIGHT_PANEL|DARK_PANEL/);
   });
 
+  test('DARK IS A RIM, LIGHT IS A BEVEL', () => {
+    // Two dashboard references Mark sent (2026-11-20) do the same thing and
+    // it is not neumorphism: a flat dark fill, a hairline a shade lighter,
+    // no modelled light. On the pure-black ground the page now has, the
+    // bevel's highlight has nowhere dark to fall off into and haloes.
+    //
+    // Pinned on the SHAPE each mode returns rather than on the numbers,
+    // because the numbers are a judgement and the shape is the rule.
+    const { neuRaised } = require('../../utils/neumorph');
+
+    const dark = neuRaised('#16181A', 'dark');
+    expect(dark.backgroundColor).toBeTruthy();
+    expect(dark.borderWidth).toBeGreaterThan(0);
+    expect(dark.borderColor).toBeTruthy();
+    // No modelled light: a bevel AND a rim is the worst of both.
+    expect(dark.boxShadow).toBeUndefined();
+
+    const light = neuRaised('#F5F3F0', 'light');
+    expect(Array.isArray(light.boxShadow)).toBe(true);
+    expect(light.boxShadow).toHaveLength(2);
+    // The cream page still has somewhere for a highlight to fall off into,
+    // so it keeps the bevel and must NOT grow an edge.
+    expect(light.borderWidth).toBeUndefined();
+  });
+
   test('ONE TOOTH ACROSS THE WHOLE PAGE', () => {
     // WAS "a panel is finer-grained than the ground", and that was right
     // while the ground was graphite: the coarse tooth gave the page a

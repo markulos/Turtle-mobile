@@ -571,10 +571,23 @@ background in the design style for the app and incorporate it in the inbox tab
 as well" — so this is the style a NEW surface of that kind should reach for,
 not a one-off on one page.
 
-**The shape of it:** a panel is raised out of its page by a light source — a
-highlight above-left, a shadow below-right, and the eye reads a bump. Swap
-the two and it reads as a dent. **No border**: if you can see a drawn edge,
-it is not this style.
+**The shape of it, in LIGHT mode:** a panel is raised out of its page by a
+light source — a highlight above-left, a shadow below-right, and the eye
+reads a bump. Swap the two and it reads as a dent. **No border**: if you can
+see a drawn edge, it is not this style.
+
+**In DARK mode it is a RIM, not a bevel** (2026-11-20, from two dashboard
+references Mark sent: "take inspiration from this for the panels in focus
+and the other planner tabs"). A flat fill and a hairline a shade lighter,
+with no modelled light at all — `neuRaised` returns that shape for
+`mode === 'dark'`, so a caller writes the same line either way.
+
+The bevel earned its place while the ground was graphite: it was the only
+thing separating panel from page. On the pure-black ground the page has now,
+the same highlight has nowhere dark to fall off into and it HALOES — the
+panel reads as glowing rather than as sitting there. At that point an edge
+is the honest answer, and it is crisper than a glow. So the no-border line
+above is a LIGHT-MODE rule now, not an app-wide one.
 
 **Where this departs from textbook neumorphism, and why.** The textbook says
 the panel is *exactly* its page and only the light separates them. That is
@@ -593,13 +606,18 @@ coarse tooth that was quiet on #141618 is loud on #000000. Two speckles
 across one continuous material is a seam. The panel is still distinguished
 by its STEP and its light — which is what those are for.
 
-**Dark mode is graphite, not clay** (2026-11-20). #000000 ground, #1E2022
-panel, #2A2C2E tile: a constant four points of blue over red, which is about
+**Dark mode is graphite, not clay** (2026-11-20). #000000 ground, #16181A
+panel, #1F2123 tile: a constant four points of blue over red, which is about
 the least a cast can be and still be one. Neutral charcoal on a pure-black
 OLED page reads as an absence of colour rather than a lit surface, so the
-cast stays. The highlight is 13 to the shadow's 8 — clay is matte all the
-way, graphite is matte with a sheen, and on a dark body that highlight is
-the only thing saying milled rather than moulded. Light mode is still cream.
+cast stays. Light mode is still cream.
+
+**The panel sits a WHISPER above the ground, not a step.** Highlight 9 to
+the shadow's 6. Clay is matte all the way and graphite is matte with a
+sheen, so the lit edge must still catch more than the body — but on a pure
+black ground a bigger highlight haloes, and the panel reads as floating ON
+the app instead of cut from it. 13/8 was right when the ground was
+graphite; it is not once the ground is the page.
 
 The step is a real pair out of the palette — in light mode the panel is the
 app's PAGE colour over the app's SURFACE colour — so it reads as material

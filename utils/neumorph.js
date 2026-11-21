@@ -49,6 +49,7 @@
  * governs those, and a neumorphic panel keeps the ink it had.
  */
 
+import { StyleSheet } from 'react-native';
 import { hexToHsl, hslToHex, normalizeHex } from './accentColor';
 
 /**
@@ -131,8 +132,20 @@ const TONES = {
    * A charcoal panel can still barely go lighter before it looks lit from
    * inside, which is why 13 and not more.
    */
-  dark: { down: 8, up: 13 },
+  // 13/8 — 9/6 (2026-11-20). 13 was right when the panel stood a clear
+  // step above a graphite ground; against a PURE BLACK one the same
+  // highlight haloes, and the panel reads as floating rather than as part
+  // of the page. 9 is still a sheen — the lit edge still catches more than
+  // the body, which is the whole claim — it is just no longer a glow.
+  dark: { down: 6, up: 9 },
 };
+
+/**
+ * The rim a dark panel is defined by. Slightly stronger than the app's
+ * ordinary hairline, because at a device pixel on a near-black fill a
+ * weaker one simply is not there.
+ */
+export const DARK_RIM = 'rgba(255,255,255,0.09)';
 
 /** The same colour, moved `points` of HSL lightness. Hue and saturation hold. */
 function shift(base, points) {
@@ -163,9 +176,42 @@ export function neuTones(surface, mode) {
  * page's colour — handing back only the shadows is how a caller ends up with
  * a tinted card wearing neumorphic light, which reads as neither.
  */
+/**
+ * THE DARK SIDE IS A RIM NOW, NOT A BEVEL.
+ *
+ * Mark, 2026-11-20, with two dashboard references: "make the black theme
+ * backdrop graphite be more like this" and then "take inspiration from this
+ * for the panels in focus and the other planner tabs."
+ *
+ * Both references do the same thing, and it is not neumorphism: a flat dark
+ * fill, a hairline rim a shade lighter, and no modelled light at all. On a
+ * GRAPHITE ground the bevel was the only thing separating panel from page,
+ * and it earned its place. On the pure-black ground the page now has, the
+ * same bevel haloes " + EM + " the highlight has nowhere dark to fall off into, so
+ * the panel reads as glowing rather than as sitting there.
+ *
+ * A rim is the honest answer at that point: the panel is a defined plane,
+ * the definition is an edge, and an edge is cheaper and crisper than a glow.
+ * It contradicts " + EM + " and replaces " + EM + " \"No border: if you can see a drawn
+ * edge, it is not this style\" in STYLE-RULES §9, which was written for a
+ * surface that no longer exists.
+ *
+ * LIGHT MODE IS UNTOUCHED and still neumorphic. Mark asked about the black
+ * theme, the cream page still has somewhere for a highlight to fall off
+ * into, and the two-tone bevel there has never been the problem.
+ */
 export function neuRaised(surface, mode, { offset = NEU_OFFSET, blur = NEU_BLUR } = {}) {
   const t = neuTones(surface, mode);
   if (!t) return { backgroundColor: surface };
+  if (mode === 'dark') {
+    return {
+      backgroundColor: t.base,
+      // A device pixel, not a point: at 1pt on @3x this is three pixels and
+      // reads as a drawn frame rather than as the edge of a plane.
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: DARK_RIM,
+    };
+  }
   return {
     backgroundColor: t.base,
     boxShadow: [

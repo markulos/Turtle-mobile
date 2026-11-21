@@ -44,6 +44,13 @@ const LIGHT_BASE = '#EEECE9';
  * rung dropped ten points and the lean is now a constant FOUR, which is
  * about the least a cast can be and still be one.
  *
+ * Then the panel came down again — #1E2022 to #16181A, and the tile with
+ * it (Mark, 2026-11-20, with a dashboard reference: "make the black theme
+ * backdrop graphite be more like this and match the header black more
+ * closely so it is consistent"). In that reference a card sits a WHISPER
+ * above its page; ours sat a clear step above, which on a pure-black
+ * ground reads as a panel floating ON the app rather than cut from it.
+ *
  * It is still not NEUTRAL, and deliberately so — the dark palette's own note
  * is right that neutral charcoal on a pure-black OLED page reads as an
  * absence of colour rather than as a lit surface. A cool cast is a cast.
@@ -88,7 +95,7 @@ const DARK_BASE = '#000000';
  * step in the other palette.
  */
 const LIGHT_PANEL = '#F5F3F0';
-const DARK_PANEL = '#1E2022';
+const DARK_PANEL = '#16181A';
 /** The ink on cream: the same warm near-black the cards are made of. */
 const LIGHT_INK = '#211C1B';
 
@@ -107,7 +114,7 @@ export function focusSkin(theme) {
       edge: 'rgba(255,255,255,0.04)',
       // A step DOWN from the panel, not from the ground — the panel moved up
       // and at one step it had almost nothing left to say against it.
-      tile: '#2A2C2E',
+      tile: '#1F2123',
       // The ink on the white key. It used to be DARK_BASE and followed it
       // down to pure black when the ground did — which is a different
       // black from everything else on this page. Pinned to the panel's
