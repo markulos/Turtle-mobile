@@ -70,9 +70,68 @@ export const subscribe = (fn) => { watchers.add(fn); return () => watchers.delet
 export const getStatus = () => status;
 export const getReason = () => lastReason;
 
+/**
+ * THE CARD'S COLOURS, SAID OUT LOUD — and why they are not left to the system.
+ *
+ * Mark, 2026-11-21, with a photo of a card that was a BLANK WHITE RECTANGLE on
+ * the Lock Screen. Every colour here was unset until now, and unset is not
+ * neutral:
+ *
+ *   · `backgroundColor` nil → `.activityBackgroundTint(nil)`, which is the
+ *     system's own material. Over a bright wallpaper that renders near-white.
+ *   · `titleColor` / `subtitleColor` nil → the view applies no foreground
+ *     modifier at all, so the text is `.primary`, and a Lock Screen Live
+ *     Activity resolves `.primary` to WHITE.
+ *
+ * White text on a near-white material is a card that is drawn perfectly and
+ * cannot be read — which is indistinguishable, in a photo, from one that never
+ * rendered. Naming both ends makes that impossible: the card is now a dark
+ * surface with white on it whatever the wallpaper, the appearance or the
+ * system's defaults are doing.
+ *
+ * THESE ARE ATTRIBUTES, NOT VIEW CODE — which is the whole reason this is
+ * fixable today. The layout lives in the widget extension and only an EAS
+ * build can change it; the colours ride along with `startActivity` from here,
+ * so they ship over the air.
+ *
+ * AND THEY ARE FIXED WHEN THE ACTIVITY STARTS. `updateActivity` carries the
+ * ContentState and nothing else, so a card already on the Lock Screen keeps
+ * the colours it was born with: a new block is what shows a colour change.
+ */
+export const CARD_BACKGROUND = '#1C1817';   // DARK_THEME surfaceElevated — the app's own raised card
+export const CARD_TITLE_INK = '#FFFFFF';    // the countdown is the headline; read at arm's length
+export const CARD_SUBTITLE_INK = '#C9C2BE'; // a step down, still well clear of the background
+
 // 'turtle' scheme is registered in app.json → tapping the Live Activity opens
 // the app (a return / acknowledge affordance).
-const CONFIG = { timerType: 'digital', deepLinkUrl: 'turtle://pomodoro' };
+const CONFIG = {
+  timerType: 'digital',
+  deepLinkUrl: 'turtle://pomodoro',
+  backgroundColor: CARD_BACKGROUND,
+  titleColor: CARD_TITLE_INK,
+  subtitleColor: CARD_SUBTITLE_INK,
+  // Only the library's own layout draws a label under the bar (ours replaced
+  // both labels with EmptyView), but a build running either view should be
+  // legible — this costs nothing and covers the one we are not looking at.
+  progressViewLabelColor: CARD_SUBTITLE_INK,
+};
+
+/**
+ * The config for one activity, with the bar in the account's own colour.
+ *
+ * The accent is passed in rather than read here: this module is plain JS with
+ * no React in it, and the accent lives in ThemeContext. An accent that cannot
+ * be used leaves the bar on iOS's default tint rather than guessing — the
+ * card's legibility does not depend on it, and a bad hex would be parsed as
+ * WHITE by the library's Color(hex:), which is the one colour this whole
+ * change exists to avoid.
+ */
+function configFor(accent) {
+  const hex = typeof accent === 'string' && /^#?[0-9a-f]{6}([0-9a-f]{2})?$/i.test(accent.trim())
+    ? accent.trim()
+    : null;
+  return hex ? { ...CONFIG, progressViewTint: hex } : CONFIG;
+}
 
 function ensureListener() {
   if (!LA || listenerSub || !LA.addActivityUpdatesListener) return;
@@ -86,7 +145,8 @@ function ensureListener() {
 }
 
 // A pomodoro is running — show (or retarget) the live countdown to `endsAt`.
-export function showRunning(mode, endsAt) {
+// `accent` is the account's highlight colour, for the bar; see configFor.
+export function showRunning(mode, endsAt, accent = null) {
   if (!LA || typeof endsAt !== 'number') return;
   ensureListener();
   const state = {
@@ -96,7 +156,7 @@ export function showRunning(mode, endsAt) {
   };
   try {
     if (currentId) LA.updateActivity(currentId, state);
-    else currentId = LA.startActivity(state, CONFIG) || null;
+    else currentId = LA.startActivity(state, configFor(accent)) || null;
     setStatus(currentId ? LA_RUNNING : LA_IDLE);
   } catch (e) {
     // Non-fatal — the in-app timer is unaffected — but no longer silent.
@@ -110,7 +170,7 @@ export function showRunning(mode, endsAt) {
 // The timer finished on its own — leave a persistent "done" card (full bar)
 // the user must dismiss or act on. Starts one if none exists (e.g. the app was
 // reopened right after completion).
-export function showCompleted(mode) {
+export function showCompleted(mode, accent = null) {
   if (!LA) return;
   ensureListener();
   const state = {
@@ -120,7 +180,7 @@ export function showCompleted(mode) {
   };
   try {
     if (currentId) LA.updateActivity(currentId, state);
-    else currentId = LA.startActivity(state, CONFIG) || null;
+    else currentId = LA.startActivity(state, configFor(accent)) || null;
   } catch (e) {
     const reason = String(e?.message || e || '');
     setStatus(/not enabled|disabled|LiveActivitiesNotEnabled/i.test(reason) ? LA_BLOCKED : LA_IDLE, reason || null);

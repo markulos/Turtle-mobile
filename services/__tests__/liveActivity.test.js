@@ -132,3 +132,66 @@ describe('when iOS refuses, it says so instead of swallowing it', () => {
     expect(la.getStatus()).not.toBe(la.LA_BLOCKED);
   });
 });
+
+describe('the card names its own colours', () => {
+  // 2026-11-21: the card on Mark's Lock Screen was a BLANK WHITE RECTANGLE.
+  // Every colour was unset, and unset is not neutral — the background falls
+  // back to the system material (near-white over a bright wallpaper) and the
+  // text to `.primary`, which a Lock Screen Live Activity resolves to WHITE.
+  // White on near-white is a card that renders perfectly and cannot be read,
+  // which in a photo is indistinguishable from one that never rendered.
+  const { contrastRatio } = require('../../utils/accentColor');
+
+  const configOf = (fn) => {
+    mockStartActivity.mockReturnValue('act-1');
+    const la = load();
+    fn(la);
+    return mockStartActivity.mock.calls[0][1];
+  };
+
+  it('ships a background and an ink, never the system default', () => {
+    const config = configOf((la) => la.showRunning('focus', 1));
+    expect(config.backgroundColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(config.titleColor).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(config.subtitleColor).toMatch(/^#[0-9a-f]{6}$/i);
+  });
+
+  it('the text is READABLE on that background — the actual bug', () => {
+    const config = configOf((la) => la.showRunning('focus', 1));
+    // WCAG AA for body text. The title is the countdown, read at arm's length
+    // from a Lock Screen, so it gets the whole way to AAA on its own.
+    expect(contrastRatio(config.titleColor, config.backgroundColor)).toBeGreaterThanOrEqual(7);
+    expect(contrastRatio(config.subtitleColor, config.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the DONE card is coloured too — it is the one that sits there for hours', () => {
+    const config = configOf((la) => la.showCompleted('focus'));
+    expect(contrastRatio(config.titleColor, config.backgroundColor)).toBeGreaterThanOrEqual(7);
+  });
+
+  it('takes the account accent for the bar', () => {
+    const config = configOf((la) => la.showRunning('focus', 1, '#F97316'));
+    expect(config.progressViewTint).toBe('#F97316');
+  });
+
+  it('refuses an accent it cannot parse rather than passing it on', () => {
+    // The library's Color(hex:) answers WHITE for anything it cannot read —
+    // the one colour this whole change exists to keep off the card.
+    for (const bad of ['rgba(255,0,0,0.5)', 'tomato', '', null, undefined, '#12345']) {
+      const config = configOf((la) => la.showRunning('focus', 1, bad));
+      expect(config.progressViewTint).toBeUndefined();
+      jest.clearAllMocks();
+    }
+  });
+
+  it('a card already on the Lock Screen keeps the colours it was born with', () => {
+    // updateActivity carries the ContentState and nothing else, so changing
+    // the accent mid-block cannot repaint the card. A new block can.
+    mockStartActivity.mockReturnValue('act-1');
+    const la = load();
+    la.showRunning('focus', 1, '#F97316');
+    la.showRunning('focus', 2, '#3B82F6');
+    expect(mockUpdateActivity.mock.calls[0]).toHaveLength(2);
+    expect(mockStartActivity).toHaveBeenCalledTimes(1);
+  });
+});

@@ -20,12 +20,18 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { useSyncSignals } from '../context/DownloadsContext';
 import { useCelebration } from '../context/CelebrationContext';
+import { useTheme } from '../context/ThemeContext';
 import * as liveActivity from '../services/liveActivity';
 import { liveActivityAction, shouldCelebrate } from '../utils/pomodoroState';
 
 export default function PomodoroLiveEffects() {
   const { pomodoroView: view } = useSyncSignals();
   const { celebrate } = useCelebration();
+  // The card's bar takes the account's highlight colour. Read here rather than
+  // in services/liveActivity, which is plain JS with no React in it — and the
+  // accent is a THEME value, not a setting this module should fetch for itself.
+  const { theme } = useTheme();
+  const accent = theme?.colors?.accent || null;
 
   // Each effect keeps its OWN memory of the last status it saw. "A completion
   // this driver watched run" is a property of the driver, not of the timer.
@@ -33,10 +39,14 @@ export default function PomodoroLiveEffects() {
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     const action = liveActivityAction(prevActivityRef.current, view);
-    if (action === 'running') liveActivity.showRunning(view.mode, view.endsAt);
-    else if (action === 'completed') liveActivity.showCompleted(view.mode);
+    if (action === 'running') liveActivity.showRunning(view.mode, view.endsAt, accent);
+    else if (action === 'completed') liveActivity.showCompleted(view.mode, accent);
     else liveActivity.clear();
     prevActivityRef.current = view?.status || 'idle';
+    // `accent` is deliberately NOT a dependency: the colours are fixed when an
+    // activity STARTS (attributes, not state), so re-running this because the
+    // accent changed would do nothing but re-decide an action already taken.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
   const prevCelebRef = useRef(null);

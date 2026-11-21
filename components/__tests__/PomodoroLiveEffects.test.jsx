@@ -16,6 +16,12 @@ jest.mock('../../context/DownloadsContext', () => ({
 jest.mock('../../context/CelebrationContext', () => ({
   useCelebration: () => ({ celebrate: mockCelebrate }),
 }));
+// Mocked like the other two contexts rather than imported for real: this is a
+// headless worker mounted bare, and ThemeContext reaches AsyncStorage at IMPORT
+// time — which takes the whole suite down before a single assertion runs.
+jest.mock('../../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: { colors: { accent: '#F97316' } } }),
+}));
 jest.mock('../../services/liveActivity', () => ({
   showRunning: jest.fn(),
   showCompleted: jest.fn(),
@@ -49,10 +55,10 @@ test('a focus block watched from start to finish: countdown on the island, then 
   expect(mockCelebrate).not.toHaveBeenCalled();
 
   await show(running, screen);
-  expect(liveActivity.showRunning).toHaveBeenCalledWith('focus', NOW + 1400);
+  expect(liveActivity.showRunning).toHaveBeenCalledWith('focus', NOW + 1400, '#F97316');
 
   await show(finished(), screen);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus');
+  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus', '#F97316');
   expect(mockCelebrate).toHaveBeenCalledTimes(1);
   expect(mockCelebrate).toHaveBeenCalledWith({ points: 25, kind: 'pomodoro' });
 
@@ -77,7 +83,7 @@ test('a stale completion replayed on app open clears the island and earns nothin
 test('a fresh completion the app reconnected to shows the done card but, unwatched, no confetti', async () => {
   mockView = finished('focus', NOW - 30_000);
   await render(<PomodoroLiveEffects />);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus');
+  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus', '#F97316');
   expect(mockCelebrate).not.toHaveBeenCalled();
 });
 
@@ -85,7 +91,7 @@ test('a break that runs out gets the done card and no confetti', async () => {
   const screen = await render(<PomodoroLiveEffects />);
   await show({ ...running, mode: 'break' }, screen);
   await show(finished('break'), screen);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('break');
+  expect(liveActivity.showCompleted).toHaveBeenCalledWith('break', '#F97316');
   expect(mockCelebrate).not.toHaveBeenCalled();
 });
 
@@ -103,4 +109,12 @@ test('off iOS the island is never touched, but confetti still fires', async () =
   } finally {
     Platform.OS = os;
   }
+});
+
+test('the card is started in the account\'s own colour', async () => {
+  // The bar takes the accent; the ink and the background are the service's own
+  // (a Lock Screen card has to be legible whatever colour somebody picked).
+  const screen = await render(<PomodoroLiveEffects />);
+  await show(running, screen);
+  expect(liveActivity.showRunning).toHaveBeenCalledWith('focus', running.endsAt, '#F97316');
 });
