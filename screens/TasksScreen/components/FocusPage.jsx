@@ -916,7 +916,7 @@ function FocusPage({
   });
 
   return (
-    <View style={[styles.root, { backgroundColor: pal.card }]}>
+    <View style={[styles.root, { backgroundColor: pal.ground }]}>
       {/* The surface's tooth. Over the ground, under everything else: a flat
           fill beneath soft shadows reads as plastic — and on a ground that
           is now pure black, this is the only thing keeping it a SURFACE

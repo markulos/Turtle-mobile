@@ -667,7 +667,7 @@ function ScopePage({ scope, tasks, todayStr, pal, grain, theme, onBack, onOpenTa
   const copy = SCOPES[scope] || SCOPES.todo;
   const rows = useMemo(() => scopeTasks(tasks, scope, todayStr), [tasks, scope, todayStr]);
   return (
-    <View style={[styles.page, { backgroundColor: pal.card }]}>
+    <View style={[styles.page, { backgroundColor: pal.ground }]}>
       <Grain level={grain} fine />
       <PageHeader title={`${copy.title} · ${rows.length}`} onBack={onBack} theme={theme} />
       <ScrollView
@@ -779,7 +779,7 @@ function BoardTagsPage({ rows, selected, pal, neu, grain, theme, onBack, onPick 
   const total = rows.reduce((n, r) => n + r.total, 0);
   const totalDone = rows.reduce((n, r) => n + r.done, 0);
   return (
-    <View style={[styles.page, { backgroundColor: pal.card }]}>
+    <View style={[styles.page, { backgroundColor: pal.ground }]}>
       <Grain level={grain} fine />
       <PageHeader title={`Tags · ${rows.length}`} onBack={onBack} theme={theme} />
       <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator {...SCROLL_INDICATOR} indicatorStyle={theme.mode === 'dark' ? 'white' : 'black'}>
@@ -897,7 +897,7 @@ function BoardDetail({
   };
   const c = theme.colors;
   return (
-    <View style={[styles.page, { backgroundColor: pal.card }]}>
+    <View style={[styles.page, { backgroundColor: pal.ground }]}>
       <Grain level={grain} fine />
       <PageHeader
         title={boardLabel(row.name)}
@@ -1253,7 +1253,7 @@ function OverviewPage({
           // The tab's ground IS the panels' colour — the whole of neumorphism
           // is that figure and ground share one, so there is no page colour
           // left to use here (STYLE-RULES §9).
-          { backgroundColor: pal.card },
+          { backgroundColor: pal.ground },
           // Embedded, the safe area is the screen's business and has already
           // been paid for by the header above us — paying it twice is a band
           // of dead page under a header that is already clear of the notch.
@@ -1370,7 +1370,7 @@ function OverviewPage({
           READ one tap away. Each still drills into its own list. */}
       <EdgeSwipePage overlay visible={overviewOpen} onClose={() => setOverviewOpen(false)}>
         {overviewOpen && (
-          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.card }}>
+          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.ground }}>
             <Grain level={grain} fine />
             <PageHeader title="Overview" onBack={() => setOverviewOpen(false)} theme={theme} />
             <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={[styles.body, { paddingBottom: 32 + Math.max(insets.bottom, bottomInset) }]}>
@@ -1388,7 +1388,7 @@ function OverviewPage({
       {/* A tile's list: every task in that bucket, across every board. */}
       <EdgeSwipePage overlay visible={!!scope} onClose={() => setScope(null)}>
         {!!scope && (
-          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.card }}>
+          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.ground }}>
             <ScopePage
               scope={scope}
               tasks={tasks}
@@ -1422,7 +1422,7 @@ function OverviewPage({
           holds (overview → board → back). */}
       <EdgeSwipePage overlay visible={!!detailRow} onClose={closeBoardPage}>
         {detailRow && (
-          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.card }}>
+          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.ground }}>
             <BoardDetail
               row={detailRow}
               tasks={detailTasks}
@@ -1457,7 +1457,7 @@ function OverviewPage({
           reads boards → board → tags → back. */}
       <EdgeSwipePage overlay visible={tagsOpen && !!detailRow} onClose={() => setTagsOpen(false)}>
         {tagsOpen && !!detailRow && (
-          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.card }}>
+          <View style={{ flex: 1, paddingTop: pageTopInset, backgroundColor: pal.ground }}>
             <BoardTagsPage
               rows={detailTagRows}
               neu={neu}

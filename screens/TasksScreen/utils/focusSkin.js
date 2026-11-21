@@ -104,6 +104,30 @@ export function focusSkin(theme) {
   return dark
     ? {
       card: DARK_BASE,
+      /**
+       * THE PAGE ROOT PAINTS NOTHING. Mark, 2026-11-20: "make the
+       * backdrop for inbox and focus match the gradient backdrop found
+       * in calendar."
+       *
+       * The Planner already draws one wash across the whole screen,
+       * hood included (utils/pageWash, rendered by TasksScreen). The
+       * Calendar shows it because `CalendarView.container` is
+       * transparent and says so; Focus, Inbox and Overview were filling
+       * themselves with their own ground and painting over it. On black
+       * that is two different blacks with a seam between the tabs —
+       * which is the bug pageWash's own note describes, twice over.
+       *
+       * Transparent is the answer it gives: "a band in normal flow wants
+       * NO fill. Transparent, it takes the wash with everything else and
+       * matches the page by construction." `pageColor()` would be the
+       * answer for a surface that CANNOT be transparent, and would match
+       * only at the top — it is a colour, and the wash is a gradient.
+       *
+       * DARK ONLY. In light mode this page is deliberately the app's
+       * cream rather than the Planner's page, which is a decision from
+       * the first build and not one that was asked to change.
+       */
+      ground: 'transparent',
       panel: DARK_PANEL,
       text: '#F2F2F4',
       sub: 'rgba(255,255,255,0.68)',
@@ -123,6 +147,8 @@ export function focusSkin(theme) {
     }
     : {
       card: LIGHT_BASE,
+      // See the dark side's note: light mode keeps its own cream ground.
+      ground: LIGHT_BASE,
       panel: LIGHT_PANEL,
       // The mirror of the dark mode's ink, at the same weights — so a reading
       // that is quiet in one mode is quiet in the other.
