@@ -309,6 +309,24 @@ import WidgetKit
               // whose layout does not settle is not drawn SMALL, it is not
               // drawn at all.
               .minimumScaleFactor(0.5)
+              // HARD RIGHT, against the card's trailing edge (Mark, 2026-11-21,
+              // of the first card that actually drew: "it would be even better
+              // if the countdown was right side aligned").
+              //
+              // Two modifiers because they do different jobs: the FRAME claims
+              // the rest of the row and says where the text sits in it, and
+              // the alignment decides where the glyphs sit inside the text's
+              // own box — `Text(timerInterval:)` reserves the width of the
+              // widest time it will ever show ("59:59"), so "9:12" floats
+              // inside that box and would drift left as the digits drop.
+              //
+              // SAFE WHERE `fixedSize` WAS NOT, and the difference is the
+              // whole lesson of this file: a FLEXIBLE frame (maxWidth:
+              // .infinity) offers to take whatever is spare, where fixedSize
+              // DEMANDED a width while `minimumScaleFactor` promised to give
+              // one up. One is a preference, the other was a contradiction.
+              .multilineTextAlignment(.trailing)
+              .frame(maxWidth: .infinity, alignment: .trailing)
               .modifier(ConditionalForegroundViewModifier(color: attributes.titleColor))
           }
 
