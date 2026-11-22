@@ -175,7 +175,7 @@ describe('the card names its own colours', () => {
   });
 
   it('takes the account accent for the bar', () => {
-    const config = configOf((la) => la.showRunning('focus', 1, '#F97316'));
+    const config = configOf((la) => la.showRunning('focus', 1, { accent: '#F97316' }));
     expect(config.progressViewTint).toBe('#F97316');
   });
 
@@ -183,7 +183,7 @@ describe('the card names its own colours', () => {
     // The library's Color(hex:) answers WHITE for anything it cannot read —
     // the one colour this whole change exists to keep off the card.
     for (const bad of ['rgba(255,0,0,0.5)', 'tomato', '', null, undefined, '#12345']) {
-      const config = configOf((la) => la.showRunning('focus', 1, bad));
+      const config = configOf((la) => la.showRunning('focus', 1, { accent: bad }));
       expect(config.progressViewTint).toBeUndefined();
       jest.clearAllMocks();
     }
@@ -194,7 +194,7 @@ describe('the card names its own colours', () => {
     // the accent mid-block cannot repaint the card. A new block can.
     mockStartActivity.mockReturnValue('act-1');
     const la = load();
-    la.showRunning('focus', 1, '#F97316');
+    la.showRunning('focus', 1, { accent: '#F97316' });
     la.showRunning('focus', 2, '#3B82F6');
     expect(mockUpdateActivity.mock.calls[0]).toHaveLength(2);
     expect(mockStartActivity).toHaveBeenCalledTimes(1);

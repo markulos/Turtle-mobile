@@ -9,6 +9,7 @@ import {
   ENDED_FRESH_MS,
   alignedStamp,
   endedIdentity,
+  focusCardFor,
   liveActivityAction,
   shouldCelebrate,
   taskSessionFromPush,
@@ -215,5 +216,51 @@ describe('taskSessionFromPush — what the ring should do with a push', () => {
     expect(taskSessionFromPush(null, NOW)).toEqual({ action: 'resync' });
     expect(taskSessionFromPush({ session: pushed({ taskId: '' }) }, NOW)).toEqual({ action: 'resync' });
     expect(taskSessionFromPush({ session: pushed({ durationMinutes: 0 }) }, NOW)).toEqual({ action: 'resync' });
+  });
+});
+
+describe('focusCardFor — which block the Lock Screen card is about', () => {
+  // The pond runs TWO timers on two channels: its own pomodoro
+  // (socket pomodoro-state) and a TASK-linked block (focus:changed +
+  // /pomodoros/active). The card only ever saw the first, so focusing on a
+  // task drew a ring on the Tasks screen and nothing on the Lock Screen.
+  const pond = (over = {}) => ({ status: 'active', mode: 'focus', endsAt: NOW + 60_000, ...over });
+  const task = (over = {}) => ({ mode: 'focus', endsAt: NOW + 120_000, taskTitle: 'Order the tiles', ...over });
+
+  test('a task block becomes a card, carrying the task title', () => {
+    expect(focusCardFor(null, task(), NOW)).toEqual({
+      status: 'active', mode: 'focus', endsAt: NOW + 120_000, label: 'Order the tiles',
+    });
+  });
+
+  test('the pond timer still becomes one, with no label', () => {
+    expect(focusCardFor(pond(), null, NOW)).toEqual({
+      status: 'active', mode: 'focus', endsAt: NOW + 60_000, label: null,
+    });
+    expect(focusCardFor(pond({ mode: 'break' }), null, NOW).mode).toBe('break');
+  });
+
+  test('the TASK wins when both are live — it knows what you are on', () => {
+    expect(focusCardFor(pond(), task(), NOW).label).toBe('Order the tiles');
+    expect(focusCardFor(pond(), task(), NOW).endsAt).toBe(NOW + 120_000);
+  });
+
+  test('an elapsed task block is not a card, and does not hide the pond one', () => {
+    const over = task({ endsAt: NOW - 1 });
+    expect(focusCardFor(null, over, NOW)).toBe(null);
+    expect(focusCardFor(pond(), over, NOW).label).toBe(null);
+  });
+
+  test('an untitled task block still gets a card, with the plain wording', () => {
+    expect(focusCardFor(null, task({ taskTitle: '   ' }), NOW).label).toBe(null);
+    expect(focusCardFor(null, task({ taskTitle: null }), NOW).label).toBe(null);
+  });
+
+  test('nothing live is nothing to show', () => {
+    expect(focusCardFor(null, null, NOW)).toBe(null);
+    expect(focusCardFor(undefined, undefined, NOW)).toBe(null);
+    expect(focusCardFor(ended(), null, NOW)).toBe(null);
+    // A completed pond block with a junk endsAt must not become a card.
+    expect(focusCardFor({ status: 'active', mode: 'focus' }, null, NOW)).toBe(null);
   });
 });

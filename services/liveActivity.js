@@ -170,15 +170,36 @@ function ensureListener() {
   });
 }
 
-// A pomodoro is running — show (or retarget) the live countdown to `endsAt`.
-// `accent` is the account's highlight colour, for the bar; see configFor.
-export function showRunning(mode, endsAt, accent = null) {
+/**
+ * How much of a task's title the card carries.
+ *
+ * The subtitle is a `.title3` that WRAPS — the widget view sets no line limit
+ * — so a long title does not ellipsize, it makes the card taller and pushes
+ * the countdown around. Cut here, where the text is chosen, rather than
+ * hoping the layout copes.
+ */
+export const CARD_LABEL_MAX = 38;
+export function cardLabel(title) {
+  const flat = String(title ?? '').replace(/\s+/g, ' ').trim();
+  if (!flat) return null;
+  return flat.length > CARD_LABEL_MAX ? `${flat.slice(0, CARD_LABEL_MAX - 1).trimEnd()}…` : flat;
+}
+
+/**
+ * A block is running — show (or retarget) the live countdown to `endsAt`.
+ *
+ * `label` is what you are focusing ON: a TASK-linked block puts the task's
+ * title on the card in place of the generic line, which is the whole reason
+ * the driver now looks at both timers (utils/pomodoroState.focusCardFor).
+ * `accent` is the account's highlight colour, for the bar; see configFor.
+ */
+export function showRunning(mode, endsAt, { accent = null, label = null } = {}) {
   if (!LA || typeof endsAt !== 'number') return;
   ensureListener();
   wantsClear = false;   // a new block is a card we WANT
   const state = {
     title: mode === 'break' ? 'Break' : 'Focus',
-    subtitle: mode === 'break' ? 'Recharge 🐢' : 'Deep work 🐢',
+    subtitle: cardLabel(label) || (mode === 'break' ? 'Recharge 🐢' : 'Deep work 🐢'),
     progressBar: { date: endsAt },
   };
   try {

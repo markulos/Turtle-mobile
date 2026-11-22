@@ -100,6 +100,55 @@ export function liveActivityAction(view) {
 }
 
 /**
+ * WHICH BLOCK THE LOCK SCREEN CARD IS ABOUT — and the answer to "why is there
+ * no card when I focus on a task?".
+ *
+ * The pond runs TWO timers on two channels, and only one of them ever reached
+ * the card:
+ *
+ *   · the pond's own pomodoro — socket `pomodoro-state` → `pomodoroView`,
+ *     which is all the Live Activity driver used to look at;
+ *   · a TASK-LINKED block (the `task_pomodoros` table) — socket
+ *     `focus:changed` plus `GET /pomodoros/active`, which until now only the
+ *     Tasks screen's ring read.
+ *
+ * So focusing on a task put a ring on one screen and nothing on the Lock
+ * Screen. This is where the two meet: one view for the card, whichever timer
+ * is live.
+ *
+ * THE TASK BLOCK WINS when both are somehow running, because it knows what
+ * you are focusing ON — a card that says "Finish the tax folder" beats one
+ * that says "Deep work" for the same minutes.
+ *
+ * Returns the view `liveActivityAction` and the driver want, or null for
+ * nothing live. `label` is the subtitle the card should carry (the task's
+ * title) or null for the plain wording.
+ */
+export function focusCardFor(pomodoroView, taskSession, now = Date.now()) {
+  const taskEnd = Number(taskSession?.endsAt);
+  if (Number.isFinite(taskEnd) && taskEnd > now) {
+    return {
+      status: 'active',
+      mode: taskSession.mode === 'break' ? 'break' : 'focus',
+      endsAt: taskEnd,
+      label: typeof taskSession.taskTitle === 'string' && taskSession.taskTitle.trim()
+        ? taskSession.taskTitle.trim()
+        : null,
+    };
+  }
+  const pondEnd = Number(pomodoroView?.endsAt);
+  if (pomodoroView?.status === 'active' && Number.isFinite(pondEnd)) {
+    return {
+      status: 'active',
+      mode: pomodoroView.mode === 'break' ? 'break' : 'focus',
+      endsAt: pondEnd,
+      label: null,
+    };
+  }
+  return null;
+}
+
+/**
  * Confetti and "+25 pts" fire ONLY for a real, recent, witnessed FOCUS
  * completion: the driver saw it running, it ended within the freshness window,
  * and it was not a break (breaks earn nothing). A cold replay of an hours-old
