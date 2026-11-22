@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "TURTLE-APP",
+    "name": "Turtle",
     "slug": "password-task-manager",
     "version": "1.0.0",
     "runtimeVersion": {
@@ -45,7 +45,7 @@
           "processing"
         ]
       },
-      "buildNumber": "7"
+      "buildNumber": "8"
     },
     "android": {
       "package": "com.markulos.passwordtaskmanager",
