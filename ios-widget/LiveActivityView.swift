@@ -15,10 +15,35 @@
 //      Text(timerInterval:) in the header row: 64pt, bold, COMPRESSED
 //      width (the Lock Screen clock's tall, stretched-upward numerals),
 //      monospaced digits so it does not jiggle as the digits change.
-//    • The bar keeps its place but loses its labels (EmptyView for both), so
-//      the time is not printed twice.
+//    • While a timer is running there is NO progress bar. The countdown is the
+//      card; a bar under it printed the same number again in a caption nobody
+//      reads at arm's length. The `progress` case (the done card) keeps the
+//      library's plain bar.
 //  Everything else — images, padding, colours, the stretch layout — is the
 //  library's, untouched, so a version bump is a re-diff rather than a rewrite.
+//
+//  ─── 2026-11-21: THE CARD THAT DREW NOTHING ───────────────────────────────
+//
+//  The first build that ever compiled this file in (the plugin-order fix of
+//  2026-11-20) put a BLANK card on the Lock Screen: the system chrome drew —
+//  the rounded container took the background colour we send as an attribute —
+//  and the extension's content did not, not even the static word "Focus".
+//  Colour was ruled out by shipping colours (preview c7889e3d): the card went
+//  near-black and stayed empty.
+//
+//  So the cause was in THIS file, since the same extension rendered fine with
+//  the library's view the day before. Two things in it were asking SwiftUI for
+//  something it could not satisfy, and a widget whose layout does not settle
+//  is not drawn small or clipped — it is not drawn at all:
+//
+//    1. the countdown carried `.fixedSize(horizontal: true)` AND
+//       `.minimumScaleFactor(0.5)` — "never compress me" and "shrink to fit",
+//       in an HStack whose other child holds `layoutPriority(1)`;
+//    2. the bar was a `ProgressView(timerInterval:)` with `EmptyView()` for
+//       both of its labels.
+//
+//  Both are gone. If the card comes back, the next step is to re-add them ONE
+//  at a time rather than to assume which it was.
 
 import SwiftUI
 import WidgetKit
@@ -231,15 +256,13 @@ import WidgetKit
 
             if effectiveStretch {
               if let date = contentState.timerEndDateInMilliseconds {
-                ProgressView(timerInterval: Date.toTimerInterval(miliseconds: date)) {
-                  EmptyView()
-                } currentValueLabel: {
-                  EmptyView()
-                }
-                .tint(progressViewTint)
+                ProgressView(timerInterval: Date.toTimerInterval(miliseconds: date))
+                  .tint(progressViewTint)
+                  .modifier(ConditionalForegroundViewModifier(color: attributes.progressViewLabelColor))
               } else if let progress = contentState.progress {
                 ProgressView(value: progress)
                   .tint(progressViewTint)
+                  .modifier(ConditionalForegroundViewModifier(color: attributes.progressViewLabelColor))
               }
             }
           }.layoutPriority(1)
@@ -279,9 +302,13 @@ import WidgetKit
               .lineLimit(1)
               // Shrinks rather than truncating: "59:59" is wider than "9:59",
               // and a clipped countdown is worse than a slightly smaller one.
+              //
+              // `.fixedSize(horizontal: true)` USED TO SIT BESIDE THIS and is
+              // gone on purpose — see the header. The two are contradictory
+              // instructions (never compress me / shrink to fit), and a widget
+              // whose layout does not settle is not drawn SMALL, it is not
+              // drawn at all.
               .minimumScaleFactor(0.5)
-              .multilineTextAlignment(.trailing)
-              .fixedSize(horizontal: true, vertical: false)
               .modifier(ConditionalForegroundViewModifier(color: attributes.titleColor))
           }
 
@@ -294,20 +321,22 @@ import WidgetKit
         }
 
         if !effectiveStretch {
-          if let date = contentState.timerEndDateInMilliseconds {
-            // No labels: the countdown is the headline in the header row now,
-            // and printing the same number twice on a card this small reads as
-            // a bug. EmptyView for both is how ProgressView is told to draw
-            // only the bar.
-            ProgressView(timerInterval: Date.toTimerInterval(miliseconds: date)) {
-              EmptyView()
-            } currentValueLabel: {
-              EmptyView()
-            }
-            .tint(progressViewTint)
+          if contentState.timerEndDateInMilliseconds != nil {
+            // NOTHING. The countdown in the header row IS the card, and the
+            // bar under it printed the same number a second time in a caption
+            // nobody can read at arm's length.
+            //
+            // It used to be the bar with `EmptyView()` for both of its labels,
+            // which is the documented way to ask ProgressView for just the
+            // track — and is one of the two suspects for the card that drew
+            // nothing at all (2026-11-21). Dropping the view entirely answers
+            // the duplication AND removes the suspect, where silencing its
+            // labels only did the first.
+            EmptyView()
           } else if let progress = contentState.progress {
             ProgressView(value: progress)
               .tint(progressViewTint)
+              .modifier(ConditionalForegroundViewModifier(color: attributes.progressViewLabelColor))
           }
         }
       }

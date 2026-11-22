@@ -1,11 +1,16 @@
 # The lock-screen Live Activity layout
 
 `LiveActivityView.swift` here is Turtle's copy of expo-live-activity's widget
-view, with the pomodoro COUNTDOWN moved to the top right and set at **64 pt,
-bold, compressed width** (it was the small caption label under the progress
-bar, bottom-left — the least prominent spot on the card for the one number
-the card exists to show). The bar stays, without labels, so the time is not
-printed twice.
+view. Two things differ from the library's, and nothing else:
+
+- the pomodoro **countdown** is in the header row at 64 pt, bold, compressed
+  width — it used to be the caption label under the progress bar, bottom-left,
+  which is the least prominent spot on the card for the one number the card
+  exists to show;
+- while a timer is running there is **no progress bar**. The countdown is the
+  card, and a bar under it printed the same number again in a caption nobody
+  reads at arm's length. The `progress` case (the done card) keeps the
+  library's plain bar.
 
 The compressed width is the "stretched upward" look of the iPhone Lock
 Screen clock: SF Pro's compressed width narrows each glyph while the cap
@@ -21,36 +26,48 @@ re-diff rather than a rewrite.
 The library's config plugin copies its own `ios-files/` into
 `ios/LiveActivity/` on every prebuild and takes no option for a different
 source. So an edit in `node_modules` dies at the next install, and one in
-`ios/` dies at the next prebuild. `plugins/withTurtleLiveActivity.js` runs
-after the library's plugin and writes this file over the copied one.
+`ios/` dies at the next prebuild. `plugins/withTurtleLiveActivity.js` — which
+IS registered in `app.json`, immediately after `expo-live-activity` — writes
+this file over the copied one as a `finalized` mod, the one phase guaranteed to
+run after the library's `xcodeproj` copy. That plugin's header has the whole
+story, including why `withDangerousMod` silently lost that race for two months
+and the layout never shipped.
 
-## IT IS NOT ENABLED YET — and that is deliberate
+## It only reaches a phone through a BUILD
 
-`./plugins/withTurtleLiveActivity` is NOT in `app.json`'s plugin list.
+The layout is native: an OTA update cannot change a pixel of it. The COLOURS
+can — those are attributes sent with `startActivity` from
+`services/liveActivity.js` — but everything in this file needs
 
-Adding a config plugin changes the native config, which changes the runtime
-fingerprint that `expo-updates runtimeversion:resolve` computes and that every
-OTA publish targets. Registering it moved the fingerprint from
+    npx eas-cli build --profile preview --platform ios
 
-    057c3e34830ffbe48f29d13228b1201a6bf32f0d   (what the installed build runs)
-    aa93a8756b2eb02c8ada80f8e7a2ae75d644bac8   (with the plugin registered)
+`preview` because that is the channel the installed app takes its updates from
+(the pond's log says `preview*`), so the build stays on the OTA line it is on.
 
-— and a publish against the second one is invisible to a phone running the
-first. The installed app would simply stop seeing updates, with no error.
+**This file is NOT part of the runtime fingerprint.** Only
+`plugins/withTurtleLiveActivity.js` and the library's own `ios/` directory are
+— check with `npx expo-updates fingerprint:generate --platform ios` — so
+editing the layout does not move the runtime. The new build keeps the same one,
+and every OTA already published still applies to it. The flip side: nothing
+about the runtime tells you whether a phone has the new LAYOUT. The build
+number in Settings → App version does.
 
-The layout is native, so it cannot reach a phone over the air ANYWAY. Leaving
-it unregistered costs nothing today and keeps the OTA channel working; turning
-it on buys nothing until there is a build.
+## 2026-11-21: the card that drew nothing
 
-## To ship it
+The first build that ever compiled this file in put a BLANK card on the Lock
+Screen — system chrome (the rounded container, in the background colour we send
+as an attribute) with no content at all, not even the static title. The colour
+hypothesis was killed by shipping colours: the card went near-black and stayed
+empty, which is what proved the content side was missing rather than invisible.
 
-1. Add `"./plugins/withTurtleLiveActivity"` to `expo.plugins` in `app.json`,
-   immediately AFTER `"expo-live-activity"` — it has to overwrite what that
-   plugin copies, so order is the mechanism.
-2. Build and install: `npm run build:ios:dev` (or the production profile).
-   The fingerprint will be `aa93a875…`; that is expected and is what the new
-   build will run.
-3. Publish OTA updates as usual afterwards — they will resolve to the new
-   runtime because the checkout and the build now agree again.
+Two things in this file were asking SwiftUI for something it could not settle,
+and a widget whose layout does not settle is not drawn small — it is not drawn:
 
-Until step 2 is installed on the phone, keep the plugin OUT of `app.json`.
+1. the countdown carried `.fixedSize(horizontal: true)` **and**
+   `.minimumScaleFactor(0.5)` — "never compress me" and "shrink to fit" — in an
+   HStack whose other child holds `layoutPriority(1)`;
+2. the bar was `ProgressView(timerInterval:)` with `EmptyView()` for both of
+   its labels.
+
+Both are gone. If the card comes back, re-add them ONE at a time rather than
+assuming which it was.
