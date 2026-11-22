@@ -55,7 +55,7 @@ jest.mock('react-native-pdf', () => {
   };
 });
 
-import PdfViewer, { canRenderPdf, __resetPdfModuleForTests } from '../PdfViewer';
+import PdfViewer, { canRenderPdf, doubleTapTarget, __resetPdfModuleForTests } from '../PdfViewer';
 
 const theme = { mode: 'dark', colors: { background: '#000', surface: '#0a0a0a', surfaceElevated: '#111', textPrimary: '#fff', textSecondary: '#aaa', textMuted: '#666', primary: '#fff', border: '#222', accentError: '#f55', accentInfo: '#4af' } };
 const item = { id: 'doc-1', type: 'document', originalName: 'lease.pdf', mimeType: 'application/pdf', rawUrl: '/r/1' };
@@ -274,6 +274,19 @@ describe('PdfViewer', () => {
   });
 
   // Pinching out of 100x is a dozen gestures. The readout is the way back.
+  it('leaves double-tap to us, and keeps the pinch ceiling where it was', async () => {
+    // The renderer's own double-tap cycles min -> mid -> max, and `mid` is the
+    // arithmetic mean — 50x against our 100x ceiling. Ours is a two-state
+    // toggle instead (doubleTapTarget, below); the PINCH range is untouched,
+    // which is the half worth keeping.
+    await render(<PdfViewer {...props()} />);
+    await waitFor(() => expect(mockPdfProps).toBeTruthy());
+    expect(mockPdfProps.enableDoubleTapZoom).toBe(false);
+    expect(mockPdfProps.maxScale).toBe(100);
+    expect(mockPdfProps.minScale).toBe(1);
+    expect(mockPdfProps.scale).toBe(1);   // the requested scale starts at the fit
+  });
+
   it('tapping the zoom readout puts the page back to the fit', async () => {
     const { getByTestId, queryByTestId } = await render(<PdfViewer {...props()} />);
     await waitFor(() => expect(mockPdfProps).toBeTruthy());
@@ -311,4 +324,40 @@ describe('PdfViewer', () => {
     expect(Reloaded.canRenderPdf()).toBe(false);
     jest.dontMock('react-native-pdf');
   });
+});
+
+describe('double-tap: in, then back to the fit — and pinch keeps the deep zoom', () => {
+  // Mark, 2026-11-22. The renderer's own double-tap cycles min → mid → max,
+  // and `mid` is the arithmetic mean of the two — which with a 100x ceiling
+  // is FIFTY times. One tap threw the reader into a few square millimetres of
+  // page and it took three to get back.
+
+  test('from the fit it zooms in; from anywhere zoomed it goes back', () => {
+    expect(doubleTapTarget(1, 1)).toBeCloseTo(2.5, 6);
+    // Back to the fit, whatever "zoomed" means — a nudge in or the far end.
+    expect(doubleTapTarget(1.06, 2.5)).toBe(null);
+    expect(doubleTapTarget(3, 2.5)).toBe(null);
+    expect(doubleTapTarget(100, 2.5)).toBe(null);
+  });
+
+  test('a pinch that lands a hair off the fit is still the fit', () => {
+    // The canvas's 5% slack: 1.004 is a fit, not a zoom to undo.
+    expect(doubleTapTarget(1.004, 1)).toBeCloseTo(2.5, 6);
+  });
+
+  test('asking twice for the same zoom still moves the renderer', () => {
+    // Pinch back to the fit by hand and double-tap again: the live scale says
+    // 1 but the last REQUEST is still 2.5, and Fabric only pushes a prop it
+    // sees change. The nudge is what makes the second ask arrive.
+    const first = doubleTapTarget(1, 1);
+    const second = doubleTapTarget(1, first);
+    expect(second).not.toBe(first);
+    expect(Math.abs(second - first)).toBeLessThan(0.01);
+  });
+
+  test('nonsense scales do not break the toggle', () => {
+    expect(doubleTapTarget(undefined, undefined)).toBeCloseTo(2.5, 6);
+    expect(doubleTapTarget(NaN, NaN)).toBeCloseTo(2.5, 6);
+  });
+
 });

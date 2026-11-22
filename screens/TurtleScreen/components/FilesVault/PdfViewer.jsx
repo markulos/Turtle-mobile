@@ -34,11 +34,15 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { runOnJS } from 'react-native-reanimated';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { insetRule } from '../../../../utils/surfaceDepth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import EdgeSwipePage from '../EdgeSwipePage';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../../utils/haptics';
+import { DOUBLE_TAP } from '../../../../utils/pressBehavior';
+import { DOUBLE_TAP_SCALE } from '../../../../utils/zoomMath';
 import { useHideDock } from '../../../../context/ChromeContext';
 import { ensureLocalCopy, shareDocument } from './documentOpen';
 import { messageOf } from './filesUtils';
@@ -77,6 +81,30 @@ const FIT_PAGE = 2;
  */
 const MIN_VISIBLE_PAGE_FRACTION = 0.01;
 const MAX_ZOOM = 1 / MIN_VISIBLE_PAGE_FRACTION;
+
+/**
+ * What a double-tap should do from where you are.
+ *
+ *   null  → back to the fitted page (you are zoomed in)
+ *   n     → zoom to n (you are at the fit)
+ *
+ * `requested` is the scale last ASKED for, which is not the same thing as the
+ * scale you are at: Fabric only pushes a prop it sees CHANGE, so asking for
+ * 2.5 when 2.5 was the last request is a no-op on the native side. Pinching
+ * back to the fit by hand and then double-tapping is exactly that case — the
+ * live scale says 1, the last request still says 2.5 — so the ask is nudged by
+ * a thousandth to make it a different number. 2.5 and 2.501 are the same page
+ * to the eye and to PDFKit.
+ *
+ * The 5% slack on "zoomed" is the canvas's (utils/canvasView.doubleTapScale):
+ * a pinch that lands at 1.004 is a fit, not a zoom.
+ */
+export function doubleTapTarget(scale, requested) {
+  const now = Number.isFinite(scale) ? scale : 1;
+  if (now > 1.05) return null;
+  const asked = Number.isFinite(requested) ? requested : 1;
+  return Math.abs(asked - DOUBLE_TAP_SCALE) < 1e-3 ? DOUBLE_TAP_SCALE + 1e-3 : DOUBLE_TAP_SCALE;
+}
 
 // The lazy, defensive require lives in utils/pdfRenderer — the canvas draws
 // pages too and the guard is not worth having twice. Re-exported because
@@ -205,6 +233,7 @@ export default function PdfViewer({ visible, item, onClose, getFullUrl, theme })
     impactHaptic('light');
     setJumpTo(page);
     setScale(1);
+    setZoomTo(1);   // remounts, so the requested scale resets with it
     setFit((f) => (f === FIT_WIDTH ? FIT_PAGE : FIT_WIDTH));
   }, [page]);
 
@@ -237,8 +266,60 @@ export default function PdfViewer({ visible, item, onClose, getFullUrl, theme })
     impactHaptic('light');
     setJumpTo(page);
     setScale(1);
+    // The REQUESTED scale too, not just the reported one: the remount below
+    // mounts the renderer with `scale={zoomTo}`, so a stale 2.5 left over from
+    // a double-tap would bring the page back zoomed — a reset that resets to
+    // the wrong place.
+    setZoomTo(1);
     setZoomResets((n) => n + 1);
   }, [page]);
+
+  /**
+   * DOUBLE-TAP: IN, THEN BACK TO THE FIT. Ours, not the renderer's.
+   *
+   * Mark, 2026-11-22: "make double click zoom in and then while zoomed in make
+   * double click go back to 100% (fit to screen), but make on double click
+   * super zoom be possible on pinch zoom."
+   *
+   * ── Why the native one could not do it ──────────────────────────────────
+   * react-native-pdf's `enableDoubleTapZoom` cycles min → mid → max → min,
+   * where mid is the ARITHMETIC MEAN of the two (RNPDFPdfView.mm,
+   * handleDoubleTap). Our ceiling is MAX_ZOOM — 100, because a pinch should
+   * reach the hairline — so its "middle" is 50x: one double-tap threw the
+   * reader into a few square millimetres of page, a second went to 100x, and
+   * only a THIRD came back. The cycle is not wrong in itself; it is wrong
+   * with a deep pinch ceiling, and the pinch ceiling is the thing worth
+   * keeping.
+   *
+   * So the native one is off and this is a two-state toggle instead. Pinch is
+   * untouched: `maxScale` is still MAX_ZOOM, so the super zoom is exactly
+   * where it was — it just is not something a tap can land you in by accident.
+   */
+  const [zoomTo, setZoomTo] = useState(1);
+  const doubleTapZoom = useCallback(() => {
+    const target = doubleTapTarget(scale, zoomTo);
+    // null = back to the fit, through the same remount the zoom readout uses
+    // (`scale` as a prop is clamped and re-applied, not re-anchored, so it
+    // cannot do a reset on its own).
+    if (target === null) { resetZoom(); return; }
+    impactHaptic('light');
+    setZoomTo(target);
+  }, [scale, zoomTo, resetZoom]);
+
+  /**
+   * The limits are the point, not decoration. This sits on a SCROLLER: with
+   * the library's defaults (half a second between touches, no limit on how far
+   * either travels) two scroll flicks ARE a double tap, and a reader paging
+   * down a long document would be thrown into a zoom. DOUBLE_TAP is the app's
+   * answer to "two touches, quick, and still" — utils/pressBehavior says why
+   * each number. The same gesture the Notes page uses.
+   */
+  const doubleTap = useMemo(() => Gesture.Tap()
+    .numberOfTaps(2)
+    .maxDuration(DOUBLE_TAP.maxDuration)
+    .maxDelay(DOUBLE_TAP.maxDelay)
+    .maxDistance(DOUBLE_TAP.maxDistance)
+    .onEnd(() => { 'worklet'; runOnJS(doubleTapZoom)(); }), [doubleTapZoom]);
 
   const source = useMemo(() => (uri ? { uri, cache: false } : null), [uri]);
   // Only worth saying once it is not 100% — see the header note.
@@ -304,6 +385,12 @@ export default function PdfViewer({ visible, item, onClose, getFullUrl, theme })
               )}
             </View>
           ) : (
+            // The detector wraps the renderer rather than floating over it: an
+            // overlay would have to be transparent to pans and pinches to let
+            // the page work at all, and a tap recognizer on the parent costs
+            // the native view nothing — it keeps its own scroll, pinch and
+            // single-tap recognizers.
+            <GestureDetector gesture={doubleTap}>
             <Pdf
               // Remount on a fit change so the new fitPolicy is picked up; the
               // page below puts the reader back where they were.
@@ -314,9 +401,17 @@ export default function PdfViewer({ visible, item, onClose, getFullUrl, theme })
               fitPolicy={fit}
               spacing={8}
               minScale={1}
+              // PINCH keeps the whole range — the deep zoom is the point of
+              // this viewer. Only the TAP is bounded (see doubleTapZoom).
               maxScale={MAX_ZOOM}
+              // What a double-tap asked for. Deliberate jumps only, like
+              // `jumpTo` above: a pinch never writes it, so the renderer is
+              // never told its own live scale back.
+              scale={zoomTo}
               enablePaging={false}
-              enableDoubleTapZoom
+              // OURS instead — the native cycle's middle step is half of
+              // MAX_ZOOM, i.e. 50x. See doubleTapZoom.
+              enableDoubleTapZoom={false}
               enableAntialiasing
               trustAllCerts={false}
               onLoadComplete={(n, _path, _size, tableContents) => {
@@ -342,6 +437,7 @@ export default function PdfViewer({ visible, item, onClose, getFullUrl, theme })
               style={[styles.pdf, { backgroundColor: c.background }]}
               testID="pdf-surface"
             />
+            </GestureDetector>
           )}
         </View>
 
