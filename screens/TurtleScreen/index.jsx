@@ -74,7 +74,7 @@ import { usePomodoroSocket } from './hooks/usePomodoroSocket';
 import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
 import { useTerminalSession } from './hooks/useTerminalSession';
-import ClaudeConsole, { PANEL_GAP, MIN_PANEL_HEIGHT, COMPACT_MAX_HEIGHT } from './components/ClaudeConsole';
+import ClaudeConsole, { CONSOLE_FADE_MS, MIN_PANEL_HEIGHT, COMPACT_MAX_HEIGHT } from './components/ClaudeConsole';
 import ClaudeSessionControls from './components/ClaudeSessionControls';
 import TerminalConsole from './components/TerminalConsole';
 import FriendCard from './components/FriendCard';
@@ -645,9 +645,8 @@ export default function TurtleScreen() {
   // own paddingBottom (see the inputArea render below), so the bar's blur+tint
   // fills the margin instead of leaving bare chat showing through. Static, so
   // it never animates and stays identical whether the keyboard is open or closed.
-  // Matches the Claude console's own gap above the composer (PANEL_GAP), so
-  // composer→console, composer→dock and composer→keyboard are all the same
-  // distance rather than three values that merely look similar.
+  // The console sits FLUSH on top of this now (it is a backdrop, not a card),
+  // so this is the composer→dock and composer→keyboard distance.
   const COMPOSER_MARGIN = 8;
   // The lift MUST cancel exactly what the composer's margin reserves. That
   // margin is dockOccupied (card + float gap + safe area); subtracting the
@@ -706,29 +705,48 @@ export default function TurtleScreen() {
    */
   const markUp = claudeMarkShown || claudeTyping;
   // ── Claude console room ───────────────────────────────────────────────────
-  // The tallest the console may be with the keyboard DOWN: everything from just
-  // under the chat header down to the top of the composer group, minus one
-  // PANEL_GAP of headroom under the header and one for the console's own margin
-  // above the composer. Deliberately keyboard-INDEPENDENT — the console shrinks
-  // itself by the live lift on the UI thread (see its animatedPanelStyle), and
-  // the dock reserves a FIXED slot of this size so nothing in the dock, the chat
-  // list or the composer re-lays-out while the keyboard moves.
+  // The tallest the console may be with the keyboard DOWN: EVERYTHING from the
+  // chat header down to the top of the composer group. Deliberately
+  // keyboard-INDEPENDENT — the console shrinks itself by the live lift on the
+  // UI thread (see its animatedPanelStyle), and the dock reserves a FIXED slot
+  // of this size so nothing in the dock, the chat list or the composer
+  // re-lays-out while the keyboard moves.
   //
-  // The old math capped the console at 72% of the screen AND subtracted the tab
-  // bar height on top of dockBelowConsole — which already carries the composer's
-  // dock clearance. That double count left ~70pt of dead space under the chat
-  // header; the console now runs right up to a single PANEL_GAP below it.
+  // It used to subtract two PANEL_GAPs, one of headroom under the header and
+  // one for the console's own margin above the composer. Both are gone with
+  // the card (2026-11-22): the console is a BACKDROP over the chat region now,
+  // and breathing room at the edges is exactly what made it read as a window
+  // floating over the chat instead of a layer covering it.
   const consoleExpandedMax = Math.max(
     MIN_PANEL_HEIGHT,
     windowHeight
       - (headerBottom + dockAboveConsole)
-      - dockBelowConsole
-      - PANEL_GAP * 2,
+      - dockBelowConsole,
   );
   // Whether the console is opened to full height. Lives HERE (not inside the
   // console) because the dock's reserved slot has to match the state — a slot
   // sized for the expanded panel would leave a dead, chat-blocking band above a
   // collapsed one.
+  /**
+   * THE CONSOLE OUTLIVES THE SESSION BY ONE FADE.
+   *
+   * `claudeUiMode` going null IS the session ending, and dropping the console
+   * on that frame is a backdrop that vanishes — there is nothing left to
+   * animate. So it is held for the length of the fade: `lastConsoleMode` keeps
+   * the mode it was in (the console still needs to know whether it was a login
+   * or a session while it leaves), and `visible` is what drives the opacity.
+   *
+   * The same shape EdgeSwipePage uses for its exit, and for the same reason.
+   */
+  const [consoleMounted, setConsoleMounted] = useState(!!claudeUiMode);
+  const lastConsoleMode = useRef(claudeUiMode);
+  if (claudeUiMode) lastConsoleMode.current = claudeUiMode;
+  useEffect(() => {
+    if (claudeUiMode) { setConsoleMounted(true); return undefined; }
+    const id = setTimeout(() => setConsoleMounted(false), CONSOLE_FADE_MS);
+    return () => clearTimeout(id);
+  }, [claudeUiMode]);
+
   const [claudeExpanded, setClaudeExpanded] = useState(true);
   // Every new session opens expanded. The state used to live in the console and
   // reset on unmount; now that it's hoisted it has to be reset explicitly, or a
@@ -736,8 +754,10 @@ export default function TurtleScreen() {
   useEffect(() => {
     if (inClaudeSession) setClaudeExpanded(true);
   }, [inClaudeSession]);
+  // No PANEL_GAP any more: the console is a BACKDROP flush to the composer, not
+  // a card floating above it, so the slot is exactly the height it draws.
   const consoleSlotHeight =
-    (claudeExpanded ? consoleExpandedMax : Math.min(COMPACT_MAX_HEIGHT, consoleExpandedMax)) + PANEL_GAP;
+    claudeExpanded ? consoleExpandedMax : Math.min(COMPACT_MAX_HEIGHT, consoleExpandedMax);
   // UI-thread mirror of inClaudeSession. The three keyboard-lift worklets below
   // are ALWAYS attached (never swapped against null in the JSX) and branch on
   // THIS shared value to decide which node carries the lift. Why: swapping an
@@ -3274,7 +3294,7 @@ export default function TurtleScreen() {
       {/* Live Claude session console — renders the streamed transcript
           directly from hook state (reliable, unlike interleaving into the
           chat list). Sits above the input like the pomodoro card. */}
-      {claudeUiMode && (
+      {consoleMounted && (
         // FIXED-height slot, bottom-anchored. The console's own height animates
         // INSIDE it as the keyboard moves, so the dock's layout — and therefore
         // the chat list's inset, the composer's position and every onLayout in
@@ -3296,7 +3316,10 @@ export default function TurtleScreen() {
           // Only for the paused banner's tap-to-resume — the Live toggle itself
           // is in the composer's corner now (ClaudeSessionControls).
           onToggleLive={claude.toggleLive}
-          mode={claudeUiMode}
+          mode={claudeUiMode || lastConsoleMode.current}
+          // The session itself. The console stays mounted past it to fade out,
+          // so this is what tells it to leave.
+          visible={!!claudeUiMode}
           permissions={claude.permissions}
           onRespondPermission={claude.respondPermission}
           questions={claude.questions}
@@ -3893,9 +3916,8 @@ const createStyles = (theme, insets) =>
       paddingHorizontal: HEADER_GUTTER,
       // The bar reaches DOWN to meet its content rather than stopping short and
       // leaving black-on-black dead space above the Claude console. With the
-      // height now measured, this padding is the header's real bottom edge, so
-      // the console (and the transcript) sit exactly one PANEL_GAP below it —
-      // the same gap the console keeps above the composer.
+      // height now measured, this padding is the header's real bottom edge —
+      // and the console's backdrop starts exactly there.
       paddingBottom: HEADER_PAD_BOTTOM,
       // OPAQUE base. The page colour, so the header reads as the top of the
       // page rather than a separate slab; the accent wash + gloss layered over

@@ -24,6 +24,9 @@ import {
 } from '../ClaudeConsole';
 
 const SRC = fs.readFileSync(path.resolve(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8');
+// Its HOST: the fade-out and the region it covers are a contract between the
+// two files, so both halves are read here rather than asserted in the dark.
+const HOST = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.jsx'), 'utf8');
 
 /** What the panel's height was before any of this — the formula it must still match. */
 function oldHeight(lift, maxHeight, progress) {
@@ -101,8 +104,40 @@ describe('ClaudeConsole — the transcript and the keyboard', () => {
   });
 
   test('the panel and the box read the SAME heights', () => {
-    expect(SRC).toContain('return { height: consoleHeights(lift, maxHeight, expandProgress.value).lifted };');
+    // The panel's style carries the fade as well now, so this is the height
+    // LINE rather than the whole return — what matters is that both read the
+    // same call with the same arguments, not how many properties ride with it.
+    expect(SRC).toContain('height: consoleHeights(lift, maxHeight, expandProgress.value).lifted,');
     expect(SRC).toContain('const take = consoleHeights(lift, maxHeight, expandProgress.value).take;');
+  });
+
+  test('the backdrop fades rather than appearing', () => {
+    // Mark, 2026-11-22. The fade-OUT is the half that needs the host: an
+    // unmounted view cannot animate, so TurtleScreen holds the console for
+    // CONSOLE_FADE_MS after the session ends (consoleMounted) and `visible`
+    // is what tells it to leave.
+    expect(SRC).toContain('opacity: appear.value,');
+    expect(SRC).toContain('appear.value = withTiming(visible ? 1 : 0,');
+    expect(HOST).toContain('setTimeout(() => setConsoleMounted(false), CONSOLE_FADE_MS)');
+    expect(HOST).toContain('visible={!!claudeUiMode}');
+  });
+
+  test('it is a BACKDROP, not a card', () => {
+    // "not ... a panel with border radius but just an overlay backdrop that
+    // overlays the entire chat region". The card chrome is what made it read
+    // as a window floating over the chat.
+    // Comments BLANKED, not deleted (the house rule for scans): this block's
+    // comment says the words "no margins, no radius, no border", and a scan
+    // that reads its own explanation as the thing it forbids is a scan that
+    // can never pass.
+    const panel = SRC.slice(SRC.indexOf('  panel: {'), SRC.indexOf('  glassFill: {'))
+      .split('\n')
+      .filter((l) => !l.trim().startsWith('//'))
+      .join('\n');
+    expect(panel).not.toMatch(/borderRadius|borderWidth|margin/);
+    // …and the region it covers is the whole room between header and composer:
+    // the two PANEL_GAPs the card needed are gone from the host's ceiling.
+    expect(HOST).not.toMatch(/- PANEL_GAP \* 2/);
   });
 
   test('everything that runs on the UI thread says it is a worklet', () => {
