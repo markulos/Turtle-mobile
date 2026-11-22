@@ -124,29 +124,32 @@ describe('visibleTimer — the card the user should see', () => {
   });
 });
 
-describe('liveActivityAction — what the island should be doing', () => {
-  test('a running block is a live countdown, whatever came before', () => {
-    const view = { status: 'active', mode: 'focus', endsAt: NOW + 1000 };
-    expect(liveActivityAction(null, view, NOW)).toBe('running');
-    expect(liveActivityAction('completed', view, NOW)).toBe('running');
+describe('liveActivityAction — the card lives exactly as long as the block', () => {
+  test('a running block is a live countdown', () => {
+    expect(liveActivityAction({ status: 'active', mode: 'focus', endsAt: NOW + 1000 })).toBe('running');
   });
 
-  test('a completion the driver watched run becomes the done card', () => {
-    expect(liveActivityAction('active', ended(), NOW)).toBe('completed');
-  });
-
-  test('a fresh completion the app just reconnected to also becomes the done card', () => {
-    expect(liveActivityAction(null, ended({ status: 'completed', mode: 'break', endedAt: NOW - 30_000 }), NOW)).toBe('completed');
-  });
-
-  test('a stale completion replayed on connect is cleared, not shown', () => {
-    expect(liveActivityAction(null, ended({ status: 'completed', mode: 'focus', endedAt: NOW - ENDED_FRESH_MS - 1 }), NOW)).toBe('clear');
+  test('a completion ENDS it — there is no done card any more', () => {
+    // Mark, 2026-11-21: "when a session is done the live widget also ends."
+    // A Lock Screen card cannot be swiped away with the ordinary
+    // notifications, so something that is over must not be left behind.
+    expect(liveActivityAction(ended())).toBe('clear');
+    expect(liveActivityAction(ended({ status: 'completed', mode: 'break', endedAt: NOW - 30_000 }))).toBe('clear');
+    expect(liveActivityAction(ended({ status: 'completed', mode: 'focus', endedAt: NOW - ENDED_FRESH_MS - 1 }))).toBe('clear');
   });
 
   test('a manual stop, idle, and no timer all clear', () => {
-    expect(liveActivityAction('active', ended({ status: 'stopped', mode: 'focus', endedAt: NOW }), NOW)).toBe('clear');
-    expect(liveActivityAction('active', null, NOW)).toBe('clear');
-    expect(liveActivityAction(null, undefined, NOW)).toBe('clear');
+    expect(liveActivityAction(ended({ status: 'stopped', mode: 'focus', endedAt: NOW }))).toBe('clear');
+    expect(liveActivityAction(null)).toBe('clear');
+    expect(liveActivityAction(undefined)).toBe('clear');
+  });
+
+  test('it no longer needs the driver\'s memory, or the clock', () => {
+    // Both existed to tell a real completion from a stale replay, and both
+    // answers are now 'clear'. shouldCelebrate still makes that distinction —
+    // confetti for an hours-old completion would be wrong.
+    expect(liveActivityAction({ status: 'active' })).toBe('running');
+    expect(liveActivityAction.length).toBe(1);
   });
 });
 

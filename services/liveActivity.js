@@ -4,10 +4,12 @@
 // NATIVELY by iOS from the end date we set once (ProgressView(timerInterval:))
 // — no per-second updates, works while the app is backgrounded or killed.
 //
-// Scope of this version (published lib is 0.4.2): live COUNTDOWN while running
-// + a persistent "done" card on completion (which the user dismisses, taps to
-// open the app, or acts on via the completion notification's Start-break
-// button). A live COUNT-UP "time since last focus" needs elapsedTimer, absent
+// Scope of this version (published lib is 0.4.2): a live COUNTDOWN for exactly
+// as long as the block runs, and nothing afterwards — the card ends when the
+// session does (2026-11-21), because a Lock Screen card cannot be swiped away
+// with the ordinary notifications and a finished block must not leave one
+// behind. The completion PUSH announces the end instead, with its Start-break
+// action. A live COUNT-UP "time since last focus" needs elapsedTimer, absent
 // from 0.4.2 — that arrives with the planned expo-widgets migration.
 //
 // expo-live-activity is a NATIVE, iOS-only module. Everything here is guarded
@@ -28,6 +30,10 @@ if (Platform.OS === 'ios') {
 
 let currentId = null;
 let listenerSub = null;
+// "Take the card down as soon as there is a handle to take it down WITH."
+// Set when a clear is asked for while we hold no id — see clear() and the
+// adopt branch in ensureListener.
+let wantsClear = false;
 
 /**
  * WHY THERE IS NO CARD ON THE LOCK SCREEN — the one thing this file used to
@@ -135,12 +141,32 @@ function configFor(accent) {
 
 function ensureListener() {
   if (!LA || listenerSub || !LA.addActivityUpdatesListener) return;
-  // Drop our handle once the system dismisses/ends the activity so the next
-  // run starts a fresh one instead of updating a dead id.
   listenerSub = LA.addActivityUpdatesListener((e) => {
-    if (e && (e.activityState === 'dismissed' || e.activityState === 'ended')) {
+    if (!e) return;
+    // Drop our handle once the system dismisses/ends the activity so the next
+    // run starts a fresh one instead of updating a dead id.
+    if (e.activityState === 'dismissed' || e.activityState === 'ended') {
       if (!currentId || e.activityID === currentId) currentId = null;
+      return;
     }
+    if (e.activityState !== 'active') return;
+
+    // ADOPT A CARD WE DID NOT START.
+    //
+    // `currentId` lives in this module, so it dies with the process. iOS does
+    // not: a card from a previous launch is still on the Lock Screen, and an
+    // activity can only be ended BY ID. Without this, "the app was killed
+    // while a block was running" left a card that nothing could ever take
+    // down — the exact case the user sees, because the app is usually not
+    // awake at the moment a block ends.
+    //
+    // The module's native side subscribes to ActivityKit's own update stream
+    // at launch (OnCreate → observeLiveActivityUpdates), so the orphan is
+    // announced to us here.
+    if (!currentId) currentId = e.activityID;
+    // …and if something already asked for it to go while we had no handle,
+    // that request is still outstanding.
+    if (wantsClear) clear();
   });
 }
 
@@ -149,6 +175,7 @@ function ensureListener() {
 export function showRunning(mode, endsAt, accent = null) {
   if (!LA || typeof endsAt !== 'number') return;
   ensureListener();
+  wantsClear = false;   // a new block is a card we WANT
   const state = {
     title: mode === 'break' ? 'Break' : 'Focus',
     subtitle: mode === 'break' ? 'Recharge 🐢' : 'Deep work 🐢',
@@ -167,29 +194,27 @@ export function showRunning(mode, endsAt, accent = null) {
   }
 }
 
-// The timer finished on its own — leave a persistent "done" card (full bar)
-// the user must dismiss or act on. Starts one if none exists (e.g. the app was
-// reopened right after completion).
-export function showCompleted(mode, accent = null) {
-  if (!LA) return;
-  ensureListener();
-  const state = {
-    title: mode === 'break' ? "Break's over 🐢" : 'Focus complete 🐢',
-    subtitle: mode === 'break' ? 'Tap to start focusing' : 'Tap to start your break',
-    progressBar: { progress: 1 },
-  };
-  try {
-    if (currentId) LA.updateActivity(currentId, state);
-    else currentId = LA.startActivity(state, configFor(accent)) || null;
-  } catch (e) {
-    const reason = String(e?.message || e || '');
-    setStatus(/not enabled|disabled|LiveActivitiesNotEnabled/i.test(reason) ? LA_BLOCKED : LA_IDLE, reason || null);
-  }
-}
+// A FINISHED BLOCK IS NOT A CARD. There used to be a `showCompleted` here that
+// left a persistent "done" card — "Focus complete 🐢 / Tap to start your break"
+// — for the user to dismiss. Mark, 2026-11-21: "when a session is done the live
+// widget also ends." It is the right call for a Lock Screen: the card cannot be
+// swiped away with the ordinary notifications, so a block that is over left
+// something behind that only the app could remove. The completion PUSH already
+// announces the end and carries the Start-break action, which is a notification
+// that behaves like one.
+//
+// So completion takes the path below, with everything else that is not running.
 
-// Manual stop / idle / dismissed — tear the activity down.
+// Done / manual stop / idle / dismissed — tear the activity down.
 export function clear() {
-  if (!LA || !currentId) return;
+  if (!LA) return;
+  // Subscribe even when there is nothing to end: on a cold start with a card
+  // still up from the last launch, this is what hears about it (see the
+  // listener's adopt branch) — and a clear asked for before the handle
+  // arrives must not be forgotten.
+  ensureListener();
+  if (!currentId) { wantsClear = true; return; }
+  wantsClear = false;
   try {
     LA.stopActivity(currentId, { title: 'Pomodoro', progressBar: { progress: 1 } });
   } catch {

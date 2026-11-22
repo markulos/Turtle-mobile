@@ -76,23 +76,27 @@ export function visibleTimer(data, dismissedEndedId) {
 export const ENDED_FRESH_MS = 120000;
 
 /**
- * What the iOS Live Activity should be doing for this timer view, given what it
- * was doing for the previous one. `prevStatus` is the last status this driver
- * SAW — the driver's own memory, not the server's idea, because "a real
- * completion transition" means one it witnessed running.
+ * What the iOS Live Activity should be doing for this timer view.
  *
- *   'running'    a live countdown to endsAt
- *   'completed'  the persistent "done" card
- *   'clear'      nothing — idle, manually stopped, or a stale replay
+ *   'running'  a live countdown to endsAt
+ *   'clear'    nothing — the card comes off the Lock Screen
+ *
+ * THE CARD LIVES EXACTLY AS LONG AS THE BLOCK. Mark, 2026-11-21: "when a
+ * session is done the live widget also ends." There used to be a third
+ * answer — a persistent "done" card the user had to dismiss — and it was the
+ * wrong shape for a Lock Screen: it is a notification that cannot be swiped
+ * with the others, left behind by something that is over. The completion
+ * PUSH already says the block finished and carries the Start-break action
+ * (components/PomodoroNotifications), so nothing was lost with it.
+ *
+ * Which is why this no longer needs the driver's memory of what it last saw,
+ * or a freshness window: those existed to tell a real completion transition
+ * from a stale replay, and both answers are now the same one. `shouldCelebrate`
+ * still makes that distinction, because confetti for an hours-old completion
+ * WOULD be wrong.
  */
-export function liveActivityAction(prevStatus, view, now = Date.now()) {
-  const status = view?.status || 'idle';
-  if (status === 'active') return 'running';
-  if (status === 'completed') {
-    const fresh = typeof view.endedAt === 'number' && now - view.endedAt < ENDED_FRESH_MS;
-    return (prevStatus === 'active' || fresh) ? 'completed' : 'clear';
-  }
-  return 'clear';
+export function liveActivityAction(view) {
+  return (view?.status || 'idle') === 'active' ? 'running' : 'clear';
 }
 
 /**

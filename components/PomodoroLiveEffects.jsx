@@ -33,16 +33,17 @@ export default function PomodoroLiveEffects() {
   const { theme } = useTheme();
   const accent = theme?.colors?.accent || null;
 
-  // Each effect keeps its OWN memory of the last status it saw. "A completion
-  // this driver watched run" is a property of the driver, not of the timer.
-  const prevActivityRef = useRef(null);
+  // The card is on screen for exactly as long as the block is running, so this
+  // effect needs no memory of what it last saw — the celebration below still
+  // does, which is why only that one keeps a ref.
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
-    const action = liveActivityAction(prevActivityRef.current, view);
-    if (action === 'running') liveActivity.showRunning(view.mode, view.endsAt, accent);
-    else if (action === 'completed') liveActivity.showCompleted(view.mode, accent);
+    if (liveActivityAction(view) === 'running') liveActivity.showRunning(view.mode, view.endsAt, accent);
+    // Done, stopped, idle, or a replay of something old: the card comes off
+    // the Lock Screen. `stopActivity` ends it with iOS's `.immediate`
+    // dismissal policy, so it goes at once rather than lingering in the
+    // ended state (which iOS otherwise keeps around for hours).
     else liveActivity.clear();
-    prevActivityRef.current = view?.status || 'idle';
     // `accent` is deliberately NOT a dependency: the colours are fixed when an
     // activity STARTS (attributes, not state), so re-running this because the
     // accent changed would do nothing but re-decide an action already taken.

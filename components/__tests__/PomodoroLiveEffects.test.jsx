@@ -24,7 +24,6 @@ jest.mock('../../context/ThemeContext', () => ({
 }));
 jest.mock('../../services/liveActivity', () => ({
   showRunning: jest.fn(),
-  showCompleted: jest.fn(),
   clear: jest.fn(),
 }));
 
@@ -48,7 +47,7 @@ const show = async (view, screen) => {
   await screen.rerender(<PomodoroLiveEffects />);
 };
 
-test('a focus block watched from start to finish: countdown on the island, then the done card and confetti — once', async () => {
+test('a focus block watched from start to finish: countdown on the island, then the card ENDS, and confetti once', async () => {
   const screen = await render(<PomodoroLiveEffects />);
   // Nothing running at boot: the island is cleared, nothing celebrates.
   expect(liveActivity.clear).toHaveBeenCalledTimes(1);
@@ -58,7 +57,10 @@ test('a focus block watched from start to finish: countdown on the island, then 
   expect(liveActivity.showRunning).toHaveBeenCalledWith('focus', NOW + 1400, '#F97316');
 
   await show(finished(), screen);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus', '#F97316');
+  // The block is over, so the card comes off the Lock Screen — there is no
+  // "done" card to dismiss any more (Mark, 2026-11-21). The completion PUSH is
+  // what announces the end.
+  expect(liveActivity.clear).toHaveBeenCalledTimes(2);
   expect(mockCelebrate).toHaveBeenCalledTimes(1);
   expect(mockCelebrate).toHaveBeenCalledWith({ points: 25, kind: 'pomodoro' });
 
@@ -67,31 +69,34 @@ test('a focus block watched from start to finish: countdown on the island, then 
   await show(finished(), screen);
   expect(mockCelebrate).toHaveBeenCalledTimes(1);
 
-  // Dismissed — the shared view goes null — and the island clears with it.
+  // Dismissed — the shared view goes null — and it stays cleared.
   await show(null, screen);
-  expect(liveActivity.clear).toHaveBeenCalledTimes(2);
+  expect(liveActivity.clear).toHaveBeenCalledTimes(4);
+  expect(liveActivity.showRunning).toHaveBeenCalledTimes(1);
 });
 
 test('a stale completion replayed on app open clears the island and earns nothing', async () => {
   mockView = finished('focus', NOW - 10 * 60 * 1000);
   await render(<PomodoroLiveEffects />);
   expect(liveActivity.clear).toHaveBeenCalledTimes(1);
-  expect(liveActivity.showCompleted).not.toHaveBeenCalled();
   expect(mockCelebrate).not.toHaveBeenCalled();
 });
 
-test('a fresh completion the app reconnected to shows the done card but, unwatched, no confetti', async () => {
+test('a fresh completion the app reconnected to leaves NO card, and no confetti', async () => {
+  // It was a card you had to dismiss; now the only trace of a finished block
+  // on the Lock Screen is the push that announced it.
   mockView = finished('focus', NOW - 30_000);
   await render(<PomodoroLiveEffects />);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('focus', '#F97316');
+  expect(liveActivity.clear).toHaveBeenCalledTimes(1);
+  expect(liveActivity.showRunning).not.toHaveBeenCalled();
   expect(mockCelebrate).not.toHaveBeenCalled();
 });
 
-test('a break that runs out gets the done card and no confetti', async () => {
+test('a break that runs out ends its card too, and earns nothing', async () => {
   const screen = await render(<PomodoroLiveEffects />);
   await show({ ...running, mode: 'break' }, screen);
   await show(finished('break'), screen);
-  expect(liveActivity.showCompleted).toHaveBeenCalledWith('break', '#F97316');
+  expect(liveActivity.clear).toHaveBeenCalledTimes(2);
   expect(mockCelebrate).not.toHaveBeenCalled();
 });
 
@@ -103,7 +108,6 @@ test('off iOS the island is never touched, but confetti still fires', async () =
     await show(running, screen);
     await show(finished(), screen);
     expect(liveActivity.showRunning).not.toHaveBeenCalled();
-    expect(liveActivity.showCompleted).not.toHaveBeenCalled();
     expect(liveActivity.clear).not.toHaveBeenCalled();
     expect(mockCelebrate).toHaveBeenCalledTimes(1);
   } finally {

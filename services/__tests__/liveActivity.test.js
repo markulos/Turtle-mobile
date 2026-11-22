@@ -27,12 +27,21 @@
 const mockStartActivity = jest.fn();
 const mockUpdateActivity = jest.fn();
 const mockStopActivity = jest.fn();
+// The listener callback is CAPTURED, not swallowed: ActivityKit announcing a
+// card from a previous launch is the only way this module can learn its id,
+// and the tests below fire that event by hand.
+const mockListeners = [];
 jest.mock('expo-live-activity', () => ({
   startActivity: (...a) => mockStartActivity(...a),
   updateActivity: (...a) => mockUpdateActivity(...a),
   stopActivity: (...a) => mockStopActivity(...a),
-  addActivityUpdatesListener: () => ({ remove: jest.fn() }),
+  addActivityUpdatesListener: (fn) => { mockListeners.push(fn); return { remove: jest.fn() }; },
 }));
+
+/** ActivityKit telling the app about an activity. */
+const announce = (activityID, activityState) => {
+  for (const fn of mockListeners) fn({ activityID, activityState, activityName: 'ExpoLiveActivity' });
+};
 
 const load = () => {
   let mod;
@@ -42,6 +51,7 @@ const load = () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockListeners.length = 0;
   mockStartActivity.mockReset();
   mockUpdateActivity.mockReset();
   mockStopActivity.mockReset();
@@ -164,11 +174,6 @@ describe('the card names its own colours', () => {
     expect(contrastRatio(config.subtitleColor, config.backgroundColor)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('the DONE card is coloured too — it is the one that sits there for hours', () => {
-    const config = configOf((la) => la.showCompleted('focus'));
-    expect(contrastRatio(config.titleColor, config.backgroundColor)).toBeGreaterThanOrEqual(7);
-  });
-
   it('takes the account accent for the bar', () => {
     const config = configOf((la) => la.showRunning('focus', 1, '#F97316'));
     expect(config.progressViewTint).toBe('#F97316');
@@ -193,5 +198,65 @@ describe('the card names its own colours', () => {
     la.showRunning('focus', 2, '#3B82F6');
     expect(mockUpdateActivity.mock.calls[0]).toHaveLength(2);
     expect(mockStartActivity).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the card ends when the block does — even one we did not start', () => {
+  // Mark, 2026-11-21: "when a session is done the live widget also ends."
+  // The hard half is not the decision (utils/pomodoroState makes it); it is
+  // that an activity can only be ended BY ID, and `currentId` dies with the
+  // process — while the card on the Lock Screen does not. The app is usually
+  // asleep at the moment a block ends, so "the orphan from the last launch"
+  // IS the common case, not an edge one.
+
+  it('ends the card it started', () => {
+    mockStartActivity.mockReturnValue('act-1');
+    const la = load();
+    la.showRunning('focus', 1);
+    la.clear();
+    expect(mockStopActivity).toHaveBeenCalledWith('act-1', expect.any(Object));
+    expect(la.getStatus()).toBe(la.LA_IDLE);
+  });
+
+  it('ADOPTS a card from a previous launch, and ends it', () => {
+    const la = load();
+    // Cold start: no handle, and the pond says the block is over.
+    la.clear();
+    expect(mockStopActivity).not.toHaveBeenCalled();
+
+    // iOS then announces the card that outlived the last process.
+    announce('act-orphan', 'active');
+    expect(mockStopActivity).toHaveBeenCalledWith('act-orphan', expect.any(Object));
+  });
+
+  it('a clear asked for before the handle arrives is not forgotten', () => {
+    // The whole point of the flag: without it the clear would be dropped on
+    // the floor and the stale card would sit there until the next block.
+    const la = load();
+    la.clear();
+    la.clear();
+    announce('act-orphan', 'active');
+    expect(mockStopActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('but a NEW block cancels an outstanding clear', () => {
+    mockStartActivity.mockReturnValue('act-2');
+    const la = load();
+    la.clear();                 // nothing to end yet
+    la.showRunning('focus', 1); // …and then a block starts
+    announce('act-2', 'active');
+    expect(mockStopActivity).not.toHaveBeenCalled();
+    expect(la.getStatus()).toBe(la.LA_RUNNING);
+  });
+
+  it('forgets the id once iOS says the card is gone', () => {
+    mockStartActivity.mockReturnValue('act-3');
+    const la = load();
+    la.showRunning('focus', 1);
+    announce('act-3', 'dismissed');
+    la.clear();
+    // Nothing to stop: the card is already off the screen, and stopping a
+    // dead id throws inside the library.
+    expect(mockStopActivity).not.toHaveBeenCalled();
   });
 });
