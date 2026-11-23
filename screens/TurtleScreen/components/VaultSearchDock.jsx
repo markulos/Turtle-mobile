@@ -339,36 +339,45 @@ export function VaultFilterField({
   testIDPrefix = 'vault-filter', autoFocus = false,
 }) {
   return (
-    <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-      <Icon name="magnify" size={21} color={theme.colors.textMuted} />
-      <AppTextInput
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={theme.colors.textMuted}
-        accessibilityLabel={accessibilityLabel}
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        autoFocus={autoFocus}
-        // The keyboard stays until the user dismisses it: a filter is read
-        // WHILE typing, and a field that gives up focus on the first match
-        // takes the next keystroke somewhere else.
-        blurOnSubmit={false}
-        style={[styles.searchInput, { color: theme.colors.textPrimary }]}
-        testID={`${testIDPrefix}-input`}
-      />
-      {value ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={clearLabel}
-          onPress={() => onChangeText('')}
-          style={styles.clearSearch}
-          testID={`${testIDPrefix}-clear`}
-        >
-          <Icon name="close-circle" size={21} color={theme.colors.textSecondary} />
-        </Pressable>
-      ) : null}
+    // ITS OWN ROW, and that is load-bearing rather than tidiness. The pill
+    // style below is the dock's, and the dock keeps it in a flexDirection:
+    // 'row' — where its `flex: 1` means WIDTH. Dropped into a column (a page,
+    // a card, anything stacked) the same flex means HEIGHT with a flexBasis of
+    // 0, so the field collapses to its border and renders as a hairline:
+    // exactly what shipped in a487b4c6. Carrying the row here means the field
+    // cannot be placed wrong.
+    <View style={styles.filterRow}>
+      <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+        <Icon name="magnify" size={21} color={theme.colors.textMuted} />
+        <AppTextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={theme.colors.textMuted}
+          accessibilityLabel={accessibilityLabel}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          autoFocus={autoFocus}
+          // The keyboard stays until the user dismisses it: a filter is read
+          // WHILE typing, and a field that gives up focus on the first match
+          // takes the next keystroke somewhere else.
+          blurOnSubmit={false}
+          style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+          testID={`${testIDPrefix}-input`}
+        />
+        {value ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={clearLabel}
+            onPress={() => onChangeText('')}
+            style={styles.clearSearch}
+            testID={`${testIDPrefix}-clear`}
+          >
+            <Icon name="close-circle" size={21} color={theme.colors.textSecondary} />
+          </Pressable>
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -400,6 +409,9 @@ export function VaultResultRow({ name, meta, leading, leadingStyle, trailing, th
 }
 
 export const styles = StyleSheet.create({
+  // The standalone field's row (VaultFilterField). See the note there: the
+  // pill's `flex: 1` is a WIDTH only inside a row.
+  filterRow: { flexDirection: 'row', alignItems: 'center' },
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: ROW_GAP },
   // Reference: a 38 pt hairline-bordered pill on a transparent fill — not a
   // filled surface. The field reads as an outline, and the fill comes from the

@@ -1142,3 +1142,26 @@ describe('the playlists page has a filter', () => {
     expect(view.getByTestId('playlist-filter-input').props.value).toBe('');
   });
 });
+
+test('the filter field is a ROW, so its pill has a height wherever it is put', async () => {
+  // a487b4c6 shipped it collapsed to a hairline: the pill style is the dock's
+  // and carries `flex: 1`, which is a WIDTH inside the dock's row and a HEIGHT
+  // (flexBasis 0 → zero) inside a page's column. A render test cannot see a
+  // Yoga collapse, so what is pinned is the thing that prevents it.
+  const view = await render(<MusicVault onClose={jest.fn()} />);
+  await fireEvent.press(view.getByLabelText('Playlists, 2'));
+  const input = view.getByTestId('playlist-filter-input');
+
+  // Walk up from the field to the row the component provides.
+  let node = input.parent;
+  let sawRow = false;
+  let sawHeight = false;
+  while (node) {
+    const style = StyleSheet.flatten(node.props?.style) || {};
+    if (style.height) sawHeight = true;
+    if (style.flexDirection === 'row' && sawHeight) { sawRow = true; break; }
+    node = node.parent;
+  }
+  expect(sawHeight).toBe(true);   // the pill still asks for its 38pt
+  expect(sawRow).toBe(true);      // …inside a row, where flex:1 cannot eat it
+});
