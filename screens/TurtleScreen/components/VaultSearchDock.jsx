@@ -319,6 +319,60 @@ export function VaultSearchDock({
  * are rectangles and stay square; a PERSON is round, the way faces are round
  * everywhere else in this app.
  */
+/**
+ * VaultFilterField — the same pill, standing still.
+ *
+ * The dock above is a MODE: the page lifts, a back key slides in, the list
+ * underneath is replaced by results. That is right for a tab you search, and
+ * far too much for a short list you want to narrow — a pushed page of
+ * playlists does not need its own page to search itself in.
+ *
+ * So this is the dock's field with none of its machinery: always visible,
+ * always filtering what is already on screen, no lift and no cancel. It lives
+ * in THIS file and borrows the dock's own styles (same height, same radius,
+ * same INPUT_FIELD, same clear key) so the two cannot drift into looking like
+ * different apps — which is the whole reason the dock was lifted out of the
+ * Boards page in the first place.
+ */
+export function VaultFilterField({
+  value, onChangeText, placeholder, accessibilityLabel, clearLabel, theme,
+  testIDPrefix = 'vault-filter', autoFocus = false,
+}) {
+  return (
+    <View style={[styles.search, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
+      <Icon name="magnify" size={21} color={theme.colors.textMuted} />
+      <AppTextInput
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        placeholderTextColor={theme.colors.textMuted}
+        accessibilityLabel={accessibilityLabel}
+        autoCapitalize="none"
+        autoCorrect={false}
+        returnKeyType="search"
+        autoFocus={autoFocus}
+        // The keyboard stays until the user dismisses it: a filter is read
+        // WHILE typing, and a field that gives up focus on the first match
+        // takes the next keystroke somewhere else.
+        blurOnSubmit={false}
+        style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+        testID={`${testIDPrefix}-input`}
+      />
+      {value ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={clearLabel}
+          onPress={() => onChangeText('')}
+          style={styles.clearSearch}
+          testID={`${testIDPrefix}-clear`}
+        >
+          <Icon name="close-circle" size={21} color={theme.colors.textSecondary} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
 export function VaultResultRow({ name, meta, leading, leadingStyle, trailing, theme, onPress, onLongPress, onPressIn, accessibilityLabel, accessibilityRole = 'button', accessibilityState, testID }) {
   return (
     <Pressable

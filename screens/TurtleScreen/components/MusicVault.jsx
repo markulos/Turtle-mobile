@@ -17,6 +17,7 @@ import { useOpenTarget } from '../../../context/OpenTargetContext';
 import { titleOf, sourceOf, resolveMediaUrl } from '../../../services/musicTrackMapper';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
+import { matchesQuery } from '../../../utils/fuzzyMatch';
 import { sendOrQueue, subscribe as subscribeOfflineQueue, loadQueue } from '../../../services/offlineQueue';
 import {
   GUESTS_KEY, addGuest, decodeGuests, encodeGuests, forgetGuest, guestIdsFor,
@@ -43,7 +44,7 @@ import {
 // The vault's ONE search: the same pill, the same lift, the same result rows
 // the Boards and Files tabs use. Music had no search at all, which meant the
 // only route to a track was to scroll the whole library.
-import { VaultResultRow, VaultSearchDock, useVaultSearch, PICKER_GAP } from './VaultSearchDock';
+import { VaultFilterField, VaultResultRow, VaultSearchDock, useVaultSearch, PICKER_GAP } from './VaultSearchDock';
 import { rankTracks, trackCountLabel } from './trackSearch';
 // …and the same field's OTHER scope: the web. The library is still the
 // default; see services/webMusicSearch for what a web result is and why it
@@ -1014,9 +1015,43 @@ export default function MusicVault({
   const [recordingsOpen, setRecordingsOpen] = useState(false);
   const [playlistsOpen, setPlaylistsOpen] = useState(false);
   const [openPlaylist, setOpenPlaylist] = useState(null);
+  /**
+   * NARROWING THE PLAYLIST LIST. Mark, 2026-11-23: "under playlist on the top
+   * have a search your playlists search bar like in the music tracks list
+   * panel."
+   *
+   * A FILTER, not the vault's search MODE: VaultSearchDock lifts a whole page
+   * and replaces what is under it, which is right for a tab and far too much
+   * for a pushed list that is already only playlists. VaultFilterField is the
+   * dock's own field standing still — same pill, same geometry, no lift — so
+   * the two read as the same app.
+   *
+   * It matches with the app's fuzzy matcher (utils/fuzzyMatch), the one
+   * Settings uses, so "pope" finds "Pope Shenouda / CD1" and a typo still
+   * lands.
+   */
+  const [playlistQuery, setPlaylistQuery] = useState('');
+  const shownPlaylists = useMemo(
+    () => (playlistQuery.trim() ? playlists.filter((name) => matchesQuery(playlistQuery, name)) : playlists),
+    [playlists, playlistQuery],
+  );
+  // The ones somebody shared with me narrow too — they are playlists on this
+  // page like any other, and a filter that skipped them would hide the row you
+  // were looking for behind a header that still said "Shared with you".
+  const shownSharedPlaylists = useMemo(
+    () => (playlistQuery.trim()
+      ? sharedPlaylists.filter((a) => matchesQuery(playlistQuery, `${a.album} ${a.ownerName || ''}`))
+      : sharedPlaylists),
+    [sharedPlaylists, playlistQuery],
+  );
+
   const closePlaylists = useCallback(() => {
     setPlaylistsOpen(false);
     setOpenPlaylist(null);
+    // Leaving the page forgets the filter: coming back to a list that is
+    // silently a third of its real length, with a field you have scrolled
+    // past, is the worst kind of empty state.
+    setPlaylistQuery('');
   }, []);
   const openPlaylistTracks = openPlaylist ? tracksInPlaylist(openPlaylist) : [];
 
@@ -3034,10 +3069,25 @@ export default function MusicVault({
             <Text style={[styles.pageTitle, { color: c.textPrimary }]} numberOfLines={1}>Playlists</Text>
           </View>
 
+          {/* Narrow the list. Pinned under the title rather than floating over
+              it: this page has no chrome to hide and nothing scrolls behind
+              the field, so a dock would be motion for its own sake. */}
+          <View style={styles.playlistFilter}>
+            <VaultFilterField
+              value={playlistQuery}
+              onChangeText={setPlaylistQuery}
+              placeholder="Search your playlists"
+              accessibilityLabel="Search your playlists"
+              clearLabel="Clear the playlist search"
+              theme={theme}
+              testIDPrefix="playlist-filter"
+            />
+          </View>
+
           <Animated.FlatList {...SCROLL_INDICATOR}
             onScroll={chromeScroll}
             scrollEventThrottle={16}
-            data={playlists}
+            data={shownPlaylists}
             keyExtractor={(name) => name}
             renderItem={renderPlaylistRow}
             contentContainerStyle={{ paddingBottom: listPadBottom }}
@@ -3047,10 +3097,10 @@ export default function MusicVault({
                and the pond would be granting access to a screen that does not
                exist. Above rather than below because it is the part you did
                not already know about. */
-            ListHeaderComponent={sharedPlaylists.length ? (
+            ListHeaderComponent={shownSharedPlaylists.length ? (
               <View testID="music-shared-playlists">
                 <Text style={[styles.sectionLabel, { color: c.textTertiary }]}>Shared with you</Text>
-                {sharedPlaylists.map((album) => (
+                {shownSharedPlaylists.map((album) => (
                   <TouchableOpacity
                     key={album.shareId}
                     {...TAP_ONLY}
@@ -3076,14 +3126,32 @@ export default function MusicVault({
                 <Text style={[styles.sectionLabel, { color: c.textTertiary }]}>Yours</Text>
               </View>
             ) : null}
-            ListEmptyComponent={(
-              <View style={styles.pageEmpty}>
-                <Icon name="playlist-music-outline" size={40} color={c.textTertiary} />
-                <Text style={{ color: c.textSecondary, marginTop: 12, textAlign: 'center' }}>
-                  No playlists yet. Open a track's ⋯ menu and add it to one.
-                </Text>
-              </View>
-            )}
+            ListEmptyComponent={(() => {
+              // A FILTER that found nothing is not an empty library, and
+              // telling somebody to go and make a playlist when they have
+              // fifteen is the kind of empty state that reads as a bug.
+              if (playlistQuery.trim()) {
+                // …and if the shared section above still has matches, there is
+                // nothing empty on this page at all.
+                if (shownSharedPlaylists.length) return null;
+                return (
+                  <View style={styles.pageEmpty}>
+                    <Icon name="magnify" size={40} color={c.textTertiary} />
+                    <Text style={{ color: c.textSecondary, marginTop: 12, textAlign: 'center' }}>
+                      {`No playlist matches “${playlistQuery.trim()}”.`}
+                    </Text>
+                  </View>
+                );
+              }
+              return (
+                <View style={styles.pageEmpty}>
+                  <Icon name="playlist-music-outline" size={40} color={c.textTertiary} />
+                  <Text style={{ color: c.textSecondary, marginTop: 12, textAlign: 'center' }}>
+                    No playlists yet. Open a track's ⋯ menu and add it to one.
+                  </Text>
+                </View>
+              );
+            })()}
           />
 
           {/* One playlist's tracks — its OWN pushed page, nested INSIDE this one
@@ -3347,6 +3415,9 @@ const styles = StyleSheet.create({
   pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingBottom: 10 },
   pageBackBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   pageTitle: { flex: 1, fontSize: 22, fontWeight: '600' },
+  // The filter's gutter: the list's own horizontal rhythm, with air under it
+  // so the first row is not crowded against the field.
+  playlistFilter: { paddingHorizontal: 16, paddingBottom: 10 },
   pageEmpty: { alignItems: 'center', justifyContent: 'center', padding: 32, paddingTop: 80 },
   // The two groups on the Playlists page: the ones somebody gave me, and mine.
   // Aligned with a row's text, not with its glyph, so it reads as a heading

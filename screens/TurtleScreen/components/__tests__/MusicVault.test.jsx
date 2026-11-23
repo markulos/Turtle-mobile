@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import MusicVault from '../MusicVault';
 import { __resetForTests, getPending } from '../../../../services/offlineQueue';
 
@@ -1080,5 +1080,65 @@ describe('opening the now playing panel', () => {
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
     await fireEvent.press(view.getByTestId('now-playing-close'));
     expect(view.queryByTestId('now-playing-panel')).toBeNull();
+  });
+});
+
+/**
+ * NARROWING THE PLAYLIST LIST — Mark, 2026-11-23, with a screenshot of fifteen
+ * playlists: "under playlist on the top have a search your playlists search
+ * bar like in the music tracks list panel."
+ *
+ * A filter, not the vault's search MODE: the field stands still, the page
+ * does not lift, and what it filters is the list already on screen.
+ */
+describe('the playlists page has a filter', () => {
+  const openPlaylists = async () => {
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    await fireEvent.press(view.getByLabelText(`Playlists, 2`));
+    return view;
+  };
+
+  test('narrows the list to what matches, and puts it all back', async () => {
+    const view = await openPlaylists();
+    // Both playlists are there to begin with (the fixtures tag Chill + Focus).
+    expect(view.getByText('Chill')).toBeTruthy();
+    expect(view.getByText('Focus')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.changeText(view.getByTestId('playlist-filter-input'), 'foc');
+    });
+    expect(view.queryByText('Chill')).toBeNull();
+    expect(view.getByText('Focus')).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.changeText(view.getByTestId('playlist-filter-input'), '');
+    });
+    expect(view.getByText('Chill')).toBeTruthy();
+  });
+
+  test('a filter that finds nothing says so, instead of "no playlists yet"', async () => {
+    // Telling somebody to go and make a playlist when they have fifteen is the
+    // kind of empty state that reads as a bug.
+    const view = await openPlaylists();
+    await act(async () => {
+      fireEvent.changeText(view.getByTestId('playlist-filter-input'), 'zzzz');
+    });
+    expect(view.getByText('No playlist matches “zzzz”.')).toBeTruthy();
+    expect(view.queryByText(/No playlists yet/)).toBeNull();
+  });
+
+  test('leaving the page forgets the filter', async () => {
+    // Coming back to a list that is silently a third of its real length, with
+    // the field scrolled out of view, is the worst kind of empty state.
+    const view = await openPlaylists();
+    await act(async () => {
+      fireEvent.changeText(view.getByTestId('playlist-filter-input'), 'foc');
+    });
+    expect(view.queryByText('Chill')).toBeNull();
+
+    await fireEvent.press(view.getByLabelText('Back to all songs'));
+    await fireEvent.press(view.getByLabelText(`Playlists, 2`));
+    expect(view.getByText('Chill')).toBeTruthy();
+    expect(view.getByTestId('playlist-filter-input').props.value).toBe('');
   });
 });
