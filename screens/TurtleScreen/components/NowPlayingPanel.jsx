@@ -36,6 +36,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import SoundwaveArt from './SoundwaveArt';
 import Reanimated, {
   runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue,
 } from 'react-native-reanimated';
@@ -201,6 +202,10 @@ export default function NowPlayingPanel({
   bottomInset = 0,
   topInset = 0,
   testID = 'now-playing-panel',
+  // The spectrum bars, if the setting is on (ThemeContext.soundwave). They
+  // are drawn OVER the cover rather than instead of it: the classic players
+  // did both, and a track that has artwork should not lose it to a toggle.
+  soundwave = false,
 }) {
   const c = colors;
   const slide = React.useRef(new RNAnimated.Value(1)).current;
@@ -272,6 +277,10 @@ export default function NowPlayingPanel({
         </Pressable>
 
         <View style={styles.coverWrap}>
+          {/* The square, and the bars over it. One wrapper so the visualiser
+              is clipped to the cover's own rounded rect whichever square is
+              underneath — the artwork or the empty tile. */}
+          <View style={[styles.coverClip, { width: cover, height: cover }]}>
           {artworkUri ? (
             <Image
               source={{ uri: artworkUri }}
@@ -292,6 +301,10 @@ export default function NowPlayingPanel({
               <Icon name="music-note" size={Math.round(cover * 0.3)} color={tint} />
             </View>
           )}
+          {soundwave && (
+            <SoundwaveArt playing={isPlaying && !preparing} colour={tint} />
+          )}
+          </View>
         </View>
 
         <View style={styles.titles}>
@@ -351,6 +364,10 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     alignItems: 'center',
   },
+  // Clips the bars to the cover. `overflow: hidden` here and not on the
+  // image: the image already rounds itself, and a second clipping layer
+  // around it is what lets the visualiser share those corners.
+  coverClip: { borderRadius: 18, overflow: 'hidden' },
   handleRow: { alignItems: 'center', paddingVertical: 4, alignSelf: 'stretch' },
   coverWrap: { paddingTop: 10, paddingBottom: 22 },
   cover: { borderRadius: 18, borderCurve: 'continuous' },

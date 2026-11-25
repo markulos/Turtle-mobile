@@ -2795,6 +2795,25 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // when the photo is not loaded here, so any hit opens.
   const { pending: pendingTarget, clear: clearTarget } = useOpenTarget();
   const [filesTarget, setFilesTarget] = useState(null);
+  /**
+   * THE NOW-PLAYING PANEL HAS TO BEAT THIS PAGE'S HEADER.
+   *
+   * Mark, 2026-11-25: "when opening the currently playing song panel … it is
+   * covered in the header with the top, bring the panel head over the top
+   * tabs header."
+   *
+   * The panel is full-screen already — the header floats, so the pager runs
+   * the whole height behind it — and it carries its own zIndex. What beats
+   * it is that the header is a LATER SIBLING of the pager: paint order wins
+   * over a child's zIndex every time, which is why raising the number inside
+   * MusicVault would have done nothing. Lifting the pager is the lever, and
+   * only while the panel is up: the header has to be on top the rest of the
+   * time, when it is the thing you tap to change tabs.
+   *
+   * 60 clears the notch shield (30) and the header (no zIndex of its own)
+   * while staying under the app-level sheets at 1000.
+   */
+  const [musicNowPlaying, setMusicNowPlaying] = useState(false);
   // C1: the Files folder-page stack, controlled here (not inside FilesVault)
   // so the actual FolderPage overlays can be rendered at the gallery root —
   // see the hoisted render near the photos page below for why.
@@ -5230,7 +5249,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       )}
 
       {/* 1. Main Content Area - Native Swipeable Pages */}
-      <View style={StyleSheet.absoluteFill}>
+      <View style={[StyleSheet.absoluteFill, musicNowPlaying && styles.pagerOverHeader]}>
         <Animated.ScrollView
           ref={pagesScrollRef}
           horizontal
@@ -5403,6 +5422,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 the Boards page leaves under the picker, so the two pages start
                 at the same line and no track card slides under the tabs. */}
             <MusicVault
+              onNowPlayingChange={setMusicNowPlaying}
               chromePx={vaultChromePx}
               chromeScrollAnim={musicScrollAnim}
               // NOT + VAULT_PICKER_GAP any more: the page applies the gap
@@ -6600,6 +6620,11 @@ const createStyles = (theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    // While the now-playing panel is open the pager outranks the chrome —
+    // above the notch shield (30) and the header (none), below the
+    // app-level sheets (1000). elevation says the same to Android, which
+    // ignores zIndex for stacking.
+    pagerOverHeader: { zIndex: 60, elevation: 60 },
     floatingHeaderContainer: {
       position: 'absolute',
       top: 0,

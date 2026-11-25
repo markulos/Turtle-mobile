@@ -94,6 +94,7 @@ const SETTING_TERMS = {
   offline: 'offline saved photos kept downloaded plane no signal remove free space',
   shareUploads: 'share link upload limit size drive host visitors drop box unlimited megabytes guests',
   notifications: 'notifications push alerts reminders test sms text badge sound',
+  soundwave: 'soundwave spectrum analyser analyzer visualizer visualiser bars music equaliser equalizer now playing artwork mp3',
   gestureProbe: 'gesture probe debug developer performance lag jank stalls diagnostics',
   timeFormat: '24 hour time format clock twelve twenty four am pm military',
   dayCellTasks: 'list tasks day cells month grid titles dots appearance',
@@ -198,7 +199,7 @@ async function pollHealToCompletion(api, onProgress, { intervalMs = 2000, maxMs 
 }
 
 export default function SettingsScreen({ active = true }) {
-  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain } = useTheme();
+  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave } = useTheme();
   // The custom-colour sheet, opened by the last swatch in the Appearance row.
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const { serverIP, isConnected, pondEnv, loading, saveIP, checkConnection, api, getBaseUrl } = useServer();
@@ -1229,6 +1230,31 @@ export default function SettingsScreen({ active = true }) {
                   trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
                   thumbColor={autoUpload.enabled ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
                   accessibilityLabel={autoUpload.enabled ? 'Auto-upload new photos, on' : 'Auto-upload new photos, off'}
+                />
+              </View>
+              </SettingsItem>
+            </SettingsSection>
+            )}
+
+            {(searching || tabKey === 'general') && (
+            <SettingsSection title="Music" icon="music-circle-outline" query={searchQuery} styles={styles} theme={theme}>
+              <SettingsItem terms={SETTING_TERMS.soundwave}>
+              <View style={styles.settingRow}>
+                <View style={styles.settingInfo}>
+                  <Text style={styles.settingLabel}>Soundwave art</Text>
+                  <Text style={styles.settingDescription}>
+                    {soundwave
+                      ? 'Spectrum bars over the cover while a track plays, the way an old MP3 player did. They follow the playing state, not the sound itself — nothing in the player hands out the audio to read.'
+                      : 'Off — the now-playing panel shows the cover alone.'}
+                  </Text>
+                </View>
+                <Switch
+                  value={!!soundwave}
+                  onValueChange={setSoundwave}
+                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                  thumbColor={soundwave ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  testID="setting-soundwave"
+                  accessibilityLabel={soundwave ? 'Soundwave art, on' : 'Soundwave art, off'}
                 />
               </View>
               </SettingsItem>

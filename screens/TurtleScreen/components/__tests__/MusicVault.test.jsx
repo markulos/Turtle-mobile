@@ -1165,3 +1165,17 @@ test('the filter field is a ROW, so its pill has a height wherever it is put', a
   expect(sawHeight).toBe(true);   // the pill still asks for its 38pt
   expect(sawRow).toBe(true);      // …inside a row, where flex:1 cannot eat it
 });
+
+test('opening the now-playing panel tells the host to lift this page', async () => {
+  // Mark, 2026-11-25: the panel opened UNDER the vault header. It is
+  // full-screen and carries its own zIndex already — but the header is a
+  // later SIBLING of the pager, and paint order beats a child's zIndex. So
+  // the page reports the panel instead, and the gallery lifts the pager
+  // while it is up.
+  const onNowPlayingChange = jest.fn();
+  const view = await render(<MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />);
+  expect(onNowPlayingChange).toHaveBeenLastCalledWith(false);
+
+  await fireEvent.press(view.getByTestId('music-now-playing-open'));
+  expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
+});

@@ -239,8 +239,11 @@ export default function MusicVault({
   // the bare safe area left once the vault header has stood down — the
   // difference between the two insets is how far this page lifts.
   query = '', onQueryChange, searchTopInset, onSearchActiveChange,
+  // Reported up so the host can lift this page over its own header while the
+  // now-playing panel is open — see the note by nowPlayingOpen.
+  onNowPlayingChange,
 }) {
-  const { theme, isDark } = useTheme();
+  const { theme, isDark, soundwave } = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const {
@@ -396,6 +399,14 @@ export default function MusicVault({
    * own key calls.
    */
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  // The vault above us has to know: its header is a later sibling and paints
+  // over this whole page, so the panel can only be on top if the PAGER is
+  // lifted while it is open. Reported rather than assumed — the gallery is
+  // not the only host this page has, and the others have no header to beat.
+  useEffect(() => {
+    onNowPlayingChange?.(nowPlayingOpen);
+    return () => onNowPlayingChange?.(false);
+  }, [nowPlayingOpen, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
   useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
   /**
@@ -3385,6 +3396,7 @@ export default function MusicVault({
         tint={MUSIC_TINT(c)}
         topInset={insets.top}
         bottomInset={Math.max(insets.bottom, bottomInset)}
+        soundwave={soundwave}
       />
     </View>
   );

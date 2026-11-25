@@ -59,6 +59,10 @@ const DOCK_THEME_KEY = '@connected_pass_dock_theme';
 const SAVED_LOOKS_KEY = '@connected_pass_saved_looks';
 // How much surface grain the neumorphic pages carry (Settings → Appearance).
 const GRAIN_KEY = '@connected_pass_grain';
+// Spectrum bars over the now-playing artwork (Settings → Appearance). Per
+// DEVICE like the rest of this file: it is how the music looks on THIS
+// screen, not something the pond needs to know.
+const SOUNDWAVE_KEY = '@connected_pass_soundwave';
 
 /**
  * How the dock marks the tab you are on: the filled accent CHIP behind the
@@ -430,6 +434,8 @@ const ThemeContext = createContext({
    * which is why the range is 0..2 rather than 0..1.
    */
   grain: 1,
+  soundwave: false,
+  setSoundwave: () => {},
   setGrain: () => {},
   // The person's own named looks, newest first — see components/savedLooks.
   savedLooks: [],
@@ -477,6 +483,7 @@ export const ThemeProvider = ({ children }) => {
   const [dockTheme, setDockThemeState] = useState('');
   const [savedLooks, setSavedLooksState] = useState([]);
   const [grain, setGrainState] = useState(1);
+  const [soundwave, setSoundwaveState] = useState(false);
   const [accent, setAccentState] = useState(DEFAULT_ACCENT);
   // The user's own colour, '#RRGGBB', or null if they have never mixed one.
   // Remembered even while a preset is selected, so the custom swatch still
@@ -490,6 +497,8 @@ export const ThemeProvider = ({ children }) => {
 
   const loadTheme = async () => {
     try {
+      const savedWave = await AsyncStorage.getItem(SOUNDWAVE_KEY);
+      if (savedWave === 'true' || savedWave === 'false') setSoundwaveState(savedWave === 'true');
       const savedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
       if (THEME_MODES.includes(savedTheme)) {
         setThemeModeState(savedTheme);
@@ -747,6 +756,16 @@ export const ThemeProvider = ({ children }) => {
 
   const renameSavedLook = (id, name) => persistLooks(renameLook(savedLooks, id, name));
 
+  const setSoundwave = async (on) => {
+    const next = !!on;
+    setSoundwaveState(next);
+    try {
+      await AsyncStorage.setItem(SOUNDWAVE_KEY, String(next));
+    } catch (error) {
+      console.error('Error saving soundwave setting:', error);
+    }
+  };
+
   const setGrain = async (level) => {
     const next = Number.isFinite(level) ? Math.max(0, Math.min(2, level)) : 1;
     setGrainState(next);
@@ -896,6 +915,7 @@ export const ThemeProvider = ({ children }) => {
       accent, setAccent, accentColor, customAccent, setCustomAccent,
       savedLooks, saveLook, deleteLook, renameSavedLook,
       grain, setGrain,
+      soundwave, setSoundwave,
       // Exposed so useAccountAccent can wait for AsyncStorage before it
       // adopts the account's colour — reconciling first would be undone a
       // moment later by this phone's own stored answer.
