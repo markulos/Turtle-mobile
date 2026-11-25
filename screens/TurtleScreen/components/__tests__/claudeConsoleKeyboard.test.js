@@ -27,6 +27,9 @@ const SRC = fs.readFileSync(path.resolve(__dirname, '..', 'ClaudeConsole.jsx'), 
 // Its HOST: the fade-out and the region it covers are a contract between the
 // two files, so both halves are read here rather than asserted in the dark.
 const HOST = fs.readFileSync(path.resolve(__dirname, '..', '..', 'index.jsx'), 'utf8');
+// The scrim is its own component since 2026-11-25: the half of this surface
+// the PAGE holds, rather than the log.
+const BACKDROP = fs.readFileSync(path.resolve(__dirname, '..', 'ClaudeBackdrop.jsx'), 'utf8');
 
 /** What the panel's height was before any of this — the formula it must still match. */
 function oldHeight(lift, maxHeight, progress) {
@@ -118,22 +121,41 @@ describe('ClaudeConsole — the transcript and the keyboard', () => {
     // is what tells it to leave.
     expect(SRC).toContain('opacity: appear.value,');
     expect(SRC).toContain('appear.value = withTiming(visible ? 1 : 0,');
+    expect(BACKDROP).toContain('appear.value = withTiming(visible ? 1 : 0,');
+    // ONE timing for both, or the two halves of a single surface arrive apart.
+    expect(BACKDROP).toContain('duration: CONSOLE_FADE_MS,');
     expect(HOST).toContain('setTimeout(() => setConsoleMounted(false), CONSOLE_FADE_MS)');
     expect(HOST).toContain('visible={!!claudeUiMode}');
+  });
+
+  test('the scrim is the PAGE\'s, and is painted UNDER the dock', () => {
+    // Mark, 2026-11-25: "make the backdrop … go behind the orchestrator
+    // message box and be full height … let the log stay over the
+    // orchestrator like it is." Two things make that true, and neither is a
+    // z-index: the scrim left the console, and the page renders it BEFORE
+    // the dock — RN paints siblings in tree order, so the composer and the
+    // log both draw over it.
+    expect(SRC).not.toContain('BlurView');             // the log carries no surface now
+    expect(BACKDROP).toContain('<BlurView');
+    expect(BACKDROP).toContain('bottom: 0');           // past the composer, to the edge
+    expect(BACKDROP).toContain('pointerEvents="none"'); // covers the chat, disables nothing
+    const backdropAt = HOST.indexOf('<ClaudeBackdrop');
+    const dockAt = HOST.indexOf('style={[styles.bottomDock, sessionDockLift]}');
+    expect(backdropAt).toBeGreaterThan(0);
+    expect(dockAt).toBeGreaterThan(backdropAt);
   });
 
   test('it is a BACKDROP, not a card', () => {
     // "not ... a panel with border radius but just an overlay backdrop that
     // overlays the entire chat region". The card chrome is what made it read
     // as a window floating over the chat.
-    // Comments BLANKED, not deleted (the house rule for scans): this block's
-    // comment says the words "no margins, no radius, no border", and a scan
-    // that reads its own explanation as the thing it forbids is a scan that
-    // can never pass.
-    const panel = SRC.slice(SRC.indexOf('  panel: {'), SRC.indexOf('  glassFill: {'))
-      .split('\n')
-      .filter((l) => !l.trim().startsWith('//'))
-      .join('\n');
+    //
+    // Bounded by the block's OWN closing brace rather than by the style that
+    // happens to follow it: `glassFill` was the neighbour until the scrim
+    // moved out, and an indexOf that MISSES returns -1 — which slices to the
+    // end of the file and reads every other style's margins as this one's.
+    const from = SRC.indexOf('  panel: {');
+    const panel = SRC.slice(from, SRC.indexOf('  },', from));
     expect(panel).not.toMatch(/borderRadius|borderWidth|margin/);
     // …and the region it covers is the whole room between header and composer:
     // the two PANEL_GAPs the card needed are gone from the host's ceiling.

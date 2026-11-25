@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Linking,
   Platform,
-  Dimensions,
   Keyboard,
 } from 'react-native';
 import { depth } from '../../../utils/surfaceDepth';
@@ -21,43 +20,36 @@ import Animated, {
   FadeOut,
 } from 'react-native-reanimated';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { BlurView } from 'expo-blur';
 import { useTheme } from '../../../context/ThemeContext';
 import { inkOn } from '../../../utils/accentColor';
-import { blurProps } from '../../../utils/frostedChat';
 import { impactHaptic, notifyHaptic } from '../../../utils/haptics';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
 
 /**
- * THE BACKDROP — Mark, 2026-11-22: "not ... a panel with border radius but
- * just an overlay backdrop that overlays the entire chat region with a semi
- * translucent backdrop and have the log text be over it."
+ * THE LOG IS NOT THE BACKDROP — they were one thing and are now two.
  *
- * So this is no longer a card: no radius, no border, no margins, no gloss
- * sheen. It is a scrim across the whole chat region with the log written on
- * it, and the chat visible but pushed back behind it.
+ * Mark asked for a backdrop rather than a card (2026-11-22), and then for that
+ * backdrop to run the whole height of the page, behind the composer as well
+ * (2026-11-25). The second ask is what split them: a scrim that is the log's
+ * own background can only ever end where the log does.
  *
- * Deeper than the composer's frost (utils/frostedChat's ~0.4/0.5), because
- * these two surfaces are doing different jobs: the composer is a bar you
- * read THROUGH to the chat sliding under it, and this is a page you read ON
- * while a session runs. The blur stays underneath — a scrim alone over a busy
- * chat leaves ghost text crawling behind monospace lines, which is the one
- * thing a log must not have.
+ * So the scrim moved to ClaudeBackdrop, which TurtleScreen draws BEFORE the
+ * dock — under the composer and under this. What is left here is the log: a
+ * transparent box of text over a surface somebody else is holding.
  */
-const backdropColor = (theme) =>
-  (theme.mode === 'dark' ? 'rgba(12,12,14,0.72)' : 'rgba(248,248,250,0.82)');
 
-// How long the backdrop takes to arrive and to leave. A fade, not a move, so
-// it is the one piece of motion here that does not have to fight for frame-one
-// velocity — but it shares the panel's curve so an open that fades and resizes
-// at once reads as ONE gesture.
+// How long the session's surface takes to arrive and to leave. A fade, not a
+// move, so it is the one piece of motion here that does not have to fight for
+// frame-one velocity — but it shares the panel's curve so an open that fades
+// and resizes at once reads as ONE gesture. Exported because the backdrop
+// fades on exactly this: two halves of one surface, one timing.
 export const CONSOLE_FADE_MS = 220;
 
 // The panel height is driven directly via Reanimated (LayoutAnimation snapped —
 // it can't interpolate a switch between a fixed `height` and a content-driven
 // `maxHeight`).
 // Same curve the web side uses for its panels — a soft, weighted ease-out.
-const RESIZE_EASING = Easing.bezier(0.32, 0.72, 0, 1);
+export const RESIZE_EASING = Easing.bezier(0.32, 0.72, 0, 1);
 const RESIZE_DURATION = 300;
 
 // Compact card height (fits above the input like the pomodoro card). The
@@ -66,7 +58,6 @@ const RESIZE_DURATION = 300;
 // `maxHeight`, so "expanded" means exactly that room, minus PANEL_GAP of
 // headroom under the header. The old 72%-of-screen ceiling was a guess that
 // either wasted space or fought the measured room.
-const SCREEN_HEIGHT = Dimensions.get('window').height;
 export const COMPACT_MAX_HEIGHT = 280;
 // Never let the panel collapse below this, even if the keyboard leaves almost
 // no room — a small scrollable panel beats a vanished one.
@@ -455,19 +446,12 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
   const paused = active && !isLogin && !live;
 
   return (
-    // Glossy frosted-glass window. The height animates on THIS plain Animated.View
-    // (cheap) while the BlurView fills it as an absolute layer (animating a blur
-    // node's own height is the expensive/janky path — avoided here). overflow:
-    // hidden + borderRadius clip all three layers to the rounded card:
-    //   1) BlurView      — the frosted glass (blurs the chat behind it)
-    //   2) frost tint    — translucent colour so it reads as a real surface
-    //   3) gloss gradient — a soft top light sheen for the polished look
-    // The window is lifted with the keyboard by TurtleScreen; the blur tint is
-    // strong enough that the static chat behind reads as a soft frost rather
-    // than visibly shearing as the window slides.
+    // The LOG's box: transparent, because the surface under it is
+    // ClaudeBackdrop's and runs the full height of the page. Only the height
+    // animates here, on a plain Animated.View, which is cheap — the blur it
+    // used to carry is a layer somebody else owns now and never resizes.
+    // Lifted with the keyboard by TurtleScreen.
     <Animated.View style={[styles.panel, animatedPanelStyle]}>
-      <BlurView pointerEvents="none" style={styles.glassFill} {...blurProps(theme)} />
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor(theme) }]} />
       {/* No card header. The session's title and its controls (live, Stop,
           expand, minimize) live on the CHAT HEADER now — see
           ClaudeSessionControls — so the entire overlay is log surface. */}
@@ -588,29 +572,17 @@ const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
 const createStyles = (theme) => StyleSheet.create({
   panel: {
-    // EDGE TO EDGE, FLUSH TO THE COMPOSER. No margins, no radius, no border:
-    // the card chrome was what made this read as a window floating over the
-    // chat, and it is a backdrop now. TurtleScreen's slot dropped its matching
-    // PANEL_GAP in the same change, so the region is covered exactly.
+    // The LOG's box, and nothing else: no chrome, no surface of its own.
+    // What was a card became a backdrop (2026-11-22), and the backdrop then
+    // became the page's own layer (ClaudeBackdrop, 2026-11-25) so it could
+    // run the full height behind the composer. This is transparent and sits
+    // ON that.
     backgroundColor: 'transparent',
     overflow: 'hidden',
-    // Height is driven inline by Reanimated (animatedPanelStyle) — it
-    // interpolates between COMPACT_MAX_HEIGHT and the keyboard-capped expanded
-    // height so collapse/expand AND the keyboard shrink are one smooth motion
-    // (see expandProgress + useAnimatedKeyboard / RESIZE_*).
-  },
-  // The frosted-glass layer. FIXED height (a full screen — taller than the panel
-  // can ever be now that its ceiling is measured rather than a fixed fraction),
-  // anchored at the top — NOT absoluteFill. The panel's height animates with the
-  // keyboard; if the blur tracked that height it would re-sample the blur every
-  // frame (expensive). At a fixed height the panel's overflow:hidden simply
-  // clips it, so the blur renders once and the shrink is free.
-  glassFill: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: SCREEN_HEIGHT,
+    // Height is driven inline by Reanimated (animatedPanelStyle): it
+    // interpolates between COMPACT_MAX_HEIGHT and the keyboard-capped
+    // expanded height, so collapse/expand AND the keyboard shrink are one
+    // smooth motion (see expandProgress + useAnimatedKeyboard / RESIZE_*).
   },
   // (The card header's styles — title, status pill, live/stop buttons — moved
   // to ClaudeSessionControls with the controls themselves. Nothing here draws a

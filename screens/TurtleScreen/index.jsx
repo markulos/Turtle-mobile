@@ -75,6 +75,7 @@ import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
 import { useTerminalSession } from './hooks/useTerminalSession';
 import ClaudeConsole, { CONSOLE_FADE_MS, MIN_PANEL_HEIGHT, COMPACT_MAX_HEIGHT } from './components/ClaudeConsole';
+import ClaudeBackdrop from './components/ClaudeBackdrop';
 import ClaudeSessionControls from './components/ClaudeSessionControls';
 import TerminalConsole from './components/TerminalConsole';
 import FriendCard from './components/FriendCard';
@@ -3223,6 +3224,16 @@ export default function TurtleScreen() {
           <Icon name="chevron-double-down" size={22} color={theme.colors.textPrimary} />
         </TouchableOpacity>
       </Animated.View>
+
+      {/* THE SESSION'S SCRIM, under everything below the chat header —
+          composer and dock included. Rendered HERE, immediately before the
+          dock, because RN paints siblings in tree order: the dock that
+          follows draws over it, so the composer and the log sit ON the
+          backdrop while the chat behind is pushed back. Mounted for as long
+          as the console is, so it can fade out rather than vanish. */}
+      {consoleMounted && (
+        <ClaudeBackdrop visible={!!claudeUiMode} top={headerBottom} theme={theme} />
+      )}
 
       {/* Bottom dock — the cards + the frosted composer, floated as ONE
           absolute overlay pinned to the bottom edge. The message list runs
