@@ -47,7 +47,8 @@ const EDGE_PAD = 7;
 const COLUMN_GAP = 7;
 // Long-press does nothing on All Photos: it is not renameable or deletable.
 const NOOP = () => {};
-const CARD_WIDTH = (Dimensions.get('window').width - EDGE_PAD * 2 - COLUMN_GAP) / 2;
+const SCREEN_WIDTH = Dimensions.get('window').width;
+const CARD_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -292,8 +293,15 @@ const PhotoVaultBoardsPage = forwardRef(({
 
       {/* All Photos — the whole library as a board, pinned above the user's own.
           Deliberately outside the grid data: it is never reordered by the sort
-          chips, because it is a fixed entry point rather than content. Full
-          width so it reads as the parent of the two-column boards below.
+          chips, because it is a fixed entry point rather than content.
+
+          FULL BLEED, square corners (Mark, 2026-11-26). Everything else on
+          this page sits in the 7pt gutter because the gutter is what divides
+          one board from its neighbour; All Photos has no neighbour — it is
+          the whole library — so it takes the screen instead, and that is what
+          reads as the parent of the two-column boards below. Only the collage
+          goes wide: the caption is held back at the gutter so the title still
+          lines up with the search field above it.
 
           It does go away WHILE SEARCHING, though. Pinned, it sat above the
           results claiming to be one — a card that matches every query because
@@ -303,7 +311,9 @@ const PhotoVaultBoardsPage = forwardRef(({
         <View style={styles.allPhotosSlot}>
           <PhotoVaultBoardCard
             board={allPhotos}
-            width={CARD_WIDTH * 2 + COLUMN_GAP}
+            width={SCREEN_WIDTH}
+            fullBleed
+            captionInset={EDGE_PAD}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openAllPhotos}
@@ -588,7 +598,10 @@ const styles = StyleSheet.create({
   // Air under the card as well as over it: the doors' top rule sits directly
   // beneath this, and a ridge flush against a photo reads as the card's own
   // bottom edge rather than as the start of something else.
-  allPhotosSlot: { marginTop: 16, marginBottom: 14 },
+  // Negates the header's own gutter so the collage inside reaches the screen
+  // edges. The header already undoes the list's padding the same way — this
+  // is the second half of the same trick, for the one card that needs it.
+  allPhotosSlot: { marginTop: 16, marginBottom: 14, marginHorizontal: -EDGE_PAD },
   sorts: { flexDirection: 'row', gap: 8, paddingRight: EDGE_PAD },
   // Filled grey pills, no border, ~32pt tall as in the reference. The 44pt
   // accessible target comes from hitSlop rather than the visible height.

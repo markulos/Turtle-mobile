@@ -46,6 +46,49 @@ describe('PhotoVaultBoardCard', () => {
     expect(view.queryByTestId('board-title-overlay')).toBeNull();
   });
 
+  test('FULL BLEED SQUARES THE COLLAGE, and holds the caption at the gutter', async () => {
+    // Mark, 2026-11-26: "make the all photos viewer portion extend full
+    // width, no border radius". A corner arc only reads as a corner when
+    // there is page on the other side of it — and the caption must NOT come
+    // with it, or the title ends up on the screen edge, out of line with
+    // everything above it.
+    const view = await render(
+      <PhotoVaultBoardCard
+        board={board}
+        width={390}
+        fullBleed
+        captionInset={7}
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
+    );
+    const collage = StyleSheet.flatten(view.getByTestId('board-collage').props.style);
+    expect(collage.borderRadius).toBe(0);
+    const caption = StyleSheet.flatten(view.getByText('Warm interiors').parent.parent.props.style);
+    expect(caption.paddingHorizontal).toBe(7);
+  });
+
+  test('…and an ordinary grid card keeps its corners and its flush caption', async () => {
+    // The gutter is what divides one board from the next down there, so the
+    // rounding stays: this is the half of the change that must not happen.
+    const view = await render(
+      <PhotoVaultBoardCard
+        board={board}
+        width={180}
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
+    );
+    const collage = StyleSheet.flatten(view.getByTestId('board-collage').props.style);
+    expect(collage.borderRadius).toBe(9);
+    const caption = StyleSheet.flatten(view.getByText('Warm interiors').parent.parent.props.style);
+    expect(caption.paddingHorizontal).toBeUndefined();
+  });
+
   test('exposes useful accessibility and delegates press actions by board name', async () => {
     const onPress = jest.fn();
     const onLongPress = jest.fn();

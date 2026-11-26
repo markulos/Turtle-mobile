@@ -1,6 +1,6 @@
 import React from 'react';
-import { Keyboard, StyleSheet } from 'react-native';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { Dimensions, Keyboard, StyleSheet } from 'react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
 
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -129,6 +129,27 @@ describe('PhotoVaultBoardsPage', () => {
 
     await fireEvent.press(card);
     expect(onOpenAllPhotos).toHaveBeenCalledWith('All Photos');
+  });
+
+  test('ALL PHOTOS TAKES THE WHOLE SCREEN, edge to edge', async () => {
+    // Mark, 2026-11-26: "make the all photos viewer portion extend full
+    // width, no border radius". Everything else on this page sits in the 7pt
+    // gutter because the gutter is what divides one board from its
+    // neighbour. All Photos has no neighbour — it is the library — so the
+    // card is the screen's own width and the slot around it gives back the
+    // page's padding to get there. Half of this done is a card that overruns
+    // its own gutter and sits 7pt off centre.
+    const allPhotos = { name: 'All Photos', covers: [], count: 12480, metadata: '12480 items' };
+    const { view } = await renderPage({ allPhotos });
+
+    const screen = Dimensions.get('window').width;
+    const card = view.getByLabelText(/^All Photos, 12480 items/);
+    expect(StyleSheet.flatten(card.props.style).width).toBe(screen);
+
+    // Scoped to THIS card — the grid below is full of collages, and they are
+    // the ones that must keep their corners.
+    const collage = within(card).getByTestId('board-collage');
+    expect(StyleSheet.flatten(collage.props.style).borderRadius).toBe(0);
   });
 
   test('takes All Photos away while searching — it is not a result', async () => {

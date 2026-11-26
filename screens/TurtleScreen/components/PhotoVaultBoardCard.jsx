@@ -148,6 +148,21 @@ function PhotoVaultBoardCard({
   onPressShared,
   onPressShareSettings,
   baseUrl,
+  /**
+   * Run the collage edge to edge, with square corners.
+   *
+   * Mark, 2026-11-26: "make the all photos viewer portion extend full width,
+   * no border radius". A rounded card floating in a 7pt gutter is right for
+   * the two-up grid below, where the inset is what separates one board from
+   * the next — but All Photos is not one of a set, it is the whole library,
+   * and giving it the screen is what says so.
+   *
+   * It is the COLLAGE that bleeds, not the card: `captionInset` holds the
+   * name and the count at the page's own gutter, so the title still lines up
+   * with the search field above it instead of sitting on the screen edge.
+   */
+  fullBleed = false,
+  captionInset = 0,
 }) {
   const covers = board.covers || [];
   const updated = board.metadata.includes(' · ')
@@ -176,6 +191,7 @@ function PhotoVaultBoardCard({
         style={[
           styles.collage,
           { backgroundColor: theme.colors.surfaceElevated },
+          fullBleed && styles.collageFlush,
         ]}
       >
         {covers.length ? (
@@ -223,7 +239,7 @@ function PhotoVaultBoardCard({
       {/* Caption = text column + an optional state badge pinned to the right
           edge. The column is the flexible side so a long board name truncates
           instead of shoving the badge off the card. */}
-      <View style={styles.caption}>
+      <View style={[styles.caption, captionInset ? { paddingHorizontal: captionInset } : null]}>
         <View style={styles.captionText}>
           <Text style={[styles.name, { color: theme.colors.textPrimary }]} numberOfLines={1}>
             {board.name}
@@ -296,6 +312,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     flexDirection: 'row',
   },
+  // Square, for the one card that owns the full width: a corner arc only
+  // reads as a corner when there is page on the other side of it.
+  collageFlush: { borderRadius: 0 },
   pane: { overflow: 'hidden' },
   // Seams between the panes: two device pixels. A single hairline vanished
   // where two covers happened to share a tone; doubling it reads as a
