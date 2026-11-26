@@ -27,6 +27,7 @@ import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard from './NowPlayingCard';
 import { ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
+import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
 import TimelineScrubber from './TimelineScrubber';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
@@ -433,6 +434,25 @@ export default function MusicVault({
   }, [nowPlayingOpen, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
   useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
+  /**
+   * HOW FAST THE TRACK IS, so the turtle nods in time with it.
+   *
+   * One GET per recording, and only for the one that is playing — the pond
+   * analyses the file once and writes the answer to the row, so this is a
+   * number arriving a moment after the music does. Nothing is retried, a
+   * pond that does not know the route yet simply answers nothing, and the
+   * card is built to nod at its own pace meanwhile.
+   */
+  const [nowBpm, setNowBpm] = useState(null);
+  useEffect(() => {
+    const id = nowTrack?.id;
+    setNowBpm(null);
+    if (!id || !api) return undefined;
+    let alive = true;
+    tempoOf(api, id).then((bpm) => { if (alive) setNowBpm(bpm); });
+    return () => { alive = false; };
+  }, [nowTrack?.id, api]);
+
   // Absent when this vault is somewhere with no host of its own — a chat's
   // vault overlay, a test. The card then renders where it stands, which is
   // what it did before the portal and is still correct there.
@@ -3318,6 +3338,7 @@ export default function MusicVault({
           tint={MUSIC_TINT(c)}
           topInset={insets.top}
           bottomInset={Math.max(insets.bottom, bottomInset)}
+          bpm={nowBpm}
           soundwave={soundwave}
           grain={grain}
         />

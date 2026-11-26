@@ -145,16 +145,39 @@ const NOD_DEG = 3;
  * beat and down more slowly after it. Even timing reads as a bouncing ball;
  * the asymmetry is the whole difference between a nod and a float.
  *
- * ~94 to the minute. Fast enough to be music rather than breathing, slow
- * enough that he is enjoying it rather than having a fit — and deliberately
- * NOT synced to anything, because the player hands out no beat to sync to
- * and a bob that drifted against the track would be worse than one that
- * never claimed to match it.
+ * ~94 to the minute by default, and the TRACK'S OWN tempo when somebody can
+ * tell him what it is — `grooving` takes a number of milliseconds per bob.
+ * The pond works that out from the file once per recording and the phone
+ * reads it off the row (services/trackTempo), so being in time with the
+ * music costs this component nothing: the same one loop, at a different
+ * duration.
+ *
+ * He is in TIME, not in PHASE. Nothing here knows where the downbeat is —
+ * that would need the audio, and the player hands out none — so he nods at
+ * the right rate from wherever he happens to start. Which is what a person
+ * does when a song is already playing.
+ *
+ * The split between the rise and the fall is held at 3:5 whatever the
+ * tempo: up sharply on the beat and down more slowly after it. Even timing
+ * reads as a bouncing ball, and the asymmetry is the whole difference
+ * between a nod and a float.
  *
  * It rides the same transform the breath does, so the two add: he is still
  * breathing underneath, and the bob sits on top.
  */
-const GROOVE = { lift: 2.6, tilt: 2.2, up: 240, down: 400 };
+const GROOVE = { lift: 2.6, tilt: 2.2, period: 640, rise: 0.375 };
+
+/**
+ * The two halves of one bob, for a period in milliseconds.
+ *
+ * Bounded because `grooving` comes from an analysis of a real recording and
+ * a wrong answer must not become a seizure or a stall: nothing faster than
+ * four a second, nothing slower than one every two.
+ */
+export function bobTiming(period) {
+  const ms = Math.min(2000, Math.max(250, Number(period) || GROOVE.period));
+  return { up: Math.round(ms * GROOVE.rise), down: Math.round(ms * (1 - GROOVE.rise)) };
+}
 /**
  * A POKE: how far he gives, straight down.
  *
@@ -219,6 +242,9 @@ export default function ClaudeTurtleBuddy({
   /**
    * NODDING ALONG to something. Opt-in, and only the music card asks for it:
    * a mark on a header that bobbed would be a distraction with no cause.
+   *
+   * `true` nods at the house default; a NUMBER is milliseconds per bob, which
+   * is how the music card hands him the track's real tempo.
    */
   grooving = false,
   // Somebody is typing into the composer right now. THINKING WINS: a turn in
@@ -331,12 +357,13 @@ export default function ClaudeTurtleBuddy({
   // one sits over a blurred surface where a moving layer is not free.
   useEffect(() => {
     if (!grooving || !shown || still) { groove.setValue(0); return undefined; }
+    const { up, down } = bobTiming(grooving === true ? GROOVE.period : grooving);
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(groove, {
-        toValue: 1, duration: GROOVE.up, easing: Easing.out(Easing.quad), useNativeDriver: true,
+        toValue: 1, duration: up, easing: Easing.out(Easing.quad), useNativeDriver: true,
       }),
       Animated.timing(groove, {
-        toValue: 0, duration: GROOVE.down, easing: Easing.in(Easing.quad), useNativeDriver: true,
+        toValue: 0, duration: down, easing: Easing.in(Easing.quad), useNativeDriver: true,
       }),
     ]));
     loop.start();

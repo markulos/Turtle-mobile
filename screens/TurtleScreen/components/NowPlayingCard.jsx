@@ -84,6 +84,7 @@ import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
 import AlbumPlaceholder from './AlbumPlaceholder';
 import { isEmptyFrame } from '../../../utils/blurhashAverage';
+import { periodFor } from '../../../services/trackTempo';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -666,6 +667,11 @@ export default function NowPlayingCard({
    * dark album without decoding a pixel. See utils/blurhashAverage.
    */
   artworkBlurhash = null,
+  /**
+   * The track's tempo in bpm, when the pond has worked one out. Drives the
+   * turtle's nod; absent, he nods at his own pace. See services/trackTempo.
+   */
+  bpm = null,
   /** Spectrum bars over the cover (ThemeContext.soundwave). */
   soundwave = false,
   /** How much tooth the clay surfaces carry (ThemeContext.grain). */
@@ -1254,7 +1260,10 @@ export default function NowPlayingCard({
                       faceFill="#FFFFFF"
                       handFill="#FFFFFF"
                       up={isPlaying && !preparing}
-                      grooving={isPlaying && !preparing}
+                      // The track's own rate when the pond knows it, and his
+                      // own when it does not — `periodFor` also folds a tempo
+                      // nobody can nod to (174, 62) onto its half or double.
+                      grooving={isPlaying && !preparing && (periodFor(bpm) || true)}
                       testID="now-playing-buddy"
                     />
                   </View>
