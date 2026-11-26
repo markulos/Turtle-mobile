@@ -8,8 +8,9 @@ import React from 'react';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  FLING_PROJECTION, KEYS_SCALE, OVERLAP_SLIDER, OVERLAP_TITLES, TITLE_SCALE, bandOf, clock,
-  coverSize, fractionAt, held, travelOf, willRaise,
+  FLING_PROJECTION, FULL, KEYS_SCALE, MINI, MINI_PEEK, OVERLAP_SLIDER, OVERLAP_TITLES, STRIP,
+  TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, stepLimited,
+  stopFor, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
 
 /**
@@ -196,25 +197,122 @@ describe('held', () => {
   });
 });
 
-describe('willRaise', () => {
-  test('past the midpoint on position alone', () => {
-    expect(willRaise(0.6, 0)).toBe(true);
-    expect(willRaise(0.4, 0)).toBe(false);
+describe('the three stops, in points', () => {
+  /**
+   * Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
+   * collapse it more". So the value runs -1 → 0 → 1 and its two halves are
+   * very different distances — the whole card one way, a hundred-odd points
+   * the other. Everything a finger touches therefore works in POINTS and
+   * converts, which is what these pin.
+   */
+  const TRAVEL = 600;
+  const TUCK = 130;
+
+  test('tuckOf leaves a sliver of card, ABOVE THE DOCK', () => {
+    // The bottom of the band is the dock's own clearance. Tucking by the
+    // whole band less the peek slid the name down behind the floating dock —
+    // a peek you can neither read nor tap. The footer stays put.
+    expect(tuckOf(190, 60)).toBe(190 - MINI_PEEK - 60);
+    expect(tuckOf(190, 0)).toBe(190 - MINI_PEEK);
   });
 
-  test('A FLICK COMMITS FROM THE WRONG SIDE — the hand already said so', () => {
-    // Barely a fifth of the way up, but moving: waiting for the midpoint
-    // would be the card arguing with the throw.
-    expect(willRaise(0.2, 4)).toBe(true);
-    // …and a slow push past it that was already turning back still closes.
-    expect(willRaise(0.6, -2)).toBe(false);
+  test('…and never a negative one', () => {
+    expect(tuckOf(MINI_PEEK, 0)).toBe(0);
+    expect(tuckOf(10, 60)).toBe(0);
+  });
+
+  test('positionOf puts each stop where it belongs', () => {
+    expect(positionOf(FULL, TRAVEL, TUCK)).toBe(0);
+    expect(positionOf(STRIP, TRAVEL, TUCK)).toBe(TRAVEL);
+    expect(positionOf(MINI, TRAVEL, TUCK)).toBe(TRAVEL + TUCK);
+  });
+
+  test('…and the halves are scaled independently', () => {
+    // Half way up the card is 300pt; half way into the tuck is 65. Driving
+    // the drag in sheet units instead is what made the tuck crawl.
+    expect(positionOf(0.5, TRAVEL, TUCK)).toBe(300);
+    expect(positionOf(-0.5, TRAVEL, TUCK)).toBe(TRAVEL + 65);
+  });
+
+  test('SHEETAT IS THE EXACT INVERSE, so a drag never drifts', () => {
+    for (const v of [1, 0.73, 0.5, 0.01, 0, -0.2, -0.5, -1]) {
+      expect(sheetAt(positionOf(v, TRAVEL, TUCK), TRAVEL, TUCK)).toBeCloseTo(v, 6);
+    }
+  });
+
+  test('an unmeasured card does not divide by nothing', () => {
+    expect(sheetAt(0, 0, 0)).toBe(FULL);
+    expect(sheetAt(50, 0, 0)).toBe(STRIP);
+  });
+});
+
+describe('tuckedOf', () => {
+  test('nothing above the strip, all of it at the bottom', () => {
+    expect(tuckedOf(1)).toBe(0);
+    expect(tuckedOf(0)).toBe(0);
+    expect(tuckedOf(-0.5)).toBe(0.5);
+    expect(tuckedOf(-1)).toBe(1);
+  });
+
+  test('THE TIMELINE AND THE KEYS FADE ON IT', () => {
+    // The peek is only as tall as the name plus the dock's clearance, so the
+    // controls are inside it whether they are wanted or not. Fading them is
+    // what makes the sliver read as "put away" rather than as a bar with the
+    // dock sitting on its scrubber.
+    expect(1 - tuckedOf(0)).toBe(1);
+    expect(1 - tuckedOf(-1)).toBe(0);
+  });
+
+  test('a spring that passes the stop is still fully tucked', () => {
+    expect(tuckedOf(-1.03)).toBe(1);
+  });
+});
+
+describe('stopFor', () => {
+  const TRAVEL = 600;
+  const TUCK = 130;
+  const at = (p, v = 0) => stopFor(p, v, TRAVEL, TUCK);
+
+  test('the nearest stop, when the finger was not going anywhere', () => {
+    expect(at(0)).toBe(FULL);
+    expect(at(120)).toBe(FULL);
+    expect(at(560)).toBe(STRIP);
+    expect(at(700)).toBe(MINI);
+  });
+
+  test('A FLICK CARRIES IT PAST THE NEAREST — the hand already said so', () => {
+    // A fifth of the way down but thrown upward: open, not closed.
+    expect(at(480, -3000)).toBe(FULL);
+    // Sitting on the strip and thrown downward: tucked away.
+    expect(at(TRAVEL, 2000)).toBe(MINI);
   });
 
   test('the projection is 120ms of the fling, and nothing more', () => {
-    // Exactly on the line from both sides, so the constant cannot drift
-    // without this failing.
-    expect(willRaise(0.5 - 1 * FLING_PROJECTION, 1)).toBe(true);
-    expect(willRaise(0.5 - 1.01 * FLING_PROJECTION, 1)).toBe(false);
+    expect(FLING_PROJECTION).toBe(0.12);
+    // Just enough velocity to carry the midpoint of the top half upward.
+    expect(at(301, -10 / FLING_PROJECTION)).toBe(FULL);
+    expect(at(301, 0)).toBe(STRIP);
+  });
+});
+
+describe('stepLimited', () => {
+  test('a release moves ONE stop at most, however hard it was thrown', () => {
+    // Flung down hard from the panel, the projection lands nearest the tuck —
+    // but nobody throwing a sheet closed means "and hide it too".
+    expect(stepLimited(FULL, MINI)).toBe(STRIP);
+    expect(stepLimited(MINI, FULL)).toBe(STRIP);
+  });
+
+  test('…and a neighbouring stop is left alone', () => {
+    expect(stepLimited(STRIP, FULL)).toBe(FULL);
+    expect(stepLimited(STRIP, MINI)).toBe(MINI);
+    expect(stepLimited(FULL, STRIP)).toBe(STRIP);
+  });
+
+  test('a card caught MID-FLIGHT counts from where it nearly is', () => {
+    // The gesture can start anywhere, including on a moving card.
+    expect(stepLimited(0.9, MINI)).toBe(STRIP);
+    expect(stepLimited(0.2, MINI)).toBe(MINI);
   });
 });
 
@@ -321,13 +419,37 @@ describe('dragging it open and shut', () => {
     await waitFor(() => expect(offsetOf(view)).toBeCloseTo(parked, 0), SETTLED);
   });
 
-  test('pulling DOWN on a closed card leaves it exactly where it is', async () => {
+  test('PULLING DOWN ON THE STRIP TUCKS IT AWAY, and gives the list the room', async () => {
+    // Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
+    // collapse it more". The card slides further down until only the handle
+    // and the name are left, and the bottom reserve it reports shrinks to
+    // match — which is the point of the gesture, not a side effect of it.
+    const onBandHeight = jest.fn();
+    const view = await open({ onBandHeight });
+    const parked = offsetOf(view);
+    const band = onBandHeight.mock.calls.slice(-1)[0]?.[0];
+
+    await drag(300, 1500);
+
+    await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
+    await waitFor(
+      () => expect(onBandHeight).toHaveBeenLastCalledWith(Math.min(MINI_PEEK, band)),
+      SETTLED,
+    );
+  });
+
+  test('…and pulling it back up returns the strip, not the panel', async () => {
+    // One gesture, one stop. Coming back from tucked you want the bar you
+    // had, not the whole card over the library.
     const onExpandedChange = jest.fn();
     const view = await open({ onExpandedChange });
     const parked = offsetOf(view);
     await drag(300, 1500);
-    expect(onExpandedChange).not.toHaveBeenCalledWith(true);
+    await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
+
+    await drag(-300, -1500);
     await waitFor(() => expect(offsetOf(view)).toBeCloseTo(parked, 0), SETTLED);
+    expect(onExpandedChange).not.toHaveBeenCalledWith(true);
   });
 
   test('IT CLOSES BY THE SAME GESTURE, the other way', async () => {

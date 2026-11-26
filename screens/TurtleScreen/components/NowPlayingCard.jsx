@@ -78,12 +78,11 @@ import Reanimated, {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
-import {
-  PANEL_BLUR, blurProps, frostBorderColor, panelFrost, panelSheen,
-} from '../../../utils/frostedChat';
+import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import PreparingRing from './PreparingRing';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
+import { inkOn } from '../../../utils/accentColor';
 
 // The ReText pattern, exactly as TimelineScrubber uses it: a TextInput is the
 // only text node whose contents can be written from the UI thread.
@@ -121,12 +120,117 @@ export const TITLE_SCALE = 0.7;
 export const OVERLAP_SLIDER = 6;
 export const OVERLAP_TITLES = 24;
 
-// The planner's sheet spring (CalendarView's SHEET_SPRING). One drag-up
-// gesture in this app, one feel.
-const SPRING = { damping: 21, stiffness: 205, mass: 0.9 };
-// How much of the fling to project past the finger before deciding which end
-// it was headed for: 120ms of travel at the speed it left at.
+/**
+ * The release spring — CRITICALLY DAMPED, and that is the fix for "it lags at
+ * the end".
+ *
+ * The planner's sheet is underdamped (damping 21 on 205/0.9, a ratio of 0.77)
+ * and that slight pass-beyond-and-settle is most of what makes it feel real.
+ * It cannot work here: this card's top edge rests just under the hood, so the
+ * overshoot had nowhere to go and was being clamped away. The card hit the top
+ * and STOPPED, and then nothing happened for a fifth of a second while the
+ * spring quietly settled from 1.02 back to 1 behind the clamp. Dead time at
+ * the end of a gesture is exactly what reads as lag.
+ *
+ * 2·√(stiffness·mass) = 2·√198 = 28.1, so damping 28 is the fastest approach
+ * that never passes the stop. Nothing to hide, nothing to wait for: the
+ * movement ends when the movement ends.
+ */
+const SPRING = { damping: 28, stiffness: 220, mass: 0.9 };
+
+// How much of the fling to project past the finger before deciding which stop
+// it was headed for: 120ms of travel at the speed it left at. ABOVE the
+// worklets that read it — a worklet freezes the constants it can see when it
+// is DEFINED, and one declared below arrives as undefined.
 export const FLING_PROJECTION = 0.12;
+
+/**
+ * ── THE THIRD STOP ───────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
+ * collapse it more".
+ *
+ * So the value runs -1 → 0 → 1: tucked away, strip, panel. Tucked, the card
+ * slides further down until only this much of it is left — the grab handle
+ * and the name of what is playing, which is enough to say the music is still
+ * there and to be the target that brings it back. Everything below that goes
+ * with it, and the vault's list gets the room.
+ */
+export const MINI = -1;
+export const STRIP = 0;
+export const FULL = 1;
+export const MINI_PEEK = 52;
+
+/**
+ * How much further down the card goes when it is tucked away.
+ *
+ * `footer` is the strip's own bottom padding — the dock's room plus a breath.
+ * It has to come OFF the tuck: the bottom of the band is that padding, so
+ * tucking by the whole band less the peek slides the name down behind the
+ * floating dock, which is a peek you cannot read and cannot tap. Leaving the
+ * footer in place parks the sliver just above the dock, where the rest of the
+ * app ends.
+ */
+export function tuckOf(band, footer) {
+  'worklet';
+  return Math.max(0, band - MINI_PEEK - Math.max(0, footer));
+}
+
+/**
+ * Where the card sits, in POINTS below its open position.
+ *
+ * The two halves of the value are different distances — 0→1 is the whole
+ * card, 0→-1 is a hundred-odd points — so anything that has to be 1:1 with a
+ * finger works here, in points, and converts back with `sheetAt`. Driving the
+ * gesture in sheet units instead made the tuck crawl at a quarter speed.
+ */
+export function positionOf(sheet, travel, tuck) {
+  'worklet';
+  if (sheet >= 0) return travel * (1 - Math.min(1, sheet));
+  return travel + tuck * Math.min(1, -sheet);
+}
+
+/** …and back again. The exact inverse, so a drag never drifts. */
+export function sheetAt(position, travel, tuck) {
+  'worklet';
+  if (position <= travel) return travel > 0 ? 1 - position / travel : FULL;
+  return tuck > 0 ? -Math.min(1, (position - travel) / tuck) : STRIP;
+}
+
+/**
+ * ONE GESTURE, ONE STEP.
+ *
+ * A hard flick down from the panel projects far enough to be nearest the
+ * tucked stop, and would skip the strip entirely — which is not what anybody
+ * means by throwing a sheet closed. The strip is the home position; the tuck
+ * is a deliberate extra you ask for from the strip. So a release can only
+ * ever move to a neighbouring stop, however hard it was thrown.
+ */
+export function stepLimited(from, next) {
+  'worklet';
+  const base = Math.max(MINI, Math.min(FULL, Math.round(from)));
+  return Math.max(base - 1, Math.min(base + 1, next));
+}
+
+/**
+ * Which of the three the card was headed for when the finger left it.
+ *
+ * Nearest stop to where the fling would have carried it — the same
+ * position-plus-projected-velocity rule as before, but in points, because
+ * with three stops "past the midpoint" is no longer one question.
+ */
+export function stopFor(position, velocityY, travel, tuck) {
+  'worklet';
+  const projected = position + velocityY * FLING_PROJECTION;
+  const stops = [FULL, STRIP, MINI];
+  let best = STRIP;
+  let bestGap = Infinity;
+  for (let i = 0; i < stops.length; i += 1) {
+    const gap = Math.abs(projected - positionOf(stops[i], travel, tuck));
+    if (gap < bestGap) { bestGap = gap; best = stops[i]; }
+  }
+  return best;
+}
 
 /**
  * The collapsed band: how much of the card shows above the dock.
@@ -150,38 +254,27 @@ export function travelOf(surfaceH, stripH, keysH, titlesH) {
 }
 
 /**
- * The card's position, with the spring's overshoot absorbed.
+ * The TUCKED half of the value, 0 → 1 as it goes from the strip to put away.
+ * The mirror of `held`, and the thing the controls fade out on.
+ */
+export function tuckedOf(sheet) {
+  'worklet';
+  return sheet >= 0 ? 0 : sheet < -1 ? 1 : -sheet;
+}
+
+/**
+ * The OPEN half of the value, 0 → 1.
  *
- * The release spring is underdamped — damping 21 against 205/0.9 is a ratio
- * of about 0.77 — and that slight pass-beyond-and-settle is most of what
- * makes it feel like a real thing rather than a tween. At the CLOSED end it
- * has somewhere to go: the extra travel is off the bottom of the screen,
- * where the host clips it.
- *
- * At the OPEN end it does not. The card's top edge rests just under the hood,
- * so an overshoot of 2% of 600pt is a dozen points of card sliding up into
- * the status bar and back. Clamping the POSITION keeps the spring's whole
- * velocity profile — the fast handover from the fling, the deceleration —
- * and only hides the part of it that has nowhere to be.
+ * Everything that compacts the controls reads this rather than the raw value,
+ * because the raw one also runs negative (the tuck, see MINI) and a title at
+ * scale 0.4 is not what "collapse it more" meant. Below the strip the card
+ * slides away whole; its contents stop changing shape.
  */
 export function held(sheet) {
   'worklet';
   return sheet < 0 ? 0 : sheet > 1 ? 1 : sheet;
 }
 
-/**
- * Which end the card was headed for when the finger left it.
- *
- * Position PLUS projected velocity, never either alone: a hard flick from
- * below the midpoint still means "open", and a slow push past it that was
- * already turning back still means "closed". `velocity` is in sheet units per
- * second — the gesture divides the raw px/s by the travel, so the threshold
- * means the same thing on every screen size.
- */
-export function willRaise(sheet, velocity) {
-  'worklet';
-  return sheet + velocity * FLING_PROJECTION >= 0.5;
-}
 
 /** mm:ss, and h:mm:ss once there is an hour to show. */
 export function clock(seconds) {
@@ -217,6 +310,30 @@ export function coverSize(width, height) {
   const byHeight = Math.max(0, height - 64);
   return Math.round(Math.max(120, Math.min(byWidth, byHeight, 340)));
 }
+
+/**
+ * THE INK ON DARK GLASS.
+ *
+ * The pane is dark in both app modes (utils/frostedChat's panelFrostDim), so
+ * the card cannot take its text colours from the app theme: in light mode
+ * that is near-black type on a near-black pane. These are the card's own, and
+ * they are pushed to the ends — the surface is translucent, so whatever is
+ * blurring through it is always doing something to the contrast.
+ *
+ * The accent is NOT in here. The play key and the played part of the track
+ * are Mark's highlight colour, which is chosen to be seen.
+ */
+const INK = {
+  title: '#FFFFFF',
+  quiet: 'rgba(255,255,255,0.62)',
+  dead: 'rgba(255,255,255,0.30)',
+  track: 'rgba(255,255,255,0.22)',
+  edge: 'rgba(255,255,255,0.14)',
+};
+
+// The pane is dark whatever the app is, so its sheen takes the dark branch:
+// on dark glass the light is the only thing that shows.
+const DIM = { mode: 'dark' };
 
 const THUMB = 16;
 
@@ -298,14 +415,16 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
           onLayout={(e) => { width.value = e.nativeEvent.layout.width || 1; }}
           testID="now-playing-slider"
         >
-          <View style={[styles.sliderTrack, { backgroundColor: c.border }]}>
+          <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
             <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
           </View>
           <Reanimated.View
             pointerEvents="none"
             style={[
               styles.thumb,
-              { backgroundColor: tint, borderColor: c.surfaceElevated || c.surface },
+              // Rimmed in the pane's own light rather than in a surface colour: there
+              // is no opaque surface under it to match.
+              { backgroundColor: tint, borderColor: INK.edge },
               thumbStyle,
             ]}
           />
@@ -318,11 +437,11 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
           editable={false}
           defaultValue=""
           underlineColorAndroid="transparent"
-          style={[styles.time, { color: c.textTertiary }]}
+          style={[styles.time, { color: INK.quiet }]}
           animatedProps={elapsedProps}
           testID="now-playing-elapsed"
         />
-        <Text style={[styles.time, { color: c.textTertiary }]}>{clock(duration)}</Text>
+        <Text style={[styles.time, { color: INK.quiet }]}>{clock(duration)}</Text>
       </View>
     </View>
   );
@@ -385,6 +504,16 @@ export default function NowPlayingCard({
   testID = 'now-playing-card',
 }) {
   const c = colors;
+  /**
+   * The glyph ON the play key.
+   *
+   * It used to be `theme.background` — the page colour — which worked while
+   * the card was the page colour too. On dark glass the page colour is cream
+   * on a yellow circle, which is the accent-contrast trap §10 exists for.
+   * `inkOn` picks black or white by the accent's own luminance, so a pale
+   * highlight gets dark ink and a deep one gets light.
+   */
+  const keyInk = inkOn(tint);
 
   // ── the drive ──────────────────────────────────────────────────────────
   const sheet = useSharedValue(0);
@@ -403,6 +532,9 @@ export default function NowPlayingCard({
     const win = Dimensions.get('window');
     return coverSize(win.width, win.height);
   });
+  // The strip's own bottom padding, where a worklet can read it: the tuck has
+  // to leave this much alone (see tuckOf).
+  const footerH = useSharedValue(0);
   // The region's own height, for the cover's travel below.
   const coverRegionH = useSharedValue(0);
 
@@ -416,53 +548,73 @@ export default function NowPlayingCard({
    */
   const expandedRef = useRef(false);
   const [settled, setSettled] = useState(false);
+  // Which of the three stops the card is parked at. The ref is what the tap
+  // reads (no render in the way); the state is only for the bottom reserve
+  // the vault keeps clear, which shrinks when the card tucks away.
+  const restingRef = useRef(STRIP);
+  const [resting, setRestingState] = useState(STRIP);
 
   const announce = useCallback((raise) => {
     expandedRef.current = raise;
     onExpandedChange?.(raise);
   }, [onExpandedChange]);
 
-  // Fires from the spring's completion callback: the host's heavy work lands
-  // after the movement, never during it.
-  const settle = useCallback((raise) => {
-    setSettled(raise);
-    if (!raise) announce(false);
+  /**
+   * Fires from the spring's completion callback.
+   *
+   * ON THE NEXT FRAME, deliberately. Everything here is expensive — the host
+   * drops its pager lift, the card changes layer, the scrim stops catching
+   * touches, the vault re-reserves the bottom of its list — and landing all
+   * of it in the same tick as the spring's last frame is a dropped frame
+   * exactly where the eye is, which is the other half of "it lags at the
+   * end". One frame later the card is standing still and nobody can see it.
+   */
+  const settle = useCallback((next) => {
+    requestAnimationFrame(() => {
+      setSettled(next === FULL);
+      setRestingState(next);
+      if (next !== FULL) announce(false);
+    });
   }, [announce]);
 
   // Fires on RELEASE. Going UP the host has to know immediately — it lifts the
   // pager over the vault's header, and a lift that waited for the settle would
   // let the header paint over the card for the whole rise.
-  const commit = useCallback((raise) => {
-    expandedRef.current = raise;
-    if (raise) {
+  const commit = useCallback((next) => {
+    expandedRef.current = next === FULL;
+    // The REF moves on release, not on the settle: it is "where this card is
+    // headed", and a second tap landing mid-spring has to read that rather
+    // than where it set off from. The state behind it is the bottom reserve,
+    // and that genuinely should wait until the card has stopped.
+    restingRef.current = next;
+    if (next === FULL) {
       onExpandedChange?.(true);
       setSettled(true);
     }
   }, [onExpandedChange]);
 
-  const snap = useCallback((raise, velocity = 0) => {
-    commit(raise);
-    sheet.value = withSpring(raise ? 1 : 0, { ...SPRING, velocity }, (finished) => {
+  const snap = useCallback((next, velocity = 0) => {
+    commit(next);
+    sheet.value = withSpring(next, { ...SPRING, velocity }, (finished) => {
       'worklet';
-      if (finished) runOnJS(settle)(raise);
+      if (finished) runOnJS(settle)(next);
     });
   }, [commit, settle, sheet]);
 
+  /**
+   * The tap shortcut, through all three stops.
+   *
+   * Always one step UP, except from the top, which goes back to the strip.
+   * A tap is for people who would rather not think about a gesture, so it has
+   * to be predictable: tucked away → strip → panel → strip.
+   */
   const toggle = useCallback(() => {
     tapHaptic();
-    snap(!expandedRef.current);
+    snap(restingRef.current === FULL ? STRIP : restingRef.current + 1);
   }, [snap]);
 
-  const collapse = useCallback(() => { tapHaptic(); snap(false); }, [snap]);
+  const collapse = useCallback(() => { tapHaptic(); snap(STRIP); }, [snap]);
 
-  /**
-   * The drag, on the whole card.
-   *
-   * `activeOffsetY` is doing two jobs. A short tap never becomes a drag, so
-   * the transport keys and the handle keep their presses — and the scrubber,
-   * which claims its touches on BEGIN, is always the active handler long
-   * before this one's 8pt of travel is spent, so a scrub is never a pull.
-   */
   const pan = useMemo(() => Gesture.Pan()
     .withTestId('now-playing-drag')
     .activeOffsetY([-8, 8])
@@ -472,22 +624,30 @@ export default function NowPlayingCard({
       sheetStart.value = sheet.value;
     })
     .onUpdate((e) => {
+      // IN POINTS, not in sheet units. The two halves of the value are
+      // different distances — strip→panel is the whole card, strip→tucked is
+      // a hundred-odd points — so a drag measured in sheet units moved the
+      // card at a quarter speed on the way down.
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value));
-      // Up (negative translationY) opens.
-      const next = sheetStart.value - e.translationY / travel;
-      sheet.value = next < 0 ? 0 : next > 1 ? 1 : next;
+      const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+      const from = positionOf(sheetStart.value, travel, tuck);
+      const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
+      sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value));
-      // px/s into the card's own 0→1 units, so the threshold and the spring's
-      // handover speed mean the same thing on any screen.
-      const velocity = -e.velocityY / travel;
-      const raise = willRaise(sheet.value, velocity);
-      sheet.value = withSpring(raise ? 1 : 0, { ...SPRING, velocity }, (finished) => {
+      const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+      const here = positionOf(sheet.value, travel, tuck);
+      const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
+      // The fling's speed in the units of the half it is heading into, so the
+      // spring takes over at the speed the finger was already going.
+      const span = Math.max(1, next < STRIP || sheet.value < STRIP ? tuck : travel);
+      const velocity = -e.velocityY / span;
+      sheet.value = withSpring(next, { ...SPRING, velocity }, (finished) => {
         'worklet';
-        if (finished) runOnJS(settle)(raise);
+        if (finished) runOnJS(settle)(next);
       });
-      runOnJS(commit)(raise);
+      runOnJS(commit)(next);
     }), [sheet, sheetStart, surfaceH, stripH, keysH, titlesH, settle, commit]);
 
   // ── the transforms ─────────────────────────────────────────────────────
@@ -499,7 +659,13 @@ export default function NowPlayingCard({
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value);
-    return { transform: [{ translateY: travel * (1 - held(sheet.value)) }] };
+    // …and further still once the value goes negative. Below the strip the
+    // card simply leaves: the content is NOT counter-translated for this part
+    // (see contentStyle, which only ever undoes `travel`), so the controls
+    // ride down out of sight and only the handle and the name are left.
+    const tucked = tuckedOf(sheet.value);
+    const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+    return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
   });
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
@@ -514,6 +680,7 @@ export default function NowPlayingCard({
     const open = held(sheet.value);
     const slack = keysH.value * (1 - KEYS_SCALE);
     return {
+      opacity: 1 - tuckedOf(sheet.value),
       transform: [
         { translateY: (slack / 2) * (1 - open) },
         { scale: KEYS_SCALE + (1 - KEYS_SCALE) * open },
@@ -525,7 +692,15 @@ export default function NowPlayingCard({
   // coming up a bit as the card opens.
   const sliderStyle = useAnimatedStyle(() => {
     const drop = keysH.value * (1 - KEYS_SCALE) + OVERLAP_SLIDER;
-    return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
+    return {
+      // …and gone once the card is tucked away. The peek is only as tall as
+      // the name plus the dock's own clearance, so the timeline and the keys
+      // are inside it whether they are wanted or not; fading them is what
+      // makes the sliver read as "put away" rather than as a bar with the
+      // dock sitting on top of its scrubber.
+      opacity: 1 - tuckedOf(sheet.value),
+      transform: [{ translateY: drop * (1 - held(sheet.value)) }],
+    };
   });
   // The title closes the same gap, plus the half of its own that its scale
   // left under it, plus the air above the track.
@@ -595,7 +770,14 @@ export default function NowPlayingCard({
   // The band, in React, for the vault's list reserve. Thresholded to whole
   // points: a write per sub-pixel wobble would re-render the whole vault.
   const [band, setBand] = useState(0);
-  useEffect(() => { onBandHeight?.(band); }, [band, onBandHeight]);
+  const footer = Math.max(bottomInset, 0) + 10;
+  useEffect(() => { footerH.value = footer; }, [footer, footerH]);
+  // What the card actually occupies where it is parked — the band, or the
+  // sliver it leaves when tucked away. This is the point of the third stop:
+  // the list gets the room back.
+  useEffect(() => {
+    onBandHeight?.(resting === MINI ? Math.min(band, MINI_PEEK + footer) : band);
+  }, [band, resting, footer, onBandHeight]);
   const remeasure = useCallback(() => {
     const next = Math.round(bandOf(stripH.value, keysH.value, titlesH.value));
     setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
@@ -612,7 +794,7 @@ export default function NowPlayingCard({
       style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
       testID={`now-playing-${label.toLowerCase().replace(/\s+/g, '-')}`}
     >
-      <Icon name={name} size={size} color={enabled ? c.textPrimary : c.textMuted} />
+      <Icon name={name} size={size} color={enabled ? INK.title : INK.dead} />
     </Pressable>
   );
 
@@ -656,7 +838,7 @@ export default function NowPlayingCard({
           testID="now-playing-surface"
           style={[
             styles.surface,
-            { top: topInset, borderTopColor: frostBorderColor(theme) },
+            { top: topInset, borderTopColor: INK.edge },
             surfaceStyle,
           ]}
         >
@@ -672,17 +854,16 @@ export default function NowPlayingCard({
           <BlurView
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
-            {...blurProps(theme)}
-            intensity={PANEL_BLUR}
+            {...dimBlurProps()}
           />
           <View
             pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrost(theme) }]}
+            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
           />
           <LinearGradient
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
-            {...panelSheen(theme)}
+            {...panelSheen(DIM)}
             start={{ x: 0, y: 0 }}
             end={{ x: 0, y: 1 }}
           />
@@ -705,7 +886,7 @@ export default function NowPlayingCard({
                   {artworkUri ? (
                     <Image
                       source={{ uri: artworkUri }}
-                      style={[styles.cover, { width: cover, height: cover, backgroundColor: c.surfaceElevated }]}
+                      style={[styles.cover, { width: cover, height: cover, backgroundColor: INK.track }]}
                       contentFit="cover"
                       transition={160}
                       testID="now-playing-art"
@@ -732,7 +913,7 @@ export default function NowPlayingCard({
 
             {/* ── the band ─────────────────────────────────────────────── */}
             <View
-              style={[styles.strip, { paddingBottom: Math.max(bottomInset, 0) + 10 }]}
+              style={[styles.strip, { paddingBottom: footer }]}
               onLayout={(e) => { stripH.value = e.nativeEvent.layout.height; remeasure(); }}
             >
               {caption ? (
@@ -744,8 +925,8 @@ export default function NowPlayingCard({
                     onPress={() => { tapHaptic(); onPressCaption?.(); }}
                     style={({ pressed }) => [styles.captionRow, { opacity: pressed ? 0.7 : 1 }]}
                   >
-                    <Icon name="text-box-outline" size={15} color={c.textTertiary} />
-                    <Text style={[styles.captionText, { color: c.textSecondary }]} numberOfLines={1}>
+                    <Icon name="text-box-outline" size={15} color={INK.quiet} />
+                    <Text style={[styles.captionText, { color: INK.quiet }]} numberOfLines={1}>
                       {caption}
                     </Text>
                   </Pressable>
@@ -766,11 +947,11 @@ export default function NowPlayingCard({
                   testID="music-now-playing-open"
                   style={styles.titles}
                 >
-                  <View style={[styles.grabHandle, { backgroundColor: c.border }]} />
-                  <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={2}>{title}</Text>
+                  <View style={[styles.grabHandle, { backgroundColor: INK.dead }]} />
+                  <Text style={[styles.title, { color: INK.title }]} numberOfLines={2}>{title}</Text>
                   {!!subtitle && (
                     <Text
-                      style={[styles.subtitle, { color: c.textTertiary }]}
+                      style={[styles.subtitle, { color: INK.quiet }]}
                       numberOfLines={1}
                       testID="music-transport-sub"
                     >
@@ -817,12 +998,12 @@ export default function NowPlayingCard({
                       has stalled it goes back to being a play key: the ring has
                       nothing left to report. */}
                   {preparing && !preparingStalled ? (
-                    <PreparingRing percent={preparingPct} tint={c.background} track={`${c.background}44`} />
+                    <PreparingRing percent={preparingPct} tint={keyInk} track={INK.track} />
                   ) : (
                     <Icon
                       name={preparing || !isPlaying ? 'play' : 'pause'}
                       size={34}
-                      color={c.background}
+                      color={keyInk}
                     />
                   )}
                 </Pressable>

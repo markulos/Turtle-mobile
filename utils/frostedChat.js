@@ -108,3 +108,35 @@ export const panelSheen = (theme) => (theme.mode === 'dark'
     colors: ['rgba(255,255,255,0.85)', 'rgba(255,255,255,0.25)', 'rgba(228,232,240,0.16)'],
     locations: [0, 0.35, 1],
   });
+
+/**
+ * ── THE SAME PANE, TINTED DOWN ───────────────────────────────────────────
+ *
+ * Mark, 2026-11-26, of the now-playing card: "make the backdrop darker and
+ * semi transparent/blurry".
+ *
+ * `panelFrost` is a bright pane because the planner's is a READING surface —
+ * paragraphs of task text over a month grid, where the glass has to win. The
+ * now-playing card is the opposite: it is a picture, three controls and a
+ * name, and the thing behind it is the library you just came from. It wants
+ * to be a dark pane you can see through, the way every music player's
+ * now-playing screen is.
+ *
+ * DARK IN BOTH MODES, deliberately. The album art is the brightest thing on
+ * the card and it is somebody else's photograph; a light pane in the morning
+ * and a dark one at night would give the same cover two different surrounds.
+ * The alpha is low enough that the blurred library genuinely reads through
+ * it, which is the "semi transparent" half of the ask.
+ *
+ * Anything drawn ON this pane needs light ink — see NowPlayingCard's INK.
+ */
+export const panelFrostDim = (theme) =>
+  (theme?.mode === 'dark' ? 'rgba(8,8,10,0.58)' : 'rgba(24,24,27,0.52)');
+
+// Dark glass takes a dark blur in both modes, or the light tint fights the
+// tinted pane above it.
+export const dimBlurProps = () => ({
+  intensity: 100,
+  tint: 'dark',
+  experimentalBlurMethod: 'dimezisBlurView',
+});

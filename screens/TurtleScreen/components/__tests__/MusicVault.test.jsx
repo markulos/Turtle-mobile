@@ -734,8 +734,12 @@ describe('the row that is playing', () => {
 
     // …and the subtitle on that row must not be the page's grey, which is
     // chosen to sit on cream and would all but vanish on this. Exactly one
-    // row's is light: the one that is playing.
+    // ROW's is light: the one that is playing.
+    //
+    // The now-playing card says "Audio" too, in its own light ink on its own
+    // dark glass — it is not a row and does not count here.
     const subs = view.getAllByText('Audio')
+      .filter((n) => n.props.testID !== 'music-transport-sub')
       .map((n) => StyleSheet.flatten(n.props.style).color);
     expect(subs.length).toBeGreaterThan(1);
     expect(subs.filter((col) => /^rgba\(255,255,255,/.test(col))).toHaveLength(1);
