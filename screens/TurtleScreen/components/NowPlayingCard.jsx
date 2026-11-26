@@ -76,6 +76,7 @@ import Reanimated, {
   runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { StatusBar } from 'expo-status-bar';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
@@ -335,7 +336,10 @@ const INK = {
 // on dark glass the light is the only thing that shows.
 const DIM = { mode: 'dark' };
 
-const THUMB = 16;
+// A thin line with a small knob, as in the reference Mark sent: the track is
+// a hairline of information and the handle is the only thing on it that is
+// supposed to catch the eye. The 44pt TARGET is unchanged — see sliderHit.
+const THUMB = 12;
 
 /**
  * The scrubber. One slider for both states — collapsed it is the thin line the
@@ -354,6 +358,10 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
   const frac = useSharedValue(0);
   const dragging = useSharedValue(0);
   const label = useSharedValue(clock(0));
+  // What is LEFT, as in the reference Mark sent: "-2:58". A track's remaining
+  // time is the question you actually have while it plays; its total length
+  // is one you asked once, before you started it.
+  const left = useSharedValue('');
   const total = useSharedValue(0);
 
   useEffect(() => {
@@ -362,7 +370,8 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
     const d = Number(duration) || 0;
     frac.value = d > 0 ? Math.min(1, Math.max(0, (Number(position) || 0) / d)) : 0;
     label.value = clock(position);
-  }, [position, duration, frac, label, dragging, total]);
+    left.value = d > 0 ? `-${clock(d - (Number(position) || 0))}` : '';
+  }, [position, duration, frac, label, left, dragging, total]);
 
   const commit = useCallback((f) => {
     const d = Number(duration) || 0;
@@ -382,17 +391,19 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
       dragging.value = 1;
       frac.value = fractionAt(e.x, width.value);
       label.value = clock(frac.value * total.value);
+      left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
       runOnJS(grab)();
     })
     .onUpdate((e) => {
       frac.value = fractionAt(e.x, width.value);
       label.value = clock(frac.value * total.value);
+      left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
     })
     .onFinalize(() => {
       const f = frac.value;
       dragging.value = 0;
       runOnJS(commit)(f);
-    }), [disabled, dragging, frac, label, total, width, grab, commit]);
+    }), [disabled, dragging, frac, label, left, total, width, grab, commit]);
 
   const fillStyle = useAnimatedStyle(() => ({ width: `${frac.value * 100}%` }));
   // The handle only exists once there is room for it. `grip` is the card's own
@@ -404,6 +415,7 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
     transform: [{ scale: grip.value * (dragging.value ? 1.25 : 1) }],
   }));
   const elapsedProps = useAnimatedProps(() => ({ text: label.value }));
+  const leftProps = useAnimatedProps(() => ({ text: left.value }));
 
   return (
     <View style={styles.sliderBlock}>
@@ -422,9 +434,7 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
             pointerEvents="none"
             style={[
               styles.thumb,
-              // Rimmed in the pane's own light rather than in a surface colour: there
-              // is no opaque surface under it to match.
-              { backgroundColor: tint, borderColor: INK.edge },
+              { backgroundColor: tint },
               thumbStyle,
             ]}
           />
@@ -441,7 +451,14 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
           animatedProps={elapsedProps}
           testID="now-playing-elapsed"
         />
-        <Text style={[styles.time, { color: INK.quiet }]}>{clock(duration)}</Text>
+        <AnimatedText
+          editable={false}
+          defaultValue=""
+          underlineColorAndroid="transparent"
+          style={[styles.time, styles.timeRight, { color: INK.quiet }]}
+          animatedProps={leftProps}
+          testID="now-playing-remaining"
+        />
       </View>
     </View>
   );
@@ -817,8 +834,13 @@ export default function NowPlayingCard({
       style={[StyleSheet.absoluteFill, styles.host, settled ? styles.over : styles.under]}
       pointerEvents="box-none"
       testID={testID}
-      onLayout={(e) => { surfaceH.value = Math.max(1, e.nativeEvent.layout.height - topInset); }}
+      onLayout={(e) => { surfaceH.value = Math.max(1, e.nativeEvent.layout.height); }}
     >
+      {/* The glass runs behind the clock now, and it is dark in both app
+          modes — so the hood's own ink has to follow it up. Declarative:
+          mounting this overrides App.js's, and unmounting restores it. */}
+      {settled ? <StatusBar style="light" /> : null}
+
       {/* Only catchable once the card has actually settled open — collapsed,
           the whole page above the band belongs to the vault. */}
       <Reanimated.View
@@ -838,7 +860,12 @@ export default function NowPlayingCard({
           testID="now-playing-surface"
           style={[
             styles.surface,
-            { top: topInset, borderTopColor: INK.edge },
+            // TOP OF THE SCREEN, not top of the safe area. Mark, 2026-11-26:
+            // "just make the panel grow to full screen on the top". The hood
+            // is handled by the content's own padding instead, so the glass
+            // runs behind the clock and the battery the way a full-screen
+            // player's does — and the status bar goes light while it is up.
+            { top: 0, borderTopColor: INK.edge },
             surfaceStyle,
           ]}
         >
@@ -872,7 +899,7 @@ export default function NowPlayingCard({
                 is clipped to the cover's own rounded rect whichever square is
                 underneath — the artwork or the empty tile. */}
             <View
-              style={styles.coverRegion}
+              style={[styles.coverRegion, { paddingTop: topInset + 12 }]}
               onLayout={(e) => {
                 const { width, height } = e.nativeEvent.layout;
                 coverRegionH.value = height;
@@ -1047,8 +1074,31 @@ const styles = StyleSheet.create({
   // the only reason nothing has to be measured for the cover to be the right
   // size at both ends of the travel.
   coverRegion: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  coverClip: { borderRadius: 18, overflow: 'hidden' },
-  cover: { borderRadius: 18, borderCurve: 'continuous' },
+  /**
+   * THE ALBUM FLOATS OFF THE GLASS.
+   *
+   * Mark, 2026-11-26, with a glassmorphism reference: "have a style similar
+   * to this with the album having shadows".
+   *
+   * Two casts, not one. A single soft blur reads as fog around the square; a
+   * tight dark one directly under it plus a wide faint one further down is
+   * what an object actually does to the light, and it is the difference
+   * between a picture printed on the pane and a picture lying on it.
+   *
+   * RN 0.81 on the New Architecture takes a boxShadow LIST, so this needs no
+   * wrapper view — the outer shadow is painted outside the bounds and is not
+   * clipped by this view's own `overflow: hidden` (which is there for the
+   * spectrum bars).
+   */
+  coverClip: {
+    borderRadius: 20,
+    overflow: 'hidden',
+    boxShadow: [
+      { offsetX: 0, offsetY: 10, blurRadius: 20, color: 'rgba(0,0,0,0.38)' },
+      { offsetX: 0, offsetY: 26, blurRadius: 48, color: 'rgba(0,0,0,0.30)' },
+    ],
+  },
+  cover: { borderRadius: 20, borderCurve: 'continuous' },
   coverEmpty: { alignItems: 'center', justifyContent: 'center' },
   strip: { alignSelf: 'stretch', paddingTop: 4 },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28, paddingBottom: 6 },
@@ -1062,18 +1112,19 @@ const styles = StyleSheet.create({
   sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 28, paddingTop: 14 },
   // 44 tall and the full width: the TARGET, not the line inside it.
   sliderHit: { height: 44, justifyContent: 'center' },
-  sliderTrack: { height: 5, borderRadius: 3, overflow: 'hidden' },
-  sliderFill: { height: '100%', borderRadius: 3 },
+  sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
+  sliderFill: { height: '100%', borderRadius: 2 },
   thumb: {
     position: 'absolute',
     width: THUMB,
     height: THUMB,
     borderRadius: THUMB / 2,
-    borderWidth: 2,
     marginLeft: -THUMB / 2,
+    boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
   },
   times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 },
   time: { fontSize: 12, fontVariant: ['tabular-nums'], padding: 0 },
+  timeRight: { textAlign: 'right' },
   keys: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1089,5 +1140,8 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
+    // The same light as the album's, a third as deep: the two round things
+    // that sit ON the glass rather than in it.
+    boxShadow: [{ offsetX: 0, offsetY: 6, blurRadius: 16, color: 'rgba(0,0,0,0.30)' }],
   },
 });

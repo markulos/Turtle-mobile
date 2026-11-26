@@ -336,8 +336,23 @@ describe('the card', () => {
     expect(view.getByTestId('now-playing-toggle')).toBeTruthy();
     expect(view.getByTestId('now-playing-previous-track')).toBeTruthy();
     expect(view.getByTestId('now-playing-next-track')).toBeTruthy();
-    // The far end of the track, from the one clock both states read.
-    expect(view.getByText('5:00')).toBeTruthy();
+    // Both ends of the track. The right-hand one is what is LEFT, as in the
+    // reference Mark sent — the question you actually have while a track
+    // plays, rather than the one you asked before you started it. Both are
+    // written from the UI thread, so they are fields rather than <Text>.
+    expect(view.getByTestId('now-playing-elapsed')).toBeTruthy();
+    expect(view.getByTestId('now-playing-remaining')).toBeTruthy();
+  });
+
+  test('THE RIGHT-HAND CLOCK COUNTS DOWN, not up', async () => {
+    const view = await open({ position: 30, duration: 300 });
+    // Read off `jestAnimatedProps` — that is where Reanimated's jest build
+    // puts what it has actually written to the node. The label is a field,
+    // not a <Text>, because it is written from the UI thread.
+    await waitFor(() => {
+      expect(view.getByTestId('now-playing-remaining').props.jestAnimatedProps?.value?.text)
+        .toBe('-4:30');
+    });
   });
 
   test('NO COVER IS THE COMMON CASE, and it draws its own frame for it', async () => {
