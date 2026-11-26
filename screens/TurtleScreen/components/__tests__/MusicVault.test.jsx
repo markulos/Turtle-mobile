@@ -1029,64 +1029,94 @@ describe('sharing a playlist', () => {
  * TAPPING WHAT IS PLAYING OPENS IT.
  *
  * Mark, 2026-11-18: the currently playing element should "open as a panel
- * with the album and proper slider element and navigation buttons". The panel
- * itself is tested beside it (NowPlayingPanel.test); what is pinned here is
- * the door — and that opening it never costs you a tap on Pause, which is
- * what sharing a row with three transport keys invites.
+ * with the album and proper slider element and navigation buttons" — and
+ * 2026-11-26, the strip and that panel should be ONE card, dragged open.
+ *
+ * So there is nothing to mount and nothing to unmount any more: the card is
+ * there whenever a track is loaded and it MOVES. The card's own geometry and
+ * gesture are tested beside it (NowPlayingCard.test); what is pinned here is
+ * the wiring — that it carries the playing track, that its keys are the same
+ * handlers the old strip called, and that opening it never costs you a tap
+ * on Pause.
  */
-describe('opening the now playing panel', () => {
-  test('the title on the bar is the way in', async () => {
+describe('the now playing card', () => {
+  test('IS ALWAYS THERE while a track is loaded — there is no second surface', async () => {
+    // The whole of the 2026-11-26 change. There used to be a strip and a
+    // panel; a test that waited for one to appear was testing a mount, and a
+    // mount is exactly what cannot be dragged.
     const view = await render(<MusicVault onClose={jest.fn()} />);
-    expect(view.queryByTestId('now-playing-panel')).toBeNull();
-    await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    expect(view.getByTestId('now-playing-panel')).toBeTruthy();
+    expect(view.getByTestId('now-playing-card')).toBeTruthy();
+    expect(view.getByTestId('now-playing-surface')).toBeTruthy();
   });
 
   test('…and it carries the track that is playing, with both ends of it', async () => {
+    // `Second` is the active track in this harness, at 45s of 180. ONCE —
+    // the strip and the panel are the same controls now, so a title that
+    // appeared twice would mean the old duplication was back.
     const view = await render(<MusicVault onClose={jest.fn()} />);
-    await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    // `Second` is the active track in this harness, at 45s of 180.
-    // Twice over, in fact: the bar is still behind the panel, and both read
-    // the same clock.
     expect(view.getAllByText('Second').length).toBeGreaterThan(0);
-    expect(view.getAllByText('3:00').length).toBeGreaterThan(1);
     expect(view.getByTestId('now-playing-slider')).toBeTruthy();
-  });
-
-  test('THE TRANSPORT KEYS ON THE BAR STILL DO THEIR OWN JOB', async () => {
-    // The door is the art and the title, not the row: a Pause that opened a
-    // panel instead of pausing would be a worse bar than the one we had.
-    mockTogglePlayback.mockClear();
-    const view = await render(<MusicVault onClose={jest.fn()} />);
-    await fireEvent.press(view.getByLabelText('Pause'));
-    expect(mockTogglePlayback).toHaveBeenCalledTimes(1);
-    expect(view.queryByTestId('now-playing-panel')).toBeNull();
+    expect(view.getByTestId('now-playing-elapsed')).toBeTruthy();
   });
 
   test('its keys are the BAR’s keys — one handler, not two', async () => {
     // Cleared here rather than relied on: this file shares its mocks across
-    // describes, and the count is the whole assertion.
+    // describes, and the count is the whole assertion. One set of keys now,
+    // so one call is also proof there is no second set behind them.
     mockTogglePlayback.mockClear();
     mockPrevious.mockClear();
     const view = await render(<MusicVault onClose={jest.fn()} />);
-    await fireEvent.press(view.getByTestId('music-now-playing-open'));
     await fireEvent.press(view.getByTestId('now-playing-toggle'));
     expect(mockTogglePlayback).toHaveBeenCalledTimes(1);
     await fireEvent.press(view.getByTestId('now-playing-previous-track'));
     expect(mockPrevious).toHaveBeenCalledTimes(1);
   });
 
-  test('and it closes again — ANIMATED OUT, then gone', async () => {
-    // It no longer vanishes on the tap. Mark, 2026-11-25: the panel's open
-    // and close should be "a smooth transition animation", which means the
-    // sheet stays mounted long enough to slide off the bottom edge — an
-    // unmounted view cannot animate, and returning null the instant `visible`
-    // went false is precisely why the old close had no animation to smooth.
-    // So this waits for the exit instead of expecting an instant unmount.
-    const view = await render(<MusicVault onClose={jest.fn()} />);
+  test('THE TRANSPORT KEYS STILL DO THEIR OWN JOB', async () => {
+    // The door is the title block, not the row: a Pause that expanded the
+    // card instead of pausing would be a worse bar than the one we had.
+    mockTogglePlayback.mockClear();
+    const onNowPlayingChange = jest.fn();
+    const view = await render(
+      <MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />,
+    );
+    onNowPlayingChange.mockClear();
+    await fireEvent.press(view.getByLabelText('Pause'));
+    expect(mockTogglePlayback).toHaveBeenCalledTimes(1);
+    expect(onNowPlayingChange).not.toHaveBeenCalledWith(true);
+  });
+
+  test('tapping the title expands it, and tapping again puts it away', async () => {
+    // The tap is the shortcut; the drag is the gesture. Both have to land on
+    // the same value, or the card has two ideas of which end it is at.
+    const onNowPlayingChange = jest.fn();
+    const view = await render(
+      <MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />,
+    );
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await fireEvent.press(view.getByTestId('now-playing-close'));
-    await waitFor(() => expect(view.queryByTestId('now-playing-panel')).toBeNull());
+    expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
+
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    // The close is reported from the SPRING'S completion, not from the tap —
+    // the host's lift has to outlast a card that is still moving. A real
+    // spring takes most of a second, hence the window.
+    await waitFor(
+      () => expect(onNowPlayingChange).toHaveBeenLastCalledWith(false),
+      { timeout: 4000 },
+    );
+  });
+
+  test('and the scrim puts it away too', async () => {
+    const onNowPlayingChange = jest.fn();
+    const view = await render(
+      <MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />,
+    );
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await fireEvent.press(view.getByTestId('now-playing-scrim'));
+    await waitFor(
+      () => expect(onNowPlayingChange).toHaveBeenLastCalledWith(false),
+      { timeout: 4000 },
+    );
   });
 });
 
@@ -1187,42 +1217,62 @@ test('opening the now-playing panel tells the host to lift this page', async () 
   expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
 });
 
-test('the strip can be PULLED UP, not only tapped', async () => {
-  // Mark, 2026-11-25: "make it possible for hold pull drag up or down". Down
-  // is the panel's own dismissal; up is here, on the strip the panel expands
-  // from — otherwise the drag only exists once you are already open, which is
-  // half a gesture.
-  //
-  // RNGH's utility drives the handler directly and so cannot check the
-  // upward-only activation threshold; what it does prove is that the bar is
-  // wrapped in a live pan at all and that the pan is the one that opens the
-  // panel. A strip that quietly went back to tap-only is the failure here.
-  const view = await render(<MusicVault onClose={jest.fn()} />);
-  expect(view.queryByTestId('now-playing-panel')).toBeNull();
+test('THE CARD IS DRAGGED, not switched — the finger moves it 1:1', async () => {
+  // Mark, 2026-11-26: the strip and the panel should be one card, dragged
+  // open. The old pull was a SWITCH: 12pt of travel called setState and a
+  // different view flew in. Driving the real handler here is what tells the
+  // two apart — a switch cannot be half open, and this is checked at a third
+  // of the way up, mid-gesture.
+  const onNowPlayingChange = jest.fn();
+  const view = await render(
+    <MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />,
+  );
+  // Re-queried each time: the card re-renders as it commits, and a captured
+  // node goes stale. `jestAnimatedStyle` is where Reanimated's jest build
+  // puts what it has actually written — `style` holds the last RENDER, and
+  // the whole point of this motion is that it never renders.
+  const offset = () => view.getByTestId('now-playing-surface')
+    .props.jestAnimatedStyle?.value?.transform?.[0]?.translateY;
+  const parked = offset();
+  expect(parked).toBeGreaterThan(0);
+
   await act(async () => {
-    fireGestureHandler(getByGestureTestId('music-pull-open'), [
-      { state: 2, translationY: 0 },
-      { state: 4, translationY: -40 },
-      { state: 5, translationY: -40 },
+    fireGestureHandler(getByGestureTestId('now-playing-drag'), [
+      { state: 2, translationY: 0, velocityY: 0 },
+      // TWO active frames, and not for show: RNGH gives the first one to
+      // onStart (that is where the gesture reads the value it is continuing
+      // from) and only the second to onUpdate. A one-frame drag moves nothing.
+      { state: 4, translationY: -100, velocityY: -900 },
+      { state: 4, translationY: -200, velocityY: -900 },
+      { state: 5, translationY: -200, velocityY: -900 },
     ]);
   });
-  expect(view.getByTestId('now-playing-panel')).toBeTruthy();
+  // Up, and committed: the surface has moved off its parked position and the
+  // host has been told to lift its pager.
+  await waitFor(() => expect(offset()).toBeLessThan(parked), { timeout: 4000 });
+  expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
 });
 
-test('AND THE LIFT OUTLASTS THE TAP — the sheet is still on screen', async () => {
-  // The close is an animation now, so the panel is still sliding down for a
-  // few frames after the chevron. Dropping the lift on the tap would put the
-  // vault's header straight back over the top of it — the exact covering the
-  // lift exists to prevent, just at the other end of the panel's life.
+test('THE LIFT GOES UP ON RELEASE and only comes down on the settle', async () => {
+  // Both halves matter and they are not symmetric. On the way UP the host has
+  // to lift its pager before the card arrives, or the vault's header paints
+  // over a card that is still rising. On the way DOWN it must not drop the
+  // lift until the card has finished leaving, or the header comes back over
+  // a card still on screen — which is the covering the lift exists for.
   const onNowPlayingChange = jest.fn();
-  const view = await render(<MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />);
+  const view = await render(
+    <MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />,
+  );
   await fireEvent.press(view.getByTestId('music-now-playing-open'));
-  onNowPlayingChange.mockClear();
+  expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
 
-  await fireEvent.press(view.getByTestId('now-playing-close'));
-  // Still lifted: the sheet has not finished leaving.
+  onNowPlayingChange.mockClear();
+  await fireEvent.press(view.getByTestId('music-now-playing-open'));
+  // Not yet: the card is still coming down.
   expect(onNowPlayingChange).not.toHaveBeenCalledWith(false);
-  // …and once it has, the page hands the header back.
-  await waitFor(() => expect(onNowPlayingChange).toHaveBeenCalledWith(false));
+  await waitFor(
+    () => expect(onNowPlayingChange).toHaveBeenCalledWith(false),
+    { timeout: 4000 },
+  );
 });
 

@@ -8,8 +8,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { runOnJS, useSharedValue } from 'react-native-reanimated';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
@@ -26,7 +25,7 @@ import {
 } from '../../../services/playlistGuests';
 import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
-import NowPlayingPanel from './NowPlayingPanel';
+import NowPlayingCard from './NowPlayingCard';
 import EdgeSwipePage from './EdgeSwipePage';
 import TimelineScrubber from './TimelineScrubber';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
@@ -53,7 +52,6 @@ import { rankTracks, trackCountLabel } from './trackSearch';
 import SearchScopeToggle from './SearchScopeToggle';
 import MusicWebResultRow from './MusicWebResultRow';
 import MusicWebResultSkeleton from './MusicWebResultSkeleton';
-import PreparingRing from './PreparingRing';
 import { preparingLabel } from '../../../services/preparingProgress';
 import {
   LIBRARY_SCOPE, WEB_SCOPE, WEB_DEBOUNCE_MS,
@@ -388,7 +386,6 @@ export default function MusicVault({
         ? 'This track could not be played'
         : 'Connection lost - tap to resume')
       : 'Connection lost - reconnecting...';
-  const barWidthRef = useRef(1);
   /**
    * THE BAR, OPENED OUT.
    *
@@ -399,50 +396,27 @@ export default function MusicVault({
    * Nothing new plays: every control in the panel is the handler the bar's
    * own key calls.
    */
+  // Which end the unified card is at. It no longer OPENS the panel — the card
+  // is always mounted while a track is loaded and drags between the strip and
+  // the full panel on one value (see NowPlayingCard). This is just the mirror
+  // the rest of the page needs.
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   // The vault above us has to know: its header is a later sibling and paints
   // over this whole page, so the panel can only be on top if the PAGER is
   // lifted while it is open. Reported rather than assumed — the gallery is
   // not the only host this page has, and the others have no header to beat.
   //
-  // Tracked separately from `nowPlayingOpen` because the lift has to OUTLAST
-  // the tap that closed the panel: the sheet animates off the bottom edge
-  // now, and dropping the pager the moment the flag went false put the header
-  // straight back over a sheet that was still on screen — the very covering
-  // this panel exists to fix. It goes up with the open and comes down when
-  // the panel says it has finished leaving.
-  const [nowPlayingShown, setNowPlayingShown] = useState(false);
-  useEffect(() => { if (nowPlayingOpen) setNowPlayingShown(true); }, [nowPlayingOpen]);
+  // The card reports this on RELEASE when it is heading up, and only on the
+  // SETTLE when it is coming back down — so the lift is in place before the
+  // card arrives over the header, and is not dropped until the card has
+  // finished leaving. Dropping it on the gesture would put the header back
+  // over a card still in motion, which is the covering this lift exists for.
   useEffect(() => {
-    onNowPlayingChange?.(nowPlayingShown);
+    onNowPlayingChange?.(nowPlayingOpen);
     return () => onNowPlayingChange?.(false);
-  }, [nowPlayingShown, onNowPlayingChange]);
+  }, [nowPlayingOpen, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
   useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
-  const openNowPlaying = useCallback(() => { tapHaptic(); setNowPlayingOpen(true); }, []);
-  /**
-   * PULL THE STRIP UP.
-   *
-   * Mark, 2026-11-25: "make it possible for hold pull drag up or down". Down
-   * is the panel's own dismissal (NowPlayingPanel's `y`); up is this — hold
-   * the transport bar and pull, and the panel it expands into comes with you.
-   * Without it the drag only exists once you are already open, which is half
-   * a gesture.
-   *
-   * UPWARD ONLY. There is nothing under this bar to reveal, and a handler that
-   * also claimed downward pulls would sit on top of the seek line's taps.
-   *
-   * It opens as soon as the pull is unmistakable rather than on release: 12pt
-   * of deliberate upward travel is already the decision, and making the finger
-   * lift before anything moves is exactly what makes a pull feel ignored.
-   */
-  const pullOpen = useMemo(
-    () => Gesture.Pan()
-      .withTestId('music-pull-open')
-      .activeOffsetY(-12)
-      .onStart(() => { runOnJS(openNowPlaying)(); }),
-    [openNowPlaying],
-  );
   /**
    * The cover, at the size the panel wants it.
    *
@@ -1505,14 +1479,6 @@ export default function MusicVault({
     [transcript, position],
   );
   const hasFollowAlong = !!nowRow && (transcriptLoading || !!transcript || !!transcriptError);
-
-  const seekFromFraction = useCallback(
-    (fraction) => {
-      if (!duration) return;
-      seekTo(Math.max(0, Math.min(duration, fraction * duration)));
-    },
-    [duration, seekTo]
-  );
 
   // ── GLYPHS YOU CAN ACTUALLY SEE ────────────────────────────────────────
   //
@@ -2642,140 +2608,9 @@ export default function MusicVault({
       )}
     </Animated.View>
 
-      {/* The transport (play/pause, skip, scrub) is PINNED, so it must end
-          above the floating tab bar — `bottomInset` carries that height from
-          the vault. Falls back to the safe-area inset when there's no bar. */}
-      {nowTrack && (
-        <GestureDetector gesture={pullOpen}>
-        <View
-          onLayout={(e) => {
-            const h = Math.round(e.nativeEvent.layout.height);
-            setNowBarH((prev) => (prev === h ? prev : h));
-          }}
-          style={[styles.nowBar, { backgroundColor: c.surfaceElevated, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, bottomInset) + 8 }]}
-        >
-          {/* The live caption: the line being spoken, above the transport.
-              Playing a transcribed track follows along WITHOUT being asked —
-              this is the whole of it when the vault is what's on screen, and
-              it opens the full transcript when there's more to read than one
-              line. */}
-          {hasFollowAlong && (
-            <TouchableOpacity
-              activeOpacity={0.75}
-              onPress={() => { tapHaptic(); setFollowOpen(true); }}
-              accessibilityRole="button"
-              accessibilityLabel="Open the transcript and follow along"
-              testID="follow-along-caption"
-              style={[styles.captionRow, { borderBottomColor: c.border }]}
-            >
-              <Icon name="text-box-outline" size={15} color={glyphInk.onPage} />
-              <Text style={[styles.captionText, { color: c.textSecondary }]} numberOfLines={1}>
-                {transcriptError
-                  || (transcriptLoading ? 'Fetching the transcript…' : (caption || 'Transcript'))}
-              </Text>
-              <Icon name="chevron-up" size={18} color={c.textTertiary} />
-            </TouchableOpacity>
-          )}
-
-          <Pressable
-            disabled={!ready}
-            onLayout={(e) => { barWidthRef.current = e.nativeEvent.layout.width || 1; }}
-            onPress={(e) => seekFromFraction(e.nativeEvent.locationX / barWidthRef.current)}
-            style={styles.seekHit}
-          >
-            <View style={[styles.seekTrack, { backgroundColor: c.border }]}>
-              <View style={{ height: '100%', borderRadius: 2, width: `${duration ? Math.min(100, (position / duration) * 100) : 0}%`, backgroundColor: MUSIC_TINT(c) }} />
-            </View>
-          </Pressable>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, marginTop: 2 }}>
-            <Text style={{ fontSize: 11, color: c.textTertiary }}>{fmtTime(position)}</Text>
-            <Text style={{ fontSize: 11, color: c.textTertiary }}>{fmtTime(duration)}</Text>
-          </View>
-
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 6, gap: 12 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${titleOf(nowTrack)}`}
-              onPress={openNowPlaying}
-              style={[styles.art, trackStyles.artTint]}
-            >
-              <Icon name="music-note" size={20} color={glyphInk.onTile} />
-            </Pressable>
-            {/* THE WAY IN. The art and the title are one target — the three
-                keys to the right keep doing what they do, so opening the
-                panel never costs you a tap on Pause. */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${titleOf(nowTrack)}`}
-              onPress={openNowPlaying}
-              style={{ flex: 1 }}
-              testID="music-now-playing-open"
-            >
-              <Text style={{ fontSize: 15, fontWeight: '700', color: c.textPrimary }} numberOfLines={1}>{titleOf(nowTrack)}</Text>
-              {/* The source line carries the wait. This bar is where the play
-                  button is, so it is where someone decides the tap did not
-                  work and presses it again — which only restarts the wait. */}
-              {/* The interruption outranks the wait: a stall the ladder is
-                  already working on is not "finding the audio", and the one
-                  thing worth the line is the reason the music stopped. */}
-              <Text
-                style={{ fontSize: 12, color: interruptedLabel ? MUSIC_TINT(c) : c.textTertiary }}
-                numberOfLines={1}
-                testID="music-transport-sub"
-              >
-                {interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'audio'))}
-              </Text>
-            </Pressable>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Previous track"
-              onPress={previous}
-              disabled={!canPrev}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Icon name="skip-previous" size={30} color={canPrev ? c.textPrimary : c.textMuted} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={
-                interruptedLabel ? 'Resume playback' : preparing ? waitingLabel : isPlaying ? 'Pause' : 'Play'
-              }
-              /* A failed item will not start from `play()` alone — it has to be
-                 re-prepared first, which is exactly what the ladder's own
-                 attempt does. So the key routes to it rather than looking like
-                 a play button that does nothing, which is the shape this bug
-                 had on screen. */
-              onPress={interruptedLabel && resumeInterrupted ? resumeInterrupted : togglePlayback}
-              disabled={!ready}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              {/* Still tappable while preparing - it is how you call off a
-                  wait you have changed your mind about - but it no longer
-                  LOOKS like a play button that did nothing. Once the wait has
-                  stalled it goes back to being a play key: the ring has
-                  nothing left to report, and pressing it again is the thing
-                  the line above has just asked for. */}
-              {preparing && !preparingStalled
-                ? (
-                  <View style={styles.transportSpinner}>
-                    <PreparingRing percent={preparingPct} tint={MUSIC_TINT(c)} track={c.border} />
-                  </View>
-                )
-                : <Icon name={preparing || !isPlaying ? 'play-circle' : 'pause-circle'} size={44} color={glyphInk.onPage} />}
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Next track"
-              onPress={next}
-              disabled={!canNext}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Icon name="skip-next" size={30} color={canNext ? c.textPrimary : c.textMuted} />
-            </TouchableOpacity>
-          </View>
-        </View>
-        </GestureDetector>
-      )}
+      {/* The transport is no longer a strip of its own. It is the bottom
+          band of NowPlayingCard, mounted at the root below: one card that
+          drags between the strip and the full panel on one value. */}
 
       {/* A–Z scrub rail for the track list — the Music page's own, so the rail
           no longer vanishes when you swipe over from Boards. Bounded by the
@@ -3406,35 +3241,56 @@ export default function MusicVault({
 
       {sheetLayer === 'root' && actionsSheet}
 
-      {/* The transport, opened out. At the ROOT and nowhere else: the strip
-          it opens from is only reachable here, and the panel's own layer
-          (500) puts it over everything the vault draws, the ⋯ card included. */}
-      <NowPlayingPanel
-        visible={nowPlayingOpen && !!nowTrack}
-        title={titleOf(nowTrack)}
-        subtitle={interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio'))}
-        artworkUri={nowArtwork}
-        isPlaying={isPlaying}
-        preparing={preparing}
-        position={position}
-        duration={duration}
-        canPrev={canPrev}
-        canNext={canNext}
-        onPrev={previous}
-        onNext={next}
-        // The same resume the bar's key does when the connection went — a
-        // second play button that could not get the music back would be the
-        // bug this fixed, drawn twice.
-        onToggle={interruptedLabel && resumeInterrupted ? resumeInterrupted : togglePlayback}
-        onSeek={seekTo}
-        onClose={() => setNowPlayingOpen(false)}
-        onExited={() => setNowPlayingShown(false)}
-        colors={c}
-        tint={MUSIC_TINT(c)}
-        topInset={insets.top}
-        bottomInset={Math.max(insets.bottom, bottomInset)}
-        soundwave={soundwave}
-      />
+      {/* THE CARD. The strip and the panel are one surface now — always
+          mounted while a track is loaded, dragged between the two ends on a
+          single value, and at the ROOT so its layer (500) puts it over
+          everything the vault draws, the ⋯ card included. */}
+      {nowTrack ? (
+        <NowPlayingCard
+          title={titleOf(nowTrack)}
+          subtitle={interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio'))}
+          artworkUri={nowArtwork}
+          isPlaying={isPlaying}
+          preparing={preparing}
+          preparingPct={preparingPct}
+          preparingStalled={preparingStalled}
+          position={position}
+          duration={duration}
+          canPrev={canPrev}
+          canNext={canNext}
+          onPrev={previous}
+          onNext={next}
+          ready={ready}
+          // A failed item will not start from `play()` alone — it has to be
+          // re-prepared first, which is what the ladder's own attempt does. So
+          // the key routes to that rather than looking like a play button that
+          // does nothing.
+          onToggle={interruptedLabel && resumeInterrupted ? resumeInterrupted : togglePlayback}
+          // The wait says how far in it is, where the button is — see the
+          // prop's own note. This is the same sentence the old strip used.
+          toggleLabel={
+            interruptedLabel ? 'Resume playback'
+              : preparing ? waitingLabel
+                : isPlaying ? 'Pause' : 'Play'
+          }
+          onSeek={seekTo}
+          // The line being spoken, when this track has a transcript. Playing a
+          // transcribed track follows along WITHOUT being asked; tapping it
+          // opens the whole thing.
+          caption={hasFollowAlong
+            ? (transcriptError
+              || (transcriptLoading ? 'Fetching the transcript…' : (caption || 'Transcript')))
+            : null}
+          onPressCaption={() => setFollowOpen(true)}
+          onExpandedChange={setNowPlayingOpen}
+          onBandHeight={setNowBarH}
+          colors={c}
+          tint={MUSIC_TINT(c)}
+          topInset={insets.top}
+          bottomInset={Math.max(insets.bottom, bottomInset)}
+          soundwave={soundwave}
+        />
+      ) : null}
     </View>
   );
 }
@@ -3486,22 +3342,5 @@ const styles = StyleSheet.create({
   },
   tabLabel: { fontSize: 13, fontWeight: '700' },
   art: { width: 44, height: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  // The size of the play glyph it stands in for, so the transport's spacing
-  // does not shift when a track starts loading.
-  transportSpinner: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   error: { marginHorizontal: 16, marginBottom: 8, borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 },
-  nowBar: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8 },
-  seekHit: { paddingVertical: 8, paddingHorizontal: 16 },
-  seekTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
-  // The live transcript line, across the top of the transport bar.
-  captionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-    marginBottom: 2,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
 });
