@@ -9,7 +9,7 @@ import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  FLING_PROJECTION, FULL, KEYS_SCALE, MINI, MINI_PEEK, OVERLAP_SLIDER, OVERLAP_TITLES, STRIP,
+  FLING_PROJECTION, FULL, MINI, MINI_PEEK, OVERLAP_SLIDER, OVERLAP_TITLES, STRIP,
   TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, stepLimited,
   stopFor, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
@@ -130,54 +130,57 @@ describe('bandOf', () => {
    * a wrong number; it looks like the play key sliced in half by the screen
    * edge, or a list with a screenful of nothing under it.
    */
-  test('the strip, less the slack its blocks hand back AND the air they close', () => {
-    expect(bandOf(190, 92, 46)).toBeCloseTo(
-      190 - 92 * (1 - KEYS_SCALE) - 46 * (1 - TITLE_SCALE) - OVERLAP_SLIDER - OVERLAP_TITLES,
+  test('the strip, less the title’s slack AND the air the blocks close', () => {
+    expect(bandOf(190, 46)).toBeCloseTo(
+      190 - 46 * (1 - TITLE_SCALE) - OVERLAP_SLIDER - OVERLAP_TITLES,
       5,
     );
   });
 
-  test('A PANEL’S CONTROLS FIT IN A BAR — which is the whole trick', () => {
-    // Measured off the real layout on a notched phone: 4 of top padding, a
-    // 55pt title block, a 75pt slider block, a 78pt key row and ~59 of dock
-    // clearance — 271 of panel. Scaled and closed up it has to come out near
-    // the ~150 the old strip occupied; much more and the “bar” is a
-    // quarter of the phone.
-    const band = bandOf(4 + 55 + 75 + 78 + 59, 78, 55);
-    expect(band).toBeLessThan(200);
-    expect(band).toBeGreaterThan(140);
-  });
-
   test('a taller strip is a taller band, point for point', () => {
-    expect(bandOf(220, 92, 46) - bandOf(190, 92, 46)).toBeCloseTo(30, 5);
+    expect(bandOf(220, 46) - bandOf(190, 46)).toBeCloseTo(30, 5);
   });
 
-  test('BIGGER KEYS SHRINK THE BAND — that is what the scale is for', () => {
-    // The keys are the one block that costs real height, and scaling them is
-    // how the full-size panel controls fit in a strip at all.
-    expect(bandOf(190, 120, 46)).toBeLessThan(bandOf(190, 92, 46));
+  test('THE KEYS DO NOT COME INTO IT — same size in both states', () => {
+    // Mark, 2026-11-26: "keep their size consistent from open to close".
+    // The transport used to scale, and the band was computed from the slack
+    // that left behind. It no longer scales, so it has no slack, and the
+    // band cannot depend on it — a formula that still did would move the
+    // card's parking place every time a key changed size.
+    expect(bandOf.length).toBe(2);
   });
 
   test('never negative, however little has been measured', () => {
     // Before the first layout the seeds are estimates, and an estimate that
     // came out negative would park the card above its own top edge.
-    expect(bandOf(0, 400, 400)).toBe(0);
+    expect(bandOf(0, 400)).toBe(0);
     // A strip shorter than the air its blocks close up is still a band of
     // nothing, not a negative one.
-    expect(bandOf(10, 0, 0)).toBe(0);
-    expect(bandOf(200, 0, 0)).toBe(200 - OVERLAP_SLIDER - OVERLAP_TITLES);
+    expect(bandOf(10, 0)).toBe(0);
+    expect(bandOf(200, 0)).toBe(200 - OVERLAP_SLIDER - OVERLAP_TITLES);
+  });
+
+  test('A PANEL’S CONTROLS FIT IN A BAR — which is the whole trick', () => {
+    // Measured off the real layout on a notched phone: 4 of top padding, a
+    // 55pt title block, a 71pt slider block, a 74pt key row and ~73 of dock
+    // clearance. FULL-SIZE controls cost more than scaled ones did, and
+    // this is the bound on what that is allowed to be — a quarter of the
+    // phone is a bar, a third of it is a panel that will not go away.
+    const band = bandOf(4 + 55 + 71 + 74 + 73, 55);
+    expect(band).toBeLessThan(240);
+    expect(band).toBeGreaterThan(160);
   });
 });
 
 describe('travelOf', () => {
   test('the card height, less whatever stays on screen', () => {
-    expect(travelOf(640, 190, 92, 46)).toBeCloseTo(640 - bandOf(190, 92, 46), 5);
+    expect(travelOf(640, 190, 46)).toBeCloseTo(640 - bandOf(190, 46), 5);
   });
 
   test('A CARD SHORTER THAN ITS OWN BAND TRAVELS NOWHERE', () => {
     // Rather than travelling backwards, which would park the strip off the
     // top of the screen on a very short window.
-    expect(travelOf(100, 400, 0, 0)).toBe(0);
+    expect(travelOf(100, 400, 0)).toBe(0);
   });
 });
 
@@ -393,6 +396,95 @@ describe('the card', () => {
     expect(box.backgroundColor).toBeUndefined();
     expect(box.borderRadius).toBeUndefined();
     expect(box.boxShadow).toBeUndefined();
+  });
+
+  test('THE PLAY KEY FLIPS ON THE TOUCH, not when the player answers', async () => {
+    // Mark, 2026-11-26: "make the play and pause sync so it is snappy". The
+    // glyph used to follow `isPlaying`, which is the PLAYER's state, and the
+    // player answers after it has actually started or stopped the audio —
+    // over a bridge, on a track that may still be buffering. That beat of
+    // nothing is what makes somebody press the button a second time.
+    const onToggle = jest.fn();
+    const view = await open({ isPlaying: true, onToggle });
+    const lit = (name) => view.getByTestId(`now-playing-glyph-${name}`)
+      .props.jestAnimatedStyle?.value?.opacity;
+
+    await waitFor(() => expect(lit('pause')).toBeGreaterThan(0.9));
+
+    await fireEvent.press(view.getByTestId('now-playing-toggle'));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    // The PROP has not changed — the player has not answered — and the key
+    // has moved anyway.
+    await waitFor(() => expect(lit('play')).toBeGreaterThan(0.9));
+  });
+
+  test('…and the player still has the last word', async () => {
+    // The optimistic flip is a GUESS. When the player's own answer arrives it
+    // replaces it, whichever way it went.
+    const view = await open({ isPlaying: true });
+    const lit = (name) => view.getByTestId(`now-playing-glyph-${name}`)
+      .props.jestAnimatedStyle?.value?.opacity;
+    await fireEvent.press(view.getByTestId('now-playing-toggle'));
+    await waitFor(() => expect(lit('play')).toBeGreaterThan(0.9));
+
+    view.rerender(
+      <NowPlayingCard
+        title="Being the Beloved"
+        subtitle="Audio"
+        isPlaying={false}
+        position={30}
+        duration={300}
+        colors={colors}
+        tint="#b8b400"
+      />,
+    );
+    await waitFor(() => expect(lit('play')).toBeGreaterThan(0.9));
+  });
+
+  test('A GUESS THAT IS NEVER ANSWERED EXPIRES', async () => {
+    // A play that never starts, or a pause the player declined, would
+    // otherwise leave the glyph saying the opposite of the truth for as long
+    // as the track was up. The worst case has to be a moment of optimism,
+    // not a permanently wrong button.
+    jest.useFakeTimers();
+    try {
+      const view = await open({ isPlaying: true });
+      const lit = (name) => view.getByTestId(`now-playing-glyph-${name}`)
+        .props.jestAnimatedStyle?.value?.opacity;
+      await fireEvent.press(view.getByTestId('now-playing-toggle'));
+
+      // The player never answers: `isPlaying` is still true.
+      await act(async () => { jest.advanceTimersByTime(2000); });
+      await waitFor(() => expect(lit('pause')).toBeGreaterThan(0.9));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('the album sits in a sleeve, whether or not there is a cover', async () => {
+    // Mark, 2026-11-26: "fine grained metal and … a template neoclay album
+    // style (placeholder)". It is drawn UNDER the artwork as well as instead
+    // of it: a cover with transparency, or one still loading, wants
+    // something behind it that belongs on this card rather than a hole.
+    const bare = await open();
+    expect(bare.getByTestId('now-playing-sleeve')).toBeTruthy();
+    expect(bare.getByTestId('now-playing-art-empty')).toBeTruthy();
+
+    const art = await open({ artworkUri: 'https://pond/cover.jpg' });
+    expect(art.getByTestId('now-playing-sleeve')).toBeTruthy();
+    expect(art.getByTestId('now-playing-art')).toBeTruthy();
+  });
+
+  test('THE ARTWORK IS THE FRAME — it cannot be a different size', async () => {
+    // It shipped with the picture in the top-left corner of a frame a third
+    // bigger than it: two views carrying the same number is two chances to
+    // disagree. The frame owns the size and the picture fills it.
+    const view = await open({ artworkUri: 'https://pond/cover.jpg' });
+    const art = StyleSheet.flatten(view.getByTestId('now-playing-art').props.style);
+    expect(art.width).toBeUndefined();
+    expect(art.height).toBeUndefined();
+    expect(art.position).toBe('absolute');
+    for (const edge of ['top', 'left', 'right', 'bottom']) expect(art[edge]).toBe(0);
   });
 
   test('…and the ends of a queue are DEAD keys, as they were on the bar', async () => {

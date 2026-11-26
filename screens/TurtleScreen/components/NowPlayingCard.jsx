@@ -81,6 +81,7 @@ import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
+import Grain from '../../../components/Grain';
 import PreparingRing from './PreparingRing';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
 
@@ -95,11 +96,16 @@ const AnimatedText = Reanimated.createAnimatedComponent(TextInput);
  * and slid down into each other's whitespace. Nothing re-lays out, which is
  * the rule the whole card hangs on.
  *
- * The SCALES are what the eye reads as "a bar": a 68pt play key at 0.55 is
- * 37pt, and a 20pt title at 0.7 is 14 — which is within a point of the sizes
- * the old strip used.
+ * THE CONTROLS DO NOT SCALE. Mark, 2026-11-26: "keep their size consistent
+ * from open to close". A transport that grew as the card opened read as the
+ * buttons resizing under the thumb, which is the one thing a control must
+ * never do — you aim at a target that is still moving. They are full size in
+ * both states and simply slide up into place.
+ *
+ * The TITLE still does, and it is type rather than a control: 20pt bold
+ * centred is a heading on an open card and a shout on a bar, and 0.7 of it
+ * is within a point of the size the old strip used.
  */
-export const KEYS_SCALE = 0.55;
 export const TITLE_SCALE = 0.7;
 
 /**
@@ -109,16 +115,18 @@ export const TITLE_SCALE = 0.7;
  *
  * Each number is the dead space in the block BELOW, so the two never collide:
  *
- *   · the timeline comes down only a few points. There is less room here
- *     than it looks: the keys shrink about their CENTRE and then slide back
- *     down to re-seat, so the slack their scale left is already spent, and
- *     spending it twice put the elapsed time level with the play key.
- *   · the slider block carries 14pt of top padding and centres a 5pt track in
- *     a 44pt target, which is 33 of nothing above the line. The title comes
- *     down 24 of that.
+ *   · the key row carries 6pt of top padding and a 54pt glyph in a 68pt
+ *     target, so there are 13 points of nothing above the play key. The
+ *     timeline comes down 8 of them.
+ *   · the slider block carries 10pt of top padding and centres a 4pt track in
+ *     a 44pt target, which is 30 of nothing above the line. The title comes
+ *     down 26 of that.
+ *
+ * They are the dead space in the block BELOW, every time, so nothing can
+ * collide however the two states are reached.
  */
-export const OVERLAP_SLIDER = 6;
-export const OVERLAP_TITLES = 24;
+export const OVERLAP_SLIDER = 8;
+export const OVERLAP_TITLES = 26;
 
 /**
  * The release spring — CRITICALLY DAMPED, and that is the fix for "it lags at
@@ -241,16 +249,16 @@ export function stopFor(position, velocityY, travel, tuck) {
  * list has to keep clear at the bottom — and those three must never be
  * computed twice and drift.
  */
-export function bandOf(stripH, keysH, titlesH) {
+export function bandOf(stripH, titlesH) {
   'worklet';
-  const slack = keysH * (1 - KEYS_SCALE) + titlesH * (1 - TITLE_SCALE);
+  const slack = titlesH * (1 - TITLE_SCALE);
   return Math.max(0, stripH - slack - OVERLAP_SLIDER - OVERLAP_TITLES);
 }
 
 /** How far the surface slides between collapsed and expanded. */
-export function travelOf(surfaceH, stripH, keysH, titlesH) {
+export function travelOf(surfaceH, stripH, titlesH) {
   'worklet';
-  return Math.max(0, surfaceH - bandOf(stripH, keysH, titlesH));
+  return Math.max(0, surfaceH - bandOf(stripH, titlesH));
 }
 
 /**
@@ -329,6 +337,9 @@ const INK = {
   dead: 'rgba(255,255,255,0.30)',
   track: 'rgba(255,255,255,0.22)',
   edge: 'rgba(255,255,255,0.14)',
+  // The two sides of modelled light, for the clay surfaces.
+  clayLit: 'rgba(255,255,255,0.13)',
+  clayCast: 'rgba(0,0,0,0.55)',
 };
 
 // The pane is dark whatever the app is, so its sheen takes the dark branch:
@@ -343,7 +354,78 @@ const DIM = { mode: 'dark' };
 // reads as the smallest of the three the moment the disc goes.
 const PLAY_GLYPH = 54;
 
+// One corner radius for every clay surface on this card, so the sleeve, the
+// artwork and the frame around them can never round by different amounts.
+const CLAY_RADIUS = 20;
+
 const THUMB = 12;
+
+/**
+ * ── THE PLAY/PAUSE KEY ───────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "make the play and pause sync so it is snappy and smooth
+ * and make its style neoclay and a cool morph animation motion."
+ *
+ * Three separate things, and they are worth naming apart.
+ *
+ * SNAPPY is not an animation at all — it is who decides. The glyph used to
+ * follow `isPlaying`, which is the PLAYER's state, and the player answers a
+ * tap over a bridge after it has actually started or stopped the audio. On a
+ * track that is still buffering that is a visible beat of nothing, and a beat
+ * of nothing is what makes somebody press again. So the key flips the moment
+ * it is touched and reconciles when the truth arrives.
+ *
+ * SMOOTH is the morph. The two glyphs are stacked and cross-faded on one
+ * spring: the outgoing one shrinks and turns out of the way while the
+ * incoming one grows and turns into place. A quarter of a turn is too much
+ * and a straight fade is not a morph; twenty degrees against a spring with a
+ * little bounce in it is the thing that reads as one shape becoming another.
+ *
+ * NEOCLAY is the modelling. Not a disc — Mark asked for that to go — but the
+ * glyph itself formed out of the surface: a dark copy cast down and to the
+ * right, a lit copy up and to the left, and the accent on top of both.
+ */
+const MORPH_SPRING = { damping: 13, stiffness: 260, mass: 0.6 };
+
+function ClayKey({ playing, size, colour, style }) {
+  // One value, two glyphs: 0 is play showing, 1 is pause.
+  const pp = useSharedValue(playing ? 1 : 0);
+  useEffect(() => {
+    pp.value = withSpring(playing ? 1 : 0, MORPH_SPRING);
+  }, [playing, pp]);
+
+  const playStyle = useAnimatedStyle(() => ({
+    opacity: 1 - pp.value,
+    transform: [{ scale: 1 - 0.4 * pp.value }, { rotate: `${-20 * pp.value}deg` }],
+  }));
+  const pauseStyle = useAnimatedStyle(() => ({
+    opacity: pp.value,
+    transform: [{ scale: 0.6 + 0.4 * pp.value }, { rotate: `${20 * (1 - pp.value)}deg` }],
+  }));
+
+  // Each glyph is three copies. The cast and the lit ones are siblings rather
+  // than shadows on the icon itself: RN cannot cast a shadow from a glyph's
+  // alpha, and an offset copy is what a modelled surface looks like anyway.
+  const face = (name, layer) => (
+    <Reanimated.View
+      key={name}
+      testID={`now-playing-glyph-${name}`}
+      style={[StyleSheet.absoluteFill, styles.clayFace, layer]}
+    >
+      <Icon name={name} size={size} color={INK.clayCast} style={styles.clayCast} />
+      <Icon name={name} size={size} color={INK.clayLit} style={styles.clayLit} />
+      <Icon name={name} size={size} color={colour} />
+    </Reanimated.View>
+  );
+
+  return (
+    <View style={style} pointerEvents="none">
+      {face('play', playStyle)}
+      {face('pause', pauseStyle)}
+    </View>
+  );
+}
+
 
 /**
  * The scrubber. One slider for both states — collapsed it is the thin line the
@@ -498,6 +580,8 @@ export default function NowPlayingCard({
   theme = { mode: 'light' },
   /** Spectrum bars over the cover (ThemeContext.soundwave). */
   soundwave = false,
+  /** How much tooth the clay surfaces carry (ThemeContext.grain). */
+  grain = 1,
   /** The transport is dead until the player is ready. */
   ready = true,
   /**
@@ -526,6 +610,37 @@ export default function NowPlayingCard({
 }) {
   const c = colors;
 
+  /**
+   * WHAT THE KEY SHOWS, which is not always what the player is doing yet.
+   *
+   * `isPlaying` comes back from the player after it has actually started or
+   * stopped the audio, which on a track that is still buffering is a visible
+   * beat after the tap — and a beat of nothing is what makes somebody press
+   * the button again. So the glyph flips on the touch and the player's own
+   * answer overwrites it the moment it lands. `wanted` is null whenever the
+   * two already agree, so a track that starts or ends on its own still moves
+   * the key.
+   */
+  const [wanted, setWanted] = useState(null);
+  const shows = wanted == null ? isPlaying && !preparing : wanted;
+  // The player's answer overwrites the guess…
+  useEffect(() => { setWanted(null); }, [isPlaying]);
+  // …and so does a second and a half of silence. A guess that STUCK would be
+  // a key that lies: a play that never starts, or a pause the player
+  // declined, would leave the glyph saying the opposite of the truth for as
+  // long as the track was up. Expiring it means the worst case is a moment
+  // of optimism, not a permanently wrong button.
+  useEffect(() => {
+    if (wanted == null) return undefined;
+    const t = setTimeout(() => setWanted(null), 1500);
+    return () => clearTimeout(t);
+  }, [wanted]);
+  const tapToggle = useCallback(() => {
+    impactHaptic('medium');
+    setWanted(!(isPlaying && !preparing));
+    onToggle?.();
+  }, [isPlaying, preparing, onToggle]);
+
   // ── the drive ──────────────────────────────────────────────────────────
   const sheet = useSharedValue(0);
   const sheetStart = useSharedValue(0);
@@ -533,7 +648,6 @@ export default function NowPlayingCard({
   // rather than a travel of nothing, which would flash it open on mount.
   const surfaceH = useSharedValue(640);
   const stripH = useSharedValue(190);
-  const keysH = useSharedValue(92);
   const titlesH = useSharedValue(46);
   // Seeded from the window rather than waiting for the first layout: a cover
   // that starts at zero is a frame of empty card behind the clip edge, and —
@@ -639,15 +753,15 @@ export default function NowPlayingCard({
       // different distances — strip→panel is the whole card, strip→tucked is
       // a hundred-odd points — so a drag measured in sheet units moved the
       // card at a quarter speed on the way down.
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value));
-      const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value));
+      const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
       const from = positionOf(sheetStart.value, travel, tuck);
       const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
       sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value));
-      const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value));
+      const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
       const here = positionOf(sheet.value, travel, tuck);
       const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
       // The fling's speed in the units of the half it is heading into, so the
@@ -659,7 +773,7 @@ export default function NowPlayingCard({
         if (finished) runOnJS(settle)(next);
       });
       runOnJS(commit)(next);
-    }), [sheet, sheetStart, surfaceH, stripH, keysH, titlesH, settle, commit]);
+    }), [sheet, sheetStart, surfaceH, stripH, titlesH, settle, commit]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -669,40 +783,29 @@ export default function NowPlayingCard({
 
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
     // …and further still once the value goes negative. Below the strip the
     // card simply leaves: the content is NOT counter-translated for this part
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
-    const tuck = tuckOf(bandOf(stripH.value, keysH.value, titlesH.value), footerH.value);
+    const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
     return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
   });
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
   const contentStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
     return { transform: [{ translateY: -travel * (1 - held(sheet.value)) }] };
   });
 
-  // Scale about the centre leaves slack at both edges; the translate hands the
-  // bottom half of it back so the keys still sit on the card's foot.
-  const keysStyle = useAnimatedStyle(() => {
-    const open = held(sheet.value);
-    const slack = keysH.value * (1 - KEYS_SCALE);
-    return {
-      opacity: 1 - tuckedOf(sheet.value),
-      transform: [
-        { translateY: (slack / 2) * (1 - open) },
-        { scale: KEYS_SCALE + (1 - KEYS_SCALE) * open },
-      ],
-    };
-  });
-  // The timeline follows the keys down by the whole of their slack, and then
-  // into the padding above them — which, read the other way, is the timeline
-  // coming up a bit as the card opens.
+  // The keys are the one block that does not move at ALL between the two
+  // states — same size, same place. They only go when the card is tucked.
+  const keysStyle = useAnimatedStyle(() => ({ opacity: 1 - tuckedOf(sheet.value) }));
+  // The timeline comes down into the padding above the keys — which, read the
+  // other way, is the timeline coming up a bit as the card opens.
   const sliderStyle = useAnimatedStyle(() => {
-    const drop = keysH.value * (1 - KEYS_SCALE) + OVERLAP_SLIDER;
+    const drop = OVERLAP_SLIDER;
     return {
       // …and gone once the card is tucked away. The peek is only as tall as
       // the name plus the dock's own clearance, so the timeline and the keys
@@ -717,8 +820,7 @@ export default function NowPlayingCard({
   // left under it, plus the air above the track.
   const titlesStyle = useAnimatedStyle(() => {
     const open = held(sheet.value);
-    const drop = keysH.value * (1 - KEYS_SCALE) + OVERLAP_SLIDER
-      + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
+    const drop = OVERLAP_SLIDER + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
     return {
       transform: [
         { translateY: drop * (1 - open) },
@@ -729,8 +831,7 @@ export default function NowPlayingCard({
   // The caption rides the FULL compaction: it is the band's top edge, and
   // `bandOf` measures down from exactly here.
   const captionStyle = useAnimatedStyle(() => {
-    const drop = keysH.value * (1 - KEYS_SCALE) + titlesH.value * (1 - TITLE_SCALE)
-      + OVERLAP_SLIDER + OVERLAP_TITLES;
+    const drop = titlesH.value * (1 - TITLE_SCALE) + OVERLAP_SLIDER + OVERLAP_TITLES;
     return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
   });
 
@@ -781,7 +882,11 @@ export default function NowPlayingCard({
   // The band, in React, for the vault's list reserve. Thresholded to whole
   // points: a write per sub-pixel wobble would re-render the whole vault.
   const [band, setBand] = useState(0);
-  const footer = Math.max(bottomInset, 0) + 10;
+  // Mark, 2026-11-26: "bring the controls a little more up". The dock floats
+  // over the foot of this card, so the transport was ending within a few
+  // points of it — close enough to read as crowded and to catch the wrong
+  // target. This is the dock's room plus a real gap.
+  const footer = Math.max(bottomInset, 0) + 24;
   useEffect(() => { footerH.value = footer; }, [footer, footerH]);
   // What the card actually occupies where it is parked — the band, or the
   // sliver it leaves when tucked away. This is the point of the third stop:
@@ -790,9 +895,9 @@ export default function NowPlayingCard({
     onBandHeight?.(resting === MINI ? Math.min(band, MINI_PEEK + footer) : band);
   }, [band, resting, footer, onBandHeight]);
   const remeasure = useCallback(() => {
-    const next = Math.round(bandOf(stripH.value, keysH.value, titlesH.value));
+    const next = Math.round(bandOf(stripH.value, titlesH.value));
     setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
-  }, [stripH, keysH, titlesH]);
+  }, [stripH, titlesH]);
 
   const key = (name, size, enabled, onPress, label) => (
     <Pressable
@@ -904,24 +1009,45 @@ export default function NowPlayingCard({
               }}
             >
               <Reanimated.View style={[styles.coverClip, { width: cover, height: cover }, coverStyle]}>
+                  {/* THE SLEEVE — a fine-grained metal tile the album sits in.
+                      Always drawn, under the artwork as well as instead of
+                      it: a cover with transparency, or one still loading, has
+                      something behind it that belongs on this card rather
+                      than a hole. */}
+                  <View style={[StyleSheet.absoluteFill, styles.sleeve]} testID="now-playing-sleeve">
+                    <Grain fine level={grain} radius={CLAY_RADIUS} />
+                  </View>
                   {artworkUri ? (
+                    // ABSOLUTE FILL, not a width and a height of its own.
+                    // Mark, 2026-11-26: "fix the size of the album to the
+                    // album backdrop". Two views carrying the same number is
+                    // two chances to disagree, and they did — the artwork sat
+                    // in the top-left corner of a frame a third bigger than
+                    // it. The frame owns the size now and the picture can
+                    // only ever be the frame.
                     <Image
                       source={{ uri: artworkUri }}
-                      style={[styles.cover, { width: cover, height: cover, backgroundColor: INK.track }]}
+                      style={StyleSheet.absoluteFill}
                       contentFit="cover"
                       transition={160}
                       testID="now-playing-art"
                     />
                   ) : (
                     // No cover is the COMMON case in this vault — a recording,
-                    // a file off a phone, a download with no embedded art. A
-                    // big empty frame with the music glyph in it is honest and
-                    // is still the anchor the eye needs.
+                    // a file off a phone, a download with no embedded art. The
+                    // sleeve above IS the placeholder; this is the one mark on
+                    // it, pressed in rather than printed on.
                     <View
-                      style={[styles.cover, styles.coverEmpty, { width: cover, height: cover, backgroundColor: `${tint}22` }]}
+                      style={[StyleSheet.absoluteFill, styles.coverEmpty]}
                       testID="now-playing-art-empty"
                     >
-                      <Icon name="music-note" size={Math.round(cover * 0.3)} color={tint} />
+                      <Icon name="music-note" size={Math.round(cover * 0.26)} color={INK.track} />
+                      <Icon
+                        name="music-note"
+                        size={Math.round(cover * 0.26)}
+                        color={INK.clayLit}
+                        style={styles.clayUnder}
+                      />
                     </View>
                   )}
                   {/* Only while it is on screen: a worklet loop running behind
@@ -998,7 +1124,6 @@ export default function NowPlayingCard({
 
               <Reanimated.View
                 style={[styles.keys, keysStyle]}
-                onLayout={(e) => { keysH.value = e.nativeEvent.layout.height; remeasure(); }}
               >
                 {key('skip-previous', 40, canPrev, onPrev, 'Previous track')}
                 <Pressable
@@ -1006,7 +1131,7 @@ export default function NowPlayingCard({
                   accessibilityLabel={toggleLabel || (preparing ? 'Loading' : isPlaying ? 'Pause' : 'Play')}
                   disabled={!ready}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-                  onPress={() => { impactHaptic('medium'); onToggle?.(); }}
+                  onPress={tapToggle}
                   style={({ pressed }) => [styles.playKey, { opacity: pressed ? 0.6 : 1 }]}
                   testID="now-playing-toggle"
                 >
@@ -1018,10 +1143,11 @@ export default function NowPlayingCard({
                   {preparing && !preparingStalled ? (
                     <PreparingRing percent={preparingPct} tint={tint} track={INK.track} />
                   ) : (
-                    <Icon
-                      name={preparing || !isPlaying ? 'play' : 'pause'}
+                    <ClayKey
+                      playing={shows}
                       size={PLAY_GLYPH}
-                      color={tint}
+                      colour={tint}
+                      style={styles.playFace}
                     />
                   )}
                 </Pressable>
@@ -1082,15 +1208,44 @@ const styles = StyleSheet.create({
    * spectrum bars).
    */
   coverClip: {
-    borderRadius: 20,
+    borderRadius: CLAY_RADIUS,
     overflow: 'hidden',
     boxShadow: [
       { offsetX: 0, offsetY: 10, blurRadius: 20, color: 'rgba(0,0,0,0.38)' },
       { offsetX: 0, offsetY: 26, blurRadius: 48, color: 'rgba(0,0,0,0.30)' },
     ],
   },
-  cover: { borderRadius: 20, borderCurve: 'continuous' },
+  /**
+   * NEOCLAY, IN METAL.
+   *
+   * Mark, 2026-11-26: the album should "be fine grained metal and have a
+   * template neoclay album style (placeholder)".
+   *
+   * Clay is modelled light, not a drawn edge: a pale inset along the top-left
+   * where the light lands and a dark one along the bottom-right where it
+   * does not, over a flat graphite fill. The INSET is what makes it a formed
+   * surface rather than a card with a border. `components/Grain` on top at
+   * its fine setting is the tooth — grey noise modulating the colour
+   * underneath, which is what anodized metal actually is, and it respects
+   * the person's own grain level from Settings.
+   */
+  sleeve: {
+    backgroundColor: '#2A2A2E',
+    borderRadius: CLAY_RADIUS,
+    overflow: 'hidden',
+    boxShadow: [
+      { offsetX: 2, offsetY: 2, blurRadius: 7, color: 'rgba(255,255,255,0.10)', inset: true },
+      { offsetX: -2, offsetY: -2, blurRadius: 7, color: 'rgba(0,0,0,0.55)', inset: true },
+    ],
+  },
   coverEmpty: { alignItems: 'center', justifyContent: 'center' },
+  // The glyph, pressed INTO the sleeve: a dark cut with a light edge under
+  // it. Two copies and a point of offset is the whole of it.
+  clayUnder: { position: 'absolute', transform: [{ translateY: -1 }] },
+  // The stacked glyphs of the play key, and the two sides of their modelling.
+  clayFace: { alignItems: 'center', justifyContent: 'center' },
+  clayCast: { position: 'absolute', transform: [{ translateX: 1.5 }, { translateY: 2 }] },
+  clayLit: { position: 'absolute', transform: [{ translateX: -1.5 }, { translateY: -1.5 }] },
   strip: { alignSelf: 'stretch', paddingTop: 4 },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28, paddingBottom: 6 },
   captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
@@ -1100,7 +1255,7 @@ const styles = StyleSheet.create({
   grabHandle: { width: 36, height: 4, borderRadius: 2, marginBottom: 6 },
   title: { fontSize: 20, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3 },
   subtitle: { fontSize: 13.5, textAlign: 'center' },
-  sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 28, paddingTop: 14 },
+  sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 28, paddingTop: 10 },
   // 44 tall and the full width: the TARGET, not the line inside it.
   sliderHit: { height: 44, justifyContent: 'center' },
   sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
@@ -1123,7 +1278,7 @@ const styles = StyleSheet.create({
     gap: 34,
     // Tight, because this padding is paid for twice: it is air in the panel
     // AND height in the band, and the band is a bar.
-    paddingTop: 10,
+    paddingTop: 6,
   },
   /**
    * THE GLYPH IS THE BUTTON — no disc behind it.
@@ -1144,4 +1299,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // The morphing glyph fills the target, so both of its stacked faces are
+  // centred on the same point however far through the turn they are.
+  playFace: { width: 68, height: 68 },
 });

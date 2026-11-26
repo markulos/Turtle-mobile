@@ -242,7 +242,7 @@ export default function MusicVault({
   // now-playing panel is open — see the note by nowPlayingOpen.
   onNowPlayingChange,
 }) {
-  const { theme, isDark, soundwave } = useTheme();
+  const { theme, isDark, soundwave, grain } = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const {
@@ -3290,6 +3290,7 @@ export default function MusicVault({
           topInset={insets.top}
           bottomInset={Math.max(insets.bottom, bottomInset)}
           soundwave={soundwave}
+          grain={grain}
         />
       ) : null}
     </View>
