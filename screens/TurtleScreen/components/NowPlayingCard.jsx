@@ -85,6 +85,8 @@ import Grain from '../../../components/Grain';
 import AlbumPlaceholder from './AlbumPlaceholder';
 import { isEmptyFrame } from '../../../utils/blurhashAverage';
 import { periodFor } from '../../../services/trackTempo';
+import { titleLine } from '../../../utils/trackTitle';
+import MarqueeText from '../../../components/MarqueeText';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -369,8 +371,19 @@ const PLAY_GLYPH = 54;
 // artwork and the frame around them can never round by different amounts.
 const CLAY_RADIUS = 20;
 
-// The card's own corner, once it has earned one. See surfaceStyle.
+/**
+ * ── THE BAR IS THE COMPOSER'S CARD ───────────────────────────────────────
+ *
+ * Read off TurtleScreen's `inputArea` rather than guessed: a 10pt inset, a
+ * 28pt radius and a hairline, floating a gap above the dock. Collapsed, this
+ * card is that one; opened, it lets go of the inset and fills the screen.
+ */
+const BAR_INSET = 10;
+const BAR_RADIUS = 28;
+/** The card's corner once it is a card rather than a bar. */
 const CARD_RADIUS = 24;
+/** How far the bar's foot sits below the controls inside it. */
+const BAR_FOOT = 16;
 
 // Wide enough that his face reads at a glance and his hands are two hands,
 // narrow enough that he is a visitor on the album rather than a label across
@@ -887,32 +900,51 @@ export default function NowPlayingCard({
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
-    /**
-     * SQUARE AS A BAR, ROUNDED AS AN OVERLAY.
-     *
-     * Mark, 2026-11-26: "make the currently playing bottom panel have a
-     * straight edge that is full width, and border radius on pull up
-     * overlay". A corner arc only means something when there is page beside
-     * it; parked across the foot of the screen it was two notches of
-     * library showing through at the ends of a bar. It earns its radius by
-     * becoming a card.
-     *
-     * Radius is not layout, so this is safe to animate — unlike border
-     * WIDTH, which would move the measured height the spring is travelling
-     * against. It rounds over the first third of the pull so the thing you
-     * are dragging is a card almost at once rather than at the very end.
-     */
-    const corner = CARD_RADIUS * Math.min(1, held(sheet.value) / 0.33);
     // …and further still once the value goes negative. Below the strip the
     // card simply leaves: the content is NOT counter-translated for this part
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
     const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
+    return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
+  });
+
+  /**
+   * THE GLASS, which is the part that changes SHAPE.
+   *
+   * Mark, 2026-11-26: "make the style of the music navigation collapsed
+   * panel the same exact style as the Claude chat orchestrator panel and let
+   * it be over the navbar same as the Claude message box". Those are read
+   * off that card rather than guessed — TurtleScreen's `inputArea` is a
+   * 10pt inset, a 28pt radius and a hairline, floating a gap above the dock.
+   *
+   * It is a CHILD of the surface, not the surface itself, because the
+   * surface's job is the vertical reveal — translate and clip — and the two
+   * have to stay independent. The glass pulls in to the composer's inset as
+   * it collapses and lets go of it as it opens.
+   *
+   * These ARE layout props, which this card avoids on principle. Affordable
+   * here for one reason: everything inside the glass is an absolute fill
+   * with no text in it, so a resize costs five leaves rather than a
+   * measurement pass — and it only moves while a finger does, never at rest.
+   */
+  const glassStyle = useAnimatedStyle(() => {
+    const open = held(sheet.value);
+    // Over the first third, so the bar is a card almost as soon as you pull
+    // rather than at the very end of the gesture.
+    const grown = Math.min(1, open / 0.33);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
+    const inset = BAR_INSET * (1 - grown);
     return {
-      borderTopLeftRadius: corner,
-      borderTopRightRadius: corner,
-      transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }],
+      left: inset,
+      right: inset,
+      // Measured from the surface's own foot, which sits `travel` below the
+      // screen when collapsed — so this is the gap that clears the dock.
+      bottom: (travel + footerH.value - BAR_FOOT) * (1 - grown),
+      borderTopLeftRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
+      borderTopRightRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
+      borderBottomLeftRadius: BAR_RADIUS * (1 - grown),
+      borderBottomRightRadius: BAR_RADIUS * (1 - grown),
     };
   });
   // …and the content stays exactly where it is while that happens. The clip
@@ -999,18 +1031,6 @@ export default function NowPlayingCard({
   });
   // The vault dims behind the glass rather than disappearing.
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * held(sheet.value) }));
-  /**
-   * THE RIDGE on the bar's straight edge.
-   *
-   * Mark asked for "a ridge line on that line". A lip, not a border: a pale
-   * hairline with a dark one directly under it, which is how an edge catches
-   * the light where two planes meet. It belongs to the BAR — raised, the
-   * card's top edge is under the status bar and a drawn line there is just a
-   * line — so it goes with the corners, over the same third of the pull.
-   */
-  const ridgeStyle = useAnimatedStyle(() => ({
-    opacity: 1 - Math.min(1, held(sheet.value) / 0.33),
-  }));
 
   // Handed to the slider so its thumb grows out of the line with the card.
   const grip = sheet;
@@ -1114,6 +1134,11 @@ export default function NowPlayingCard({
               would only ever be visible in transit. The vault behind also
               dims as the card rises (the scrim), and the three together are
               what buy the glass — a frost over a blank wall is just a wall. */}
+          <Reanimated.View
+            pointerEvents="none"
+            testID="now-playing-glass"
+            style={[styles.glass, { borderColor: INK.edge }, glassStyle]}
+          >
           <BlurView
             pointerEvents="none"
             style={StyleSheet.absoluteFill}
@@ -1150,15 +1175,6 @@ export default function NowPlayingCard({
               sits above the blur, and a layer above a blur is only expensive
               if it CHANGES. See MoodWash for what happened when one did. */}
           <Grain fine level={grain} />
-
-          {/* The lip along the bar's straight edge — see ridgeStyle. */}
-          <Reanimated.View
-            pointerEvents="none"
-            testID="now-playing-ridge"
-            style={[styles.ridge, ridgeStyle]}
-          >
-            <View style={[styles.ridgeLit, { backgroundColor: INK.ridgeLit }]} />
-            <View style={[styles.ridgeCast, { backgroundColor: INK.ridgeCast }]} />
           </Reanimated.View>
 
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
@@ -1308,7 +1324,27 @@ export default function NowPlayingCard({
                   style={styles.titles}
                 >
                   <View style={[styles.grabHandle, { backgroundColor: INK.dead }]} />
-                  <Text style={[styles.title, { color: INK.title }]} numberOfLines={2}>{title}</Text>
+                  {/* ONE LINE, LEFT ALIGNED, with the artist after a bar.
+                      Mark, 2026-11-26. The artist is read off the filename —
+                      "Metric_-_Help_I_m_Alive" — because nothing in this
+                      vault stores one; utils/trackTitle is careful about
+                      when a dash is a separator and when it is a hyphen.
+
+                      It does not WRAP. A two-line filename pushed the whole
+                      band taller for one track and shorter for the next, and
+                      the card's parking place moved with it. A name too long
+                      for the line slides across every few seconds instead —
+                      and most names fit, in which case nothing animates at
+                      all (components/MarqueeText). */}
+                  <MarqueeText
+                    style={styles.titleLine}
+                    active={isPlaying && !preparing}
+                    testID="now-playing-title"
+                  >
+                    <Text style={[styles.title, { color: INK.title }]}>
+                      {titleLine(title, subtitle)}
+                    </Text>
+                  </MarqueeText>
                   {!!subtitle && (
                     <Text
                       style={[styles.subtitle, { color: INK.quiet }]}
@@ -1400,14 +1436,23 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     overflow: 'hidden',
   },
-  // TWO device pixels, one of each. Expressed in hairlines so it stays two
-  // pixels at any density rather than growing into a drawn frame.
-  ridge: { position: 'absolute', left: 0, right: 0, top: 0 },
-  ridgeLit: { height: StyleSheet.hairlineWidth },
-  ridgeCast: { height: StyleSheet.hairlineWidth },
   // In from the album's right corner far enough that his right hand is on
   // the edge rather than round it.
   buddy: { position: 'absolute', right: 14 },
+  /**
+   * The card's surface, as a layer of its own.
+   *
+   * Absolutely positioned rather than a fill, because its edges are what
+   * move: see glassStyle. The border is the composer's hairline — the one
+   * thing that separates a frosted card from the page behind it when the
+   * two are close in tone.
+   */
+  glass: {
+    position: 'absolute',
+    top: 0,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+  },
   content: { flexDirection: 'column' },
   // Takes whatever the band leaves and centres the album in it. `flex: 1` is
   // the only reason nothing has to be measured for the cover to be the right
@@ -1471,12 +1516,18 @@ const styles = StyleSheet.create({
   strip: { alignSelf: 'stretch', paddingTop: 4 },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28, paddingBottom: 6 },
   captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
-  titles: { alignSelf: 'stretch', paddingHorizontal: 28, alignItems: 'center', gap: 4 },
+  // LEFT, not centred. A centred filename of wildly varying length makes the
+  // card look like it is shuffling from track to track; anchored at one edge
+  // it simply says a different thing.
+  titles: { alignSelf: 'stretch', paddingHorizontal: 28, alignItems: 'flex-start', gap: 2 },
+  titleLine: { alignSelf: 'stretch' },
   // The one cue that this is a thing you can pull. It sits inside the title
   // block so it scales with it — small on the strip, a proper grabber open.
-  grabHandle: { width: 36, height: 4, borderRadius: 2, marginBottom: 6 },
-  title: { fontSize: 20, fontWeight: '800', textAlign: 'center', letterSpacing: -0.3 },
-  subtitle: { fontSize: 13.5, textAlign: 'center' },
+  // Still centred — it is a grip, not a label, and a grab handle off to one
+  // side is one nobody finds.
+  grabHandle: { width: 36, height: 4, borderRadius: 2, marginBottom: 8, alignSelf: 'center' },
+  title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
+  subtitle: { fontSize: 13, letterSpacing: -0.1 },
   sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 28, paddingTop: 10 },
   // 44 tall and the full width: the TARGET, not the line inside it.
   sliderHit: { height: 44, justifyContent: 'center' },

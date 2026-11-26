@@ -336,7 +336,9 @@ describe('the card', () => {
 
   test('shows the name, the timeline and three keys at both ends', async () => {
     const view = await open();
-    expect(view.getByText('Being the Beloved')).toBeTruthy();
+    // One line now: the song, a bar, then who it is by. See utils/trackTitle
+    // on where the artist comes from when nothing stores one.
+    expect(view.getByText('Being the Beloved  |  Audio')).toBeTruthy();
     expect(view.getByTestId('now-playing-slider')).toBeTruthy();
     expect(view.getByTestId('now-playing-toggle')).toBeTruthy();
     expect(view.getByTestId('now-playing-previous-track')).toBeTruthy();
@@ -358,6 +360,23 @@ describe('the card', () => {
       expect(view.getByTestId('now-playing-remaining').props.jestAnimatedProps?.value?.text)
         .toBe('-4:30');
     });
+  });
+
+  test('THE TITLE IS ONE LINE, and the artist follows it', async () => {
+    // Mark, 2026-11-26: "make the title of the song left side align and a |
+    // to the author". The artist is read off the filename, because nothing
+    // in this vault stores one.
+    const view = await open({ title: 'Metric_-_Help_I_m_Alive', subtitle: 'youtube.com' });
+    expect(view.getByText('Help_I_m_Alive  |  Metric')).toBeTruthy();
+  });
+
+  test('…and it does not WRAP, however long the filename', async () => {
+    // A two-line filename pushed the whole band taller for one track and
+    // shorter for the next, and the card's parking place moved with it.
+    const view = await open({
+      title: 'music_that_feels_like_a_forgotten_ps2_memory_Liquid_DnB_very_long_indeed',
+    });
+    expect(view.getByTestId('now-playing-title-text').props.numberOfLines).toBe(1);
   });
 
   test('NO COVER IS THE COMMON CASE, and it draws its own frame for it', async () => {
@@ -475,34 +494,37 @@ describe('the card', () => {
     expect(paused.getByTestId('mood-wash')).toBeTruthy();
   });
 
-  test('SQUARE AS A BAR, ROUNDED AS AN OVERLAY', async () => {
-    // Mark, 2026-11-26: "make the currently playing bottom panel have a
-    // straight edge that is full width, and border radius on pull up
-    // overlay". A corner arc across the foot of the screen was two notches
-    // of library showing through the ends of a bar; it earns its radius by
-    // becoming a card.
+  test('THE BAR IS THE COMPOSER’S CARD — inset, rounded, clear of the dock', async () => {
+    // Mark, 2026-11-26: "make the style of the music navigation collapsed
+    // panel the same exact style as the Claude chat orchestrator panel and
+    // let it be over the navbar same as the Claude message box". Those are
+    // TurtleScreen's `inputArea` numbers: a 10pt inset and a 28pt radius.
     const view = await open();
-    const corner = () => {
-      const st = view.getByTestId('now-playing-surface').props.jestAnimatedStyle?.value;
-      return st?.borderTopLeftRadius;
-    };
-    await waitFor(() => expect(corner()).toBe(0));
+    const glass = () => view.getByTestId('now-playing-glass')
+      .props.jestAnimatedStyle?.value;
 
-    await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await waitFor(() => expect(corner()).toBeGreaterThan(0), SETTLED);
+    await waitFor(() => expect(glass()?.left).toBe(10));
+    expect(glass().right).toBe(10);
+    expect(glass().borderTopLeftRadius).toBe(28);
+    expect(glass().borderBottomLeftRadius).toBe(28);
+    // …and its foot is lifted off the bottom of the screen, which is what
+    // puts it over the dock rather than behind it.
+    expect(glass().bottom).toBeGreaterThan(0);
   });
 
-  test('…and the bar carries a RIDGE on that straight edge', async () => {
-    // A lip, not a border: a pale hairline with a dark one directly under
-    // it. It belongs to the bar — raised, the card's top edge is under the
-    // status bar and a line drawn there is just a line.
+  test('…and it lets go of all of that as it opens', async () => {
     const view = await open();
-    const ridge = () => view.getByTestId('now-playing-ridge')
-      .props.jestAnimatedStyle?.value?.opacity;
-    await waitFor(() => expect(ridge()).toBe(1));
-
+    const glass = () => view.getByTestId('now-playing-glass')
+      .props.jestAnimatedStyle?.value;
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await waitFor(() => expect(ridge()).toBe(0), SETTLED);
+
+    await waitFor(() => expect(glass().left).toBe(0), SETTLED);
+    expect(glass().right).toBe(0);
+    expect(glass().bottom).toBe(0);
+    // A card that fills the screen keeps a top corner and loses its bottom
+    // one — there is no page below it for an arc to mean anything against.
+    expect(glass().borderTopLeftRadius).toBe(24);
+    expect(glass().borderBottomLeftRadius).toBe(0);
   });
 
   test('THE TURTLE HANGS ON THE ALBUM, and only on the open card', async () => {
