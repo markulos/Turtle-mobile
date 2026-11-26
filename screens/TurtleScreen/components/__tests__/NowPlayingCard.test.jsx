@@ -5,6 +5,7 @@ jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
@@ -372,6 +373,26 @@ describe('the card', () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
     expect(onPrev).toHaveBeenCalledTimes(1);
     expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  test('THE PLAY KEY IS A GLYPH, and still a 68pt target', async () => {
+    // Mark, 2026-11-26: "keep the hitbox for pause and play the same size for
+    // responsiveness but remove the circle backdrop". The disc is gone; the
+    // BOX must not go with it. Shrinking the target to fit the ink is how a
+    // play button starts missing presses, and it is invisible in a
+    // screenshot — hence a test.
+    const view = await open();
+    const key = view.getByTestId('now-playing-toggle');
+    const box = StyleSheet.flatten(
+      typeof key.props.style === 'function' ? key.props.style({ pressed: false }) : key.props.style,
+    );
+    expect(box.width).toBe(68);
+    expect(box.height).toBe(68);
+    expect(key.props.hitSlop).toEqual({ top: 14, bottom: 14, left: 14, right: 14 });
+    // …and nothing is drawn behind it any more.
+    expect(box.backgroundColor).toBeUndefined();
+    expect(box.borderRadius).toBeUndefined();
+    expect(box.boxShadow).toBeUndefined();
   });
 
   test('…and the ends of a queue are DEAD keys, as they were on the bar', async () => {

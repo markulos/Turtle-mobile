@@ -83,7 +83,6 @@ import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedC
 import SoundwaveArt from './SoundwaveArt';
 import PreparingRing from './PreparingRing';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
-import { inkOn } from '../../../utils/accentColor';
 
 // The ReText pattern, exactly as TimelineScrubber uses it: a TextInput is the
 // only text node whose contents can be written from the UI thread.
@@ -339,6 +338,11 @@ const DIM = { mode: 'dark' };
 // A thin line with a small knob, as in the reference Mark sent: the track is
 // a hairline of information and the handle is the only thing on it that is
 // supposed to catch the eye. The 44pt TARGET is unchanged — see sliderHit.
+// Big enough to still be the primary control with nothing behind it: the
+// skip keys are 40, and a 34pt glyph that had been carrying a 68pt disc
+// reads as the smallest of the three the moment the disc goes.
+const PLAY_GLYPH = 54;
+
 const THUMB = 12;
 
 /**
@@ -521,16 +525,6 @@ export default function NowPlayingCard({
   testID = 'now-playing-card',
 }) {
   const c = colors;
-  /**
-   * The glyph ON the play key.
-   *
-   * It used to be `theme.background` — the page colour — which worked while
-   * the card was the page colour too. On dark glass the page colour is cream
-   * on a yellow circle, which is the accent-contrast trap §10 exists for.
-   * `inkOn` picks black or white by the accent's own luminance, so a pale
-   * highlight gets dark ink and a deep one gets light.
-   */
-  const keyInk = inkOn(tint);
 
   // ── the drive ──────────────────────────────────────────────────────────
   const sheet = useSharedValue(0);
@@ -1013,10 +1007,7 @@ export default function NowPlayingCard({
                   disabled={!ready}
                   hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
                   onPress={() => { impactHaptic('medium'); onToggle?.(); }}
-                  style={({ pressed }) => [
-                    styles.playKey,
-                    { backgroundColor: tint, opacity: pressed ? 0.75 : 1 },
-                  ]}
+                  style={({ pressed }) => [styles.playKey, { opacity: pressed ? 0.6 : 1 }]}
                   testID="now-playing-toggle"
                 >
                   {/* Still tappable while preparing — it is how you call off a
@@ -1025,12 +1016,12 @@ export default function NowPlayingCard({
                       has stalled it goes back to being a play key: the ring has
                       nothing left to report. */}
                   {preparing && !preparingStalled ? (
-                    <PreparingRing percent={preparingPct} tint={keyInk} track={INK.track} />
+                    <PreparingRing percent={preparingPct} tint={tint} track={INK.track} />
                   ) : (
                     <Icon
                       name={preparing || !isPlaying ? 'play' : 'pause'}
-                      size={34}
-                      color={keyInk}
+                      size={PLAY_GLYPH}
+                      color={tint}
                     />
                   )}
                 </Pressable>
@@ -1134,14 +1125,23 @@ const styles = StyleSheet.create({
     // AND height in the band, and the band is a bar.
     paddingTop: 10,
   },
+  /**
+   * THE GLYPH IS THE BUTTON — no disc behind it.
+   *
+   * Mark, 2026-11-26: "keep the hitbox for pause and play the same size for
+   * responsiveness but remove the circle backdrop and just make it the pause
+   * and play icon".
+   *
+   * So the BOX is untouched at 68 × 68 (plus its 14pt hitSlop): that is the
+   * target, and shrinking it to fit the ink is how a play button starts
+   * missing presses. Only the fill, the radius and the cast are gone. It is
+   * also the one place the accent still lands on this card, which is why the
+   * glyph takes the colour the disc used to.
+   */
   playKey: {
     width: 68,
     height: 68,
-    borderRadius: 34,
     alignItems: 'center',
     justifyContent: 'center',
-    // The same light as the album's, a third as deep: the two round things
-    // that sit ON the glass rather than in it.
-    boxShadow: [{ offsetX: 0, offsetY: 6, blurRadius: 16, color: 'rgba(0,0,0,0.30)' }],
   },
 });
