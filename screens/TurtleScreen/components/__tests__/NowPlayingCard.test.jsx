@@ -474,6 +474,75 @@ describe('the card', () => {
     expect(paused.getByTestId('mood-wash')).toBeTruthy();
   });
 
+  test('SQUARE AS A BAR, ROUNDED AS AN OVERLAY', async () => {
+    // Mark, 2026-11-26: "make the currently playing bottom panel have a
+    // straight edge that is full width, and border radius on pull up
+    // overlay". A corner arc across the foot of the screen was two notches
+    // of library showing through the ends of a bar; it earns its radius by
+    // becoming a card.
+    const view = await open();
+    const corner = () => {
+      const st = view.getByTestId('now-playing-surface').props.jestAnimatedStyle?.value;
+      return st?.borderTopLeftRadius;
+    };
+    await waitFor(() => expect(corner()).toBe(0));
+
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(() => expect(corner()).toBeGreaterThan(0), SETTLED);
+  });
+
+  test('…and the bar carries a RIDGE on that straight edge', async () => {
+    // A lip, not a border: a pale hairline with a dark one directly under
+    // it. It belongs to the bar — raised, the card's top edge is under the
+    // status bar and a line drawn there is just a line.
+    const view = await open();
+    const ridge = () => view.getByTestId('now-playing-ridge')
+      .props.jestAnimatedStyle?.value?.opacity;
+    await waitFor(() => expect(ridge()).toBe(1));
+
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(() => expect(ridge()).toBe(0), SETTLED);
+  });
+
+  test('THE TURTLE TURNS UP WHEN THE MUSIC DOES — on the card', async () => {
+    // Mark, 2026-11-26: "add the svg turtle guy on the top right that shows
+    // up on play". He is MOUNTED either way (he has to be, to fade), so
+    // what is pinned is when he can be SEEN: playing, and on the opened
+    // card. Not on the bar — the titles in this vault are filenames, they
+    // run to two centred lines, and at the bar's size those lines reach the
+    // corner he stands in.
+    const face = (v) => v.getByTestId('now-playing-turtle-face')
+      .props.jestAnimatedStyle?.value?.opacity;
+
+    const view = await open({ isPlaying: true });
+    expect(view.getByTestId('turtle-jam')).toBeTruthy();
+    await waitFor(() => expect(face(view)).toBeLessThan(0.02), SETTLED);
+
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(() => expect(face(view)).toBeGreaterThan(0.9), SETTLED);
+  });
+
+  test('…and he is not there at all when nothing is playing', async () => {
+    const quiet = await open({ isPlaying: false });
+    await fireEvent.press(quiet.getByTestId('music-now-playing-open'));
+    await waitFor(() => {
+      expect(quiet.getByTestId('now-playing-turtle-face')
+        .props.jestAnimatedStyle?.value?.opacity).toBeLessThan(0.02);
+    }, SETTLED);
+  });
+
+  test('…nor while the audio is still being found', async () => {
+    // "Shows up on play" means playing, not "a play button was pressed".
+    // Arriving for a track that is still buffering and leaving again if it
+    // fails is a character with a glitch.
+    const view = await open({ isPlaying: true, preparing: true });
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(() => {
+      expect(view.getByTestId('now-playing-turtle-face')
+        .props.jestAnimatedStyle?.value?.opacity).toBeLessThan(0.02);
+    }, SETTLED);
+  });
+
   test('the album sits in a sleeve, whether or not there is a cover', async () => {
     // Mark, 2026-11-26: "fine grained metal and … a template neoclay album
     // style (placeholder)". It is drawn UNDER the artwork as well as instead

@@ -82,6 +82,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
+import TurtleJam, { turtleHeight } from '../../../components/TurtleJam';
 import MoodWash, { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -339,6 +340,10 @@ const INK = {
   dead: 'rgba(255,255,255,0.30)',
   track: 'rgba(255,255,255,0.22)',
   edge: 'rgba(255,255,255,0.14)',
+  // The two hairlines of the bar's lip: the light the edge catches, and the
+  // shade immediately under it.
+  ridgeLit: 'rgba(255,255,255,0.30)',
+  ridgeCast: 'rgba(0,0,0,0.45)',
   // The two sides of modelled light, for the clay surfaces.
   clayLit: 'rgba(255,255,255,0.13)',
   clayCast: 'rgba(0,0,0,0.55)',
@@ -359,6 +364,13 @@ const PLAY_GLYPH = 54;
 // One corner radius for every clay surface on this card, so the sleeve, the
 // artwork and the frame around them can never round by different amounts.
 const CLAY_RADIUS = 20;
+
+// The card's own corner, once it has earned one. See surfaceStyle.
+const CARD_RADIUS = 24;
+
+// Small. He is a presence in the corner, not a second piece of album art —
+// and at the bar's size there is only the handle's row to share.
+const TURTLE_W = 38;
 
 const THUMB = 12;
 
@@ -719,6 +731,10 @@ export default function NowPlayingCard({
   // The strip's own bottom padding, where a worklet can read it: the tuck has
   // to leave this much alone (see tuckOf).
   const footerH = useSharedValue(0);
+  // The turtle's arrival: he turns up on play and goes when the music does.
+  // A spring with a little bounce in it, because he is a character and not a
+  // status light.
+  const jam = useSharedValue(0);
   // The region's own height, for the cover's travel below.
   const coverRegionH = useSharedValue(0);
 
@@ -753,6 +769,12 @@ export default function NowPlayingCard({
    * exactly where the eye is, which is the other half of "it lags at the
    * end". One frame later the card is standing still and nobody can see it.
    */
+  useEffect(() => {
+    jam.value = withSpring(isPlaying && !preparing ? 1 : 0, {
+      damping: 11, stiffness: 180, mass: 0.7,
+    });
+  }, [isPlaying, preparing, jam]);
+
   const settle = useCallback((next) => {
     requestAnimationFrame(() => {
       setSettled(next === FULL);
@@ -843,13 +865,33 @@ export default function NowPlayingCard({
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
+    /**
+     * SQUARE AS A BAR, ROUNDED AS AN OVERLAY.
+     *
+     * Mark, 2026-11-26: "make the currently playing bottom panel have a
+     * straight edge that is full width, and border radius on pull up
+     * overlay". A corner arc only means something when there is page beside
+     * it; parked across the foot of the screen it was two notches of
+     * library showing through at the ends of a bar. It earns its radius by
+     * becoming a card.
+     *
+     * Radius is not layout, so this is safe to animate — unlike border
+     * WIDTH, which would move the measured height the spring is travelling
+     * against. It rounds over the first third of the pull so the thing you
+     * are dragging is a card almost at once rather than at the very end.
+     */
+    const corner = CARD_RADIUS * Math.min(1, held(sheet.value) / 0.33);
     // …and further still once the value goes negative. Below the strip the
     // card simply leaves: the content is NOT counter-translated for this part
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
     const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
-    return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
+    return {
+      borderTopLeftRadius: corner,
+      borderTopRightRadius: corner,
+      transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }],
+    };
   });
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
@@ -935,6 +977,45 @@ export default function NowPlayingCard({
   });
   // The vault dims behind the glass rather than disappearing.
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * held(sheet.value) }));
+  /**
+   * THE RIDGE on the bar's straight edge.
+   *
+   * Mark asked for "a ridge line on that line". A lip, not a border: a pale
+   * hairline with a dark one directly under it, which is how an edge catches
+   * the light where two planes meet. It belongs to the BAR — raised, the
+   * card's top edge is under the status bar and a drawn line there is just a
+   * line — so it goes with the corners, over the same third of the pull.
+   */
+  const ridgeStyle = useAnimatedStyle(() => ({
+    opacity: 1 - Math.min(1, held(sheet.value) / 0.33),
+  }));
+
+  /**
+   * THE TURTLE, who turns up when the music does.
+   *
+   * He lives at the card's own top-right, which is two different places: a
+   * few points below the bar's edge when it is a bar, and under the hood
+   * when it is a screen. That is a TRANSLATE rather than a `top`, so the
+   * measured heights the spring works against never move.
+   */
+  const turtleStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: topInset * held(sheet.value) }],
+  }));
+  /**
+   * …and he only comes out on the CARD, not on the bar.
+   *
+   * Not a preference — there is no room. The titles in this vault are
+   * filenames ("music_that_feels_like_a_forgotten_ps2_memory_Liquid_DnB"),
+   * they run to two centred lines, and at the bar's size those two lines
+   * reach the corner he stands in. He fades in over the same third of the
+   * pull the corners round on, so he arrives with the card rather than
+   * being something else that appears at the end of it.
+   */
+  const turtleShow = useAnimatedStyle(() => ({
+    opacity: jam.value * Math.min(1, held(sheet.value) / 0.33),
+    transform: [{ scale: 0.6 + 0.4 * jam.value }],
+  }));
+
   // Handed to the slider so its thumb grows out of the line with the card.
   const grip = sheet;
 
@@ -946,6 +1027,7 @@ export default function NowPlayingCard({
   // points of it — close enough to read as crowded and to catch the wrong
   // target. This is the dock's room plus a real gap.
   const footer = Math.max(bottomInset, 0) + 24;
+
   useEffect(() => { footerH.value = footer; }, [footer, footerH]);
   // What the card actually occupies where it is parked — the band, or the
   // sliver it leaves when tucked away. This is the point of the third stop:
@@ -1023,7 +1105,7 @@ export default function NowPlayingCard({
             // is handled by the content's own padding instead, so the glass
             // runs behind the clock and the battery the way a full-screen
             // player's does — and the status bar goes light while it is up.
-            { top: 0, borderTopColor: INK.edge },
+            { top: 0 },
             surfaceStyle,
           ]}
         >
@@ -1072,6 +1154,30 @@ export default function NowPlayingCard({
               sits above the blur, and a layer above a blur is only expensive
               if it CHANGES. See MoodWash for what happened when one did. */}
           <Grain fine level={grain} />
+
+          {/* The lip along the bar's straight edge — see ridgeStyle. */}
+          <Reanimated.View
+            pointerEvents="none"
+            testID="now-playing-ridge"
+            style={[styles.ridge, ridgeStyle]}
+          >
+            <View style={[styles.ridgeLit, { backgroundColor: INK.ridgeLit }]} />
+            <View style={[styles.ridgeCast, { backgroundColor: INK.ridgeCast }]} />
+          </Reanimated.View>
+
+          {/* THE TURTLE. A placeholder for the one Mark has in mind — with
+              headphones, with notes coming off him, nodding along — and
+              drawn in pieces so that can be built on top of this rather than
+              instead of it. components/TurtleJam has the seams. */}
+          <Reanimated.View
+            pointerEvents="none"
+            testID="now-playing-turtle"
+            style={[styles.turtle, turtleStyle]}
+          >
+            <Reanimated.View testID="now-playing-turtle-face" style={turtleShow}>
+              <TurtleJam size={TURTLE_W} colour={INK.quiet} />
+            </Reanimated.View>
+          </Reanimated.View>
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is
@@ -1263,12 +1369,17 @@ const styles = StyleSheet.create({
     // by its travel and this is the part that leaves the screen. The host
     // clips it, so the rounded top corners survive the whole trip.
     bottom: 0,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
     borderCurve: 'continuous',
-    borderTopWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
+  // TWO device pixels, one of each. Expressed in hairlines so it stays two
+  // pixels at any density rather than growing into a drawn frame.
+  ridge: { position: 'absolute', left: 0, right: 0, top: 0 },
+  ridgeLit: { height: StyleSheet.hairlineWidth },
+  ridgeCast: { height: StyleSheet.hairlineWidth },
+  // Clear of the ridge, and in from the edge by the same gutter the rest of
+  // the card uses for anything that is not full-bleed.
+  turtle: { position: 'absolute', right: 18, top: 10 },
   content: { flexDirection: 'column' },
   // Takes whatever the band leaves and centres the album in it. `flex: 1` is
   // the only reason nothing has to be measured for the cover to be the right
