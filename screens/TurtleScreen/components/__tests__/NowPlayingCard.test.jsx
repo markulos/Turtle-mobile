@@ -461,6 +461,19 @@ describe('the card', () => {
     }
   });
 
+  test('THE CARD IS TINTED BY THE TRACK, and keeps its colour when paused', async () => {
+    // Mark, 2026-11-26: "let the backdrop have a gradient and light tint
+    // depending on the mood of the song". A card that lost its colour the
+    // moment you stopped the music would read as a bug — only the DRIFT
+    // stops. utils/trackMood is where the colour comes from, and is plain
+    // that it is the track's name rather than its audio.
+    const playing = await open({ title: 'Caravan' });
+    expect(playing.getByTestId('mood-wash')).toBeTruthy();
+
+    const paused = await open({ title: 'Caravan', isPlaying: false });
+    expect(paused.getByTestId('mood-wash')).toBeTruthy();
+  });
+
   test('the album sits in a sleeve, whether or not there is a cover', async () => {
     // Mark, 2026-11-26: "fine grained metal and … a template neoclay album
     // style (placeholder)". It is drawn UNDER the artwork as well as instead

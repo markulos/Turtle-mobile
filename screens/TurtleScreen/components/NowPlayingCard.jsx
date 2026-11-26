@@ -82,7 +82,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
+import MoodWash from './MoodWash';
 import PreparingRing from './PreparingRing';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
 
 // The ReText pattern, exactly as TimelineScrubber uses it: a TextInput is the
@@ -387,6 +389,53 @@ const THUMB = 12;
  */
 const MORPH_SPRING = { damping: 13, stiffness: 260, mass: 0.6 };
 
+/**
+ * The two shapes, DRAWN rather than set in an icon font.
+ *
+ * Mark, 2026-11-26: "border radius the edges of the icon of play and pause".
+ * A glyph from the icon set has the corners the typeface gave it and no way
+ * to ask for different ones; these are four lines of SVG and the radius is a
+ * number. The triangle rounds the only way a triangle can — a stroke of its
+ * own colour with a round join, which fattens the outline by half the stroke
+ * and turns each point into an arc of that radius.
+ */
+function PlayShape({ size, colour }) {
+  const r = size * 0.16;
+  const inset = r * 0.6;
+  // Nudged right by a hair: a triangle's visual centre is left of its
+  // bounding box's, and centred by the box it always looks like it is
+  // falling over backwards.
+  const x0 = size * 0.30 + inset;
+  const x1 = size * 0.78 - inset;
+  const yT = size * 0.22 + inset;
+  const yB = size * 0.78 - inset;
+  return (
+    <Svg width={size} height={size} pointerEvents="none">
+      <Path
+        d={`M ${x0} ${yT} L ${x1} ${size / 2} L ${x0} ${yB} Z`}
+        fill={colour}
+        stroke={colour}
+        strokeWidth={r * 2}
+        strokeLinejoin="round"
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+function PauseShape({ size, colour }) {
+  const w = size * 0.15;
+  const h = size * 0.56;
+  const gap = size * 0.13;
+  const y = (size - h) / 2;
+  return (
+    <Svg width={size} height={size} pointerEvents="none">
+      <Rect x={size / 2 - gap / 2 - w} y={y} width={w} height={h} rx={w * 0.42} fill={colour} />
+      <Rect x={size / 2 + gap / 2} y={y} width={w} height={h} rx={w * 0.42} fill={colour} />
+    </Svg>
+  );
+}
+
 function ClayKey({ playing, size, colour, style }) {
   // One value, two glyphs: 0 is play showing, 1 is pause.
   const pp = useSharedValue(playing ? 1 : 0);
@@ -406,22 +455,27 @@ function ClayKey({ playing, size, colour, style }) {
   // Each glyph is three copies. The cast and the lit ones are siblings rather
   // than shadows on the icon itself: RN cannot cast a shadow from a glyph's
   // alpha, and an offset copy is what a modelled surface looks like anyway.
-  const face = (name, layer) => (
+  // Two copies: a soft cast down and to the right, the white shape over it.
+  // The lit copy the other clay surfaces carry is dropped here — the glyph is
+  // already the brightest thing in the row, and a highlight on white is a
+  // smudge.
+  const face = (name, Shape, layer) => (
     <Reanimated.View
       key={name}
       testID={`now-playing-glyph-${name}`}
       style={[StyleSheet.absoluteFill, styles.clayFace, layer]}
     >
-      <Icon name={name} size={size} color={INK.clayCast} style={styles.clayCast} />
-      <Icon name={name} size={size} color={INK.clayLit} style={styles.clayLit} />
-      <Icon name={name} size={size} color={colour} />
+      <View style={styles.clayCast}>
+        <Shape size={size} colour={INK.clayCast} />
+      </View>
+      <Shape size={size} colour={colour} />
     </Reanimated.View>
   );
 
   return (
     <View style={style} pointerEvents="none">
-      {face('play', playStyle)}
-      {face('pause', pauseStyle)}
+      {face('play', PlayShape, playStyle)}
+      {face('pause', PauseShape, pauseStyle)}
     </View>
   );
 }
@@ -993,6 +1047,13 @@ export default function NowPlayingCard({
             start={{ x: 0, y: 0 }}
             end={{ x: 0, y: 1 }}
           />
+          {/* THE LIGHT IN THE ROOM — the track's own colour, crossed from two
+              corners and drifting while it plays. Over the sheen and under
+              everything else, so it tints the glass rather than the album or
+              the type. utils/trackMood is plain about where the colour comes
+              from: the track's NAME, because the player hands out no samples
+              to read a real mood off. */}
+          <MoodWash trackKey={title} playing={isPlaying && !preparing} />
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is
@@ -1146,7 +1207,11 @@ export default function NowPlayingCard({
                     <ClayKey
                       playing={shows}
                       size={PLAY_GLYPH}
-                      colour={tint}
+                      // WHITE, not the accent (Mark, 2026-11-26). The card
+                      // carries the track's own colour in the wash behind it
+                      // now, and the one control you always look for should
+                      // not change its appearance with the song.
+                      colour={INK.title}
                       style={styles.playFace}
                     />
                   )}
