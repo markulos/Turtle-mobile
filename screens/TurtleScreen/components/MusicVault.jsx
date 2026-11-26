@@ -449,7 +449,12 @@ export default function MusicVault({
     const row = nowTrack;
     if (!row) return null;
     const base = (getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl?.() || '').replace(/\/api$/, '');
-    return resolveMediaUrl(row.thumbnailLgUrl || row.thumbnailUrl || row.artworkUrl, base);
+    // REAL ARTWORK FIRST. `artworkUrl` is the cover the file came with;
+    // the thumbnails are something the pond MADE, and for an audio row that
+    // came from a video what it made is the first frame — often black. The
+    // order used to be the other way round, so a track with a genuine cover
+    // was showing a generated one over the top of it.
+    return resolveMediaUrl(row.artworkUrl || row.thumbnailLgUrl || row.thumbnailUrl, base);
   }, [nowTrack, getMediaBaseUrl, getBaseUrl]);
 
   /**
@@ -3270,6 +3275,10 @@ export default function MusicVault({
           title={titleOf(nowTrack)}
           subtitle={interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio'))}
           artworkUri={nowArtwork}
+          // Only when the picture is one the POND made: a blurhash describes
+          // the thumbnail, and the card uses it to tell a black frame from a
+          // dark cover. A row's own artwork is not what it describes.
+          artworkBlurhash={nowTrack?.artworkUrl ? null : nowTrack?.blurhash}
           isPlaying={isPlaying}
           preparing={preparing}
           preparingPct={preparingPct}

@@ -82,6 +82,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
+import AlbumPlaceholder from './AlbumPlaceholder';
+import { isEmptyFrame } from '../../../utils/blurhashAverage';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -653,6 +655,17 @@ export default function NowPlayingCard({
    * colour map alone cannot say which.
    */
   theme = { mode: 'light' },
+  /**
+   * The cover's blurhash, when the row has one.
+   *
+   * Used for ONE thing: deciding whether the cover is a cover. The pond
+   * generates a thumbnail for every row, and for an audio file that came
+   * from a video the first frame is very often black — a real image of
+   * nothing. A blurhash's first four characters are the average colour of
+   * what it came from, so this is how the card tells an empty frame from a
+   * dark album without decoding a pixel. See utils/blurhashAverage.
+   */
+  artworkBlurhash = null,
   /** Spectrum bars over the cover (ThemeContext.soundwave). */
   soundwave = false,
   /** How much tooth the clay surfaces carry (ThemeContext.grain). */
@@ -684,6 +697,15 @@ export default function NowPlayingCard({
   testID = 'now-playing-card',
 }) {
   const c = colors;
+
+  /**
+   * IS THERE A COVER? Three ways there is not, and they all look the same on
+   * screen: the row never had one, the file would not load, or the pond made
+   * one out of a black frame.
+   */
+  const [artBroke, setArtBroke] = useState(false);
+  useEffect(() => { setArtBroke(false); }, [artworkUri]);
+  const hasArt = !!artworkUri && !artBroke && !isEmptyFrame(artworkBlurhash);
 
   /**
    * WHAT THE KEY SHOWS, which is not always what the player is doing yet.
@@ -1158,7 +1180,7 @@ export default function NowPlayingCard({
                   <View style={[StyleSheet.absoluteFill, styles.sleeve]} testID="now-playing-sleeve">
                     <Grain fine level={grain} radius={CLAY_RADIUS} />
                   </View>
-                  {artworkUri ? (
+                  {hasArt ? (
                     // ABSOLUTE FILL, not a width and a height of its own.
                     // Mark, 2026-11-26: "fix the size of the album to the
                     // album backdrop". Two views carrying the same number is
@@ -1171,24 +1193,19 @@ export default function NowPlayingCard({
                       style={StyleSheet.absoluteFill}
                       contentFit="cover"
                       transition={160}
+                      // A cover that will not load is a cover we do not have.
+                      onError={() => setArtBroke(true)}
                       testID="now-playing-art"
                     />
                   ) : (
-                    // No cover is the COMMON case in this vault — a recording,
-                    // a file off a phone, a download with no embedded art. The
-                    // sleeve above IS the placeholder; this is the one mark on
-                    // it, pressed in rather than printed on.
+                    // No cover is the COMMON case in this vault — a
+                    // recording, a file off a phone, a download whose source
+                    // had none — so it gets a record rather than a shrug.
                     <View
                       style={[StyleSheet.absoluteFill, styles.coverEmpty]}
                       testID="now-playing-art-empty"
                     >
-                      <Icon name="music-note" size={Math.round(cover * 0.26)} color={INK.track} />
-                      <Icon
-                        name="music-note"
-                        size={Math.round(cover * 0.26)}
-                        color={INK.clayLit}
-                        style={styles.clayUnder}
-                      />
+                      <AlbumPlaceholder size={cover} trackKey={title} />
                     </View>
                   )}
                   {/* Only while it is on screen: a worklet loop running behind
@@ -1228,6 +1245,14 @@ export default function NowPlayingCard({
                     <ClaudeTurtleBuddy
                       size={BUDDY_W}
                       tilt={CLAUDE_MARK_LEVEL}
+                      // Mark, 2026-11-26: "let him have a white colour svg
+                      // infill". Line drawings read as line drawings over a
+                      // plain header; over an album cover he needs to be an
+                      // OBJECT, with something behind the pen. The hands
+                      // filled is also what makes them sit ON the sleeve's
+                      // edge rather than have it drawn through them.
+                      faceFill="#FFFFFF"
+                      handFill="#FFFFFF"
                       up={isPlaying && !preparing}
                       grooving={isPlaying && !preparing}
                       testID="now-playing-buddy"

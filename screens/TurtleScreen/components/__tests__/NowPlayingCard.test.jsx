@@ -557,6 +557,37 @@ describe('the card', () => {
     expect(art.getByTestId('now-playing-art')).toBeTruthy();
   });
 
+  test('A BLACK FRAME IS NOT A COVER', async () => {
+    // Mark, 2026-11-26: "let the album have a placeholder album cover
+    // instead of being just black". The square he was looking at was a real
+    // image — the pond makes a thumbnail for every row, and for an audio
+    // file that came from a video the first frame is often nothing. The
+    // blurhash says so without decoding a pixel.
+    const BLACK = 'L000000000000000000000';
+    const view = await open({ artworkUri: 'https://pond/black.jpg', artworkBlurhash: BLACK });
+    expect(view.queryByTestId('now-playing-art')).toBeNull();
+    expect(view.getByTestId('album-placeholder')).toBeTruthy();
+  });
+
+  test('…but a DARK one is, and keeps its picture', async () => {
+    // The risk in the fix, and the thing that would be worse than the bug.
+    // This hash averages to rgb(10, 8, 98) — a deep blue sleeve, luma 0.059,
+    // the sort of cover this library is full of.
+    const DARK = 'L01Ca$000000000000000';
+    const view = await open({ artworkUri: 'https://pond/dark.jpg', artworkBlurhash: DARK });
+    expect(view.getByTestId('now-playing-art')).toBeTruthy();
+    expect(view.queryByTestId('album-placeholder')).toBeNull();
+  });
+
+  test('…and a cover that will not load falls back to the record', async () => {
+    const view = await open({ artworkUri: 'https://pond/gone.jpg' });
+    expect(view.getByTestId('now-playing-art')).toBeTruthy();
+    await act(async () => {
+      fireEvent(view.getByTestId('now-playing-art'), 'error', { error: 'nope' });
+    });
+    expect(view.getByTestId('album-placeholder')).toBeTruthy();
+  });
+
   test('THE ARTWORK IS THE FRAME — it cannot be a different size', async () => {
     // It shipped with the picture in the top-left corner of a frame a third
     // bigger than it: two views carrying the same number is two chances to
