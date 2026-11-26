@@ -9,7 +9,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
   FLING_PROJECTION, KEYS_SCALE, OVERLAP_SLIDER, OVERLAP_TITLES, TITLE_SCALE, bandOf, clock,
-  coverSize, fractionAt, travelOf, willRaise,
+  coverSize, fractionAt, held, travelOf, willRaise,
 } from '../NowPlayingCard';
 
 /**
@@ -176,6 +176,23 @@ describe('travelOf', () => {
     // Rather than travelling backwards, which would park the strip off the
     // top of the screen on a very short window.
     expect(travelOf(100, 400, 0, 0)).toBe(0);
+  });
+});
+
+describe('held', () => {
+  test('passes the card’s own range straight through', () => {
+    expect(held(0)).toBe(0);
+    expect(held(0.37)).toBe(0.37);
+    expect(held(1)).toBe(1);
+  });
+
+  test('THE SPRING’S OVERSHOOT HAS NOWHERE TO GO AT THE TOP', () => {
+    // The card rests just under the hood. Letting a 0.77-damped spring pass
+    // the stop would slide a dozen points of it up into the status bar and
+    // back on every open. The velocity profile is kept; only the position
+    // past the stop is absorbed.
+    expect(held(1.02)).toBe(1);
+    expect(held(-0.04)).toBe(0);
   });
 });
 

@@ -3285,6 +3285,7 @@ export default function MusicVault({
           onExpandedChange={setNowPlayingOpen}
           onBandHeight={setNowBarH}
           colors={c}
+          theme={theme}
           tint={MUSIC_TINT(c)}
           topInset={insets.top}
           bottomInset={Math.max(insets.bottom, bottomInset)}

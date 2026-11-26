@@ -76,6 +76,11 @@ import Reanimated, {
   runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import {
+  PANEL_BLUR, blurProps, frostBorderColor, panelFrost, panelSheen,
+} from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import PreparingRing from './PreparingRing';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
@@ -142,6 +147,26 @@ export function bandOf(stripH, keysH, titlesH) {
 export function travelOf(surfaceH, stripH, keysH, titlesH) {
   'worklet';
   return Math.max(0, surfaceH - bandOf(stripH, keysH, titlesH));
+}
+
+/**
+ * The card's position, with the spring's overshoot absorbed.
+ *
+ * The release spring is underdamped — damping 21 against 205/0.9 is a ratio
+ * of about 0.77 — and that slight pass-beyond-and-settle is most of what
+ * makes it feel like a real thing rather than a tween. At the CLOSED end it
+ * has somewhere to go: the extra travel is off the bottom of the screen,
+ * where the host clips it.
+ *
+ * At the OPEN end it does not. The card's top edge rests just under the hood,
+ * so an overshoot of 2% of 600pt is a dozen points of card sliding up into
+ * the status bar and back. Clamping the POSITION keeps the spring's whole
+ * velocity profile — the fast handover from the fling, the deceleration —
+ * and only hides the part of it that has nowhere to be.
+ */
+export function held(sheet) {
+  'worklet';
+  return sheet < 0 ? 0 : sheet > 1 ? 1 : sheet;
 }
 
 /**
@@ -325,6 +350,12 @@ export default function NowPlayingCard({
   bottomInset = 0,
   /** The hood. The card's top edge stops under it when expanded. */
   topInset = 0,
+  /**
+   * The live app theme. Only `mode` is read, and only by the glass: the frost,
+   * the blur and the sheen each take the dark or the light branch, and the
+   * colour map alone cannot say which.
+   */
+  theme = { mode: 'light' },
   /** Spectrum bars over the cover (ThemeContext.soundwave). */
   soundwave = false,
   /** The transport is dead until the player is ready. */
@@ -468,24 +499,24 @@ export default function NowPlayingCard({
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value);
-    return { transform: [{ translateY: travel * (1 - sheet.value) }] };
+    return { transform: [{ translateY: travel * (1 - held(sheet.value)) }] };
   });
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
   const contentStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, keysH.value, titlesH.value);
-    return { transform: [{ translateY: -travel * (1 - sheet.value) }] };
+    return { transform: [{ translateY: -travel * (1 - held(sheet.value)) }] };
   });
 
   // Scale about the centre leaves slack at both edges; the translate hands the
   // bottom half of it back so the keys still sit on the card's foot.
   const keysStyle = useAnimatedStyle(() => {
-    const shut = 1 - sheet.value;
+    const open = held(sheet.value);
     const slack = keysH.value * (1 - KEYS_SCALE);
     return {
       transform: [
-        { translateY: (slack / 2) * shut },
-        { scale: KEYS_SCALE + (1 - KEYS_SCALE) * sheet.value },
+        { translateY: (slack / 2) * (1 - open) },
+        { scale: KEYS_SCALE + (1 - KEYS_SCALE) * open },
       ],
     };
   });
@@ -494,18 +525,18 @@ export default function NowPlayingCard({
   // coming up a bit as the card opens.
   const sliderStyle = useAnimatedStyle(() => {
     const drop = keysH.value * (1 - KEYS_SCALE) + OVERLAP_SLIDER;
-    return { transform: [{ translateY: drop * (1 - sheet.value) }] };
+    return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
   });
   // The title closes the same gap, plus the half of its own that its scale
   // left under it, plus the air above the track.
   const titlesStyle = useAnimatedStyle(() => {
-    const shut = 1 - sheet.value;
+    const open = held(sheet.value);
     const drop = keysH.value * (1 - KEYS_SCALE) + OVERLAP_SLIDER
       + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
     return {
       transform: [
-        { translateY: drop * shut },
-        { scale: TITLE_SCALE + (1 - TITLE_SCALE) * sheet.value },
+        { translateY: drop * (1 - open) },
+        { scale: TITLE_SCALE + (1 - TITLE_SCALE) * open },
       ],
     };
   });
@@ -514,7 +545,7 @@ export default function NowPlayingCard({
   const captionStyle = useAnimatedStyle(() => {
     const drop = keysH.value * (1 - KEYS_SCALE) + titlesH.value * (1 - TITLE_SCALE)
       + OVERLAP_SLIDER + OVERLAP_TITLES;
-    return { transform: [{ translateY: drop * (1 - sheet.value) }] };
+    return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
   });
 
   /**
@@ -526,21 +557,38 @@ export default function NowPlayingCard({
    * points of a drag, where a half-lit album over a strip reads as a glitch
    * rather than as the beginning of something.
    */
+  /**
+   * THE ALBUM GROWS INTO PLACE.
+   *
+   * Mark, 2026-11-26: "make the album grow into place". It has nowhere to be
+   * when the card is a strip, so it is the one element allowed to arrive
+   * rather than move — but arriving at full size and fading in is a cut, not
+   * an arrival. Three things at once, all off the one value:
+   *
+   *   · it GROWS, 0.66 → 1. Big enough at the start to read as the album
+   *     already, small enough that reaching full size is something you watch.
+   *   · it RIDES UP from just over the title into the middle of its region.
+   *     Centred the whole way, a half-open card showed it as a sliver
+   *     marooned at the top with a screen of nothing under it.
+   *   · it FADES, but only over the first quarter, so it is solid for the
+   *     part of the journey you are actually looking at it.
+   *
+   * On a SMOOTHSTEP rather than the raw value: a linear grow under a spring
+   * arrives at full size while the card is still moving, which reads as the
+   * album stopping early. Easing both ends puts the last of the growth where
+   * the spring's own settle is.
+   */
   const coverStyle = useAnimatedStyle(() => {
-    const t = Math.min(1, Math.max(0, (sheet.value - 0.08) / 0.42));
-    // It also RIDES UP into the middle of its region as the card opens.
-    // Centred the whole way, a half-open card showed the album as a sliver
-    // marooned at the top with a screen of nothing under it; starting it low,
-    // just over the title, is the album arriving on top of the strip — which
-    // is the motion asked for.
+    const raw = Math.min(1, Math.max(0, (held(sheet.value) - 0.05) / 0.95));
+    const grown = raw * raw * (3 - 2 * raw);
     const low = Math.max(0, (coverRegionH.value - cover) / 2);
     return {
-      opacity: t,
-      transform: [{ translateY: low * (1 - sheet.value) }, { scale: 0.94 + 0.06 * t }],
+      opacity: Math.min(1, raw / 0.25),
+      transform: [{ translateY: low * (1 - grown) }, { scale: 0.66 + 0.34 * grown }],
     };
   });
   // The vault dims behind the glass rather than disappearing.
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * sheet.value }));
+  const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * held(sheet.value) }));
   // Handed to the slider so its thumb grows out of the line with the card.
   const grip = sheet;
 
@@ -608,10 +656,36 @@ export default function NowPlayingCard({
           testID="now-playing-surface"
           style={[
             styles.surface,
-            { top: topInset, backgroundColor: c.background, borderTopColor: c.border },
+            { top: topInset, borderTopColor: frostBorderColor(theme) },
             surfaceStyle,
           ]}
         >
+          {/* THE PANE OF GLASS — the planner day sheet's exact material
+              (utils/frostedChat), which is what Mark asked for: "a different
+              backdrop colour like the one found in calendar". A blur, a
+              translucent tint over it, and a sheen over that.
+
+              Nothing inside paints an opaque surface on top, or the glass
+              would only ever be visible in transit. The vault behind also
+              dims as the card rises (the scrim), and the three together are
+              what buy the glass — a frost over a blank wall is just a wall. */}
+          <BlurView
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            {...blurProps(theme)}
+            intensity={PANEL_BLUR}
+          />
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrost(theme) }]}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            {...panelSheen(theme)}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is
@@ -770,7 +844,8 @@ const styles = StyleSheet.create({
   // Above the A–Z rail (60) and the lists, below the ⋯ card (400).
   under: { zIndex: 300, elevation: 300 },
   // Flat black with the alpha carried by the animated opacity, so the scrim
-  // and the card move on one number.
+  // and the card move on one number. It is what gives the glass something to
+  // be in front of.
   scrim: { backgroundColor: '#000' },
   surface: {
     position: 'absolute',

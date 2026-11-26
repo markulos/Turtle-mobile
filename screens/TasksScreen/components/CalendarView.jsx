@@ -46,7 +46,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { VirtualizedListContextResetter } from 'react-native/Libraries/Lists/VirtualizedListContext';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { BlurView } from 'expo-blur';
-import { blurProps, frostBorderColor } from '../../../utils/frostedChat';
+import {
+  PANEL_BLUR, blurProps, frostBorderColor, panelFrost, panelSheen,
+} from '../../../utils/frostedChat';
 import { useTheme } from '../../../context/ThemeContext';
 import { formatDueDate, isOverdue, itemTypeOf, itemColorOf, itemIconOf, taskPassesFilters, matchesRecurrence, isOccurrenceCompleted, parseLocalYMD, boardLabel } from '../utils/taskHelpers';
 import { monthLayout } from '../utils/monthLayout';
@@ -648,57 +650,14 @@ export const weekSelectInk = (theme) => inkOn(weekSelectBg(theme));
 // dark grey as before on a dark one. (It reaches the top of the screen again
 // at full travel, but as the same card: rounded corners, frost and all.)
 //
-// The surface is still the chat composer's frost: BlurView at composer
-// strength under a translucent tint, so what's behind reads softly through.
-// Nothing inside the panel paints a flat surface over it.
-//
-// Alpha is far higher than the composer's, for one reason: this pane carries
-// paragraphs, not a one-line input, and it has a whole MONTH GRID behind it
-// rather than a settled chat. At 0.74 the grid's own type — "September 2026",
-// the day numbers, the little task chips — read straight through the panel and
-// competed with the list for the same eye. 0.90 / 0.72 keeps the glass (you can
-// still see the month move behind it) while making the panel's own text the
-// only thing you can actually READ. The calendar behind also dims to 42 %
-// (calendarStyle); the three together are what buy the glass.
-const sheetFrost = (theme) =>
-  theme.mode === 'dark' ? 'rgba(28, 28, 30, 0.72)' : 'rgba(255, 255, 255, 0.90)';
+// The pane's frost, its blur and its sheen all live in utils/frostedChat now:
+// the music vault's now-playing card is the same pane of glass, and a second
+// copy of these colours is how the two would stop matching. Aliased to the
+// names the rest of this file already uses.
+const sheetFrost = panelFrost;
+const SHEET_BLUR = PANEL_BLUR;
+const sheetSheen = panelSheen;
 
-// The blur under that tint. The composer's 85 is tuned for a bar over chat;
-// this is a full pane over a grid of small type, and type is exactly what a
-// blur has to destroy for a frost to read as a surface rather than as a dirty
-// window. 100 is the top of expo-blur's range.
-const SHEET_BLUR = 100;
-
-/**
- * The SHEEN — a vertical wash over the tint, and the thing that makes the pane
- * read as a pane of glass rather than as a flat translucent rectangle. Real
- * glass catches the light along its top edge and falls off quickly; that is all
- * this is.
- *
- * Three stops, not two, with the mid stop pulled up to 0.35: a straight
- * two-stop ramp over a tall pane spreads the falloff across the whole height,
- * which reads as a grey cast rather than as light, and is where gradient
- * banding shows. Front-loading it keeps the transition inside the top third,
- * where there are enough pixels per step that the steps are invisible.
- *
- * Very low alphas on purpose — at these values you should not be able to point
- * at a gradient, only notice that the top of the panel is lit.
- */
-const sheetSheen = (theme) => (theme.mode === 'dark'
-  ? {
-    // On dark glass the light is the only thing that shows, so it works from
-    // white rather than from the surface colour.
-    colors: ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.03)', 'rgba(255,255,255,0)'],
-    locations: [0, 0.35, 1],
-  }
-  : {
-    // On light glass a WHITE sheen is invisible against a near-white tint, so
-    // the falloff is the other way round: pure white at the top, settling into
-    // the faintest cool shade at the foot. The cool end is what stops a big
-    // white pane looking like paper.
-    colors: ['rgba(255,255,255,0.85)', 'rgba(255,255,255,0.25)', 'rgba(228,232,240,0.16)'],
-    locations: [0, 0.35, 1],
-  });
 // The sheet's base grey as a SOLID colour, kept for the dark palette below.
 // Exported because components/index.jsx re-exports it.
 export const SHEET_SOLID = '#1C1C1E';
