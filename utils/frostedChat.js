@@ -133,10 +133,19 @@ export const panelSheen = (theme) => (theme.mode === 'dark'
 export const panelFrostDim = (theme) =>
   (theme?.mode === 'dark' ? 'rgba(8,8,10,0.58)' : 'rgba(24,24,27,0.52)');
 
-// Dark glass takes a dark blur in both modes, or the light tint fights the
-// tinted pane above it.
+/**
+ * Dark glass takes a dark blur in both modes, or the light tint fights the
+ * tinted pane above it.
+ *
+ * SIXTY, not a hundred. A full-screen blur is the most expensive thing on
+ * this card by a distance, and its cost climbs with the radius — while what
+ * you can SEE of the difference falls away above about half, because the
+ * pane already carries a 0.52 tint and a wash over the top. The pane that
+ * ships at 60 is indistinguishable from the one at 100 in a screenshot and
+ * noticeably cheaper to composite on every frame the card moves.
+ */
 export const dimBlurProps = () => ({
-  intensity: 100,
+  intensity: 60,
   tint: 'dark',
   experimentalBlurMethod: 'dimezisBlurView',
 });

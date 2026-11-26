@@ -1,4 +1,4 @@
-import { WASH_ALPHA, hashUnit, moodOf, moodWash } from '../trackMood';
+import { WASH_ALPHA, hashUnit, moodOf, moodWash, washAngle } from '../trackMood';
 
 /**
  * The colour a song gets, and the promises that colour makes.
@@ -89,31 +89,70 @@ describe('moodOf', () => {
 });
 
 describe('moodWash', () => {
-  test('two gradients, each fading to nothing', () => {
-    // A stop that did not reach zero would be a band across the card rather
-    // than light coming from a corner.
-    const { warm, cool } = moodWash(moodOf('Caravan'));
-    expect(warm).toHaveLength(3);
-    expect(cool).toHaveLength(3);
-    expect(warm[2]).toMatch(/, 0\)$/);
-    expect(cool[0]).toMatch(/, 0\)$/);
+  test('ONE gradient, both hues in it', () => {
+    // It used to be two crossed layers. One is half the compositing, and
+    // over a full-screen blur that is not a micro-optimisation — a layer
+    // above a blur makes the system blur that region again.
+    const stops = moodWash(moodOf('Caravan'));
+    expect(stops).toHaveLength(4);
+    expect(stops.every((c) => c.startsWith('hsla('))).toBe(true);
   });
 
   test('IT IS A TINT, NOT A COLOUR FIELD', () => {
     // It sits over dark glass with album art and white type on it. The one
     // way this feature goes wrong is by getting loud enough to compete with
     // the cover, which is the thing on the card worth looking at.
-    const { warm, cool } = moodWash(moodOf('anything'));
-    for (const stop of [...warm, ...cool]) {
+    for (const stop of moodWash(moodOf('anything'))) {
       const alpha = Number(/,\s*([\d.]+)\)$/.exec(stop)[1]);
       expect(alpha).toBeLessThanOrEqual(WASH_ALPHA);
     }
     expect(WASH_ALPHA).toBeLessThan(0.35);
   });
 
+  test('…and the middle of the card is the clearest part of it', () => {
+    // Which is where the album art sits.
+    const [a, b, c, d] = moodWash(moodOf('Caravan')).map(
+      (s) => Number(/,\s*([\d.]+)\)$/.exec(s)[1]),
+    );
+    expect(b).toBeLessThan(a);
+    expect(c).toBeLessThan(d);
+  });
+
   test('no mood at all is still a wash, not a crash', () => {
     // The card renders before a track is named, and on a track with no name.
     expect(() => moodWash(undefined)).not.toThrow();
-    expect(moodWash(undefined).warm).toHaveLength(3);
+    expect(moodWash(undefined)).toHaveLength(4);
+  });
+});
+
+describe('washAngle', () => {
+  /**
+   * The ambience, and the reason it is arithmetic rather than an animation:
+   * the first version drifted on a repeating UI-thread clock above a
+   * full-screen blur and made the whole app lag.
+   */
+  test('the light MOVES as the track plays', () => {
+    expect(washAngle(0.9).start.x).toBeGreaterThan(washAngle(0).start.x);
+  });
+
+  test('…and never walks off the card', () => {
+    // A gradient whose stops leave the box stops being a gradient and
+    // becomes a flat colour.
+    for (const t of [0, 0.25, 0.5, 1, 4, -3, NaN, undefined]) {
+      const { start, end } = washAngle(t, 1.3);
+      for (const v of [start.x, start.y, end.x, end.y]) {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  test('two songs do not sweep at the same rate', () => {
+    expect(washAngle(0.5, 0.7).start.x).not.toBeCloseTo(washAngle(0.5, 1.3).start.x, 3);
+  });
+
+  test('a nonsense drift is still a drift', () => {
+    expect(() => washAngle(0.5, NaN)).not.toThrow();
+    expect(washAngle(0.5, 99).start.x).toBeLessThanOrEqual(1);
   });
 });

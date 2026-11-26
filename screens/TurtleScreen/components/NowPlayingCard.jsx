@@ -82,7 +82,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
-import MoodWash from './MoodWash';
+import MoodWash, { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
@@ -399,7 +399,7 @@ const MORPH_SPRING = { damping: 13, stiffness: 260, mass: 0.6 };
  * own colour with a round join, which fattens the outline by half the stroke
  * and turns each point into an arc of that radius.
  */
-function PlayShape({ size, colour }) {
+const PlayShape = React.memo(function PlayShape({ size, colour }) {
   const r = size * 0.16;
   const inset = r * 0.6;
   // Nudged right by a hair: a triangle's visual centre is left of its
@@ -421,9 +421,9 @@ function PlayShape({ size, colour }) {
       />
     </Svg>
   );
-}
+});
 
-function PauseShape({ size, colour }) {
+const PauseShape = React.memo(function PauseShape({ size, colour }) {
   const w = size * 0.15;
   const h = size * 0.56;
   const gap = size * 0.13;
@@ -434,9 +434,14 @@ function PauseShape({ size, colour }) {
       <Rect x={size / 2 + gap / 2} y={y} width={w} height={h} rx={w * 0.42} fill={colour} />
     </Svg>
   );
-}
+});
 
-function ClayKey({ playing, size, colour, style }) {
+/**
+ * MEMOIZED, and it matters: this card re-renders twice a second for the
+ * progress bar, and without it that re-rendered four SVG nodes each time for
+ * a glyph that had not changed.
+ */
+const ClayKey = React.memo(function ClayKey({ playing, size, colour, style }) {
   // One value, two glyphs: 0 is play showing, 1 is pause.
   const pp = useSharedValue(playing ? 1 : 0);
   useEffect(() => {
@@ -478,7 +483,7 @@ function ClayKey({ playing, size, colour, style }) {
       {face('pause', PauseShape, pauseStyle)}
     </View>
   );
-}
+});
 
 
 /**
@@ -1047,13 +1052,16 @@ export default function NowPlayingCard({
             start={{ x: 0, y: 0 }}
             end={{ x: 0, y: 1 }}
           />
-          {/* THE LIGHT IN THE ROOM — the track's own colour, crossed from two
-              corners and drifting while it plays. Over the sheen and under
+          {/* THE LIGHT IN THE ROOM — the track's own colour, sweeping slowly
+              across the card as the song plays. Over the sheen and under
               everything else, so it tints the glass rather than the album or
-              the type. utils/trackMood is plain about where the colour comes
-              from: the track's NAME, because the player hands out no samples
-              to read a real mood off. */}
-          <MoodWash trackKey={title} playing={isPlaying && !preparing} />
+              the type.
+              utils/trackMood is plain about where the colour comes from: the
+              track's NAME, because the player hands out no samples to read a
+              real mood off. And the drift is arithmetic on the position this
+              card already re-renders for — the version that ran a clock here
+              re-blurred the whole screen sixty times a second. */}
+          <MoodWash trackKey={title} progress={washStep(position, duration)} />
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is

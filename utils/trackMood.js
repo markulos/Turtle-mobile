@@ -22,8 +22,9 @@
  * tell a requiem from a rave, and the code should not claim otherwise.
  *
  * The AMBIENCE on top of it — the slow drift that makes the wash feel alive —
- * is playback state, exactly like the bars: it moves while a track plays and
- * settles when it is paused. See MoodWash.
+ * rides the track's own progress and costs nothing per frame. `washAngle`
+ * below has the whole story, including why the version that did not is the
+ * reason this note exists.
  *
  * ── Why these ranges ─────────────────────────────────────────────────────
  *
@@ -82,31 +83,63 @@ export function moodOf(key) {
     // The second hue leans whichever way the hash says, so a track is not
     // always lit from the same side.
     hue2: Math.round((hue + (b < 0.5 ? spread : -spread) + 360)) % 360,
-    // 0.7…1.3 of the base drift, so two tracks side by side do not breathe
-    // in time with each other.
+    // 0.7…1.3, so two tracks do not sweep their light at the same rate.
     drift: 0.7 + a * 0.6,
   };
 }
 
 /**
- * The two gradient stops for a mood, as colour LISTS a LinearGradient can
- * take directly. Each fades to nothing, so the wash is light at one corner
- * and absent at the other rather than a band across the card.
+ * The wash, as ONE gradient's colours.
+ *
+ * It used to be two crossed layers. One is half the compositing, and over a
+ * full-screen blur that is not a micro-optimisation — see MoodWash. Four
+ * stops carry the same idea: the track's hue at one corner, its neighbour at
+ * the other, and the middle of the card nearly clear so the album art is
+ * never sitting on colour.
  */
 export function moodWash(mood) {
   const m = mood || moodOf('');
+  return [
+    `hsla(${m.hue}, 72%, 62%, ${WASH_ALPHA})`,
+    `hsla(${m.hue}, 72%, 62%, ${WASH_ALPHA_SOFT})`,
+    `hsla(${m.hue2}, 68%, 58%, ${WASH_ALPHA_SOFT})`,
+    `hsla(${m.hue2}, 68%, 58%, ${WASH_ALPHA})`,
+  ];
+}
+
+/**
+ * ── THE AMBIENCE, WITHOUT AN ANIMATION ───────────────────────────────────
+ *
+ * Where the light is coming from, for a track `progress` of the way through.
+ *
+ * The first version of this drifted on a repeating UI-thread clock. It made
+ * the whole app lag, and the reason is worth writing down so nobody puts it
+ * back: the wash sits ABOVE a full-screen BlurView, and anything that
+ * changes above a blur forces the system to blur that region again. Two
+ * full-screen layers changing opacity sixty times a second meant re-blurring
+ * the entire screen sixty times a second, for the life of the card —
+ * including while it was a strip at the bottom with the wash barely visible.
+ *
+ * So the drift is driven by the one thing that is already moving and costs
+ * nothing extra: how far through the track you are. The card re-renders
+ * twice a second anyway for the progress bar, and this rides that. A whole
+ * song sweeps the light a third of the way across the card, which is slower
+ * than the old clock and reads better for it — you never catch it moving,
+ * you only notice the light is not where it was.
+ *
+ * Pure, so the one claim worth making ("it moves, and it never leaves the
+ * card") is a test rather than a thing to squint at.
+ */
+export function washAngle(progress, drift = 1) {
+  const t = Math.min(1, Math.max(0, Number(progress) || 0))
+    * Math.min(1.3, Math.max(0.7, Number(drift) || 1));
+  // A third of the card, and never past its edge: a gradient whose stops
+  // walk off the corner stops being a gradient and becomes a flat colour.
+  const slide = Math.min(0.34, 0.34 * t);
   return {
-    warm: [
-      `hsla(${m.hue}, 72%, 62%, ${WASH_ALPHA})`,
-      `hsla(${m.hue}, 72%, 62%, ${WASH_ALPHA_SOFT})`,
-      `hsla(${m.hue}, 72%, 62%, 0)`,
-    ],
-    cool: [
-      `hsla(${m.hue2}, 68%, 58%, 0)`,
-      `hsla(${m.hue2}, 68%, 58%, ${WASH_ALPHA_SOFT})`,
-      `hsla(${m.hue2}, 68%, 58%, ${WASH_ALPHA})`,
-    ],
+    start: { x: 0.08 + slide, y: 0 },
+    end: { x: 0.92 - slide * 0.5, y: 1 },
   };
 }
 
-export default { hashUnit, moodOf, moodWash, WASH_ALPHA, WASH_ALPHA_SOFT };
+export default { hashUnit, moodOf, moodWash, washAngle, WASH_ALPHA, WASH_ALPHA_SOFT };
