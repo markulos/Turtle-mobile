@@ -105,6 +105,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import TimelineScrubber from './TimelineScrubber';
+import { ScreenPortalHost, ScreenPortalProvider } from '../../../components/ScreenPortal';
 import { dockOccupied } from '../../../components/tabBarLayout';
 import MusicVault from './MusicVault';
 import CanvasBoardsPage from './CanvasBoardsPage';
@@ -2813,7 +2814,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
    * 60 clears the notch shield (30) and the header (no zIndex of its own)
    * while staying under the app-level sheets at 1000.
    */
-  const [musicNowPlaying, setMusicNowPlaying] = useState(false);
+
   // C1: the Files folder-page stack, controlled here (not inside FilesVault)
   // so the actual FolderPage overlays can be rendered at the gallery root —
   // see the hoisted render near the photos page below for why.
@@ -4833,6 +4834,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
   return (
     <DevProfiler id="gallery">
+    {/* The now-playing card renders into the host at the foot of this tree
+        rather than where it lives (inside MusicVault, inside the pager).
+        Paint order in RN is tree order, so a card two levels down cannot
+        cover this screen's header however it is z-indexed — and the lift
+        that used to fake it could only be applied once the drag ENDED,
+        which is why the header sat on top of the card for the whole rise.
+        See components/ScreenPortal. */}
+    <ScreenPortalProvider>
     <View style={styles.container}>
       {/* Full-screen viewer & Modals */}
       <DevProfiler id="viewer">
@@ -5249,7 +5258,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       )}
 
       {/* 1. Main Content Area - Native Swipeable Pages */}
-      <View style={[StyleSheet.absoluteFill, musicNowPlaying && styles.pagerOverHeader]}>
+      <View style={StyleSheet.absoluteFill}>
         <Animated.ScrollView
           ref={pagesScrollRef}
           horizontal
@@ -5422,7 +5431,6 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 the Boards page leaves under the picker, so the two pages start
                 at the same line and no track card slides under the tabs. */}
             <MusicVault
-              onNowPlayingChange={setMusicNowPlaying}
               chromePx={vaultChromePx}
               chromeScrollAnim={musicScrollAnim}
               // NOT + VAULT_PICKER_GAP any more: the page applies the gap
@@ -6413,7 +6421,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
         bottomInset={Math.max(tabBarH, insets.bottom)}
         theme={theme}
       />
+      {/* LAST, because "over everything" is the whole point. */}
+      <ScreenPortalHost />
     </View>
+    </ScreenPortalProvider>
     </DevProfiler>
   );
 }
@@ -6620,11 +6631,6 @@ const createStyles = (theme) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    // While the now-playing panel is open the pager outranks the chrome —
-    // above the notch shield (30) and the header (none), below the
-    // app-level sheets (1000). elevation says the same to Android, which
-    // ignores zIndex for stacking.
-    pagerOverHeader: { zIndex: 60, elevation: 60 },
     floatingHeaderContainer: {
       position: 'absolute',
       top: 0,

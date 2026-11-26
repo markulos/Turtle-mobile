@@ -17,6 +17,8 @@ import { WASH_STEP_S, washStep } from '../MoodWash';
  */
 
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'MoodWash.jsx'), 'utf8');
+const GALLERY = fs.readFileSync(path.join(__dirname, '..', 'MediaGallery.jsx'), 'utf8');
+const VAULT = fs.readFileSync(path.join(__dirname, '..', 'MusicVault.jsx'), 'utf8');
 
 describe('washStep', () => {
   test('quantises progress, so the wash re-renders rarely', () => {
@@ -72,5 +74,50 @@ describe('what it is not allowed to do', () => {
 
   test('and it is memoized, so the progress poll does not reach it', () => {
     expect(SRC).toContain('React.memo');
+  });
+});
+
+/**
+ * WHERE THE CARD PAINTS, which is the other half of "the transition is more
+ * smooth".
+ *
+ * Mark, 2026-11-26: "instead of having the panel open all the way then have
+ * the header on top hide afterwards, just make the panel go over the top
+ * header from the start".
+ *
+ * It could not. Paint order in RN is tree order, so a card two levels inside
+ * the pager cannot cover the screen's header however it is z-indexed. The
+ * lift that faked it was applied when the GESTURE ENDED — which is after all
+ * the visible movement — so the header sat on top of the card for the whole
+ * rise and then vanished. The card is portalled to the gallery's root now
+ * and there is nothing to time.
+ *
+ * A source scan because MediaGallery has no render test to hang this on: it
+ * is six thousand lines and mounting it is not a thing this suite does.
+ */
+describe('the card paints over the header', () => {
+  test('the gallery hosts a portal, and the host is LAST', () => {
+    expect(GALLERY).toContain('<ScreenPortalProvider>');
+    const host = GALLERY.indexOf('<ScreenPortalHost />');
+    expect(host).toBeGreaterThan(0);
+    // Nothing of the screen's OWN may be rendered after it: paint order in
+    // RN is tree order, so a later sibling would be over the portal and the
+    // card would be back under something again.
+    const after = GALLERY.slice(host + '<ScreenPortalHost />'.length,
+      GALLERY.indexOf('</ScreenPortalProvider>'));
+    expect(after).not.toMatch(/<[A-Z]/);
+  });
+
+  test('…and the vault sends the card up to it', () => {
+    expect(VAULT).toContain('useScreenPortal');
+    expect(VAULT).toContain("<ScreenPortal id=\"now-playing\">");
+  });
+
+  test('THE OLD LIFT IS GONE, not merely unused', () => {
+    // It was a zIndex on the pager, toggled from the card's settle. Leaving
+    // it in place would be a second mechanism for the same thing, timed
+    // differently, waiting to disagree with the portal.
+    expect(GALLERY).not.toContain('pagerOverHeader');
+    expect(GALLERY).not.toContain('musicNowPlaying');
   });
 });

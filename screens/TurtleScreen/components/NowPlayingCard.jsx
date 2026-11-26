@@ -1062,6 +1062,16 @@ export default function NowPlayingCard({
               card already re-renders for — the version that ran a clock here
               re-blurred the whole screen sixty times a second. */}
           <MoodWash trackKey={title} progress={washStep(position, duration)} />
+          {/* THE TOOTH. Mark, 2026-11-26: "make the backdrop a fine grain so
+              it has some texture to it" — the same speckle the sleeve and
+              the app's neumorphic pages carry, at the person's own level.
+              Over the wash so it breaks up the gradient's banding, under the
+              content so it never falls on type or on the album.
+
+              STATIC, which is the whole reason it is affordable here: it
+              sits above the blur, and a layer above a blur is only expensive
+              if it CHANGES. See MoodWash for what happened when one did. */}
+          <Grain fine level={grain} />
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is

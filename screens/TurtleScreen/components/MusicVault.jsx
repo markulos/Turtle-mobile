@@ -26,6 +26,7 @@ import {
 import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard from './NowPlayingCard';
+import { ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
 import EdgeSwipePage from './EdgeSwipePage';
 import TimelineScrubber from './TimelineScrubber';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
@@ -63,6 +64,21 @@ import { mixHex, readableOn } from '../../../utils/accentColor';
 import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
+
+/**
+ * Up to the screen's own root, when there is one.
+ *
+ * The card has to paint over the vault's header, and paint order in RN is
+ * tree order — a card two levels inside the pager cannot, however it is
+ * z-indexed. `ScreenPortal` moves its OUTPUT to a host mounted last at the
+ * gallery's root while leaving its state, gesture and props exactly where
+ * they are. Without a host (a chat's vault overlay, a test) it renders in
+ * place, which is where it has always been and is still right there.
+ */
+function portalled(portal, node) {
+  if (!portal) return node;
+  return <ScreenPortal id="now-playing">{node}</ScreenPortal>;
+}
 
 /**
  * Is this media row audio?
@@ -406,17 +422,21 @@ export default function MusicVault({
   // lifted while it is open. Reported rather than assumed — the gallery is
   // not the only host this page has, and the others have no header to beat.
   //
-  // The card reports this on RELEASE when it is heading up, and only on the
-  // SETTLE when it is coming back down — so the lift is in place before the
-  // card arrives over the header, and is not dropped until the card has
-  // finished leaving. Dropping it on the gesture would put the header back
-  // over a card still in motion, which is the covering this lift exists for.
+  // Reported to the host for whatever else it wants to know, but NOT to lift
+  // anything any more: the card is portalled over this screen's header from
+  // the first frame of the drag (see the mount at the root). The lift it used
+  // to need could only be applied once the gesture ENDED, which is why the
+  // header sat on top of the card for the whole rise.
   useEffect(() => {
     onNowPlayingChange?.(nowPlayingOpen);
     return () => onNowPlayingChange?.(false);
   }, [nowPlayingOpen, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
   useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
+  // Absent when this vault is somewhere with no host of its own — a chat's
+  // vault overlay, a test. The card then renders where it stands, which is
+  // what it did before the portal and is still correct there.
+  const portal = useScreenPortal();
   /**
    * The cover, at the size the panel wants it.
    *
@@ -3245,7 +3265,7 @@ export default function MusicVault({
           mounted while a track is loaded, dragged between the two ends on a
           single value, and at the ROOT so its layer (500) puts it over
           everything the vault draws, the ⋯ card included. */}
-      {nowTrack ? (
+      {nowTrack ? portalled(portal, (
         <NowPlayingCard
           title={titleOf(nowTrack)}
           subtitle={interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio'))}
@@ -3292,7 +3312,7 @@ export default function MusicVault({
           soundwave={soundwave}
           grain={grain}
         />
-      ) : null}
+      )) : null}
     </View>
   );
 }
