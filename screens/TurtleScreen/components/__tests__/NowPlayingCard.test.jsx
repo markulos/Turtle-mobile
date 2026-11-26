@@ -10,9 +10,9 @@ import { ledgeOffset } from '../../../../components/ClaudeTurtleMark';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  FLING_PROJECTION, FULL, MINI, MINI_PEEK, OVERLAP_KEYS, OVERLAP_TITLES, STRIP,
-  TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, stepLimited,
-  stopFor, travelOf, tuckOf, tuckedOf,
+  BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, MINI_PEEK, SQUEEZE_SLIDER, STRIP,
+  TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, squeezeOf,
+  stepLimited, stopFor, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
 
 /**
@@ -131,15 +131,46 @@ describe('bandOf', () => {
    * a wrong number; it looks like the play key sliced in half by the screen
    * edge, or a list with a screenful of nothing under it.
    */
-  test('the strip, less the title’s slack AND the air the blocks close', () => {
-    expect(bandOf(190, 46)).toBeCloseTo(
-      190 - 46 * (1 - TITLE_SCALE) - OVERLAP_KEYS - OVERLAP_TITLES,
-      5,
-    );
+  /**
+   * THE ONE THAT MATTERS — Mark, 2026-11-26: "make the music collapsed
+   * widget the same size (exact same dimensions) and border radius as the
+   * messaging orchestrator".
+   *
+   * The band is the glass plus the dock's room, so the glass itself is
+   * `band - footer + BAR_FOOT`, and THAT is the number that has to equal the
+   * composer's 138. Asserted across a spread of measured strips, because the
+   * whole point of deriving the squeeze was that the answer stops depending
+   * on what the expanded layout happens to measure.
+   */
+  test('THE BAR IS THE COMPOSER’S HEIGHT, whatever the strip measures', () => {
+    // The real strip on a notched phone is ~231: 8 of top padding, a 48pt
+    // title block, a 36pt timeline, a 72pt key row and ~67 of dock room. The
+    // spread is everything from that down to the point where there is
+    // nothing left to squeeze, plus a caption's worth above it.
+    const footer = 67;
+    for (const stripH of [215, 225, 240, 280, 320]) {
+      for (const titlesH of [40, 46, 52]) {
+        const glass = bandOf(stripH, titlesH, footer) - footer + BAR_FOOT;
+        expect(glass).toBeCloseTo(BAR_HEIGHT, 5);
+      }
+    }
   });
 
-  test('a taller strip is a taller band, point for point', () => {
-    expect(bandOf(220, 46) - bandOf(190, 46)).toBeCloseTo(30, 5);
+  test('…and it clears the dock by exactly the composer’s margin', () => {
+    // The glass stops `footer - BAR_FOOT` above the screen's bottom, and the
+    // footer is `bottomInset + 18` where bottomInset is dockOccupied() —
+    // the same base TurtleScreen measures COMPOSER_MARGIN from. 8 is that
+    // margin; if this drifts the two cards no longer float at one height.
+    const dock = 96;
+    const footer = dock + 18;
+    expect(footer - BAR_FOOT - dock).toBe(8);
+  });
+
+  test('a taller strip is the SAME band — the squeeze absorbs it', () => {
+    // The old formula passed every extra point of strip straight into the
+    // band, which is how the bar's height drifted with the panel's layout.
+    // A caption adds ~20 to the strip and must not add 20 to the bar.
+    expect(bandOf(245, 46, 67)).toBeCloseTo(bandOf(225, 46, 67), 5);
   });
 
   test('THE KEYS DO NOT COME INTO IT — same size in both states', () => {
@@ -147,41 +178,46 @@ describe('bandOf', () => {
     // The transport used to scale, and the band was computed from the slack
     // that left behind. It no longer scales, so it has no slack, and the
     // band cannot depend on it — a formula that still did would move the
-    // card's parking place every time a key changed size.
-    expect(bandOf.length).toBe(2);
+    // card's parking place every time a key changed size. The footer is the
+    // third argument because the band holds the dock's room as well as the
+    // glass; the keys are still not in it.
+    expect(bandOf.length).toBe(3);
   });
 
   test('never negative, however little has been measured', () => {
     // Before the first layout the seeds are estimates, and an estimate that
     // came out negative would park the card above its own top edge.
-    expect(bandOf(0, 400)).toBe(0);
-    // A strip shorter than the air its blocks close up is still a band of
-    // nothing, not a negative one.
-    expect(bandOf(10, 0)).toBe(0);
-    expect(bandOf(200, 0)).toBe(200 - OVERLAP_KEYS - OVERLAP_TITLES);
+    expect(bandOf(0, 400, 67)).toBe(0);
+    // A strip SHORTER than the target is not padded out to it — there is
+    // nothing to squeeze, so it stays its own size rather than becoming a
+    // bar with a hole in the bottom of it.
+    expect(squeezeOf(10, 0, 67)).toBe(0);
+    expect(bandOf(10, 0, 67)).toBe(10);
   });
 
   test('A PANEL’S CONTROLS FIT IN A BAR — which is the whole trick', () => {
-    // Measured off the real layout on a notched phone: 2 of top padding, a
-    // 44pt title block, a 72pt key row, a 51pt slider block and ~67 of dock
-    // clearance. FULL-SIZE controls cost more than scaled ones did, and
-    // this is the bound on what that is allowed to be — a quarter of the
-    // phone is a bar, a third of it is a panel that will not go away.
-    const band = bandOf(2 + 44 + 72 + 51 + 67, 44);
-    expect(band).toBeLessThan(220);
-    expect(band).toBeGreaterThan(130);
+    // Measured off the real layout on a notched phone: 8 of top padding, a
+    // 48pt title block, a 36pt timeline row, a 72pt key row and ~67 of dock
+    // clearance. FULL-SIZE controls cost more than scaled ones did, and the
+    // squeeze that buys them back has to stay something the blocks can
+    // actually give: more than the slider's 16pt of air above its track, and
+    // the two states start overlapping instead of closing up.
+    const squeeze = squeezeOf(8 + 48 + 36 + 72 + 67, 48, 67);
+    expect(squeeze).toBeGreaterThan(0);
+    expect(squeeze * SQUEEZE_SLIDER).toBeLessThan(16);
+    expect(squeeze * (1 - SQUEEZE_SLIDER)).toBeLessThan(16);
   });
 });
 
 describe('travelOf', () => {
   test('the card height, less whatever stays on screen', () => {
-    expect(travelOf(640, 190, 46)).toBeCloseTo(640 - bandOf(190, 46), 5);
+    expect(travelOf(640, 190, 46, 67)).toBeCloseTo(640 - bandOf(190, 46, 67), 5);
   });
 
   test('A CARD SHORTER THAN ITS OWN BAND TRAVELS NOWHERE', () => {
     // Rather than travelling backwards, which would park the strip off the
     // top of the screen on a very short window.
-    expect(travelOf(100, 400, 0)).toBe(0);
+    expect(travelOf(100, 400, 0, 67)).toBe(0);
   });
 });
 
@@ -362,13 +398,17 @@ describe('the card', () => {
     });
   });
 
-  test('THE TIMELINE IS UNDER THE KEYS', async () => {
-    // Mark, 2026-11-26: "have the timeline under the icons". Pinned by
-    // order in the tree, because the two blocks are siblings and nothing
-    // else on screen says which way round they are.
+  test('TITLE, THEN TIMELINE, THEN KEYS — the Now Playing order', async () => {
+    // Mark, 2026-11-26, with the iOS Now Playing widget as the reference:
+    // "the style layout of the mahob screenshot widget for the title header,
+    // the timeline and the control buttons". That layout runs title, track,
+    // transport — which REVERSES the earlier "have the timeline under the
+    // icons", and the compaction follows it (the bottom block is the anchor,
+    // so the keys are what no longer move). Pinned by order in the tree,
+    // because the blocks are siblings and nothing else on screen says which
+    // way round they are.
     const view = await open();
-    // Tree order IS paint order and, for two siblings in a column, layout
-    // order. So the slider appearing after the keys is the claim.
+    // Tree order IS paint order and, for siblings in a column, layout order.
     const flat = [];
     const walk = (n) => {
       flat.push(n);
@@ -376,8 +416,45 @@ describe('the card', () => {
     };
     walk(view.getByTestId('now-playing-card'));
     const at = (id) => flat.findIndex((n) => n.props?.testID === id);
-    expect(at('now-playing-toggle')).toBeGreaterThan(-1);
-    expect(at('now-playing-slider')).toBeGreaterThan(at('now-playing-toggle'));
+    expect(at('now-playing-title')).toBeGreaterThan(-1);
+    expect(at('now-playing-slider')).toBeGreaterThan(at('now-playing-title'));
+    expect(at('now-playing-toggle')).toBeGreaterThan(at('now-playing-slider'));
+  });
+
+  test('THE TIMES FLANK THE TRACK — one row, not a line under it', async () => {
+    // The Now Playing widget's timeline: elapsed, the line, what is left.
+    // Pinned by order AND by the row that holds them, because "under the
+    // track" and "beside it" are the same three nodes in the same sequence
+    // and only the container tells them apart.
+    const view = await open();
+    const flat = [];
+    const parent = new Map();
+    const walk = (n) => {
+      flat.push(n);
+      (n.children || []).forEach((c) => {
+        if (typeof c !== 'object') return;
+        parent.set(c, n);
+        walk(c);
+      });
+    };
+    walk(view.getByTestId('now-playing-card'));
+    const at = (id) => flat.findIndex((n) => n.props?.testID === id);
+    expect(at('now-playing-elapsed')).toBeLessThan(at('now-playing-slider'));
+    expect(at('now-playing-remaining')).toBeGreaterThan(at('now-playing-slider'));
+
+    // …and the three of them are laid out in a ROW. A column here is the old
+    // layout with the labels merely re-ordered, which the index checks above
+    // cannot tell apart. Walked UP to the nearest ancestor that states a
+    // direction rather than asserting on a direct parent: Reanimated and the
+    // gesture detector both put wrappers in between, and which of them is
+    // the immediate one is not this test's business.
+    let node = flat.find((n) => n.props?.testID === 'now-playing-elapsed');
+    let direction;
+    while (node && !direction) {
+      direction = StyleSheet.flatten(node.props?.style)?.flexDirection;
+      node = parent.get(node);
+    }
+    expect(direction).toBe('row');
   });
 
   test('A NEW TRACK ARRIVES FROM THE SIDE YOU ASKED FOR', async () => {

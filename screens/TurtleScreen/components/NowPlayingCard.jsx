@@ -119,24 +119,84 @@ const AnimatedText = Reanimated.createAnimatedComponent(TextInput);
 export const TITLE_SCALE = 0.7;
 
 /**
- * …and the OVERLAPS are the rest of it. Scaling alone leaves the panel's
- * generous spacing behind — it only shrinks the ink, not the air around it —
- * and a 280pt "bar" is most of a phone.
+ * ── THE BAR IS THE COMPOSER, TO THE POINT ────────────────────────────────
  *
- * Each number is the dead space in the block BELOW, so the two never collide:
+ * Mark, 2026-11-26: "make the music collapsed widget the same size (exact
+ * same dimensions) and border radius as the messaging orchestrator".
  *
- * The order down the card is TITLE, KEYS, TIMELINE — Mark, 2026-11-26:
- * "have the timeline under the icons". So each number is the dead space in
- * the block BELOW it, which is what stops anything colliding however the two
- * states are reached:
+ * The inset and the radius already matched. The HEIGHT did not, and it was
+ * the one of the three that nothing in the code was holding to — it fell out
+ * of two hand-tuned overlap constants and whatever the expanded layout
+ * happened to measure, so it drifted every time a block changed.
  *
- *   · the slider block centres a 4pt track in a 44pt target, so there are 20
- *     points of nothing above the line. The keys come down 16 of them.
- *   · the key row carries 4pt of top padding and a 52pt glyph in a 68pt
- *     target, so there are 12 above the play key. The title comes down 10.
+ * So it is a TARGET now, and it is the composer's own resting height, added
+ * up from that card's own style numbers (components/ChatComposer `card` /
+ * `input` / `actions`, and TurtleScreen's `inputArea` / `botSlot`):
+ *
+ *     card paddingTop                                 6
+ *     topZone  paddingTop 6 + botSlot 36             42
+ *     input    paddingTop 12 + line 20 + bottom 4    36
+ *     actions  paddingTop 8 + send 34 + bottom 12    54
+ *                                                  ────
+ *                                                   138
+ *
+ * Collapsed, this card's glass is exactly that tall. Everything else about
+ * the compaction is derived from it (see `squeezeOf`) rather than tuned, so
+ * a change to the expanded layout moves the squeeze and leaves the bar the
+ * size it is supposed to be.
  */
-export const OVERLAP_KEYS = 16;
-export const OVERLAP_TITLES = 10;
+export const BAR_HEIGHT = 138;
+
+/**
+ * The composer's inset, radius and float, read off `inputArea` rather than
+ * guessed. Collapsed, this card is that card; opened, it lets go of the
+ * inset and fills the screen.
+ *
+ * BAR_FOOT is the part of the strip's own footer padding that falls INSIDE
+ * the glass, which is what sets the gap underneath it: the glass stops
+ * `footer - BAR_FOOT` above the screen's bottom, the footer is
+ * `bottomInset + 18`, and `bottomInset` here is `dockOccupied()` — the same
+ * base the composer measures its own margin from. 10 is therefore the value
+ * that makes that gap TurtleScreen's `COMPOSER_MARGIN`, which is 8.
+ *
+ * ABOVE `bandOf` and friends deliberately: a worklet freezes the constants
+ * it can see when it is DEFINED, and one declared below arrives undefined.
+ */
+export const BAR_INSET = 10;
+export const BAR_RADIUS = 28;
+export const BAR_FOOT = 10;
+/** The card's corner once it is a card rather than a bar. */
+export const CARD_RADIUS = 24;
+
+/**
+ * How much the strip has to give back to be BAR_HEIGHT tall.
+ *
+ * Scaling the title alone leaves the panel's generous spacing behind — it
+ * shrinks the ink, not the air around it — so the blocks also slide into one
+ * another's dead space. This is the TOTAL of that sliding, and it is a
+ * subtraction rather than a pair of constants: whatever the expanded layout
+ * measures, the collapsed bar comes out the one height.
+ *
+ * `footer` is in it because the strip's bottom padding is inside the band but
+ * only BAR_FOOT of it is inside the glass — the rest is the dock's room.
+ */
+export function squeezeOf(stripH, titlesH, footer) {
+  'worklet';
+  const target = BAR_HEIGHT + Math.max(0, footer) - BAR_FOOT;
+  return Math.max(0, stripH - titlesH * (1 - TITLE_SCALE) - target);
+}
+
+/**
+ * …and how that total is split between the two gaps, top-down.
+ *
+ * Half into the air above the keys and half into the air above the track.
+ * Both have it to give — the slider centres a 4pt line in a 36pt target (16
+ * points of nothing above it) and the key row carries a 52pt glyph in a 68pt
+ * one (12 above it) — and an even split keeps each draw well inside what the
+ * block below it can absorb, so nothing collides however the two states are
+ * reached.
+ */
+export const SQUEEZE_SLIDER = 0.5;
 
 /**
  * The release spring — CRITICALLY DAMPED, and that is the fix for "it lags at
@@ -259,16 +319,22 @@ export function stopFor(position, velocityY, travel, tuck) {
  * list has to keep clear at the bottom — and those three must never be
  * computed twice and drift.
  */
-export function bandOf(stripH, titlesH) {
+export function bandOf(stripH, titlesH, footer) {
   'worklet';
   const slack = titlesH * (1 - TITLE_SCALE);
-  return Math.max(0, stripH - slack - OVERLAP_KEYS - OVERLAP_TITLES);
+  // The natural height of the compacted strip, and the height it is being
+  // held to. The squeeze is the difference, so these two agree by
+  // construction and the band is BAR_HEIGHT + the dock's room whenever the
+  // strip has that much to give — which, with a transport in it, it always
+  // does. Shorter than the target it simply stays its own size rather than
+  // being padded out to a bar with a hole in it.
+  return Math.max(0, stripH - slack - squeezeOf(stripH, titlesH, footer));
 }
 
 /** How far the surface slides between collapsed and expanded. */
-export function travelOf(surfaceH, stripH, titlesH) {
+export function travelOf(surfaceH, stripH, titlesH, footer) {
   'worklet';
-  return Math.max(0, surfaceH - bandOf(stripH, titlesH));
+  return Math.max(0, surfaceH - bandOf(stripH, titlesH, footer));
 }
 
 /**
@@ -376,20 +442,6 @@ const PLAY_GLYPH = 52;
 const SHEET_EASE = Easing.bezier(0.3, 0, 0.2, 1).factory();
 
 const CLAY_RADIUS = 20;
-
-/**
- * ── THE BAR IS THE COMPOSER'S CARD ───────────────────────────────────────
- *
- * Read off TurtleScreen's `inputArea` rather than guessed: a 10pt inset, a
- * 28pt radius and a hairline, floating a gap above the dock. Collapsed, this
- * card is that one; opened, it lets go of the inset and fills the screen.
- */
-const BAR_INSET = 10;
-const BAR_RADIUS = 28;
-/** The card's corner once it is a card rather than a bar. */
-const CARD_RADIUS = 24;
-/** How far the bar's foot sits below the controls inside it. */
-const BAR_FOOT = 16;
 
 // Wide enough that his face reads at a glance and his hands are two hands,
 // narrow enough that he is a visitor on the album rather than a label across
@@ -607,8 +659,33 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
   const elapsedProps = useAnimatedProps(() => ({ text: label.value }));
   const leftProps = useAnimatedProps(() => ({ text: left.value }));
 
+  /**
+   * ── THE TIMES FLANK THE TRACK ────────────────────────────────────────
+   *
+   * One row — elapsed, the line, what is left — which is the Now Playing
+   * widget's timeline and the layout Mark sent. Under the track they were a
+   * second line of furniture on a bar that has no room for one; beside it
+   * they are the two ends of the same object and the block is 16 points
+   * shorter for it.
+   *
+   * Both labels are a FIXED width. They are the thing that would otherwise
+   * resize the track: "9:59" becoming "10:00" is a point and a half of extra
+   * digit, and on a flexed row that shoves the line sideways once a song —
+   * which, on the one control whose whole job is to say where you are, reads
+   * as the music jumping.
+   */
   return (
     <View style={styles.sliderBlock}>
+      {/* Not a field: a label that can be written from the UI thread,
+          which a <Text> cannot. */}
+      <AnimatedText
+        editable={false}
+        defaultValue=""
+        underlineColorAndroid="transparent"
+        style={[styles.time, { color: INK.quiet }]}
+        animatedProps={elapsedProps}
+        testID="now-playing-elapsed"
+      />
       <GestureDetector gesture={pan}>
         {/* The hit area is the row, not the 5pt track: a 5pt target is a
             target you miss, and missing a scrubber moves the music. */}
@@ -630,26 +707,14 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
           />
         </View>
       </GestureDetector>
-      <View style={styles.times}>
-        {/* Not a field: a label that can be written from the UI thread,
-            which a <Text> cannot. */}
-        <AnimatedText
-          editable={false}
-          defaultValue=""
-          underlineColorAndroid="transparent"
-          style={[styles.time, { color: INK.quiet }]}
-          animatedProps={elapsedProps}
-          testID="now-playing-elapsed"
-        />
-        <AnimatedText
-          editable={false}
-          defaultValue=""
-          underlineColorAndroid="transparent"
-          style={[styles.time, styles.timeRight, { color: INK.quiet }]}
-          animatedProps={leftProps}
-          testID="now-playing-remaining"
-        />
-      </View>
+      <AnimatedText
+        editable={false}
+        defaultValue=""
+        underlineColorAndroid="transparent"
+        style={[styles.time, styles.timeRight, { color: INK.quiet }]}
+        animatedProps={leftProps}
+        testID="now-playing-remaining"
+      />
     </View>
   );
 }
@@ -776,8 +841,13 @@ export default function NowPlayingCard({
   // Measured. Seeded non-zero so the first frame computes a collapsed card
   // rather than a travel of nothing, which would flash it open on mount.
   const surfaceH = useSharedValue(640);
-  const stripH = useSharedValue(190);
-  const titlesH = useSharedValue(46);
+  // The real strip on a notched phone: 8 of top padding, a 48pt title block,
+  // a 36pt timeline, a 72pt key row and ~67 of dock room. Seeded at the
+  // ANSWER rather than near it, because the band is now held to a target and
+  // a seed below that target has nothing to squeeze — which is one frame of
+  // a bar taller than the composer before the first layout corrects it.
+  const stripH = useSharedValue(231);
+  const titlesH = useSharedValue(48);
   // Seeded from the window rather than waiting for the first layout: a cover
   // that starts at zero is a frame of empty card behind the clip edge, and —
   // since the region it measures is only the space the band leaves — the
@@ -882,15 +952,15 @@ export default function NowPlayingCard({
       // different distances — strip→panel is the whole card, strip→tucked is
       // a hundred-odd points — so a drag measured in sheet units moved the
       // card at a quarter speed on the way down.
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value));
-      const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value));
+      const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
       const from = positionOf(sheetStart.value, travel, tuck);
       const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
       sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value));
-      const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value));
+      const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
       const here = positionOf(sheet.value, travel, tuck);
       const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
       // The fling's speed in the units of the half it is heading into, so the
@@ -912,13 +982,13 @@ export default function NowPlayingCard({
 
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
     // …and further still once the value goes negative. Below the strip the
     // card simply leaves: the content is NOT counter-translated for this part
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
-    const tuck = tuckOf(bandOf(stripH.value, titlesH.value), footerH.value);
+    const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
     return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
   });
 
@@ -946,7 +1016,7 @@ export default function NowPlayingCard({
     // Over the first third, so the bar is a card almost as soon as you pull
     // rather than at the very end of the gesture.
     const grown = Math.min(1, open / 0.33);
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
     const inset = BAR_INSET * (1 - grown);
     return {
       left: inset,
@@ -963,32 +1033,47 @@ export default function NowPlayingCard({
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
   const contentStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
     return { transform: [{ translateY: -travel * (1 - held(sheet.value)) }] };
   });
 
-  // The timeline is the bottom block now and does not move at ALL between the
+  /**
+   * ── WHICH BLOCK MOVES, NOW THAT THE TRANSPORT IS LAST ──────────────────
+   *
+   * The order down the card is TITLE, TIMELINE, KEYS — the Now Playing
+   * widget's, which is the layout Mark sent. The compaction follows the
+   * order: the BOTTOM block is the anchor and everything above it slides
+   * down into the dead space of the block beneath, so the bar builds upward
+   * from the transport and nothing below the finger ever shifts.
+   *
+   * So the keys are the ones that no longer move, and the timeline is the
+   * one that does.
+   */
+  // The transport is the bottom block and does not move at ALL between the
   // two states — same size, same place. It only goes when the card is tucked.
-  const sliderStyle = useAnimatedStyle(() => ({ opacity: 1 - tuckedOf(sheet.value) }));
-  // The keys come down into the air above the track — which, read the other
-  // way, is the keys lifting off it as the card opens.
-  const keysStyle = useAnimatedStyle(() => {
-    const drop = OVERLAP_KEYS;
+  const keysStyle = useAnimatedStyle(() => ({
+    // Gone once the card is tucked away. The peek is only as tall as the name
+    // plus the dock's own clearance, so the timeline and the keys are inside
+    // it whether they are wanted or not; fading them is what makes the sliver
+    // read as "put away" rather than as a bar with the dock sitting on top of
+    // its scrubber.
+    opacity: 1 - tuckedOf(sheet.value),
+  }));
+  // The timeline comes down into the air above the keys — which, read the
+  // other way, is the track lifting off the transport as the card opens.
+  const sliderStyle = useAnimatedStyle(() => {
+    const drop = squeezeOf(stripH.value, titlesH.value, footerH.value) * SQUEEZE_SLIDER;
     return {
-      // …and gone once the card is tucked away. The peek is only as tall as
-      // the name plus the dock's own clearance, so the timeline and the keys
-      // are inside it whether they are wanted or not; fading them is what
-      // makes the sliver read as "put away" rather than as a bar with the
-      // dock sitting on top of its scrubber.
       opacity: 1 - tuckedOf(sheet.value),
       transform: [{ translateY: drop * (1 - held(sheet.value)) }],
     };
   });
   // The title closes the same gap, plus the half of its own that its scale
-  // left under it, plus the air above the track.
+  // left under it, plus its share of the squeeze into the air above the track.
   const titlesStyle = useAnimatedStyle(() => {
     const open = held(sheet.value);
-    const drop = OVERLAP_KEYS + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
+    const squeeze = squeezeOf(stripH.value, titlesH.value, footerH.value);
+    const drop = squeeze + (titlesH.value * (1 - TITLE_SCALE)) / 2;
     return {
       transform: [
         { translateY: drop * (1 - open) },
@@ -999,7 +1084,8 @@ export default function NowPlayingCard({
   // The caption rides the FULL compaction: it is the band's top edge, and
   // `bandOf` measures down from exactly here.
   const captionStyle = useAnimatedStyle(() => {
-    const drop = titlesH.value * (1 - TITLE_SCALE) + OVERLAP_KEYS + OVERLAP_TITLES;
+    const drop = titlesH.value * (1 - TITLE_SCALE)
+      + squeezeOf(stripH.value, titlesH.value, footerH.value);
     return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
   });
 
@@ -1065,7 +1151,7 @@ export default function NowPlayingCard({
     onBandHeight?.(resting === MINI ? Math.min(band, MINI_PEEK + footer) : band);
   }, [band, resting, footer, onBandHeight]);
   const remeasure = useCallback(() => {
-    const next = Math.round(bandOf(stripH.value, titlesH.value));
+    const next = Math.round(bandOf(stripH.value, titlesH.value, footerH.value));
     setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
   }, [stripH, titlesH]);
 
@@ -1413,10 +1499,30 @@ export default function NowPlayingCard({
               </Reanimated.View>
 
 
+              {/* THE TIMELINE SITS ABOVE THE TRANSPORT — the Now Playing
+                  widget's order, which is the layout Mark sent. It reads as
+                  the line of the song with the keys that drive it underneath,
+                  and it puts the two times at the top of the bar where the
+                  eye already is rather than at the very bottom edge, hard
+                  against the dock. */}
+              <Reanimated.View style={sliderStyle}>
+                <Slider
+                  position={position}
+                  duration={duration}
+                  onSeek={onSeek}
+                  colors={c}
+                  tint={tint}
+                  grip={grip}
+                  // Nothing to scrub through until the player knows how long
+                  // it is.
+                  disabled={!(duration > 0)}
+                />
+              </Reanimated.View>
+
               <Reanimated.View
                 style={[styles.keys, keysStyle]}
               >
-                {key('skip-previous', 40, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
+                {key('rewind', 40, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={toggleLabel || (preparing ? 'Loading' : isPlaying ? 'Pause' : 'Play')}
@@ -1446,21 +1552,7 @@ export default function NowPlayingCard({
                     />
                   )}
                 </Pressable>
-                {key('skip-next', 40, canNext, () => stepTo(1, onNext), 'Next track')}
-              </Reanimated.View>
-
-              <Reanimated.View style={sliderStyle}>
-                <Slider
-                  position={position}
-                  duration={duration}
-                  onSeek={onSeek}
-                  colors={c}
-                  tint={tint}
-                  grip={grip}
-                  // Nothing to scrub through until the player knows how long
-                  // it is.
-                  disabled={!(duration > 0)}
-                />
+                {key('fast-forward', 40, canNext, () => stepTo(1, onNext), 'Next track')}
               </Reanimated.View>
             </View>
           </Reanimated.View>
@@ -1583,26 +1675,53 @@ const styles = StyleSheet.create({
   clayFace: { alignItems: 'center', justifyContent: 'center' },
   clayCast: { position: 'absolute', transform: [{ translateX: 1.5 }, { translateY: 2 }] },
   clayLit: { position: 'absolute', transform: [{ translateX: -1.5 }, { translateY: -1.5 }] },
-  strip: { alignSelf: 'stretch', paddingTop: 2 },
+  /**
+   * 8, not 2. This padding is what the grab handle sits on, and the band's
+   * top edge is measured from it — at 2 the handle came within a couple of
+   * points of a 28pt corner radius, which on the bar reads as the card
+   * having been cut off rather than as something you can pull.
+   *
+   * It costs nothing in height: the strip getting taller moves the SQUEEZE,
+   * not the band (see `squeezeOf`), so the bar is 138 either way.
+   */
+  strip: { alignSelf: 'stretch', paddingTop: 8 },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 4 },
   captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
-  // LEFT, not centred. A centred filename of wildly varying length makes the
-  // card look like it is shuffling from track to track; anchored at one edge
-  // it simply says a different thing.
-  titles: { alignSelf: 'stretch', paddingHorizontal: 24, alignItems: 'flex-start', gap: 0 },
+  /**
+   * CENTRED — the Now Playing widget's title header, which is the layout
+   * Mark sent: the name of the track over the quieter line that says what it
+   * is, both on the card's centre line with the grab handle above them.
+   *
+   * This reverses an earlier call of its own ("LEFT, not centred", on the
+   * grounds that a centred filename of varying length reads as the card
+   * shuffling from track to track). That is still true of a title that
+   * JUMPS, which is why the arrival is a slide now rather than a cut — a
+   * name that moves in from the side was always going to move, so where it
+   * comes to rest stops being the thing you notice.
+   */
+  titles: { alignSelf: 'stretch', paddingHorizontal: 24, alignItems: 'center', gap: 0 },
   titleLine: { alignSelf: 'stretch' },
   // The one cue that this is a thing you can pull. It sits inside the title
   // block so it scales with it — small on the strip, a proper grabber open.
   // Still centred — it is a grip, not a label, and a grab handle off to one
   // side is one nobody finds.
   grabHandle: { width: 32, height: 4, borderRadius: 2, marginBottom: 6, alignSelf: 'center' },
-  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, lineHeight: 22 },
-  subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16 },
-  sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 24, paddingTop: 0 },
+  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, lineHeight: 22, textAlign: 'center' },
+  subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16, textAlign: 'center' },
+  // A ROW now: elapsed, the track, what is left. See the note on Slider.
+  sliderBlock: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 24,
+  },
   // 44 tall and the full width: the TARGET, not the line inside it.
   // 36, not 44. Still a target you cannot miss with the hitSlop below it,
   // and eight points off a bar that is mostly air between controls.
-  sliderHit: { height: 36, justifyContent: 'center' },
+  // `flex: 1` is what gives the two times their fixed ends and the line
+  // everything in between.
+  sliderHit: { flex: 1, minWidth: 0, height: 36, justifyContent: 'center' },
   sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
   sliderFill: { height: '100%', borderRadius: 2 },
   thumb: {
@@ -1613,8 +1732,25 @@ const styles = StyleSheet.create({
     marginLeft: -THUMB / 2,
     boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
   },
-  times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -2 },
-  time: { fontSize: 11.5, fontVariant: ['tabular-nums'], padding: 0 },
+  /**
+   * Wide enough for "-1:02:03" and no wider. A TextInput sizes to its
+   * CONTENT, so without this the track's two ends would move as the digits
+   * did; with it the line is the only thing on the row that ever changes
+   * width, which is the one thing on it that is supposed to.
+   *
+   * `height` is explicit for the same reason the width is: a TextInput's
+   * intrinsic height is the platform's idea of a field, not of a label, and
+   * on iOS that is several points taller than this type needs — enough to
+   * set the row's height instead of the 36pt track doing it.
+   */
+  time: {
+    width: 52,
+    height: 16,
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+    padding: 0,
+  },
   timeRight: { textAlign: 'right' },
   keys: {
     flexDirection: 'row',
