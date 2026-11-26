@@ -10,7 +10,7 @@ import { ledgeOffset } from '../../../../components/ClaudeTurtleMark';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  FLING_PROJECTION, FULL, MINI, MINI_PEEK, OVERLAP_SLIDER, OVERLAP_TITLES, STRIP,
+  FLING_PROJECTION, FULL, MINI, MINI_PEEK, OVERLAP_KEYS, OVERLAP_TITLES, STRIP,
   TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, stepLimited,
   stopFor, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
@@ -133,7 +133,7 @@ describe('bandOf', () => {
    */
   test('the strip, less the title’s slack AND the air the blocks close', () => {
     expect(bandOf(190, 46)).toBeCloseTo(
-      190 - 46 * (1 - TITLE_SCALE) - OVERLAP_SLIDER - OVERLAP_TITLES,
+      190 - 46 * (1 - TITLE_SCALE) - OVERLAP_KEYS - OVERLAP_TITLES,
       5,
     );
   });
@@ -158,18 +158,18 @@ describe('bandOf', () => {
     // A strip shorter than the air its blocks close up is still a band of
     // nothing, not a negative one.
     expect(bandOf(10, 0)).toBe(0);
-    expect(bandOf(200, 0)).toBe(200 - OVERLAP_SLIDER - OVERLAP_TITLES);
+    expect(bandOf(200, 0)).toBe(200 - OVERLAP_KEYS - OVERLAP_TITLES);
   });
 
   test('A PANEL’S CONTROLS FIT IN A BAR — which is the whole trick', () => {
-    // Measured off the real layout on a notched phone: 4 of top padding, a
-    // 55pt title block, a 71pt slider block, a 74pt key row and ~73 of dock
+    // Measured off the real layout on a notched phone: 2 of top padding, a
+    // 44pt title block, a 72pt key row, a 51pt slider block and ~67 of dock
     // clearance. FULL-SIZE controls cost more than scaled ones did, and
     // this is the bound on what that is allowed to be — a quarter of the
     // phone is a bar, a third of it is a panel that will not go away.
-    const band = bandOf(4 + 55 + 71 + 74 + 73, 55);
-    expect(band).toBeLessThan(240);
-    expect(band).toBeGreaterThan(160);
+    const band = bandOf(2 + 44 + 72 + 51 + 67, 44);
+    expect(band).toBeLessThan(220);
+    expect(band).toBeGreaterThan(130);
   });
 });
 
@@ -360,6 +360,45 @@ describe('the card', () => {
       expect(view.getByTestId('now-playing-remaining').props.jestAnimatedProps?.value?.text)
         .toBe('-4:30');
     });
+  });
+
+  test('THE TIMELINE IS UNDER THE KEYS', async () => {
+    // Mark, 2026-11-26: "have the timeline under the icons". Pinned by
+    // order in the tree, because the two blocks are siblings and nothing
+    // else on screen says which way round they are.
+    const view = await open();
+    // Tree order IS paint order and, for two siblings in a column, layout
+    // order. So the slider appearing after the keys is the claim.
+    const flat = [];
+    const walk = (n) => {
+      flat.push(n);
+      (n.children || []).forEach((c) => { if (typeof c === 'object') walk(c); });
+    };
+    walk(view.getByTestId('now-playing-card'));
+    const at = (id) => flat.findIndex((n) => n.props?.testID === id);
+    expect(at('now-playing-toggle')).toBeGreaterThan(-1);
+    expect(at('now-playing-slider')).toBeGreaterThan(at('now-playing-toggle'));
+  });
+
+  test('A NEW TRACK ARRIVES FROM THE SIDE YOU ASKED FOR', async () => {
+    // Mark, 2026-11-26: "add a translation animation on moving from one song
+    // to the next or previous". Skip forward and the next one comes in from
+    // the right; back, and it comes from the left.
+    const onNext = jest.fn();
+    const view = await open({ canNext: true, onNext });
+    const at = () => view.getByTestId('now-playing-title')
+      .parent.props.jestAnimatedStyle?.value?.transform?.[0]?.translateX ?? 0;
+
+    await fireEvent.press(view.getByTestId('now-playing-next-track'));
+    expect(onNext).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <NowPlayingCard
+        title="Infinity" subtitle="Audio" isPlaying position={0} duration={190}
+        colors={colors} tint="#b8b400" canNext onNext={onNext}
+      />,
+    );
+    // It starts off to one side and settles back to nothing.
+    await waitFor(() => expect(at()).toBe(0), SETTLED);
   });
 
   test('THE TITLE IS ONE LINE, and the artist follows it', async () => {

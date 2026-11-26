@@ -73,7 +73,8 @@ import {
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Reanimated, {
-  runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
+  Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -124,18 +125,18 @@ export const TITLE_SCALE = 0.7;
  *
  * Each number is the dead space in the block BELOW, so the two never collide:
  *
- *   · the key row carries 6pt of top padding and a 54pt glyph in a 68pt
- *     target, so there are 13 points of nothing above the play key. The
- *     timeline comes down 8 of them.
- *   · the slider block carries 10pt of top padding and centres a 4pt track in
- *     a 44pt target, which is 30 of nothing above the line. The title comes
- *     down 26 of that.
+ * The order down the card is TITLE, KEYS, TIMELINE — Mark, 2026-11-26:
+ * "have the timeline under the icons". So each number is the dead space in
+ * the block BELOW it, which is what stops anything colliding however the two
+ * states are reached:
  *
- * They are the dead space in the block BELOW, every time, so nothing can
- * collide however the two states are reached.
+ *   · the slider block centres a 4pt track in a 44pt target, so there are 20
+ *     points of nothing above the line. The keys come down 16 of them.
+ *   · the key row carries 4pt of top padding and a 52pt glyph in a 68pt
+ *     target, so there are 12 above the play key. The title comes down 10.
  */
-export const OVERLAP_SLIDER = 8;
-export const OVERLAP_TITLES = 26;
+export const OVERLAP_KEYS = 16;
+export const OVERLAP_TITLES = 10;
 
 /**
  * The release spring — CRITICALLY DAMPED, and that is the fix for "it lags at
@@ -261,7 +262,7 @@ export function stopFor(position, velocityY, travel, tuck) {
 export function bandOf(stripH, titlesH) {
   'worklet';
   const slack = titlesH * (1 - TITLE_SCALE);
-  return Math.max(0, stripH - slack - OVERLAP_SLIDER - OVERLAP_TITLES);
+  return Math.max(0, stripH - slack - OVERLAP_KEYS - OVERLAP_TITLES);
 }
 
 /** How far the surface slides between collapsed and expanded. */
@@ -365,10 +366,15 @@ const DIM = { mode: 'dark' };
 // Big enough to still be the primary control with nothing behind it: the
 // skip keys are 40, and a 34pt glyph that had been carrying a 68pt disc
 // reads as the smallest of the three the moment the disc goes.
-const PLAY_GLYPH = 54;
+const PLAY_GLYPH = 52;
 
 // One corner radius for every clay surface on this card, so the sleeve, the
 // artwork and the frame around them can never round by different amounts.
+// The arriving track's curve: rest to rest, the same shape the card itself
+// opens on. Hoisted, because a worklet freezes the constants it can see when
+// it is DEFINED (see the house note on TabBarPill's EASE).
+const SHEET_EASE = Easing.bezier(0.3, 0, 0.2, 1).factory();
+
 const CLAY_RADIUS = 20;
 
 /**
@@ -432,7 +438,9 @@ const MORPH_SPRING = { damping: 13, stiffness: 260, mass: 0.6 };
  * and turns each point into an arc of that radius.
  */
 const PlayShape = React.memo(function PlayShape({ size, colour }) {
-  const r = size * 0.16;
+  // Matching the pause bars' corner: the two shapes trade places, and one
+  // rounder than the other reads as the glyph changing weight.
+  const r = size * 0.09;
   const inset = r * 0.6;
   // Nudged right by a hair: a triangle's visual centre is left of its
   // bounding box's, and centred by the box it always looks like it is
@@ -462,8 +470,13 @@ const PauseShape = React.memo(function PauseShape({ size, colour }) {
   const y = (size - h) / 2;
   return (
     <Svg width={size} height={size} pointerEvents="none">
-      <Rect x={size / 2 - gap / 2 - w} y={y} width={w} height={h} rx={w * 0.42} fill={colour} />
-      <Rect x={size / 2 + gap / 2} y={y} width={w} height={h} rx={w * 0.42} fill={colour} />
+      {/* A SOFTENED CORNER, not a pill. Mark, 2026-11-26: "reduce the border
+          radius on the play icon" — at 0.42 of the bar's own width these
+          were lozenges, which reads as a rounded rectangle rather than as a
+          pause. A fifth of the width is a corner you can see and a shape you
+          still recognise. */}
+      <Rect x={size / 2 - gap / 2 - w} y={y} width={w} height={h} rx={w * 0.2} fill={colour} />
+      <Rect x={size / 2 + gap / 2} y={y} width={w} height={h} rx={w * 0.2} fill={colour} />
     </Svg>
   );
 });
@@ -954,13 +967,13 @@ export default function NowPlayingCard({
     return { transform: [{ translateY: -travel * (1 - held(sheet.value)) }] };
   });
 
-  // The keys are the one block that does not move at ALL between the two
-  // states — same size, same place. They only go when the card is tucked.
-  const keysStyle = useAnimatedStyle(() => ({ opacity: 1 - tuckedOf(sheet.value) }));
-  // The timeline comes down into the padding above the keys — which, read the
-  // other way, is the timeline coming up a bit as the card opens.
-  const sliderStyle = useAnimatedStyle(() => {
-    const drop = OVERLAP_SLIDER;
+  // The timeline is the bottom block now and does not move at ALL between the
+  // two states — same size, same place. It only goes when the card is tucked.
+  const sliderStyle = useAnimatedStyle(() => ({ opacity: 1 - tuckedOf(sheet.value) }));
+  // The keys come down into the air above the track — which, read the other
+  // way, is the keys lifting off it as the card opens.
+  const keysStyle = useAnimatedStyle(() => {
+    const drop = OVERLAP_KEYS;
     return {
       // …and gone once the card is tucked away. The peek is only as tall as
       // the name plus the dock's own clearance, so the timeline and the keys
@@ -975,7 +988,7 @@ export default function NowPlayingCard({
   // left under it, plus the air above the track.
   const titlesStyle = useAnimatedStyle(() => {
     const open = held(sheet.value);
-    const drop = OVERLAP_SLIDER + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
+    const drop = OVERLAP_KEYS + (titlesH.value * (1 - TITLE_SCALE)) / 2 + OVERLAP_TITLES;
     return {
       transform: [
         { translateY: drop * (1 - open) },
@@ -986,7 +999,7 @@ export default function NowPlayingCard({
   // The caption rides the FULL compaction: it is the band's top edge, and
   // `bandOf` measures down from exactly here.
   const captionStyle = useAnimatedStyle(() => {
-    const drop = titlesH.value * (1 - TITLE_SCALE) + OVERLAP_SLIDER + OVERLAP_TITLES;
+    const drop = titlesH.value * (1 - TITLE_SCALE) + OVERLAP_KEYS + OVERLAP_TITLES;
     return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
   });
 
@@ -1042,7 +1055,7 @@ export default function NowPlayingCard({
   // over the foot of this card, so the transport was ending within a few
   // points of it — close enough to read as crowded and to catch the wrong
   // target. This is the dock's room plus a real gap.
-  const footer = Math.max(bottomInset, 0) + 24;
+  const footer = Math.max(bottomInset, 0) + 18;
 
   useEffect(() => { footerH.value = footer; }, [footer, footerH]);
   // What the card actually occupies where it is parked — the band, or the
@@ -1055,6 +1068,46 @@ export default function NowPlayingCard({
     const next = Math.round(bandOf(stripH.value, titlesH.value));
     setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
   }, [stripH, titlesH]);
+
+  /**
+   * ── CHANGING TRACK IS A MOVEMENT ─────────────────────────────────────
+   *
+   * Mark, 2026-11-26: "add a translation animation on moving from one song
+   * to the next or previous".
+   *
+   * The new track arrives from the side the button pointed at: skip forward
+   * and it comes in from the right, back and it comes from the left. The
+   * one that left is simply replaced — holding both on screen to cross them
+   * would be a second copy of the album and the title for a quarter of a
+   * second, over a blurred surface, to show something nobody is looking at.
+   * What reads as a change is the arrival.
+   *
+   * The DIRECTION is remembered from the key that was pressed, because the
+   * title changing is all the card is told. A track that ends on its own
+   * and rolls into the next one is a "next", which is what the default
+   * says — and it is also true.
+   */
+  const way = useRef(1);
+  const slide = useSharedValue(0);
+  useEffect(() => {
+    slide.value = way.current;
+    slide.value = withTiming(0, { duration: 280, easing: SHEET_EASE });
+    // `title` and nothing else: the card re-renders twice a second for the
+    // progress bar, and a dependency that moved with it would restart this
+    // on every tick.
+  }, [title, slide]);
+
+  const stepTo = useCallback((dir, go) => {
+    way.current = dir;
+    go?.();
+  }, []);
+
+  /** How far the arriving track slides in from. Small — it is a nudge. */
+  const SWEEP = 34;
+  const arriveStyle = useAnimatedStyle(() => ({
+    opacity: 1 - Math.min(1, Math.abs(slide.value)) * 0.75,
+    transform: [{ translateX: slide.value * SWEEP }],
+  }));
 
   const key = (name, size, enabled, onPress, label) => (
     <Pressable
@@ -1192,7 +1245,7 @@ export default function NowPlayingCard({
                 setCover((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
               }}
             >
-              <Reanimated.View style={[{ width: cover, height: cover }, coverStyle]}>
+              <Reanimated.View style={[{ width: cover, height: cover }, coverStyle, arriveStyle]}>
                 <View style={[StyleSheet.absoluteFill, styles.coverClip]}>
                   {/* THE SLEEVE — a fine-grained metal tile the album sits in.
                       Always drawn, under the artwork as well as instead of
@@ -1336,6 +1389,7 @@ export default function NowPlayingCard({
                       for the line slides across every few seconds instead —
                       and most names fit, in which case nothing animates at
                       all (components/MarqueeText). */}
+                  <Reanimated.View style={[styles.titleLine, arriveStyle]}>
                   <MarqueeText
                     style={styles.titleLine}
                     active={isPlaying && !preparing}
@@ -1345,6 +1399,7 @@ export default function NowPlayingCard({
                       {titleLine(title, subtitle)}
                     </Text>
                   </MarqueeText>
+                  </Reanimated.View>
                   {!!subtitle && (
                     <Text
                       style={[styles.subtitle, { color: INK.quiet }]}
@@ -1357,24 +1412,11 @@ export default function NowPlayingCard({
                 </Pressable>
               </Reanimated.View>
 
-              <Reanimated.View style={sliderStyle}>
-                <Slider
-                  position={position}
-                  duration={duration}
-                  onSeek={onSeek}
-                  colors={c}
-                  tint={tint}
-                  grip={grip}
-                  // Nothing to scrub through until the player knows how long
-                  // it is.
-                  disabled={!(duration > 0)}
-                />
-              </Reanimated.View>
 
               <Reanimated.View
                 style={[styles.keys, keysStyle]}
               >
-                {key('skip-previous', 40, canPrev, onPrev, 'Previous track')}
+                {key('skip-previous', 40, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={toggleLabel || (preparing ? 'Loading' : isPlaying ? 'Pause' : 'Play')}
@@ -1404,7 +1446,21 @@ export default function NowPlayingCard({
                     />
                   )}
                 </Pressable>
-                {key('skip-next', 40, canNext, onNext, 'Next track')}
+                {key('skip-next', 40, canNext, () => stepTo(1, onNext), 'Next track')}
+              </Reanimated.View>
+
+              <Reanimated.View style={sliderStyle}>
+                <Slider
+                  position={position}
+                  duration={duration}
+                  onSeek={onSeek}
+                  colors={c}
+                  tint={tint}
+                  grip={grip}
+                  // Nothing to scrub through until the player knows how long
+                  // it is.
+                  disabled={!(duration > 0)}
+                />
               </Reanimated.View>
             </View>
           </Reanimated.View>
@@ -1452,6 +1508,20 @@ const styles = StyleSheet.create({
     top: 0,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
+    /**
+     * A cast under the card, so it reads as something LAID on the library
+     * rather than a hole cut in it. Mark, 2026-11-26: "a bit of a subtle
+     * glass and shadow edge".
+     *
+     * Two, as the album has: a tight dark one directly beneath and a wide
+     * faint one further down. Softer than the album's, because this is a
+     * sheet of glass resting on the page and that is a solid object lying
+     * on the glass — the shadow should say which is which.
+     */
+    boxShadow: [
+      { offsetX: 0, offsetY: 4, blurRadius: 12, color: 'rgba(0,0,0,0.26)' },
+      { offsetX: 0, offsetY: 14, blurRadius: 34, color: 'rgba(0,0,0,0.22)' },
+    ],
   },
   content: { flexDirection: 'column' },
   // Takes whatever the band leaves and centres the album in it. `flex: 1` is
@@ -1513,24 +1583,26 @@ const styles = StyleSheet.create({
   clayFace: { alignItems: 'center', justifyContent: 'center' },
   clayCast: { position: 'absolute', transform: [{ translateX: 1.5 }, { translateY: 2 }] },
   clayLit: { position: 'absolute', transform: [{ translateX: -1.5 }, { translateY: -1.5 }] },
-  strip: { alignSelf: 'stretch', paddingTop: 4 },
-  captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 28, paddingBottom: 6 },
+  strip: { alignSelf: 'stretch', paddingTop: 2 },
+  captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 4 },
   captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
   // LEFT, not centred. A centred filename of wildly varying length makes the
   // card look like it is shuffling from track to track; anchored at one edge
   // it simply says a different thing.
-  titles: { alignSelf: 'stretch', paddingHorizontal: 28, alignItems: 'flex-start', gap: 2 },
+  titles: { alignSelf: 'stretch', paddingHorizontal: 24, alignItems: 'flex-start', gap: 0 },
   titleLine: { alignSelf: 'stretch' },
   // The one cue that this is a thing you can pull. It sits inside the title
   // block so it scales with it — small on the strip, a proper grabber open.
   // Still centred — it is a grip, not a label, and a grab handle off to one
   // side is one nobody finds.
-  grabHandle: { width: 36, height: 4, borderRadius: 2, marginBottom: 8, alignSelf: 'center' },
-  title: { fontSize: 19, fontWeight: '800', letterSpacing: -0.3 },
-  subtitle: { fontSize: 13, letterSpacing: -0.1 },
-  sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 28, paddingTop: 10 },
+  grabHandle: { width: 32, height: 4, borderRadius: 2, marginBottom: 6, alignSelf: 'center' },
+  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, lineHeight: 22 },
+  subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16 },
+  sliderBlock: { alignSelf: 'stretch', paddingHorizontal: 24, paddingTop: 0 },
   // 44 tall and the full width: the TARGET, not the line inside it.
-  sliderHit: { height: 44, justifyContent: 'center' },
+  // 36, not 44. Still a target you cannot miss with the hitSlop below it,
+  // and eight points off a bar that is mostly air between controls.
+  sliderHit: { height: 36, justifyContent: 'center' },
   sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
   sliderFill: { height: '100%', borderRadius: 2 },
   thumb: {
@@ -1541,17 +1613,17 @@ const styles = StyleSheet.create({
     marginLeft: -THUMB / 2,
     boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
   },
-  times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 },
-  time: { fontSize: 12, fontVariant: ['tabular-nums'], padding: 0 },
+  times: { flexDirection: 'row', justifyContent: 'space-between', marginTop: -2 },
+  time: { fontSize: 11.5, fontVariant: ['tabular-nums'], padding: 0 },
   timeRight: { textAlign: 'right' },
   keys: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 34,
+    gap: 30,
     // Tight, because this padding is paid for twice: it is air in the panel
     // AND height in the band, and the band is a bar.
-    paddingTop: 6,
+    paddingTop: 4,
   },
   /**
    * THE GLYPH IS THE BUTTON — no disc behind it.
