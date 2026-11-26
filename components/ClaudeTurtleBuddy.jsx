@@ -136,6 +136,26 @@ export const TYPING_LINGER_MS = 2200;
 // An idle head tilt, either way.
 const NOD_DEG = 3;
 /**
+ * ── NODDING ALONG ────────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26, of the turtle over the album cover: "animated as if
+ * listening to the track when it playes".
+ *
+ * A head bob, which is the thing a person actually does: UP sharply on the
+ * beat and down more slowly after it. Even timing reads as a bouncing ball;
+ * the asymmetry is the whole difference between a nod and a float.
+ *
+ * ~94 to the minute. Fast enough to be music rather than breathing, slow
+ * enough that he is enjoying it rather than having a fit — and deliberately
+ * NOT synced to anything, because the player hands out no beat to sync to
+ * and a bob that drifted against the track would be worse than one that
+ * never claimed to match it.
+ *
+ * It rides the same transform the breath does, so the two add: he is still
+ * breathing underneath, and the bob sits on top.
+ */
+const GROOVE = { lift: 2.6, tilt: 2.2, up: 240, down: 400 };
+/**
  * A POKE: how far he gives, straight down.
  *
  * It was a rock side to side and Mark asked for something more natural
@@ -196,6 +216,11 @@ export default function ClaudeTurtleBuddy({
    */
   pokeable = false,
   thinking = false,
+  /**
+   * NODDING ALONG to something. Opt-in, and only the music card asks for it:
+   * a mark on a header that bobbed would be a distraction with no cause.
+   */
+  grooving = false,
   // Somebody is typing into the composer right now. THINKING WINS: a turn in
   // flight is the bigger thing, and he cannot hold both poses — his head
   // would have to lean two ways at once.
@@ -235,6 +260,7 @@ export default function ClaudeTurtleBuddy({
   const gazeY = useRef(new Animated.Value(0)).current;
   const breath = useRef(new Animated.Value(0)).current;  // 0 → 1 → 0, for ever
   const nod = useRef(new Animated.Value(0)).current;     // −1 … 1, an idle head tilt
+  const groove = useRef(new Animated.Value(0)).current;  // 0 … 1, the bob
   const read = useRef(new Animated.Value(0)).current;    // 0 rest → 1 head down, reading
   const tap = useRef(new Animated.Value(0)).current;     // the pointing finger, tapping
   const drum = useRef(new Animated.Value(0)).current;    // the left hand, drumming
@@ -297,6 +323,25 @@ export default function ClaudeTurtleBuddy({
     jump.start();
     return () => jump.stop();
   }, [shown, still, rise, grab]);
+
+  // ── nodding along ─────────────────────────────────────────────────────
+  //
+  // Only while he is actually up and the music is actually playing: a loop
+  // running behind the ledge is heat for a figure nobody can see, and this
+  // one sits over a blurred surface where a moving layer is not free.
+  useEffect(() => {
+    if (!grooving || !shown || still) { groove.setValue(0); return undefined; }
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(groove, {
+        toValue: 1, duration: GROOVE.up, easing: Easing.out(Easing.quad), useNativeDriver: true,
+      }),
+      Animated.timing(groove, {
+        toValue: 0, duration: GROOVE.down, easing: Easing.in(Easing.quad), useNativeDriver: true,
+      }),
+    ]));
+    loop.start();
+    return () => { loop.stop(); groove.setValue(0); };
+  }, [grooving, shown, still, groove]);
 
   // ── breathing, and blinking ───────────────────────────────────────────
   useEffect(() => {
@@ -479,7 +524,10 @@ export default function ClaudeTurtleBuddy({
             poke.interpolate({ inputRange: [0, 1], outputRange: [0, POKE_PUSH] }),
             Animated.add(
               think.interpolate({ inputRange: [0, 1], outputRange: [0, -0.8] }),
-              breath.interpolate({ inputRange: [0, 1], outputRange: [0, -0.5] }),
+              Animated.add(
+                breath.interpolate({ inputRange: [0, 1], outputRange: [0, -0.5] }),
+                groove.interpolate({ inputRange: [0, 1], outputRange: [0, -GROOVE.lift] }),
+              ),
             ),
           ),
         ),
@@ -487,6 +535,7 @@ export default function ClaudeTurtleBuddy({
       { rotate: think.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${THINK_TILT_DEG}deg`] }) },
       { rotate: read.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${TYPE_TILT_DEG}deg`] }) },
       { rotate: nod.interpolate({ inputRange: [-1, 1], outputRange: [`${-NOD_DEG}deg`, `${NOD_DEG}deg`] }) },
+      { rotate: groove.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${GROOVE.tilt}deg`] }) },
     ],
   };
   // Both hands arrive the same way: down onto the ledge, just after the face.

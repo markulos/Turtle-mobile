@@ -82,7 +82,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
-import TurtleJam, { turtleHeight } from '../../../components/TurtleJam';
+import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
+import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
@@ -368,9 +369,12 @@ const CLAY_RADIUS = 20;
 // The card's own corner, once it has earned one. See surfaceStyle.
 const CARD_RADIUS = 24;
 
-// Small. He is a presence in the corner, not a second piece of album art —
-// and at the bar's size there is only the handle's row to share.
-const TURTLE_W = 38;
+// Wide enough that his face reads at a glance and his hands are two hands,
+// narrow enough that he is a visitor on the album rather than a label across
+// the top of it. The art is about 2.3 : 1, so this is ~36pt tall — about a
+// quarter of the sleeve's width, which is where he stopped looking like a
+// sticker and started looking like somebody leaning on it.
+const BUDDY_W = 84;
 
 const THUMB = 12;
 
@@ -731,10 +735,6 @@ export default function NowPlayingCard({
   // The strip's own bottom padding, where a worklet can read it: the tuck has
   // to leave this much alone (see tuckOf).
   const footerH = useSharedValue(0);
-  // The turtle's arrival: he turns up on play and goes when the music does.
-  // A spring with a little bounce in it, because he is a character and not a
-  // status light.
-  const jam = useSharedValue(0);
   // The region's own height, for the cover's travel below.
   const coverRegionH = useSharedValue(0);
 
@@ -769,12 +769,6 @@ export default function NowPlayingCard({
    * exactly where the eye is, which is the other half of "it lags at the
    * end". One frame later the card is standing still and nobody can see it.
    */
-  useEffect(() => {
-    jam.value = withSpring(isPlaying && !preparing ? 1 : 0, {
-      damping: 11, stiffness: 180, mass: 0.7,
-    });
-  }, [isPlaying, preparing, jam]);
-
   const settle = useCallback((next) => {
     requestAnimationFrame(() => {
       setSettled(next === FULL);
@@ -990,32 +984,6 @@ export default function NowPlayingCard({
     opacity: 1 - Math.min(1, held(sheet.value) / 0.33),
   }));
 
-  /**
-   * THE TURTLE, who turns up when the music does.
-   *
-   * He lives at the card's own top-right, which is two different places: a
-   * few points below the bar's edge when it is a bar, and under the hood
-   * when it is a screen. That is a TRANSLATE rather than a `top`, so the
-   * measured heights the spring works against never move.
-   */
-  const turtleStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: topInset * held(sheet.value) }],
-  }));
-  /**
-   * …and he only comes out on the CARD, not on the bar.
-   *
-   * Not a preference — there is no room. The titles in this vault are
-   * filenames ("music_that_feels_like_a_forgotten_ps2_memory_Liquid_DnB"),
-   * they run to two centred lines, and at the bar's size those two lines
-   * reach the corner he stands in. He fades in over the same third of the
-   * pull the corners round on, so he arrives with the card rather than
-   * being something else that appears at the end of it.
-   */
-  const turtleShow = useAnimatedStyle(() => ({
-    opacity: jam.value * Math.min(1, held(sheet.value) / 0.33),
-    transform: [{ scale: 0.6 + 0.4 * jam.value }],
-  }));
-
   // Handed to the slider so its thumb grows out of the line with the card.
   const grip = sheet;
 
@@ -1165,19 +1133,6 @@ export default function NowPlayingCard({
             <View style={[styles.ridgeCast, { backgroundColor: INK.ridgeCast }]} />
           </Reanimated.View>
 
-          {/* THE TURTLE. A placeholder for the one Mark has in mind — with
-              headphones, with notes coming off him, nodding along — and
-              drawn in pieces so that can be built on top of this rather than
-              instead of it. components/TurtleJam has the seams. */}
-          <Reanimated.View
-            pointerEvents="none"
-            testID="now-playing-turtle"
-            style={[styles.turtle, turtleStyle]}
-          >
-            <Reanimated.View testID="now-playing-turtle-face" style={turtleShow}>
-              <TurtleJam size={TURTLE_W} colour={INK.quiet} />
-            </Reanimated.View>
-          </Reanimated.View>
           <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is
@@ -1193,7 +1148,8 @@ export default function NowPlayingCard({
                 setCover((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
               }}
             >
-              <Reanimated.View style={[styles.coverClip, { width: cover, height: cover }, coverStyle]}>
+              <Reanimated.View style={[{ width: cover, height: cover }, coverStyle]}>
+                <View style={[StyleSheet.absoluteFill, styles.coverClip]}>
                   {/* THE SLEEVE — a fine-grained metal tile the album sits in.
                       Always drawn, under the artwork as well as instead of
                       it: a cover with transparency, or one still loading, has
@@ -1240,6 +1196,44 @@ export default function NowPlayingCard({
                   {soundwave && settled ? (
                     <SoundwaveArt playing={isPlaying && !preparing} colour={tint} />
                   ) : null}
+                </View>
+
+                {/* ── THE TURTLE, OVER THE SLEEVE'S EDGE ──────────────────
+                    Mark, 2026-11-26: "let him be over the album cover right
+                    edge animated as if listening to the track when it
+                    playes". He is the app's own mark — the one drawn to
+                    hang over a straight rule with his hands draped on it —
+                    and the album's top edge is a straight rule.
+
+                    `ledgeOffset` is why this is one number and not a
+                    fiddle: it says how far below his own top edge the ledge
+                    line falls, so lifting him by exactly that puts the rule
+                    through his hands where it was drawn to go.
+
+                    He comes UP when the track plays and ducks behind the
+                    sleeve when it stops — his own `up`, which clips rather
+                    than unmounts, so the two are one movement.
+
+                    MOUNTED ONLY ON THE OPEN CARD. He breathes, blinks and
+                    now nods, and all of that is a moving layer over a
+                    blurred surface; none of it should run while this is a
+                    bar at the foot of the screen with him clipped away
+                    behind an album nobody can see. */}
+                {settled ? (
+                  <View
+                    pointerEvents="none"
+                    testID="now-playing-turtle"
+                    style={[styles.buddy, { top: -ledgeOffset(BUDDY_W) }]}
+                  >
+                    <ClaudeTurtleBuddy
+                      size={BUDDY_W}
+                      tilt={CLAUDE_MARK_LEVEL}
+                      up={isPlaying && !preparing}
+                      grooving={isPlaying && !preparing}
+                      testID="now-playing-buddy"
+                    />
+                  </View>
+                ) : null}
               </Reanimated.View>
             </View>
 
@@ -1377,9 +1371,9 @@ const styles = StyleSheet.create({
   ridge: { position: 'absolute', left: 0, right: 0, top: 0 },
   ridgeLit: { height: StyleSheet.hairlineWidth },
   ridgeCast: { height: StyleSheet.hairlineWidth },
-  // Clear of the ridge, and in from the edge by the same gutter the rest of
-  // the card uses for anything that is not full-bleed.
-  turtle: { position: 'absolute', right: 18, top: 10 },
+  // In from the album's right corner far enough that his right hand is on
+  // the edge rather than round it.
+  buddy: { position: 'absolute', right: 14 },
   content: { flexDirection: 'column' },
   // Takes whatever the band leaves and centres the album in it. `flex: 1` is
   // the only reason nothing has to be measured for the cover to be the right

@@ -6,6 +6,7 @@ jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { ledgeOffset } from '../../../../components/ClaudeTurtleMark';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
@@ -504,43 +505,42 @@ describe('the card', () => {
     await waitFor(() => expect(ridge()).toBe(0), SETTLED);
   });
 
-  test('THE TURTLE TURNS UP WHEN THE MUSIC DOES — on the card', async () => {
-    // Mark, 2026-11-26: "add the svg turtle guy on the top right that shows
-    // up on play". He is MOUNTED either way (he has to be, to fade), so
-    // what is pinned is when he can be SEEN: playing, and on the opened
-    // card. Not on the bar — the titles in this vault are filenames, they
-    // run to two centred lines, and at the bar's size those lines reach the
-    // corner he stands in.
-    const face = (v) => v.getByTestId('now-playing-turtle-face')
-      .props.jestAnimatedStyle?.value?.opacity;
-
+  test('THE TURTLE HANGS ON THE ALBUM, and only on the open card', async () => {
+    // Mark, 2026-11-26: "let him be over the album cover right edge animated
+    // as if listening to the track when it playes". He is the app's own mark
+    // — the one drawn to hang over a straight rule with his hands on it —
+    // and the album's top edge is that rule.
+    //
+    // Not mounted at all while this is a bar: he breathes, blinks and nods,
+    // and none of that should be running over a blurred surface for a figure
+    // clipped away behind an album nobody can see.
     const view = await open({ isPlaying: true });
-    expect(view.getByTestId('turtle-jam')).toBeTruthy();
-    await waitFor(() => expect(face(view)).toBeLessThan(0.02), SETTLED);
+    expect(view.queryByTestId('now-playing-turtle')).toBeNull();
 
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await waitFor(() => expect(face(view)).toBeGreaterThan(0.9), SETTLED);
+    await waitFor(() => expect(view.getByTestId('now-playing-turtle')).toBeTruthy(), SETTLED);
+    expect(view.getByTestId('now-playing-buddy')).toBeTruthy();
   });
 
-  test('…and he is not there at all when nothing is playing', async () => {
-    const quiet = await open({ isPlaying: false });
-    await fireEvent.press(quiet.getByTestId('music-now-playing-open'));
-    await waitFor(() => {
-      expect(quiet.getByTestId('now-playing-turtle-face')
-        .props.jestAnimatedStyle?.value?.opacity).toBeLessThan(0.02);
-    }, SETTLED);
-  });
-
-  test('…nor while the audio is still being found', async () => {
-    // "Shows up on play" means playing, not "a play button was pressed".
-    // Arriving for a track that is still buffering and leaving again if it
-    // fails is a character with a glitch.
-    const view = await open({ isPlaying: true, preparing: true });
+  test('…and he is LIFTED so the album’s edge runs through his hands', async () => {
+    // `ledgeOffset` is why this is one number rather than a fiddle: it says
+    // how far below his own top edge the ledge line falls. Lifting him by
+    // exactly that puts the rule where the drawing expects it.
+    const view = await open({ isPlaying: true });
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await waitFor(() => {
-      expect(view.getByTestId('now-playing-turtle-face')
-        .props.jestAnimatedStyle?.value?.opacity).toBeLessThan(0.02);
-    }, SETTLED);
+    await waitFor(() => expect(view.getByTestId('now-playing-turtle')).toBeTruthy(), SETTLED);
+    const box = StyleSheet.flatten(view.getByTestId('now-playing-turtle').props.style);
+    expect(box.top).toBeCloseTo(-ledgeOffset(84), 2);
+    expect(box.position).toBe('absolute');
+  });
+
+  test('HE DUCKS when the music stops, rather than vanishing', async () => {
+    // His own `up` clips him behind the sleeve instead of unmounting, so
+    // going and coming back are one movement and not two mounts.
+    const view = await open({ isPlaying: false });
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(() => expect(view.getByTestId('now-playing-turtle')).toBeTruthy(), SETTLED);
+    expect(view.getByTestId('now-playing-buddy')).toBeTruthy();
   });
 
   test('the album sits in a sleeve, whether or not there is a cover', async () => {
