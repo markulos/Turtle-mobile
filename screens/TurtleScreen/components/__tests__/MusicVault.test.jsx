@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicVault from '../MusicVault';
 import { __resetForTests, getPending } from '../../../../services/offlineQueue';
 
@@ -1075,11 +1076,17 @@ describe('opening the now playing panel', () => {
     expect(mockPrevious).toHaveBeenCalledTimes(1);
   });
 
-  test('and it closes again', async () => {
+  test('and it closes again — ANIMATED OUT, then gone', async () => {
+    // It no longer vanishes on the tap. Mark, 2026-11-25: the panel's open
+    // and close should be "a smooth transition animation", which means the
+    // sheet stays mounted long enough to slide off the bottom edge — an
+    // unmounted view cannot animate, and returning null the instant `visible`
+    // went false is precisely why the old close had no animation to smooth.
+    // So this waits for the exit instead of expecting an instant unmount.
     const view = await render(<MusicVault onClose={jest.fn()} />);
     await fireEvent.press(view.getByTestId('music-now-playing-open'));
     await fireEvent.press(view.getByTestId('now-playing-close'));
-    expect(view.queryByTestId('now-playing-panel')).toBeNull();
+    await waitFor(() => expect(view.queryByTestId('now-playing-panel')).toBeNull());
   });
 });
 
@@ -1179,3 +1186,43 @@ test('opening the now-playing panel tells the host to lift this page', async () 
   await fireEvent.press(view.getByTestId('music-now-playing-open'));
   expect(onNowPlayingChange).toHaveBeenLastCalledWith(true);
 });
+
+test('the strip can be PULLED UP, not only tapped', async () => {
+  // Mark, 2026-11-25: "make it possible for hold pull drag up or down". Down
+  // is the panel's own dismissal; up is here, on the strip the panel expands
+  // from — otherwise the drag only exists once you are already open, which is
+  // half a gesture.
+  //
+  // RNGH's utility drives the handler directly and so cannot check the
+  // upward-only activation threshold; what it does prove is that the bar is
+  // wrapped in a live pan at all and that the pan is the one that opens the
+  // panel. A strip that quietly went back to tap-only is the failure here.
+  const view = await render(<MusicVault onClose={jest.fn()} />);
+  expect(view.queryByTestId('now-playing-panel')).toBeNull();
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId('music-pull-open'), [
+      { state: 2, translationY: 0 },
+      { state: 4, translationY: -40 },
+      { state: 5, translationY: -40 },
+    ]);
+  });
+  expect(view.getByTestId('now-playing-panel')).toBeTruthy();
+});
+
+test('AND THE LIFT OUTLASTS THE TAP — the sheet is still on screen', async () => {
+  // The close is an animation now, so the panel is still sliding down for a
+  // few frames after the chevron. Dropping the lift on the tap would put the
+  // vault's header straight back over the top of it — the exact covering the
+  // lift exists to prevent, just at the other end of the panel's life.
+  const onNowPlayingChange = jest.fn();
+  const view = await render(<MusicVault onClose={jest.fn()} onNowPlayingChange={onNowPlayingChange} />);
+  await fireEvent.press(view.getByTestId('music-now-playing-open'));
+  onNowPlayingChange.mockClear();
+
+  await fireEvent.press(view.getByTestId('now-playing-close'));
+  // Still lifted: the sheet has not finished leaving.
+  expect(onNowPlayingChange).not.toHaveBeenCalledWith(false);
+  // …and once it has, the page hands the header back.
+  await waitFor(() => expect(onNowPlayingChange).toHaveBeenCalledWith(false));
+});
+

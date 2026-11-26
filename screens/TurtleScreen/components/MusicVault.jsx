@@ -8,7 +8,8 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { useSharedValue } from 'react-native-reanimated';
+import { runOnJS, useSharedValue } from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
@@ -403,12 +404,45 @@ export default function MusicVault({
   // over this whole page, so the panel can only be on top if the PAGER is
   // lifted while it is open. Reported rather than assumed — the gallery is
   // not the only host this page has, and the others have no header to beat.
+  //
+  // Tracked separately from `nowPlayingOpen` because the lift has to OUTLAST
+  // the tap that closed the panel: the sheet animates off the bottom edge
+  // now, and dropping the pager the moment the flag went false put the header
+  // straight back over a sheet that was still on screen — the very covering
+  // this panel exists to fix. It goes up with the open and comes down when
+  // the panel says it has finished leaving.
+  const [nowPlayingShown, setNowPlayingShown] = useState(false);
+  useEffect(() => { if (nowPlayingOpen) setNowPlayingShown(true); }, [nowPlayingOpen]);
   useEffect(() => {
-    onNowPlayingChange?.(nowPlayingOpen);
+    onNowPlayingChange?.(nowPlayingShown);
     return () => onNowPlayingChange?.(false);
-  }, [nowPlayingOpen, onNowPlayingChange]);
+  }, [nowPlayingShown, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
   useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
+  const openNowPlaying = useCallback(() => { tapHaptic(); setNowPlayingOpen(true); }, []);
+  /**
+   * PULL THE STRIP UP.
+   *
+   * Mark, 2026-11-25: "make it possible for hold pull drag up or down". Down
+   * is the panel's own dismissal (NowPlayingPanel's `y`); up is this — hold
+   * the transport bar and pull, and the panel it expands into comes with you.
+   * Without it the drag only exists once you are already open, which is half
+   * a gesture.
+   *
+   * UPWARD ONLY. There is nothing under this bar to reveal, and a handler that
+   * also claimed downward pulls would sit on top of the seek line's taps.
+   *
+   * It opens as soon as the pull is unmistakable rather than on release: 12pt
+   * of deliberate upward travel is already the decision, and making the finger
+   * lift before anything moves is exactly what makes a pull feel ignored.
+   */
+  const pullOpen = useMemo(
+    () => Gesture.Pan()
+      .withTestId('music-pull-open')
+      .activeOffsetY(-12)
+      .onStart(() => { runOnJS(openNowPlaying)(); }),
+    [openNowPlaying],
+  );
   /**
    * The cover, at the size the panel wants it.
    *
@@ -2612,6 +2646,7 @@ export default function MusicVault({
           above the floating tab bar — `bottomInset` carries that height from
           the vault. Falls back to the safe-area inset when there's no bar. */}
       {nowTrack && (
+        <GestureDetector gesture={pullOpen}>
         <View
           onLayout={(e) => {
             const h = Math.round(e.nativeEvent.layout.height);
@@ -2661,7 +2696,7 @@ export default function MusicVault({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open ${titleOf(nowTrack)}`}
-              onPress={() => { tapHaptic(); setNowPlayingOpen(true); }}
+              onPress={openNowPlaying}
               style={[styles.art, trackStyles.artTint]}
             >
               <Icon name="music-note" size={20} color={glyphInk.onTile} />
@@ -2672,7 +2707,7 @@ export default function MusicVault({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Open ${titleOf(nowTrack)}`}
-              onPress={() => { tapHaptic(); setNowPlayingOpen(true); }}
+              onPress={openNowPlaying}
               style={{ flex: 1 }}
               testID="music-now-playing-open"
             >
@@ -2739,6 +2774,7 @@ export default function MusicVault({
             </TouchableOpacity>
           </View>
         </View>
+        </GestureDetector>
       )}
 
       {/* A–Z scrub rail for the track list — the Music page's own, so the rail
@@ -3392,6 +3428,7 @@ export default function MusicVault({
         onToggle={interruptedLabel && resumeInterrupted ? resumeInterrupted : togglePlayback}
         onSeek={seekTo}
         onClose={() => setNowPlayingOpen(false)}
+        onExited={() => setNowPlayingShown(false)}
         colors={c}
         tint={MUSIC_TINT(c)}
         topInset={insets.top}
