@@ -434,12 +434,26 @@ describe('mounting in time to morph', () => {
     expect(style.borderRadius).toBeCloseTo(barRect.radius, 0);
   });
 
-  test('abandoning the pull takes it away again', async () => {
+  test('abandoning the pull leaves it mounted but INVISIBLE', async () => {
+    // It stays in the tree while a bar is on screen — that is what makes
+    // the next pull start on the same frame as the finger instead of
+    // waiting for a React render. At morph 0 it is sitting exactly on top
+    // of that bar, so it must be drawn at nothing.
     const view = await mount();
     await act(async () => { ctl.publishBarRect(barRect); ctl.setMorphing(true); });
     await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
     await act(async () => { ctl.setMorphing(false); });
-    await waitFor(() => expect(view.queryByTestId('music-ball')).toBeNull());
+    const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
+    expect(style.opacity).toBe(0);
+    // …and deaf, so it cannot swallow a tap meant for the bar underneath.
+    expect(view.getByTestId('music-ball').props.pointerEvents).toBe('none');
+  });
+
+  test('…and with no bar on screen either, it is gone entirely', async () => {
+    const view = await mount();
+    await act(async () => { ctl.setMorphing(true); });
+    await act(async () => { ctl.setMorphing(false); });
+    expect(view.queryByTestId('music-ball')).toBeNull();
   });
 
   test('with no bar on screen it does NOT pretend to morph out of one', async () => {

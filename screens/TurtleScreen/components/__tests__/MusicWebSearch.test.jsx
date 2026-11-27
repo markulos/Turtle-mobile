@@ -294,19 +294,15 @@ describe('previewing and downloading a result', () => {
     try {
       const view = await searchingTheWeb();
       await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
-      // THE BAR IS ALREADY THERE, and since 2026-11-27 that is correct: the
-      // panel is mounted at the app's root and shows whatever the PLAYER is
-      // playing, on any tab, whether or not this page's list has heard of
-      // it. What it does not have yet is this page's knowledge — so its
-      // skip keys are live, because nothing has told it the queue is one
-      // track long.
-      expect(view.getByLabelText('Pause')).toBeTruthy();
-      expect(view.getByLabelText('Previous track').props.accessibilityState)
-        .toMatchObject({ disabled: false });
+      // Before the tap there is no bar: a track id the page knows nothing
+      // about must not put an empty transport on screen. Still true with
+      // the panel at the app's root — it renders only where this page is
+      // PUBLISHING, and this page has not heard of the row yet.
+      expect(view.queryByLabelText('Pause')).toBeNull();
 
       await fireEvent.press(view.getByLabelText('Preview Kavinsky - Nightcall'));
 
-      // …and now the page HAS told it, which is the enrichment arriving.
+      // …so now the page has a pause button for it, not just the lock screen.
       await waitFor(() => expect(view.getByLabelText('Pause')).toBeTruthy());
       // Skip walks the QUEUE, and a preview's queue is one track long.
       expect(view.getByLabelText('Previous track').props.accessibilityState)

@@ -122,13 +122,22 @@ function MusicBall() {
   // after the gesture was over. It mounts at the first point of the pull
   // now, as the bar's own rectangle, and `morph` carries it in.
   if (!activeTrack) return null;
-  if (!ball?.balled && !ball?.morphing) return null;
+  // MOUNTED EARLY, and silent until it is wanted. A ball that waits for a
+  // React render to exist cannot start moving on the same frame as the
+  // finger, and that gap is what read as the bar fading out before
+  // anything arrived. While a bar is on screen (barRect) it is already
+  // here at morph 0 — drawn at zero opacity, taking no touches — so the
+  // first point of the pull moves it on the UI thread with nothing to wait
+  // for.
+  const ready = ball?.balled || ball?.morphing || !!ball?.barRect;
+  if (!ready) return null;
 
   const title = titleOf(activeTrack);
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} testID="music-ball-host">
       <FloatingBubble
+        interactive={!!ball?.balled}
         visible
         size={BALL_SIZE}
         bounds={bounds}

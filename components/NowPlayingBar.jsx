@@ -80,7 +80,21 @@ function NowPlayingBar() {
   const colors = theme?.colors;
   const tint = useMemo(() => musicTint(colors), [colors]);
 
-  if (!activeTrack) return null;
+  /**
+   * ── THE PANEL LIVES WHERE THE MUSIC TAB IS ───────────────────────────
+   *
+   * Mark, 2026-11-27: the panel on every tab stopped him changing tabs at
+   * all, and what he asked for was the simple shape — the player stays in
+   * Music and the ball redirects there.
+   *
+   * So it renders only while the Media tab is publishing, which is exactly
+   * "the music library is the page you are looking at" (MusicVault gates
+   * its publish on focus). It is still mounted at the APP ROOT rather than
+   * inside that screen, and that is still the point: out here it paints
+   * over the navbar, which is what was asked for in the first place and
+   * what nothing inside a screen can do.
+   */
+  if (!activeTrack || !vault) return null;
 
   // The vault's title when it has one — it knows which row of its own list
   // this is — and the player's otherwise.

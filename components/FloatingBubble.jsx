@@ -527,6 +527,14 @@ export const ROUSE_MS = 130;
 function FloatingBubble({
   /** Mounted and catchable. Fades and shrinks away when false. */
   visible = true,
+  /**
+   * Whether it takes touches. Separate from `visible` so a host can keep
+   * it MOUNTED and silent — which is how the morph has no delay in it: a
+   * ball that waits for a React render to mount cannot start moving on the
+   * same frame as the finger, and the gap reads as the bar fading out
+   * before anything arrives.
+   */
+  interactive = true,
   size = 62,
   /** The box the bubble's TOP-LEFT may occupy. See `boundsFor` in the host. */
   bounds,
@@ -764,7 +772,12 @@ function FloatingBubble({
     // is the idle ghost. Mid-MORPH it is forced to full strength — the ball
     // is the bar at that moment, and a bar that faded as you pulled it down
     // would read as the card being deleted rather than changing shape.
-    const colour = m < 1 ? 1 : awake.value;
+    // …and INVISIBLE until the morph has actually started. The host keeps
+    // this mounted while a bar is on screen so there is no render between
+    // the finger moving and the ball existing; at m = 0 it is sitting
+    // exactly on top of that bar, so it has to not be drawn.
+    const born = morph && from ? (m > 0 ? 1 : 0) : 1;
+    const colour = (m < 1 ? 1 : awake.value) * born;
     if (m >= 1) {
       return {
         width: size,
@@ -799,7 +812,7 @@ function FloatingBubble({
         // owns the finger — one drag, one owner — and a second handler
         // under the same thumb is how a pull-down turns into a throw
         // nobody asked for.
-        pointerEvents={visible ? 'auto' : 'none'}
+        pointerEvents={visible && interactive ? 'auto' : 'none'}
         style={[styles.bubble, style, bubbleStyle]}
       >
         {children}

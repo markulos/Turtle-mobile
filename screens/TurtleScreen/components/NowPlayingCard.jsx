@@ -1567,9 +1567,22 @@ export default function NowPlayingCard({
         />
       </Reanimated.View>
 
-      <GestureDetector gesture={pan}>
-        <Reanimated.View
+      {/* ── THE SURFACE TAKES NO TOUCHES ────────────────────────────────
+          It is a FULL-HEIGHT box translated down, so collapsed it spans the
+          whole bottom of the screen — the navbar included. That did not
+          matter while the card lived inside a screen, because the dock is a
+          later sibling of the screen and later siblings win hit-testing. At
+          the app's root the card is drawn AFTER the dock, so the very same
+          box swallowed every tab press: the app could not be navigated at
+          all while something was playing.
+
+          So the surface is box-none and the drag lives on the GLASS, which
+          is already animated to exactly the visible card — the bar when
+          collapsed, the whole screen when open. Touches below the bar fall
+          through to the dock, which is what they were aimed at. */}
+      <Reanimated.View
           testID="now-playing-surface"
+          pointerEvents="box-none"
           style={[
             styles.surface,
             // TOP OF THE SCREEN, not top of the safe area. Mark, 2026-11-26:
@@ -1590,8 +1603,12 @@ export default function NowPlayingCard({
               would only ever be visible in transit. The vault behind also
               dims as the card rises (the scrim), and the three together are
               what buy the glass — a frost over a blank wall is just a wall. */}
+          <GestureDetector gesture={pan}>
           <Reanimated.View
-            pointerEvents="none"
+            // AUTO, because this is the drag handle now. Everything inside
+            // it is a painted layer with pointerEvents="none", and the
+            // controls are a LATER sibling of this view, so they still take
+            // their own taps in front of it.
             testID="now-playing-glass"
             style={[styles.glass, { borderColor: INK.edge }, glassStyle]}
           >
@@ -1632,8 +1649,16 @@ export default function NowPlayingCard({
               if it CHANGES. See MoodWash for what happened when one did. */}
           <Grain fine level={grain} />
           </Reanimated.View>
+          </GestureDetector>
 
-          <Reanimated.View style={[StyleSheet.absoluteFill, styles.content, contentStyle]}>
+          {/* BOX-NONE for the same reason the surface is: this is an
+              absolute fill of a full-height box, so taking touches itself
+              would put a dead layer over the navbar. Its CHILDREN — the
+              transport, the scrubber, the title — still take their own. */}
+          <Reanimated.View
+            pointerEvents="box-none"
+            style={[StyleSheet.absoluteFill, styles.content, contentStyle]}
+          >
             {/* The album, and the bars over it. One wrapper so the visualiser
                 is clipped to the cover's own rounded rect whichever square is
                 underneath — the artwork or the empty tile. */}
@@ -1927,7 +1952,6 @@ export default function NowPlayingCard({
             </View>
           </Reanimated.View>
         </Reanimated.View>
-      </GestureDetector>
 
       {/* ── THE CHAT HEAD ────────────────────────────────────────────────
           OUTSIDE the card's gesture detector and after it in the tree, so

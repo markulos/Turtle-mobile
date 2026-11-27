@@ -503,6 +503,25 @@ export default function MusicVault({
    * search field, and a new object each time would re-render every consumer
    * of that context — TurtleScreen included.
    */
+  /**
+   * ── ONLY WHILE THIS PAGE IS THE ONE ON SCREEN ───────────────────────
+   *
+   * Mark, 2026-11-27: the global panel stopped him changing tabs, and the
+   * answer he asked for was to keep it simple — the player lives in Music,
+   * and the ball redirects here.
+   *
+   * So the panel renders where this publish reaches it and nowhere else,
+   * and the publish is gated on FOCUS rather than on mount for the same
+   * reason the composer hitbox is: the tab navigator keeps a screen alive
+   * once it has been opened, so clearing on unmount would never fire and
+   * the panel would follow you to every other tab anyway.
+   */
+  const [vaultFocused, setVaultFocused] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setVaultFocused(true);
+    return () => setVaultFocused(false);
+  }, []));
+
   const publishNowPlaying = musicSeam?.publishNowPlaying;
   const setCaptionHandler = musicSeam?.setCaptionHandler;
 
@@ -2572,7 +2591,7 @@ export default function MusicVault({
     : null;
   useEffect(() => {
     if (!publishNowPlaying) return undefined;
-    publishNowPlaying(nowTrack ? {
+    publishNowPlaying(vaultFocused && nowTrack ? {
       title: titleOf(nowTrack),
       subtitle: interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio')),
       artworkUri: nowArtwork,

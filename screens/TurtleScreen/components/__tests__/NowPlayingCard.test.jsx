@@ -1136,3 +1136,51 @@ describe('with the floating player turned off', () => {
     await waitFor(() => expect(onExpandedChange).toHaveBeenCalledWith(true), SETTLED);
   });
 });
+
+/**
+ * ── IT MUST NOT EAT THE NAVBAR'S TOUCHES ─────────────────────────────────
+ *
+ * Mark, 2026-11-27: "the app wide widget for currently playing doesn't
+ * allow to move to other tabs while it is on".
+ *
+ * The surface is a full-height box translated down, so collapsed it spans
+ * the whole bottom of the screen — the navbar included. That was harmless
+ * while the card lived inside a screen, because the dock is a later sibling
+ * of the screen and later siblings win hit-testing. At the app's root the
+ * card is drawn AFTER the dock, so the same box swallowed every tab press
+ * and the app could not be navigated while anything was playing.
+ *
+ * A structural claim, so it is asserted structurally: the two full-screen
+ * boxes must not take touches, and the drag must live on the glass, which
+ * is sized to the visible card and nothing more.
+ */
+describe('the touches it does NOT take', () => {
+  test('THE SURFACE IS BOX-NONE — it covers the dock', async () => {
+    const view = await open();
+    expect(view.getByTestId('now-playing-surface').props.pointerEvents).toBe('box-none');
+  });
+
+  test('…and so is the content fill over it', async () => {
+    const view = await open();
+    const content = view.getByTestId('now-playing-surface').children
+      .find((c) => typeof c === 'object' && c.props?.pointerEvents === 'box-none');
+    expect(content).toBeTruthy();
+  });
+
+  test('THE GLASS IS THE HANDLE, because it is the only box the card fills', async () => {
+    // Collapsed it is the bar; open it is the screen. Either way it is
+    // exactly what you can see, so dragging it can never mean dragging
+    // something underneath it.
+    const view = await open();
+    const glass = view.getByTestId('now-playing-glass');
+    expect(glass.props.pointerEvents).toBeUndefined();
+  });
+
+  test('the drag still works from the glass', async () => {
+    // The gesture moved views; it must not have been lost on the way.
+    const onExpandedChange = jest.fn();
+    const view = await open({ onExpandedChange });
+    await drag(-300, -1500);
+    await waitFor(() => expect(onExpandedChange).toHaveBeenCalledWith(true), SETTLED);
+  });
+});
