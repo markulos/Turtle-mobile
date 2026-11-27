@@ -116,7 +116,13 @@ function MusicBall() {
   // `balled` would be unreachable from a Settings screen that has just
   // taken away the thing that brings it back.
   if (!musicBubble) return null;
-  if (!ball?.balled || !activeTrack) return null;
+  // `morphing` as well as `balled`, and that is the difference between a
+  // morph and a fade: `balled` only turns true once the card has SETTLED
+  // at the bubble stop, so mounting on it alone meant the ball arrived
+  // after the gesture was over. It mounts at the first point of the pull
+  // now, as the bar's own rectangle, and `morph` carries it in.
+  if (!activeTrack) return null;
+  if (!ball?.balled && !ball?.morphing) return null;
 
   const title = titleOf(activeTrack);
 

@@ -394,3 +394,61 @@ describe('Settings → Music → Floating player', () => {
     await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
   });
 });
+
+/**
+ * ── A MORPH, NOT A FADE ──────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "can you let on pull down a morph to the bubble form vs
+ * fade to bubble form".
+ *
+ * A regression from hoisting the ball out of the card: `balled` only turns
+ * true once the card has SETTLED, so the root-level ball mounted after the
+ * gesture was over and all you saw was the card fading and a ball arriving.
+ * The morph machinery was intact; nothing was mounted to run it.
+ */
+describe('mounting in time to morph', () => {
+  const barRect = { x: 10, y: 602, width: 370, height: 138, radius: 28 };
+
+  test('IT IS THERE FROM THE FIRST POINT OF THE PULL, before it is balled', async () => {
+    const view = await mount();
+    await act(async () => {
+      ctl.publishBarRect(barRect);
+      ctl.setMorphing(true);
+    });
+    // Not balled yet — the card has not settled — and yet here it is.
+    expect(ctl.balled).toBe(false);
+    await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
+  });
+
+  test('…and it starts as the BAR, not as a ball', async () => {
+    const view = await mount();
+    await act(async () => {
+      ctl.publishBarRect(barRect);
+      ctl.setMorphing(true);
+    });
+    const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
+    // morph is 0, so the animated style is the bar's rectangle — a 62pt
+    // circle here would mean the morph never ran and the card merely faded.
+    expect(style.width).toBeCloseTo(barRect.width, 0);
+    expect(style.height).toBeCloseTo(barRect.height, 0);
+    expect(style.borderRadius).toBeCloseTo(barRect.radius, 0);
+  });
+
+  test('abandoning the pull takes it away again', async () => {
+    const view = await mount();
+    await act(async () => { ctl.publishBarRect(barRect); ctl.setMorphing(true); });
+    await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
+    await act(async () => { ctl.setMorphing(false); });
+    await waitFor(() => expect(view.queryByTestId('music-ball')).toBeNull());
+  });
+
+  test('with no bar on screen it does NOT pretend to morph out of one', async () => {
+    // Every tab but the Media one. There is nothing it could have come
+    // from, so it arrives on its own rather than growing out of thin air.
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
+    expect(style.width).toBe(62);
+    expect(style.borderRadius).toBe(31);
+  });
+});

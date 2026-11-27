@@ -1480,6 +1480,17 @@ export default function NowPlayingCard({
     },
     [],
   );
+  /**
+   * …and the ROOT-LEVEL ball needs to hear it too, or it mounts after the
+   * gesture is over and the whole thing reads as a fade. `balled` only
+   * turns true once the card has settled; this is the first point of the
+   * pull. See MusicBallContext.
+   */
+  const announceMorph = ball?.setMorphing;
+  useEffect(() => {
+    announceMorph?.(morphing);
+    return () => announceMorph?.(false);
+  }, [morphing, announceMorph]);
 
   // Tapping it is "come back" — the card springs from the bubble stop to the
   // bar, which is the move Mark asked for. The ball morphs back as it goes.

@@ -46,6 +46,23 @@ const MusicBallContext = createContext(null);
 export function MusicBallProvider({ children }) {
   const [balled, setBalled] = useState(false);
   /**
+   * ── MOUNTED FOR THE MORPH, NOT AFTER IT ────────────────────────────────
+   *
+   * Mark, 2026-11-27: "can you let on pull down a morph to the bubble form
+   * vs fade to bubble form".
+   *
+   * He was right, and it was a regression from hoisting the ball out of
+   * the card. `balled` only turns true once the card has SETTLED at the
+   * bubble stop — so the root-level ball mounted after the gesture was
+   * over, and all you saw was the card fading and then a ball arriving.
+   * The morph machinery was intact and nothing was mounted to run it.
+   *
+   * This is the card saying "I am on my way", from the first point of the
+   * pull. The ball mounts on it, starts life as the bar's own rectangle,
+   * and `morph` carries it the rest of the way.
+   */
+  const [morphing, setMorphing] = useState(false);
+  /**
    * The bar's rectangle, as a REF with a version counter rather than as the
    * state itself.
    *
@@ -110,6 +127,8 @@ export function MusicBallProvider({ children }) {
   const value = useMemo(() => ({
     balled,
     setBalled,
+    morphing,
+    setMorphing,
     morph,
     publishBarRect,
     publishSolid,
@@ -117,7 +136,7 @@ export function MusicBallProvider({ children }) {
     // numbers do; the version counters are what make that a dependency.
     barRect: rectRef.current,
     solids: Object.values(solidsRef.current),
-  }), [balled, morph, publishBarRect, publishSolid, rectVersion, solidsVersion]);
+  }), [balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion]);
 
   return (
     <MusicBallContext.Provider value={value}>{children}</MusicBallContext.Provider>
