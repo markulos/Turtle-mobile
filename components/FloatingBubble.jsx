@@ -493,6 +493,27 @@ export function lerp(a, b, t) {
  */
 export const DROP_VELOCITY = 1150;
 
+/**
+ * ── IT GETS OUT OF THE WAY WHEN YOU STOP PLAYING WITH IT ─────────────────
+ *
+ * Mark, 2026-11-27: "make the music bubble very close to transparent when
+ * left on idle and colour again on move".
+ *
+ * A chat head is parked over somebody's actual work. At full strength it is
+ * a permanent 62pt hole in whatever you are reading, and the longer it sits
+ * the more it is in the way — but it still has to be findable, because it
+ * is the only way back to the bar. A ghost is the answer to both: present
+ * enough to know where it is, faint enough to read through.
+ *
+ * IDLE_AFTER_MS is deliberately longer than a throw takes to settle, so a
+ * ball you are bouncing around does not keep dimming between bounces.
+ */
+export const IDLE_OPACITY = 0.22;
+export const IDLE_AFTER_MS = 1800;
+export const IDLE_FADE_MS = 520;
+/** Coming back is FASTER than going: a touch should feel answered. */
+export const ROUSE_MS = 130;
+
 function FloatingBubble({
   /** Mounted and catchable. Fades and shrinks away when false. */
   visible = true,
@@ -549,9 +570,43 @@ function FloatingBubble({
    * which, because the worklet's closure is built while this renders, is a
    * ReferenceError on the first frame rather than anything subtle.
    */
+  /**
+   * How much COLOUR it has: 1 while it is being used, IDLE_OPACITY once it
+   * has been left alone. Separate from `shown` (which is the mount fade) so
+   * the two can never fight — a ball dimming while it arrives, or waking up
+   * while it leaves, is one value doing two jobs.
+   */
+  const awake = useSharedValue(1);
+  const idleTimer = useRef(null);
+  const stopIdleClock = useCallback(() => {
+    if (idleTimer.current) {
+      clearTimeout(idleTimer.current);
+      idleTimer.current = null;
+    }
+  }, []);
+  /** Left alone — start counting down to the ghost. */
+  const goIdle = useCallback(() => {
+    stopIdleClock();
+    idleTimer.current = setTimeout(() => {
+      awake.value = withTiming(IDLE_OPACITY, { duration: IDLE_FADE_MS });
+    }, IDLE_AFTER_MS);
+  }, [awake, stopIdleClock]);
+  /** Touched or thrown — full colour, now. */
+  const rouse = useCallback(() => {
+    stopIdleClock();
+    awake.value = withTiming(1, { duration: ROUSE_MS });
+  }, [awake, stopIdleClock]);
+
   const frameRef = useRef(null);
-  const rest = useCallback(() => { frameRef.current?.setActive(false); }, []);
-  const wake = useCallback(() => { frameRef.current?.setActive(true); }, []);
+  // The physics has stopped, so the ball has been left where it landed.
+  const rest = useCallback(() => {
+    frameRef.current?.setActive(false);
+    goIdle();
+  }, [goIdle]);
+  const wake = useCallback(() => {
+    frameRef.current?.setActive(true);
+    rouse();
+  }, [rouse]);
 
   const frame = useFrameCallback((info) => {
     'worklet';
@@ -579,6 +634,17 @@ function FloatingBubble({
   useEffect(() => {
     shown.value = withTiming(visible ? 1 : 0, { duration: visible ? 220 : 160 });
   }, [visible, shown]);
+
+  /**
+   * A ball that arrives already parked never runs the physics, so `rest`
+   * never fires and it would stay at full strength forever — which is
+   * every tab but the one you balled it on. Start the clock on mount, and
+   * stop it on the way out so a timer cannot fire into a dead component.
+   */
+  useEffect(() => {
+    goIdle();
+    return stopIdleClock;
+  }, [goIdle, stopIdleClock]);
 
   /**
    * ── IT LANDS ─────────────────────────────────────────────────────────
@@ -625,6 +691,11 @@ function FloatingBubble({
     // a thumb that only meant to press it.
     .activeOffsetX([-6, 6])
     .activeOffsetY([-6, 6])
+    // ON THE TOUCH, not on the drag. `onBegin` fires the moment a finger
+    // lands, before the 6pt threshold decides whether this is a drag or a
+    // tap — so the ball has its colour back by the time you have moved far
+    // enough to be sure, and a plain tap wakes it too.
+    .onBegin(() => { runOnJS(rouse)(); })
     .onStart(() => {
       dragging.value = 1;
       // The throw starts from rest: a grab mid-flight is a catch, and a
@@ -659,7 +730,7 @@ function FloatingBubble({
       vx.value = vxe;
       vy.value = vye;
       runOnJS(wake)();
-    }), [bounds, dock, dragging, grabX, grabY, held, testID, vx, vy, x, y, grabbed, wake]);
+    }), [bounds, dock, dragging, grabX, grabY, held, testID, vx, vy, x, y, grabbed, rouse, wake]);
 
   const tap = useMemo(() => Gesture.Tap()
     .withTestId(`${testID}-tap`)
@@ -679,6 +750,11 @@ function FloatingBubble({
     // The press swell rides on TOP of the morph, so grabbing it mid-change
     // still answers the thumb.
     const swell = 1 + 0.08 * held.value;
+    // Two opacities, multiplied: `shown` is arriving and leaving, `awake`
+    // is the idle ghost. Mid-MORPH it is forced to full strength — the ball
+    // is the bar at that moment, and a bar that faded as you pulled it down
+    // would read as the card being deleted rather than changing shape.
+    const colour = m < 1 ? 1 : awake.value;
     if (m >= 1) {
       return {
         width: size,
@@ -689,7 +765,7 @@ function FloatingBubble({
           { translateY: y.value },
           { scale: (0.6 + 0.4 * shown.value) * swell },
         ],
-        opacity: shown.value,
+        opacity: shown.value * colour,
       };
     }
     return {
@@ -701,7 +777,7 @@ function FloatingBubble({
         { translateY: lerp(from.y, y.value, m) },
         { scale: swell },
       ],
-      opacity: shown.value,
+      opacity: shown.value * colour,
     };
   });
 

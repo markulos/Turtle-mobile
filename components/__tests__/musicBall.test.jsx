@@ -23,11 +23,39 @@ jest.mock('../../context/ThemeContext', () => ({
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
+/**
+ * THE FRAME LOOP IS STUBBED, and only here.
+ *
+ * Reanimated unregisters a frame callback through a MOCKED rAF on unmount.
+ * This file switches between real and fake timers (the idle fade is a
+ * timeout), so a teardown queued by one test lands in another's clock and
+ * runs `unregisterFrameCallback` against a registry that has already gone —
+ * `Cannot set properties of undefined (setting 'startTime')`, attributed to
+ * whichever test happened to be running. It moved between tests from run to
+ * run, which is the tell for a harness artefact rather than a bug.
+ *
+ * Nothing in this file exercises the physics: the throw, the bounces and
+ * the sleep all have their own suite against the pure `stepBubble`. So the
+ * loop is stubbed out, the flake goes with it, and what is tested here is
+ * what this file is actually about — the wiring and the fade.
+ */
+jest.mock('react-native-reanimated', () => {
+  const actual = jest.requireActual('react-native-reanimated');
+  return {
+    ...actual,
+    // Spreading the module loses `default`, which is `Reanimated.View` —
+    // and losing that renders every animated view as `undefined`.
+    __esModule: true,
+    default: actual.default,
+    useFrameCallback: () => ({ setActive: () => {}, isActive: false }),
+  };
+});
 
 import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicBall, { BALL_HOME_TAB } from '../MusicBall';
+import { IDLE_AFTER_MS, IDLE_FADE_MS, IDLE_OPACITY, ROUSE_MS } from '../FloatingBubble';
 import { MusicBallProvider, useMusicBall } from '../../context/MusicBallContext';
 import { navigate } from '../../services/navigationRef';
 
@@ -147,5 +175,71 @@ describe('tapping it', () => {
 
     expect(navigate).toHaveBeenCalledWith(BALL_HOME_TAB);
     await waitFor(() => expect(view.queryByTestId('music-ball')).toBeNull());
+  });
+});
+
+/**
+ * ── THE IDLE GHOST ───────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "make the music bubble very close to transparent when
+ * left on idle and colour again on move".
+ */
+describe('fading out of the way', () => {
+  const opacityOf = (view) =>
+    view.getByTestId('music-ball').props.jestAnimatedStyle?.value?.opacity;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    // Reanimated unregisters its frame callback through a mocked rAF on
+    // UNMOUNT, so the previous test's teardown is still queued when this
+    // one installs a fake clock — and advancing it then runs that
+    // unregister against a registry that has already gone. Dropping what
+    // is pending before the test starts is the fix; it is a harness
+    // artefact, not something the ball does.
+    jest.clearAllTimers();
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  test('IT ARRIVES AT FULL STRENGTH', async () => {
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    expect(opacityOf(view)).toBeGreaterThan(0.9);
+  });
+
+  test('…and dims to a ghost once it is left alone', async () => {
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    await act(async () => { jest.advanceTimersByTime(IDLE_AFTER_MS + IDLE_FADE_MS + 100); });
+    expect(opacityOf(view)).toBeCloseTo(IDLE_OPACITY, 2);
+    // A GHOST, not gone: it is the only way back to the bar, so it has to
+    // stay findable.
+    expect(IDLE_OPACITY).toBeGreaterThan(0.1);
+  });
+
+  test('A TOUCH BRINGS THE COLOUR BACK', async () => {
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    await act(async () => { jest.advanceTimersByTime(IDLE_AFTER_MS + IDLE_FADE_MS + 100); });
+    expect(opacityOf(view)).toBeCloseTo(IDLE_OPACITY, 2);
+
+    // `onBegin`, so a finger landing is enough — it does not have to
+    // travel far enough to count as a drag first.
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId('music-ball-pan'), [{ state: 2 }]);
+      jest.advanceTimersByTime(ROUSE_MS + 50);
+    });
+    expect(opacityOf(view)).toBeGreaterThan(0.9);
+  });
+
+  test('it does not dim while it is still being thrown', async () => {
+    // The idle clock is longer than a throw takes to settle, so a ball
+    // being bounced around does not flicker between bounces.
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    await act(async () => { jest.advanceTimersByTime(IDLE_AFTER_MS - 200); });
+    expect(opacityOf(view)).toBeGreaterThan(0.9);
   });
 });
