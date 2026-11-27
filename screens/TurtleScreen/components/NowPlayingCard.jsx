@@ -1121,7 +1121,11 @@ export default function NowPlayingCard({
      * the gesture down to the glass instead made the bar draggable only
      * from its empty gaps.
      */
-    .hitSlop(settled ? undefined : { bottom: -(Math.max(0, win.height - BAR_HEIGHT)) })
+    .hitSlop({
+      bottom: -(settled
+        ? Math.max(0, bottomInset)
+        : Math.max(0, win.height - BAR_HEIGHT)),
+    })
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
@@ -1163,7 +1167,7 @@ export default function NowPlayingCard({
     // `settled` and the window are in here because the hitSlop above is
     // read when the gesture is BUILT, not per touch — so the handler has to
     // be rebuilt when the card changes ends or the screen changes shape.
-    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, settled, win.height]);
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, settled, win.height, bottomInset]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -1242,7 +1246,20 @@ export default function NowPlayingCard({
       right: inset,
       // Measured from the surface's own foot, which sits `travel` below the
       // screen when collapsed — so this is the gap that clears the dock.
-      bottom: (travel + footerH.value - BAR_FOOT) * (1 - grown),
+      /**
+       * ── IT NEVER COVERS THE NAVBAR ────────────────────────────────
+       *
+       * Mark, 2026-11-27: "when open it does not let the navbar go to
+       * other tabs".
+       *
+       * The travel part is what collapses the card to the bar. The
+       * CONSTANT part is new: the glass stops `footer - BAR_FOOT` above
+       * the bottom of the screen in both states, which is the dock plus
+       * its margin, so the tab bar is never underneath the player. The
+       * content already reserved that room (the strip pads by `footer`),
+       * so nothing inside moves — only the sheet of glass stops short.
+       */
+      bottom: travel * (1 - grown) + Math.max(0, footerH.value - BAR_FOOT),
       borderTopLeftRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
       borderTopRightRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
       borderBottomLeftRadius: BAR_RADIUS * (1 - grown),
@@ -1635,7 +1652,7 @@ export default function NowPlayingCard({
       {/* Only catchable once the card has actually settled open — collapsed,
           the whole page above the band belongs to the vault. */}
       <Reanimated.View
-        style={[StyleSheet.absoluteFill, styles.scrim, scrimStyle]}
+        style={[StyleSheet.absoluteFill, styles.scrim, { bottom: Math.max(0, bottomInset) }, scrimStyle]}
         pointerEvents={settled ? 'auto' : 'none'}
       >
         <Pressable

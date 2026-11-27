@@ -762,7 +762,13 @@ describe('the card', () => {
 
     await waitFor(() => expect(glass().left).toBe(0), SETTLED);
     expect(glass().right).toBe(0);
-    expect(glass().bottom).toBe(0);
+    // …but NOT the foot. Mark, 2026-11-27: "when open it does not let the
+    // navbar go to other tabs". The glass stops `footer - BAR_FOOT` above
+    // the bottom of the screen in both states — the dock plus its margin —
+    // so the tab bar is never underneath the player. `bottomInset` is 0
+    // here, so the footer is the strip's own 18 and this is 8.
+    expect(glass().bottom).toBe(18 - BAR_FOOT);
+    expect(glass().bottom).toBeGreaterThan(0);
     // A card that fills the screen keeps a top corner and loses its bottom
     // one — there is no page below it for an arc to mean anything against.
     expect(glass().borderTopLeftRadius).toBe(24);
