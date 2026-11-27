@@ -1136,11 +1136,7 @@ export default function NowPlayingCard({
      * the gesture down to the glass instead made the bar draggable only
      * from its empty gaps.
      */
-    .hitSlop({
-      bottom: -(settled
-        ? Math.max(0, bottomInset)
-        : Math.max(0, win.height - BAR_HEIGHT)),
-    })
+    .hitSlop(settled ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
@@ -1262,19 +1258,14 @@ export default function NowPlayingCard({
       // Measured from the surface's own foot, which sits `travel` below the
       // screen when collapsed — so this is the gap that clears the dock.
       /**
-       * ── IT NEVER COVERS THE NAVBAR ────────────────────────────────
-       *
-       * Mark, 2026-11-27: "when open it does not let the navbar go to
-       * other tabs".
-       *
-       * The travel part is what collapses the card to the bar. The
-       * CONSTANT part is new: the glass stops `footer - BAR_FOOT` above
-       * the bottom of the screen in both states, which is the dock plus
-       * its margin, so the tab bar is never underneath the player. The
-       * content already reserved that room (the strip pads by `footer`),
-       * so nothing inside moves — only the sheet of glass stops short.
+       * Measured from the surface's own foot, which sits `travel` below
+       * the screen when collapsed — so this is the gap that clears the
+       * dock. At full open it is zero: Mark, 2026-11-27, "make the full
+       * screen music overlay go over the navbar and fill the screen
+       * fully". The tabs stay reachable from the BAR, which is where you
+       * need them; a panel you opened on purpose is allowed the screen.
        */
-      bottom: travel * (1 - grown) + Math.max(0, footerH.value - BAR_FOOT),
+      bottom: (travel + Math.max(0, footerH.value - BAR_FOOT)) * (1 - grown),
       borderTopLeftRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
       borderTopRightRadius: BAR_RADIUS - (BAR_RADIUS - CARD_RADIUS) * grown,
       borderBottomLeftRadius: BAR_RADIUS * (1 - grown),
@@ -1653,9 +1644,21 @@ export default function NowPlayingCard({
       style={[
         StyleSheet.absoluteFill,
         styles.host,
-        // ABOVE THE NAVBAR, always. Nothing inside this can be touched
-        // below here, because nothing inside it exists below here.
-        { bottom: Math.max(0, bottomInset) },
+        /**
+         * SHORT WHILE IT IS A BAR, full screen once it is a panel.
+         *
+         * Collapsed it stops above the navbar, and that is what makes the
+         * tabs reachable: with overflow hidden, a point outside a parent
+         * is never hit-tested into its children, so there is no handler to
+         * negotiate with. Open, Mark wants the overlay to fill the screen
+         * — so it does.
+         *
+         * Free to change only because `surfaceH` is the WINDOW now rather
+         * than this view's measured height. The card's geometry does not
+         * move when this does, which is what kept the earlier version of
+         * this jumping about on first paint.
+         */
+        { bottom: settled ? 0 : Math.max(0, bottomInset) },
         settled ? styles.over : styles.under,
         hostStyle,
       ]}
@@ -1671,7 +1674,15 @@ export default function NowPlayingCard({
       {/* Only catchable once the card has actually settled open — collapsed,
           the whole page above the band belongs to the vault. */}
       <Reanimated.View
-        style={[StyleSheet.absoluteFill, styles.scrim, { bottom: Math.max(0, bottomInset) }, scrimStyle]}
+        style={[
+          StyleSheet.absoluteFill,
+          styles.scrim,
+          // It dims the whole screen with the panel, and stops at the dock
+          // while there is only a bar — so a tab tap is a tab tap and not
+          // a dismiss of something that is not open.
+          { bottom: settled ? 0 : Math.max(0, bottomInset) },
+          scrimStyle,
+        ]}
         pointerEvents={settled ? 'auto' : 'none'}
       >
         <Pressable

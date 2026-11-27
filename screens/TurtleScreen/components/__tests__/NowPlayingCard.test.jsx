@@ -774,13 +774,11 @@ describe('the card', () => {
 
     await waitFor(() => expect(glass().left).toBe(0), SETTLED);
     expect(glass().right).toBe(0);
-    // …but NOT the foot. Mark, 2026-11-27: "when open it does not let the
-    // navbar go to other tabs". The glass stops `footer - BAR_FOOT` above
-    // the bottom of the screen in both states — the dock plus its margin —
-    // so the tab bar is never underneath the player. `bottomInset` is 0
-    // here, so the footer is the strip's own 18 and this is 8.
-    expect(glass().bottom).toBe(18 - BAR_FOOT);
-    expect(glass().bottom).toBeGreaterThan(0);
+    // …the foot included. Mark, 2026-11-27: "make the full screen music
+    // overlay go over the navbar and fill the screen fully". The tabs stay
+    // reachable from the BAR, which is where you need them; a panel you
+    // opened on purpose is allowed the whole screen.
+    expect(glass().bottom).toBe(0);
     // A card that fills the screen keeps a top corner and loses its bottom
     // one — there is no page below it for an arc to mean anything against.
     expect(glass().borderTopLeftRadius).toBe(24);
@@ -1267,5 +1265,68 @@ describe('the first frame', () => {
     // Parked a band up from the bottom, not at zero and not off-screen.
     expect(offsetOf(view)).toBeGreaterThan(0);
     expect(offsetOf(view)).toBeLessThan(844);
+  });
+});
+
+/**
+ * ── THE TWO THINGS THAT MUST BOTH HOLD ───────────────────────────────────
+ *
+ * Mark, 2026-11-27: "without bringing back the jumpy unstable widget size
+ * on pop up make the full screen music overlay go over the navbar and fill
+ * the screen fully".
+ *
+ * These pulled against each other through the whole of this. The card
+ * reaching the navbar is what made the tabs unusable; the card NOT reaching
+ * it is what stopped the panel filling the screen; and the first attempt at
+ * either moved `surfaceH`, which is what made the thing flash at the wrong
+ * size on its first frame. They are only all true at once because the
+ * surface's height stopped being the host's.
+ */
+describe('full screen when open, out of the way when not', () => {
+  const hostBottom = (view) => {
+    const flat = StyleSheet.flatten(view.getByTestId('now-playing-card').props.style);
+    return flat.bottom;
+  };
+
+  test('COLLAPSED, the card stops above the navbar', async () => {
+    const view = await open({ bottomInset: 96 });
+    expect(hostBottom(view)).toBe(96);
+  });
+
+  test('OPEN, it fills the screen', async () => {
+    const view = await open({ bottomInset: 96 });
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    // Both in the one wait: the host flips the moment the gesture is
+    // released (the panel needs the room to grow INTO), while the glass is
+    // still on its spring for a few hundred milliseconds after that.
+    await waitFor(() => {
+      expect(hostBottom(view)).toBe(0);
+      const g = view.getByTestId('now-playing-glass').props.jestAnimatedStyle?.value;
+      expect(g.bottom).toBe(0);
+      expect(g.left).toBe(0);
+      expect(g.right).toBe(0);
+    }, SETTLED);
+  });
+
+  test('…and the drag gives the screen back once it is open', async () => {
+    // Collapsed the handler is cut to the bar so the dock gets its
+    // presses; open there is nothing to cut.
+    const view = await open({ bottomInset: 96 });
+    expect(getByGestureTestId('now-playing-drag').config.hitSlop?.bottom).toBeLessThan(0);
+    await fireEvent.press(view.getByTestId('music-now-playing-open'));
+    await waitFor(
+      () => expect(getByGestureTestId('now-playing-drag').config.hitSlop).toBeUndefined(),
+      SETTLED,
+    );
+  });
+
+  test('THE SURFACE IS THE WINDOW, not the host — which is why both can be true', async () => {
+    // The host changes height between the two states. If the geometry were
+    // measured from it, every one of those changes would move the card —
+    // which is the flash this had on first open.
+    const view = await open({ bottomInset: 96 });
+    const surface = StyleSheet.flatten(view.getByTestId('now-playing-surface').props.style);
+    expect(surface.height).toBe(844);
+    expect(surface.bottom).toBeUndefined();
   });
 });
