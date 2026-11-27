@@ -512,6 +512,14 @@ const SIDE_GLYPH = 30;
  */
 const STRIP_GAP = 16;
 
+/**
+ * How far the two clocks sit INSIDE the card's own edge.
+ *
+ * Measured from the glass, not from the screen — see `sliderBlock`, which
+ * pays BAR_INSET first. 20 is what reads as a margin against a 28pt corner.
+ */
+const TIME_MARGIN = 20;
+
 // One corner radius for every clay surface on this card, so the sleeve, the
 // artwork and the frame around them can never round by different amounts.
 // The arriving track's curve: rest to rest, the same shape the card itself
@@ -1586,8 +1594,9 @@ export default function NowPlayingCard({
                       and most names fit, in which case nothing animates at
                       all (components/MarqueeText). */}
                   <Reanimated.View style={[styles.titleLine, arriveStyle]}>
+                  {/* No width of its own: it fills the third above it. Giving
+                      it `titleLine` too made the window a third of a third. */}
                   <MarqueeText
-                    style={styles.titleLine}
                     active={isPlaying && !preparing}
                     testID="now-playing-title"
                   >
@@ -1837,20 +1846,20 @@ const styles = StyleSheet.create({
    * opens the card, and shrinking that to match the type would make the one
    * gesture people find by accident harder to find on purpose.
    *
-   * The padding is BAR_INSET so this box is exactly the glass's width, which
-   * is what makes the third below an honest third OF THE BAR. The strip
-   * itself is the full surface (390), not the card (370).
+   * NO horizontal padding, and that is load-bearing: the percentage below is
+   * a third OF THE SCREEN (Mark, 2026-11-26: "by 1/3 I meant of the screen"),
+   * and the strip is the full surface width. Padding this box would quietly
+   * make it a third of something smaller.
    */
-  titles: { alignSelf: 'stretch', paddingHorizontal: BAR_INSET, alignItems: 'center', gap: 0 },
+  titles: { alignSelf: 'stretch', alignItems: 'center', gap: 0 },
   /**
-   * …and the TYPE is the middle third. Mark, 2026-11-26: "make the title
-   * header be only 1/3 full width from exact center".
+   * …and the TYPE is the middle third of the screen — 130pt on a 390pt
+   * phone. Mark, 2026-11-26.
    *
-   * Centred, so the thirds either side are equal. Most names are longer than
-   * 123pt of 20pt bold, so most of them will marquee while the track plays
-   * and sit clipped with an ellipsis while it is paused — which is the trade
-   * the narrow window is: a title that is always the same width and always
-   * in the same place, rather than one that grows to whatever it is called.
+   * ONLY ON THE WRAPPER. This style used to go on the MarqueeText inside it
+   * as well, and two nested 33.333%s is 11% — which is how the bar shipped
+   * with a title reading "m…". The window inside stretches to this box;
+   * this box is the one that is a third.
    */
   titleLine: { alignSelf: 'center', width: '33.333%' },
   // The one cue that this is a thing you can pull. It sits inside the title
@@ -1859,30 +1868,35 @@ const styles = StyleSheet.create({
   // side is one nobody finds.
   grabHandle: { width: 32, height: 4, borderRadius: 2, marginBottom: 6, alignSelf: 'center' },
   /**
-   * 20, not 18-scaled-to-12.6. Mark, 2026-11-26: "make the top have the
-   * header song title … a larger font (whatever fits well in that half top
-   * space)". The top half is 69pt; the handle and its margin take 10 and
-   * the byline takes 16, which leaves 24 for the title's line box and 19
-   * points of air. 20/24 is the largest that sits in that without the two
-   * lines touching.
+   * 17 — up from the 12.6 the old scaled title gave, down from the 20 that
+   * followed it. Mark, 2026-11-26: "make the font a bit smaller to fit more
+   * in". In a 130pt window that is about thirteen characters rather than
+   * ten, and it is still the biggest thing on the bar.
+   *
+   * The header block gets shorter with it, and nothing has to be retuned for
+   * that: its height is measured and `headerTopOf` re-centres on it.
    */
-  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3, lineHeight: 24, textAlign: 'center' },
+  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, lineHeight: 21, textAlign: 'center' },
   subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16, textAlign: 'center' },
   /**
    * A ROW: elapsed, the track, what is left (see the note on Slider).
    *
-   * WIDER than it was at 24, but not hard against the glass. Mark,
-   * 2026-11-26: "let the numbers left and right have a small margin on the
-   * left and right (not be at the complete edge)" — 16 off a 28pt corner
-   * radius is the point where the labels stop looking like they are falling
-   * out of the card.
+   * THE MARGIN IS MEASURED FROM THE CARD, not from the screen.
+   *
+   * Mark asked for a margin on the two clocks twice — "not be at the
+   * complete edge", then "for the timestamps add more left and right
+   * margin" — and the first attempt looked like it had done nothing. This
+   * is why: the strip is the full SURFACE (390), the card is inset
+   * BAR_INSET inside it (370), so a padding of 16 here left only 6 points
+   * between a clock and the glass it sits on. The inset has to be paid
+   * first, and TIME_MARGIN is what is actually visible.
    */
   sliderBlock: {
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 16,
+    paddingHorizontal: BAR_INSET + TIME_MARGIN,
   },
   // The TARGET, not the line inside it: 36 tall and everything the labels
   // leave. `flex: 1` is what gives the two times their fixed ends and the

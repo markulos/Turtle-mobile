@@ -425,6 +425,40 @@ describe('the card', () => {
     expect(view.getByTestId('now-playing-remaining')).toBeTruthy();
   });
 
+  test('THE TITLE IS A THIRD OF THE SCREEN, and only declared once', async () => {
+    // Mark, 2026-11-26: "by 1/3 I meant of the screen for the song name
+    // title". The strip is the full surface, so a third of it IS a third of
+    // the screen — which is why nothing between here and the strip may add
+    // horizontal padding.
+    //
+    // It shipped once with the width on the wrapper AND on the marquee
+    // inside it. Two nested 33.333%s is 11%, and the bar read "m…". So the
+    // claim is both the number and that exactly one box in the chain makes
+    // it: count them, do not just check the outer one.
+    const view = await open();
+    const flat = [];
+    const parent = new Map();
+    const walk = (n) => {
+      flat.push(n);
+      (n.children || []).forEach((c) => {
+        if (typeof c !== 'object') return;
+        parent.set(c, n);
+        walk(c);
+      });
+    };
+    walk(view.getByTestId('now-playing-card'));
+
+    let node = flat.find((n) => n.props?.testID === 'now-playing-title');
+    const widths = [];
+    while (node) {
+      const s = StyleSheet.flatten(node.props?.style);
+      if (s?.width !== undefined) widths.push(s.width);
+      if (s?.paddingHorizontal) widths.push(`pad:${s.paddingHorizontal}`);
+      node = parent.get(node);
+    }
+    expect(widths).toEqual(['33.333%']);
+  });
+
   test('THE SOURCE IS NOT SAID TWICE', async () => {
     // It was, and it was plainly visible on the bar: the header took
     // `subtitle` as its FALLBACK ARTIST, so a track whose filename names no
