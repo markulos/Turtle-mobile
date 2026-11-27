@@ -431,11 +431,21 @@ export function homeFor(bounds, docks, size, stackIndex = 0) {
  * Shared by every host so two bubbles on one screen cannot disagree about
  * where the walls are. `margin` is the gap the bubble keeps off the screen
  * edge; the dock is returned un-grown, because `obstacleFor` does that.
+ *
+ * ── `dockRoom`, NOT the safe-area inset ──────────────────────────────────
+ *
+ * It is `dockOccupied(insets.bottom)` — the capsule, the gap it floats
+ * above the edge AND the home-indicator inset, which on a notched phone is
+ * 111 points rather than 34. The parameter was called `bottomInset` and the
+ * first caller outside this file duly passed `insets.bottom`, which put the
+ * dock rectangle 77 points too low: mostly off the bottom of the screen,
+ * so the ball sailed straight through where the navbar actually is and
+ * idled over it. The name was the whole bug, so the name changed.
  */
 export function boundsFor({
-  width, height, topInset = 0, bottomInset = 0, size = 62, margin = 12,
+  width, height, topInset = 0, dockRoom = 0, size = 62, margin = 12,
 }) {
-  const dockTop = height - bottomInset;
+  const dockTop = height - dockRoom;
   return {
     bounds: {
       left: margin,

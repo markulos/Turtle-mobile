@@ -15,7 +15,14 @@ jest.mock('../../utils/haptics', () => ({
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
-jest.mock('../../services/navigationRef', () => ({ navigate: jest.fn() }));
+// Only the one function, by its REAL name. The previous version of this
+// mock invented `navigate`, which the module does not export — so the
+// component called `undefined()` on every tap and the test agreed with it.
+// See 'the function it calls actually exists', below.
+jest.mock('../../services/navigationRef', () => ({
+  ...jest.requireActual('../../services/navigationRef'),
+  navigateToTab: jest.fn(),
+}));
 // The real one reaches for AsyncStorage, which has no native module here.
 jest.mock('../../context/ThemeContext', () => ({
   useTheme: () => ({ mode: 'dark', grain: 1, colors: { accent: '#b8b400' } }),
@@ -55,9 +62,10 @@ import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicBall, { BALL_HOME_TAB } from '../MusicBall';
-import { IDLE_AFTER_MS, IDLE_FADE_MS, IDLE_OPACITY, ROUSE_MS } from '../FloatingBubble';
+import { IDLE_AFTER_MS, IDLE_FADE_MS, IDLE_OPACITY, ROUSE_MS, boundsFor } from '../FloatingBubble';
+import { dockOccupied } from '../tabBarLayout';
 import { MusicBallProvider, useMusicBall } from '../../context/MusicBallContext';
-import { navigate } from '../../services/navigationRef';
+import { navigateToTab } from '../../services/navigationRef';
 
 const mockPlayer = {
   activeTrack: { id: 'one', filename: 'Help_I_m_Alive.mp3' },
@@ -86,7 +94,7 @@ const mount = () => render(
 
 beforeEach(() => {
   ctl = null;
-  navigate.mockClear();
+  navigateToTab.mockClear();
   mockPlayer.activeTrack = { id: 'one', filename: 'Help_I_m_Alive.mp3' };
 });
 
@@ -173,7 +181,7 @@ describe('tapping it', () => {
       ]);
     });
 
-    expect(navigate).toHaveBeenCalledWith(BALL_HOME_TAB);
+    expect(navigateToTab).toHaveBeenCalledWith(BALL_HOME_TAB);
     await waitFor(() => expect(view.queryByTestId('music-ball')).toBeNull());
   });
 });
@@ -241,5 +249,49 @@ describe('fading out of the way', () => {
     await act(async () => { ctl.setBalled(true); });
     await act(async () => { jest.advanceTimersByTime(IDLE_AFTER_MS - 200); });
     expect(opacityOf(view)).toBeGreaterThan(0.9);
+  });
+});
+
+/**
+ * ── THE TWO THINGS THE MOCKS HID ─────────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "why doesn't the bubble collide with the navbar also on
+ * click the app crashes".
+ *
+ * Both were shipped green. Each test above was true of the mock it was
+ * given rather than of the app, which is the failure mode this block is
+ * here to close: it asks the REAL modules the questions the mocks answered.
+ */
+describe('what the mocks were covering for', () => {
+  test('THE NAVIGATION FUNCTION IT CALLS ACTUALLY EXISTS', () => {
+    // The ball imported `navigate`; the module exports `navigateToTab`. So
+    // every tap called `undefined()` and took the app down — and the mock
+    // invented the missing name, so the suite was perfectly happy.
+    const real = jest.requireActual('../../services/navigationRef');
+    expect(typeof real.navigateToTab).toBe('function');
+    expect(real.navigate).toBeUndefined();
+  });
+
+  test('THE NAVBAR RECTANGLE IS WHERE THE NAVBAR IS', () => {
+    // `boundsFor` wants the room the DOCK occupies — the capsule, its float
+    // gap and the home indicator — not the safe-area inset. The ball passed
+    // `insets.bottom`, which is 34 where the answer is 111, and so put the
+    // navbar's rectangle 77 points too low: off the bottom of the screen,
+    // where nothing can ever hit it. Hence "it doesn't collide".
+    const insetBottom = 34;
+    const real = boundsFor({
+      width: 390, height: 844, topInset: 59, dockRoom: dockOccupied(insetBottom), size: 62,
+    });
+    const wrong = boundsFor({
+      width: 390, height: 844, topInset: 59, dockRoom: insetBottom, size: 62,
+    });
+    // The real bar's top edge, from the dock's own constants.
+    expect(real.dock.top).toBe(844 - dockOccupied(insetBottom));
+    // …and the mistake is not a rounding error, it is most of a bar.
+    expect(wrong.dock.top - real.dock.top).toBeGreaterThan(60);
+    // The wrong one is so low the ball can never reach it: its corner
+    // cannot go past `bounds.bottom`, and the whole capsule is below that.
+    expect(wrong.dock.top).toBeGreaterThan(real.bounds.bottom);
+    expect(real.dock.top).toBeLessThan(real.bounds.bottom);
   });
 });

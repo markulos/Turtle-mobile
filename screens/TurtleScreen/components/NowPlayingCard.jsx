@@ -1347,7 +1347,9 @@ export default function NowPlayingCard({
     width: win.width,
     height: win.height,
     topInset,
-    bottomInset: Math.max(bottomInset, 0),
+    // The card is handed `dockOccupied` as its bottomInset (MusicVault
+    // passes exactly that), which is what `dockRoom` wants.
+    dockRoom: Math.max(bottomInset, 0),
     size: BUBBLE_SIZE,
     margin: BUBBLE_MARGIN,
   }), [win.width, win.height, topInset, bottomInset]);

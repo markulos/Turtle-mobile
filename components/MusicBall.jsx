@@ -39,7 +39,8 @@ import { useTheme } from '../context/ThemeContext';
 import { panelFrostDim, panelSheen } from '../utils/frostedChat';
 import MoodWash, { washStep } from '../screens/TurtleScreen/components/MoodWash';
 import { titleOf } from '../services/musicTrackMapper';
-import { navigate } from '../services/navigationRef';
+import { navigateToTab } from '../services/navigationRef';
+import { dockOccupied } from './tabBarLayout';
 
 /** The same circle the card used to draw, and the same clearance. */
 export const BALL_SIZE = 62;
@@ -72,10 +73,11 @@ function MusicBall() {
     width: win.width,
     height: win.height,
     topInset: insets.top,
-    // dockOccupied's own base. The bubble's walls are worked out from the
-    // same numbers the dock is drawn from (see boundsFor), so "bounces off
-    // the navbar" means the navbar and not an approximation of it.
-    bottomInset: insets.bottom,
+    // The room the DOCK occupies, not the safe-area inset — the capsule,
+    // its float gap and the home indicator together. Passing `insets.bottom`
+    // here put the navbar's rectangle 77 points too low and the ball flew
+    // straight through it.
+    dockRoom: dockOccupied(insets.bottom),
     size: BALL_SIZE,
     margin: BALL_MARGIN,
   }), [win.width, win.height, insets.top, insets.bottom]);
@@ -96,7 +98,12 @@ function MusicBall() {
 
   const recall = useCallback(() => {
     ball?.setBalled(false);
-    navigate(BALL_HOME_TAB);
+    // `navigateToTab`, which is what the module actually exports. It was
+    // `navigate` — a name that does not exist there — so tapping the ball
+    // called `undefined()` and took the app down. The test mocked the
+    // invented name and so agreed with the bug; there is one below now
+    // that asks the REAL module whether the function is there.
+    navigateToTab(BALL_HOME_TAB);
   }, [ball]);
 
   if (!ball?.balled || !activeTrack) return null;

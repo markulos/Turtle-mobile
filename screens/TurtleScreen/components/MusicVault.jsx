@@ -3403,7 +3403,10 @@ function FocusBubble({ topInset, bottomInset }) {
     width: win.width,
     height: win.height,
     topInset,
-    bottomInset,
+    // `bottomInset` reaching this component is already dockOccupied — see
+    // the call site, which passes `Math.max(insets.bottom, bottomInset)`
+    // where the outer one is `tabBarH`.
+    dockRoom: bottomInset,
     size: BUBBLE_SIZE,
     margin: BUBBLE_MARGIN,
   }), [win.width, win.height, topInset, bottomInset]);

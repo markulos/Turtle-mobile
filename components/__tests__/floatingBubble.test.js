@@ -19,7 +19,10 @@ import {
 import { BAR_CONTENT_HEIGHT as DOCK_BAR_HEIGHT } from '../tabBarLayout';
 
 const SIZE = 62;
-const SCREEN = { width: 390, height: 844, topInset: 59, bottomInset: 111, size: SIZE };
+// dockRoom is dockOccupied(34) = 69 + 8 + 34 on a notched phone, NOT the
+// 34pt safe-area inset. Getting those two confused put the navbar's
+// rectangle 77 points too low and the ball flew through it.
+const SCREEN = { width: 390, height: 844, topInset: 59, dockRoom: 111, size: SIZE };
 
 const { bounds, dock } = boundsFor(SCREEN);
 const grown = obstacleFor(dock, SIZE);
@@ -53,8 +56,8 @@ describe('boundsFor', () => {
     // The home-indicator inset under the bar is empty space the bubble is
     // allowed into — treating the whole `dockOccupied` band as solid would
     // put an invisible wall across the bottom of the screen.
-    expect(dock.top).toBe(SCREEN.height - SCREEN.bottomInset);
-    expect(dock.bottom - dock.top).toBeLessThan(SCREEN.bottomInset);
+    expect(dock.top).toBe(SCREEN.height - SCREEN.dockRoom);
+    expect(dock.bottom - dock.top).toBeLessThan(SCREEN.dockRoom);
     expect(dock.left).toBeGreaterThan(0);
     expect(dock.right).toBeLessThan(SCREEN.width);
   });
