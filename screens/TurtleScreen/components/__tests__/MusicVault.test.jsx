@@ -1,9 +1,32 @@
 import React from 'react';
 import { Alert, StyleSheet } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render as rtlRender, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicVault from '../MusicVault';
 import { restingBandOf } from '../NowPlayingCard';
+import NowPlayingBar from '../../../../components/NowPlayingBar';
+import { MusicBallProvider } from '../../../../context/MusicBallContext';
+
+/**
+ * ── THE VAULT NO LONGER DRAWS THE CARD ───────────────────────────────────
+ *
+ * Mark, 2026-11-27, Option B: the now-playing panel is mounted at the app's
+ * root so it can be on top of the navbar on every tab, and this page
+ * ENRICHES it with the four things the player context cannot know.
+ *
+ * So the thing under test is the PAIR, and every render here mounts both
+ * inside the seam they speak through. That is a truer test than the old
+ * one rather than a workaround for it: these assertions now only pass if
+ * the publish actually reaches the panel, which is the part that could
+ * silently break.
+ */
+const render = (ui, opts) => rtlRender(
+  <MusicBallProvider>
+    {ui}
+    <NowPlayingBar />
+  </MusicBallProvider>,
+  opts,
+);
 import { __resetForTests, getPending } from '../../../../services/offlineQueue';
 
 // The outbox persists to AsyncStorage; keep it in memory for the test run.
@@ -1072,7 +1095,10 @@ describe('the now playing card', () => {
     // panel; a test that waited for one to appear was testing a mount, and a
     // mount is exactly what cannot be dragged.
     const view = await render(<MusicVault onClose={jest.fn()} />);
-    expect(view.getByTestId('now-playing-card')).toBeTruthy();
+    // `now-playing-bar` since 2026-11-27: the same single card, mounted at
+    // the app's root rather than by this page, so it can be over the navbar
+    // on every tab. One surface is still the claim.
+    expect(view.getByTestId('now-playing-bar')).toBeTruthy();
     expect(view.getByTestId('now-playing-surface')).toBeTruthy();
   });
 

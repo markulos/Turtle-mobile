@@ -8,8 +8,26 @@
  */
 import React from 'react';
 import { Alert } from 'react-native';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render as rtlRender, waitFor } from '@testing-library/react-native';
 import MusicVault from '../MusicVault';
+import NowPlayingBar from '../../../../components/NowPlayingBar';
+import { MusicBallProvider } from '../../../../context/MusicBallContext';
+/**
+ * The vault no longer draws the now-playing card: since 2026-11-27 the
+ * panel is mounted at the app's root so it can be over the navbar on every
+ * tab, and this page enriches it through MusicBallContext. So the unit
+ * under test is the pair, and every render here mounts both inside the
+ * seam they speak through — which is a truer test than the old one, since
+ * these assertions now only pass if the publish really reaches the panel.
+ */
+const render = (ui, opts) => rtlRender(
+  <MusicBallProvider>
+    {ui}
+    <NowPlayingBar />
+  </MusicBallProvider>,
+  opts,
+);
+
 import { __resetForTests } from '../../../../services/offlineQueue';
 import { pondOrigin, webPreviewRow } from '../../../../services/webMusicSearch';
 
@@ -116,6 +134,18 @@ jest.mock('expo-sharing', () => ({
 jest.mock('../../../../utils/haptics', () => ({
   tapHaptic: jest.fn(), impactHaptic: jest.fn(), notifyHaptic: jest.fn(),
 }));
+
+/**
+ * What the LIST says, with the now-playing bar's own line excluded.
+ *
+ * Since the panel moved to the app's root it is mounted alongside the vault
+ * in these tests, and it says the same waiting sentence the tapped row does
+ * — on purpose: the vault builds that sentence once so one wait cannot read
+ * as two different numbers on the same screen. These assertions are about
+ * the ROWS, so they ask the rows.
+ */
+const outsideTheBar = (view, matcher) => view.queryAllByText(matcher)
+  .filter((n) => n.props?.testID !== 'music-transport-sub');
 
 /** The 700ms debounce is real time, so every wait has to clear it. */
 const AFTER_DEBOUNCE = { timeout: 5000 };
@@ -264,13 +294,19 @@ describe('previewing and downloading a result', () => {
     try {
       const view = await searchingTheWeb();
       await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
-      // Before the tap there is no bar: a track id the page knows nothing
-      // about must not put an empty transport on screen.
-      expect(view.queryByLabelText('Pause')).toBeNull();
+      // THE BAR IS ALREADY THERE, and since 2026-11-27 that is correct: the
+      // panel is mounted at the app's root and shows whatever the PLAYER is
+      // playing, on any tab, whether or not this page's list has heard of
+      // it. What it does not have yet is this page's knowledge — so its
+      // skip keys are live, because nothing has told it the queue is one
+      // track long.
+      expect(view.getByLabelText('Pause')).toBeTruthy();
+      expect(view.getByLabelText('Previous track').props.accessibilityState)
+        .toMatchObject({ disabled: false });
 
       await fireEvent.press(view.getByLabelText('Preview Kavinsky - Nightcall'));
 
-      // …so now the page has a pause button for it, not just the lock screen.
+      // …and now the page HAS told it, which is the enrichment arriving.
       await waitFor(() => expect(view.getByLabelText('Pause')).toBeTruthy());
       // Skip walks the QUEUE, and a preview's queue is one track long.
       expect(view.getByLabelText('Previous track').props.accessibilityState)
@@ -297,7 +333,11 @@ describe('previewing and downloading a result', () => {
       await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
       // With how far along it is: a bare spinner says "something is
       // happening", a number says whether it is worth waiting out.
-      expect(view.getByText('Finding the audio... 42%')).toBeTruthy();
+      // getAllByText: the ROW says this and so does the now-playing bar,
+      // and that is deliberate — the vault builds the sentence once so one
+      // wait cannot read as two different numbers on the same screen. The
+      // row's own label on the next line is what pins it to the row.
+      expect(view.getAllByText('Finding the audio... 42%').length).toBeGreaterThan(0);
       expect(view.getByLabelText('Finding the audio... 42% for Kavinsky - Nightcall')).toBeTruthy();
     });
 
@@ -333,7 +373,7 @@ describe('previewing and downloading a result', () => {
       mockMusicPlayer.preparing = true;
       const view = await searchingTheWeb();
       await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
-      expect(view.queryByText(/Finding the audio/)).toBeNull();
+      expect(outsideTheBar(view, /Finding the audio/)).toHaveLength(0);
       expect(view.getByLabelText('Preview Kavinsky - Nightcall')).toBeTruthy();
     });
 
@@ -355,9 +395,12 @@ describe('previewing and downloading a result', () => {
         stalled();
         const view = await searchingTheWeb();
         await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
-        expect(view.getByText('Still finding the audio - tap to try again')).toBeTruthy();
+        // The ROW says it — and so does the bar, which is the same sentence
+        // built once (see `outsideTheBar`).
+        expect(outsideTheBar(view, 'Still finding the audio - tap to try again'))
+          .toHaveLength(1);
         // The number is GONE, not appended to. It is the part that was lying.
-        expect(view.queryByText(/69%/)).toBeNull();
+        expect(outsideTheBar(view, /69%/)).toHaveLength(0);
       });
 
       test('and the tap it asks for is the row itself', async () => {

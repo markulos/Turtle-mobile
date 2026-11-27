@@ -10,9 +10,27 @@
  * over it.
  */
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { fireEvent, render as rtlRender, waitFor } from '@testing-library/react-native';
 
 import MusicVault from '../MusicVault';
+import NowPlayingBar from '../../../../components/NowPlayingBar';
+import { MusicBallProvider } from '../../../../context/MusicBallContext';
+/**
+ * The vault no longer draws the now-playing card: since 2026-11-27 the
+ * panel is mounted at the app's root so it can be over the navbar on every
+ * tab, and this page enriches it through MusicBallContext. So the unit
+ * under test is the pair, and every render here mounts both inside the
+ * seam they speak through — which is a truer test than the old one, since
+ * these assertions now only pass if the publish really reaches the panel.
+ */
+const render = (ui, opts) => rtlRender(
+  <MusicBallProvider>
+    {ui}
+    <NowPlayingBar />
+  </MusicBallProvider>,
+  opts,
+);
+
 import { __resetForTests as resetQueue } from '../../../../services/offlineQueue';
 import { __resetForTests as resetRecordings } from '../../../../services/transcriptionStore';
 

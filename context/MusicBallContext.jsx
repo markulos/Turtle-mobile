@@ -124,11 +124,78 @@ export function MusicBallProvider({ children }) {
     setSolidsVersion((v) => v + 1);
   }, []);
 
+  /**
+   * ── WHAT THE VAULT KNOWS AND THE PLAYER DOES NOT ───────────────────────
+   *
+   * Mark, 2026-11-27: "go with Option B for now" — the now-playing PANEL
+   * lives at the app's root like the ball, and the Media tab enriches it
+   * while it is on screen.
+   *
+   * MusicPlayerContext has what is playing and how to drive it. It does
+   * not have which row of YOUR FILTERED LIST that is, so it cannot say
+   * whether there is a previous track; it does not resolve artwork URLs
+   * against the media base; and it has never heard of a transcript. Those
+   * four things are the vault's, and this is where it leaves them.
+   *
+   * SCALARS ONLY, and that is the design. A new object identity here
+   * re-renders every consumer of this context — including TurtleScreen,
+   * which registers the composer's hitbox — and the vault re-renders on
+   * every scroll frame and every keystroke in its search field. So the
+   * publish compares field by field and says nothing when nothing moved.
+   * The one callback the vault owns goes through a ref instead (below),
+   * which is why there is not a function in this object.
+   */
+  const nowRef = useRef(null);
+  const [nowVersion, setNowVersion] = useState(0);
+  const publishNowPlaying = useCallback((next) => {
+    const prev = nowRef.current;
+    const same = prev === next || (prev && next
+      && prev.title === next.title
+      && prev.subtitle === next.subtitle
+      && prev.artworkUri === next.artworkUri
+      && prev.artworkBlurhash === next.artworkBlurhash
+      && prev.canPrev === next.canPrev
+      && prev.canNext === next.canNext
+      && prev.toggleLabel === next.toggleLabel
+      && prev.caption === next.caption
+      && prev.bpm === next.bpm
+      && prev.tint === next.tint);
+    if (same) return;
+    nowRef.current = next;
+    setNowVersion((v) => v + 1);
+  }, []);
+
+  /**
+   * …and the one handler, through a ref.
+   *
+   * `onPressCaption` is the vault's, and its identity changes with the
+   * vault's renders. Passing it in the object above would defeat the
+   * comparison the object exists for. The vault keeps this slot current
+   * and the panel calls through a stable function, so nothing re-renders
+   * and nothing goes stale.
+   */
+  const captionRef = useRef(null);
+  const setCaptionHandler = useCallback((fn) => { captionRef.current = fn || null; }, []);
+  const pressCaption = useCallback(() => { captionRef.current?.(); }, []);
+
+  /**
+   * The one thing that flows back the other way: whether the panel is
+   * open. The vault mirrors it for its host. Low-frequency — twice per
+   * gesture — so plain state is right.
+   */
+  const [expanded, setExpanded] = useState(false);
+
   const value = useMemo(() => ({
     balled,
     setBalled,
     morphing,
     setMorphing,
+    nowPlaying: nowRef.current,
+    publishNowPlaying,
+    setCaptionHandler,
+    pressCaption,
+    expanded,
+    setExpanded,
     morph,
     publishBarRect,
     publishSolid,
@@ -136,7 +203,10 @@ export function MusicBallProvider({ children }) {
     // numbers do; the version counters are what make that a dependency.
     barRect: rectRef.current,
     solids: Object.values(solidsRef.current),
-  }), [balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion]);
+  }), [
+    balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion,
+    publishNowPlaying, setCaptionHandler, pressCaption, expanded, nowVersion,
+  ]);
 
   return (
     <MusicBallContext.Provider value={value}>{children}</MusicBallContext.Provider>

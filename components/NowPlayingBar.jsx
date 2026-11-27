@@ -1,0 +1,130 @@
+/**
+ * NowPlayingBar — the music panel, at the app's root, over every tab.
+ *
+ * Mark, 2026-11-27: "globally in the app I think the music widget panel
+ * should appear on top of the navbar like it does in the music tab", and
+ * then "go with Option B for now".
+ *
+ * ── WHAT OPTION B IS ─────────────────────────────────────────────────────
+ *
+ * The panel is assembled HERE, from MusicPlayerContext, which has been
+ * app-wide all along: what is playing, whether it is, how far through, and
+ * the four verbs that drive it. That is enough for a complete bar on any
+ * screen in the app.
+ *
+ * Four things it is not enough for, because they are the vault's and not
+ * the player's — which row of your FILTERED list this is (so, whether
+ * there is a previous track), the artwork URL resolved against the media
+ * base, the follow-along caption, and the track's tempo. While the Media
+ * tab is on screen it publishes those through MusicBallContext and the
+ * panel is complete. Everywhere else they fall back, and the card already
+ * handles every one of those absences: no caption row, and a turtle that
+ * nods at his own pace instead of to the beat.
+ *
+ * Option A — hoisting the queue, the artwork resolution and the transcript
+ * machinery out of the vault so the panel is identical everywhere — is the
+ * end state. This is the stepping stone to it, not a detour: the seam is
+ * already where A would put the data.
+ *
+ * ── WHY IT IS NOT INSIDE THE VAULT ANY MORE ──────────────────────────────
+ *
+ * Same reason as the ball. A screen cannot paint over the tab bar — the
+ * dock is a sibling of the screen in the navigator and is drawn after
+ * everything a screen draws — so the panel could never be on top of the
+ * navbar from in there. Out here it is.
+ */
+import React, { useCallback, useMemo } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import NowPlayingCard from '../screens/TurtleScreen/components/NowPlayingCard';
+import { useMusicPlayer } from '../context/MusicPlayerContext';
+import { useMusicBall } from '../context/MusicBallContext';
+import { useTheme } from '../context/ThemeContext';
+import { dockOccupied } from './tabBarLayout';
+import { titleOf, sourceOf } from '../services/musicTrackMapper';
+import { preparingLabel } from '../services/preparingProgress';
+
+/** The player's accent, picked the way the vault has always picked it. */
+export const musicTint = (c) => c?.accent || c?.accentInfo || c?.primary;
+
+function NowPlayingBar() {
+  const ball = useMusicBall();
+  const {
+    activeTrack, isPlaying, preparing, preparingPct, preparingStalled,
+    interrupted, resumeInterrupted, position, duration, ready,
+    togglePlayback, previous, next, seekTo,
+  } = useMusicPlayer();
+  const { theme, soundwave, grain, musicBubble } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  const vault = ball?.nowPlaying || null;
+
+  /**
+   * The toggle, replicated from the vault's own rule rather than passed:
+   * a track that stopped by itself will not restart from `play()` alone,
+   * it has to be re-prepared. Both halves are on the player context, so
+   * this needs nothing from the Media tab.
+   */
+  const onToggle = useCallback(() => {
+    if (interrupted && resumeInterrupted) resumeInterrupted();
+    else togglePlayback?.();
+  }, [interrupted, resumeInterrupted, togglePlayback]);
+
+  const waiting = preparingLabel(preparingPct, { stalled: preparingStalled });
+  const toggleLabel = vault?.toggleLabel
+    || (preparing ? waiting : isPlaying ? 'Pause' : 'Play');
+
+  const pressCaption = ball?.pressCaption;
+  const setExpanded = ball?.setExpanded;
+  const onExpandedChange = useCallback((open) => { setExpanded?.(open); }, [setExpanded]);
+
+  const colors = theme?.colors;
+  const tint = useMemo(() => musicTint(colors), [colors]);
+
+  if (!activeTrack) return null;
+
+  // The vault's title when it has one — it knows which row of its own list
+  // this is — and the player's otherwise.
+  const title = vault?.title || titleOf(activeTrack);
+
+  return (
+    <NowPlayingCard
+      title={title}
+      subtitle={vault?.subtitle
+        || (preparing ? waiting : (sourceOf(activeTrack) || 'Audio'))}
+      artworkUri={vault?.artworkUri || null}
+      artworkBlurhash={vault?.artworkBlurhash || null}
+      isPlaying={isPlaying}
+      preparing={preparing}
+      preparingPct={preparingPct}
+      preparingStalled={preparingStalled}
+      position={position}
+      duration={duration}
+      // Off the Media tab there is no list to be at the end of, so the keys
+      // stay live and the player's own `previous`/`next` decide. A dead key
+      // would be a worse lie than a live one that does nothing.
+      canPrev={vault ? vault.canPrev : true}
+      canNext={vault ? vault.canNext : true}
+      onPrev={previous}
+      onNext={next}
+      onToggle={onToggle}
+      toggleLabel={toggleLabel}
+      onSeek={seekTo}
+      ready={ready}
+      caption={vault?.caption || null}
+      onPressCaption={pressCaption}
+      bpm={vault?.bpm ?? null}
+      colors={colors}
+      theme={theme}
+      tint={vault?.tint || tint}
+      topInset={insets.top}
+      bottomInset={dockOccupied(insets.bottom)}
+      soundwave={soundwave}
+      grain={grain}
+      bubbleEnabled={musicBubble}
+      onExpandedChange={onExpandedChange}
+      testID="now-playing-bar"
+    />
+  );
+}
+
+export default React.memo(NowPlayingBar);

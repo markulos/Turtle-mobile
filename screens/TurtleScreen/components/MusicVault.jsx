@@ -28,6 +28,7 @@ import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard, { BUBBLE_MARGIN, BUBBLE_SIZE, restingBandOf } from './NowPlayingCard';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
+import { useMusicBall } from '../../../context/MusicBallContext';
 
 /**
  * The focus chat head's own ground — a near-black that the accent can be
@@ -269,6 +270,10 @@ export default function MusicVault({
   onNowPlayingChange,
 }) {
   const { theme, isDark, soundwave, grain, musicBubble } = useTheme();
+  // Where this page leaves what only it knows, for the root-level panel
+  // and ball to read. Null outside the provider — which is how this page's
+  // own tests mount without one.
+  const musicSeam = useMusicBall();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const {
@@ -426,7 +431,10 @@ export default function MusicVault({
   // is always mounted while a track is loaded and drags between the strip and
   // the full panel on one value (see NowPlayingCard). This is just the mirror
   // the rest of the page needs.
-  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  // Which end the root-level panel is at. Read from the shared seam now
+  // that the card is mounted at the app root rather than here — this page
+  // is a reader of it, not its owner.
+  const nowPlayingOpen = !!musicSeam?.expanded;
   // The vault above us has to know: its header is a later sibling and paints
   // over this whole page, so the panel can only be on top if the PAGER is
   // lifted while it is open. Reported rather than assumed — the gallery is
@@ -442,7 +450,9 @@ export default function MusicVault({
     return () => onNowPlayingChange?.(false);
   }, [nowPlayingOpen, onNowPlayingChange]);
   // Nothing to open onto once the music stops.
-  useEffect(() => { if (!nowTrack) setNowPlayingOpen(false); }, [nowTrack]);
+  // Nothing to be open onto once the music stops — and the panel at the
+  // root unmounts itself with the track, so this page only has to stop
+  // reporting an open panel to its host.
   /**
    * HOW FAST THE TRACK IS, so the turtle nods in time with it.
    *
@@ -474,6 +484,28 @@ export default function MusicVault({
    * file off a phone — and the panel draws its own empty frame for that
    * rather than being handed a placeholder to stretch.
    */
+  /**
+   * ── WHAT THIS PAGE TELLS THE ROOT-LEVEL PANEL ──────────────────────────
+   *
+   * Mark, 2026-11-27, Option B. The panel is assembled from
+   * MusicPlayerContext at the app root; these are the four things that
+   * context cannot know, because they are about THIS page's list rather
+   * than about the player:
+   *
+   *   · which row of the FILTERED list is playing — so, whether there is a
+   *     previous or a next one to skip to;
+   *   · the artwork URL, resolved against the media base;
+   *   · the follow-along caption;
+   *   · the track's tempo, for the turtle's nod.
+   *
+   * Scalars only, and compared field by field inside `publishNowPlaying`:
+   * this page re-renders on every scroll frame and every keystroke in its
+   * search field, and a new object each time would re-render every consumer
+   * of that context — TurtleScreen included.
+   */
+  const publishNowPlaying = musicSeam?.publishNowPlaying;
+  const setCaptionHandler = musicSeam?.setCaptionHandler;
+
   const nowArtwork = useMemo(() => {
     const row = nowTrack;
     if (!row) return null;
@@ -574,7 +606,18 @@ export default function MusicVault({
   // paddingBottom that varies with the device's safe area, and the 150pt guess
   // this replaced was ~80pt short — the final row sat under the player with no
   // way to scroll it out.
-  const [nowBarH, setNowBarH] = useState(0);
+  /**
+   * What the bar occupies at the foot of this page.
+   *
+   * It used to be reported by the card's own `onBandHeight`. The card is
+   * mounted at the app root now and no longer reports to this page, so this
+   * is the card's OWN arithmetic instead (`restingBandOf`) — the same
+   * function the fallback already used, which is why this is a
+   * simplification rather than a guess. Zero when nothing is playing.
+   */
+  const nowBarH = nowTrack
+    ? restingBandOf(Math.max(insets.bottom, bottomInset))
+    : 0;
 
   // ── A–Z scrub rail ─────────────────────────────────────────────────────────
   // The rail used to belong to the Boards page only, so swiping to Music left
@@ -2514,6 +2557,59 @@ export default function MusicVault({
         />
   );
 
+
+  /**
+   * ── PUBLISHED TO THE ROOT-LEVEL PANEL ────────────────────────────────
+   *
+   * Everything the player context cannot work out for itself. Written on
+   * every render, but `publishNowPlaying` compares field by field and says
+   * nothing when nothing moved — which matters, because this page renders
+   * on every scroll frame and every keystroke in its search field.
+   */
+  const nowCaption = hasFollowAlong
+    ? (transcriptError
+      || (transcriptLoading ? 'Fetching the transcript…' : (caption || 'Transcript')))
+    : null;
+  useEffect(() => {
+    if (!publishNowPlaying) return undefined;
+    publishNowPlaying(nowTrack ? {
+      title: titleOf(nowTrack),
+      subtitle: interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio')),
+      artworkUri: nowArtwork,
+      artworkBlurhash: nowTrack?.artworkUrl ? null : nowTrack?.blurhash,
+      canPrev,
+      canNext,
+      toggleLabel: interruptedLabel
+        ? 'Resume playback'
+        : preparing ? waitingLabel : isPlaying ? 'Pause' : 'Play',
+      caption: nowCaption,
+      bpm: nowBpm,
+      tint: MUSIC_TINT(c),
+    } : null);
+    return undefined;
+    // NO DEPENDENCY ARRAY, deliberately: this runs after every render and
+    // `publishNowPlaying` decides whether anything actually changed. A dep
+    // list here would be a dozen entries that must be kept in step with
+    // the object above, and the comparison already does that job properly.
+  });
+
+  /**
+   * …and the clear is its OWN effect, on unmount only.
+   *
+   * It was the teardown of the effect above, which has no dependency array
+   * — so React ran it between every pair of renders. That published null,
+   * which changed the stored value, which bumped the version, which
+   * re-rendered, which published the object again. An infinite loop that
+   * ran the test runner out of heap rather than failing an assertion.
+   */
+  useEffect(() => () => publishNowPlaying?.(null), [publishNowPlaying]);
+
+  // The one handler the panel cannot rebuild from the player context.
+  useEffect(() => {
+    if (!setCaptionHandler) return undefined;
+    setCaptionHandler(() => setFollowOpen(true));
+    return () => setCaptionHandler(null);
+  }, [setCaptionHandler]);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
     {/* The lifting layer. Permanently `lift` taller than the page (the negative
@@ -3299,64 +3395,19 @@ export default function MusicVault({
 
       {sheetLayer === 'root' && actionsSheet}
 
-      {/* THE CARD. The strip and the panel are one surface now — always
-          mounted while a track is loaded, dragged between the two ends on a
-          single value, and at the ROOT so its layer (500) puts it over
-          everything the vault draws, the ⋯ card included. */}
-      {nowTrack ? portalled(portal, (
-        <NowPlayingCard
-          title={titleOf(nowTrack)}
-          subtitle={interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio'))}
-          artworkUri={nowArtwork}
-          // Only when the picture is one the POND made: a blurhash describes
-          // the thumbnail, and the card uses it to tell a black frame from a
-          // dark cover. A row's own artwork is not what it describes.
-          artworkBlurhash={nowTrack?.artworkUrl ? null : nowTrack?.blurhash}
-          isPlaying={isPlaying}
-          preparing={preparing}
-          preparingPct={preparingPct}
-          preparingStalled={preparingStalled}
-          position={position}
-          duration={duration}
-          canPrev={canPrev}
-          canNext={canNext}
-          onPrev={previous}
-          onNext={next}
-          ready={ready}
-          // A failed item will not start from `play()` alone — it has to be
-          // re-prepared first, which is what the ladder's own attempt does. So
-          // the key routes to that rather than looking like a play button that
-          // does nothing.
-          onToggle={interruptedLabel && resumeInterrupted ? resumeInterrupted : togglePlayback}
-          // The wait says how far in it is, where the button is — see the
-          // prop's own note. This is the same sentence the old strip used.
-          toggleLabel={
-            interruptedLabel ? 'Resume playback'
-              : preparing ? waitingLabel
-                : isPlaying ? 'Pause' : 'Play'
-          }
-          onSeek={seekTo}
-          // The line being spoken, when this track has a transcript. Playing a
-          // transcribed track follows along WITHOUT being asked; tapping it
-          // opens the whole thing.
-          caption={hasFollowAlong
-            ? (transcriptError
-              || (transcriptLoading ? 'Fetching the transcript…' : (caption || 'Transcript')))
-            : null}
-          onPressCaption={() => setFollowOpen(true)}
-          onExpandedChange={setNowPlayingOpen}
-          onBandHeight={setNowBarH}
-          colors={c}
-          theme={theme}
-          tint={MUSIC_TINT(c)}
-          topInset={insets.top}
-          bottomInset={Math.max(insets.bottom, bottomInset)}
-          bpm={nowBpm}
-          soundwave={soundwave}
-          grain={grain}
-          bubbleEnabled={musicBubble}
-        />
-      )) : null}
+      {/* THE CARD IS NOT DRAWN HERE ANY MORE.
+
+          Mark, 2026-11-27: the now-playing panel should be on top of the
+          navbar on every tab, not only this one. Nothing inside a screen
+          can paint over the dock — it is a sibling of the screen in the
+          navigator — so the panel moved to the app's root
+          (components/NowPlayingBar) along with the ball.
+
+          What this page does instead is ENRICH it: the four things the
+          player context cannot know — which row of the FILTERED list this
+          is, the artwork resolved against the media base, the follow-along
+          caption and the tempo — published while this tab is on screen.
+          See the effect by `publishNowPlaying` above. */}
 
       {/* ── THE SECOND CHAT HEAD ─────────────────────────────────────────
           Mark, 2026-11-26: "make another bubble also if there is a focus

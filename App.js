@@ -62,6 +62,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { MusicPlayerProvider } from './context/MusicPlayerContext';
 import { MusicBallProvider } from './context/MusicBallContext';
 import MusicBall from './components/MusicBall';
+import NowPlayingBar from './components/NowPlayingBar';
 import { ClaudeQueueProvider } from './context/ClaudeQueueContext';
 import { CommandBusProvider } from './context/CommandBusContext';
 import { OpenTargetProvider } from './context/OpenTargetContext';
@@ -915,6 +916,13 @@ export default function App() {
                             and a physics bug in a floating toy has no
                             business taking the app down with it. */}
                         <ErrorBoundary label="music ball" fallback={null}><MusicBall /></ErrorBoundary>
+                        {/* …and the PANEL it turns back into. Mark, 2026-11-27:
+                            "the music widget panel should appear on top of the
+                            navbar like it does in the music tab". Same reason it
+                            is out here rather than in the vault: a screen cannot
+                            paint over the dock. Before the ball in the tree, so
+                            a ball thrown over the open panel stays on top of it. */}
+                        <ErrorBoundary label="now playing" fallback={null}><NowPlayingBar /></ErrorBoundary>
                         {/* Floating share-upload progress / outcome toast. Rendered
                             here (NOT inside ShareTargetScreen) so it persists after
                             the share sheet dismisses and overlays the main app. */}
