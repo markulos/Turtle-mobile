@@ -452,6 +452,29 @@ describe('the card', () => {
     });
   });
 
+  test('THE CLOCK HAS ROOM FOR AN HOUR-LONG TRACK', async () => {
+    // It did not, and Mark's screenshot caught it: the right-hand label read
+    // "-1:03:1" with the last digit cut off. The labels are a fixed width so
+    // the track between them never moves, which means that width has to fit
+    // the LONGEST thing either of them can say — and this vault is full of
+    // hour-long recordings, so that is "-1:02:03" and not "-3:14".
+    //
+    // Measured the way the text engine does: tabular figures in Figtree are
+    // about 0.55em, the colon 0.3 and the minus 0.35.
+    const view = await open({ position: 70, duration: 3800 });
+    const label = view.getByTestId('now-playing-remaining');
+    await waitFor(() => {
+      expect(label.props.jestAnimatedProps?.value?.text).toBe('-1:02:10');
+    });
+    const box = StyleSheet.flatten(label.props.style);
+    const em = box.fontSize;
+    const widest = '-1:02:10'.split('').reduce(
+      (w, ch) => w + (ch === ':' ? 0.3 : ch === '-' ? 0.35 : 0.55) * em,
+      0,
+    );
+    expect(box.width).toBeGreaterThan(widest);
+  });
+
   test('TITLE, THEN TIMELINE, THEN KEYS — the Now Playing order', async () => {
     // Mark, 2026-11-26, with the iOS Now Playing widget as the reference:
     // "the style layout of the mahob screenshot widget for the title header,

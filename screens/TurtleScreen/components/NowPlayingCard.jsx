@@ -1832,8 +1832,27 @@ const styles = StyleSheet.create({
    * name that moves in from the side was always going to move, so where it
    * comes to rest stops being the thing you notice.
    */
-  titles: { alignSelf: 'stretch', paddingHorizontal: 24, alignItems: 'center', gap: 0 },
-  titleLine: { alignSelf: 'stretch' },
+  /**
+   * The header's TOUCH target is the full width — tapping anywhere along it
+   * opens the card, and shrinking that to match the type would make the one
+   * gesture people find by accident harder to find on purpose.
+   *
+   * The padding is BAR_INSET so this box is exactly the glass's width, which
+   * is what makes the third below an honest third OF THE BAR. The strip
+   * itself is the full surface (390), not the card (370).
+   */
+  titles: { alignSelf: 'stretch', paddingHorizontal: BAR_INSET, alignItems: 'center', gap: 0 },
+  /**
+   * …and the TYPE is the middle third. Mark, 2026-11-26: "make the title
+   * header be only 1/3 full width from exact center".
+   *
+   * Centred, so the thirds either side are equal. Most names are longer than
+   * 123pt of 20pt bold, so most of them will marquee while the track plays
+   * and sit clipped with an ellipsis while it is paused — which is the trade
+   * the narrow window is: a title that is always the same width and always
+   * in the same place, rather than one that grows to whatever it is called.
+   */
+  titleLine: { alignSelf: 'center', width: '33.333%' },
   // The one cue that this is a thing you can pull. It sits inside the title
   // block so it scales with it — small on the strip, a proper grabber open.
   // Still centred — it is a grip, not a label, and a grab handle off to one
@@ -1852,18 +1871,18 @@ const styles = StyleSheet.create({
   /**
    * A ROW: elapsed, the track, what is left (see the note on Slider).
    *
-   * WIDER — Mark, 2026-11-26. The inset came in from 24 to 12 and the gap
-   * from 10 to 6, which on a 370pt bar is 44 more points of line. The
-   * labels carry the rest: 44 each is enough for "-1:02:03", because this
-   * vault is full of hour-long recordings and a label that grew mid-track
-   * would shove the line sideways.
+   * WIDER than it was at 24, but not hard against the glass. Mark,
+   * 2026-11-26: "let the numbers left and right have a small margin on the
+   * left and right (not be at the complete edge)" — 16 off a 28pt corner
+   * radius is the point where the labels stop looking like they are falling
+   * out of the card.
    */
   sliderBlock: {
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
   },
   // The TARGET, not the line inside it: 36 tall and everything the labels
   // leave. `flex: 1` is what gives the two times their fixed ends and the
@@ -1893,8 +1912,22 @@ const styles = StyleSheet.create({
    * on iOS that is several points taller than this type needs — enough to
    * set the row's height instead of the 36pt track doing it.
    */
+  /**
+   * 50, and the number is the LONGEST LABEL, not a guess.
+   *
+   * At 44 the right-hand clock was being cut off mid-digit on anything over
+   * an hour — Mark's screenshot shows "-1:03:1" where the track had
+   * "-1:03:10" to say. Tabular figures in Figtree run about 0.55em, the
+   * colon 0.3 and the minus 0.35, so "-1:02:03" is ~45pt at this size: 44
+   * was under it by a point. This vault is full of hour-long recordings, so
+   * that is the case to fit, not the exception.
+   *
+   * FIXED, still: it is the one thing on the row that would otherwise
+   * resize, and a label that grew as "9:59" became "10:00" would shove the
+   * line sideways once a song.
+   */
   time: {
-    width: 44,
+    width: 50,
     height: 16,
     fontSize: 11,
     lineHeight: 16,
