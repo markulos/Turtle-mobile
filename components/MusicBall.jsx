@@ -100,15 +100,26 @@ function MusicBall() {
     [dock, registered],
   );
 
+  /**
+   * ── TAPPING IT DOES EXACTLY TWO THINGS ────────────────────────────────
+   *
+   * Mark, 2026-11-27: "I want clicking on the ball to only redirect you to
+   * the music tab with the widget open".
+   *
+   * Un-ball, and go to the tab the bar lives on. Nothing else: no morph to
+   * drive, no stop to pick, no animation owned from out here. The card
+   * sees `balled` go false and opens itself to the bar, which is the one
+   * place that decision belongs.
+   *
+   * `navigateToTab` is what the module actually exports — it was `navigate`
+   * once, a name that does not exist there, so every tap called
+   * `undefined()` and took the app down.
+   */
+  const setBalled = ball?.setBalled;
   const recall = useCallback(() => {
-    ball?.setBalled(false);
-    // `navigateToTab`, which is what the module actually exports. It was
-    // `navigate` — a name that does not exist there — so tapping the ball
-    // called `undefined()` and took the app down. The test mocked the
-    // invented name and so agreed with the bug; there is one below now
-    // that asks the REAL module whether the function is there.
+    setBalled?.(false);
     navigateToTab(BALL_HOME_TAB);
-  }, [ball]);
+  }, [setBalled]);
 
   // Turned off in Settings → Music, the player never leaves the tab. The
   // card refuses the bubble stop too (see NowPlayingCard), so this is a

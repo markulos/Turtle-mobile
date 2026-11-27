@@ -279,6 +279,9 @@ export default function MusicVault({
   // effect that fires its teardown, and this one has a side effect.
   const nowTrackRef = useRef(null);
   const musicBubbleRef = useRef(true);
+  // …and the seam itself, for the same reason: see the focus effect.
+  const seamRef = useRef(null);
+  seamRef.current = musicSeam;
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const {
@@ -540,9 +543,23 @@ export default function MusicVault({
        * player is switched on — otherwise the setting would be overruled
        * by a tab change.
        */
-      if (nowTrackRef.current && musicBubbleRef.current) musicSeam?.setBalled?.(true);
+      if (nowTrackRef.current && musicBubbleRef.current) seamRef.current?.setBalled?.(true);
     };
-  }, [musicSeam]));
+    /**
+     * NO DEPENDENCIES, and that is the whole of a bug worth remembering.
+     *
+     * It was [musicSeam] — the context VALUE, which changes whenever
+     * anything in it does. Tapping the ball sets `balled` false, that
+     * changes the value, the value changes this callback, and
+     * useFocusEffect re-runs a changed callback by FIRING ITS TEARDOWN
+     * first. The teardown balls the player. So the bar opened and snapped
+     * straight back into the bubble, every time.
+     *
+     * The teardown has a side effect, so this callback must only ever be
+     * rebuilt by a real focus change. Everything it reads comes through a
+     * ref.
+     */
+  }, []));
 
   // Kept current for the blur teardown above.
   nowTrackRef.current = nowTrack;

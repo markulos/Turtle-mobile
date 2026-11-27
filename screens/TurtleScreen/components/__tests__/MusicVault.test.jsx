@@ -1403,3 +1403,78 @@ describe('the focus chat head', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Tasks');
   });
 });
+
+/**
+ * ── THE BALL OPENS THE BAR AND IT STAYS OPEN ─────────────────────────────
+ *
+ * Mark, 2026-11-27: "it opens the widget from the ball then morphs back to
+ * the bubble right away".
+ *
+ * The cause was this page's focus effect depending on the whole context
+ * value. Tapping the ball sets `balled` false; that changes the value,
+ * which changes the callback, and `useFocusEffect` re-runs a changed
+ * callback by FIRING ITS TEARDOWN first — and the teardown is the thing
+ * that balls the player when you leave the tab. So the bar opened and
+ * snapped straight back.
+ *
+ * Driven through the seam rather than through a tap, because the bug is
+ * about what the VAULT does when the flag moves, whoever moved it.
+ */
+describe('un-balling from the music tab', () => {
+  const Probe = ({ onSeam }) => {
+    const seam = require('../../../../context/MusicBallContext').useMusicBall();
+    onSeam(seam);
+    return null;
+  };
+
+  /** Every value of balled this render pass has seen, in order. */
+  let seen = [];
+
+  test('un-balling sticks, and nothing flips it back', async () => {
+    let seam = null;
+    seen = [];
+    await render(
+      <>
+        <Probe onSeam={(s) => { seam = s; seen.push(s.balled); }} />
+        <MusicVault onClose={jest.fn()} bottomInset={96} />
+      </>,
+    );
+    await waitFor(() => expect(seam).toBeTruthy());
+
+    // Put it away, the way leaving the tab would.
+    await act(async () => { seam.setBalled(true); });
+    await waitFor(() => expect(seam.balled).toBe(true));
+
+    // …and bring it back, the way the ball's tap does.
+    await act(async () => { seam.setBalled(false); });
+
+    // It must stay back, and the check is the whole SEQUENCE rather than
+    // where it lands.
+    //
+    // HONEST ABOUT ITS REACH: this does not reproduce the bug it was
+    // written for. With `useFocusEffect` stubbed to a plain effect, the
+    // re-entrant teardown that caused the flicker on the phone does not
+    // fire the same way here — so this passed with the bug in place. The
+    // guard that actually fails is the structural one below; this is kept
+    // because "un-balling sticks" is still worth asserting, not because
+    // it catches that.
+    await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+    expect(seam.balled).toBe(false);
+    const afterUnball = seen.slice(seen.lastIndexOf(true) + 1);
+    expect(afterUnball).not.toContain(true);
+  });
+
+  test('…and the focus effect is not rebuilt by a context change', () => {
+    // The structural half: the teardown has a side effect, so the callback
+    // must only ever be rebuilt by a real focus change. Everything it
+    // reads comes through a ref, so its dependency list is empty.
+    const src = require('fs').readFileSync(
+      require('path').join(__dirname, '..', 'MusicVault.jsx'), 'utf8',
+    );
+    const block = src.match(
+      /useFocusEffect\(useCallback\(\(\) => \{\s*setVaultFocused\(true\);[\s\S]*?\}, \[([^\]]*)\]\)\);/,
+    );
+    expect(block).toBeTruthy();
+    expect(block[1].trim()).toBe('');
+  });
+});
