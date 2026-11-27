@@ -10,7 +10,7 @@ import { ledgeOffset } from '../../../../components/ClaudeTurtleMark';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, MINI_PEEK, STRIP,
+  BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, STRIP,
   bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
   sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
@@ -286,17 +286,19 @@ describe('the three stops, in points', () => {
   const TRAVEL = 600;
   const TUCK = 130;
 
-  test('tuckOf leaves a sliver of card, ABOVE THE DOCK', () => {
-    // The bottom of the band is the dock's own clearance. Tucking by the
-    // whole band less the peek slid the name down behind the floating dock —
-    // a peek you can neither read nor tap. The footer stays put.
-    expect(tuckOf(190, 60)).toBe(190 - MINI_PEEK - 60);
-    expect(tuckOf(190, 0)).toBe(190 - MINI_PEEK);
+  test('tuckOf takes the card ALL THE WAY OFF — the bubble is the peek', () => {
+    // It used to leave 52 points of handle and title showing, which on a
+    // real phone was partly behind the floating dock. The third stop is a
+    // chat head now (components/FloatingBubble), and a chat head is not
+    // attached to the card — so the card has nothing to leave behind and
+    // slides by the whole band.
+    expect(tuckOf(190)).toBe(190);
+    expect(tuckOf(420)).toBe(420);
   });
 
   test('…and never a negative one', () => {
-    expect(tuckOf(MINI_PEEK, 0)).toBe(0);
-    expect(tuckOf(10, 60)).toBe(0);
+    expect(tuckOf(0)).toBe(0);
+    expect(tuckOf(-10)).toBe(0);
   });
 
   test('positionOf puts each stop where it belongs', () => {
@@ -915,34 +917,51 @@ describe('dragging it open and shut', () => {
     await waitFor(() => expect(offsetOf(view)).toBeCloseTo(parked, 0), SETTLED);
   });
 
-  test('PULLING DOWN ON THE STRIP TUCKS IT AWAY, and gives the list the room', async () => {
+  test('PULLING DOWN TURNS IT INTO A BUBBLE, and gives the list ALL the room', async () => {
     // Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
-    // collapse it more". The card slides further down until only the handle
-    // and the name are left, and the bottom reserve it reports shrinks to
-    // match — which is the point of the gesture, not a side effect of it.
+    // collapse it more", and then "on collapse of the collapse … make the
+    // music widget be a bubble". The card leaves completely, a chat head
+    // takes its place, and the library gets every point back — the bubble
+    // floats OVER the list rather than reserving a place in it.
     const onBandHeight = jest.fn();
     const view = await open({ onBandHeight });
     const parked = offsetOf(view);
     const band = onBandHeight.mock.calls.slice(-1)[0]?.[0];
+    expect(view.queryByTestId('now-playing-bubble')).toBeNull();
 
     await drag(300, 1500);
 
     await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
-    // The sliver it leaves is the peek PLUS the dock's room — the peek is
-    // what you can see and the footer is what the dock is standing on, and
-    // the list has to clear both. `bottomInset` defaults to 0 here, and the
-    // strip adds 18 on top of it (see `footer` in the card).
-    const footer = 18;
-    const tucked = Math.min(band, MINI_PEEK + footer);
-    await waitFor(
-      () => expect(onBandHeight).toHaveBeenLastCalledWith(tucked),
-      SETTLED,
-    );
-    // …and it genuinely gave the room back, which is the point of the
-    // gesture. Asserted because the reserve used to be reported as 0 before
-    // the first layout, and 0 satisfies any "it shrank" check by accident.
+    await waitFor(() => expect(onBandHeight).toHaveBeenLastCalledWith(0), SETTLED);
+    // Asserted because the reserve used to be reported as 0 before the
+    // first layout too, and 0 satisfies any "it shrank" check by accident.
     expect(band).toBeGreaterThan(0);
-    expect(tucked).toBeLessThan(band);
+    // …and the thing that says the music is still playing has arrived.
+    await waitFor(() => expect(view.getByTestId('now-playing-bubble')).toBeTruthy(), SETTLED);
+  });
+
+  test('TAPPING THE BUBBLE BRINGS THE BAR BACK', async () => {
+    // "on tap it comes back down as a move motion transform". The card
+    // springs from the bubble stop to the bar, the reserve comes back, and
+    // the chat head goes with it.
+    const onBandHeight = jest.fn();
+    const view = await open({ onBandHeight });
+    const band = onBandHeight.mock.calls.slice(-1)[0]?.[0];
+
+    await drag(300, 1500);
+    await waitFor(() => expect(view.getByTestId('now-playing-bubble')).toBeTruthy(), SETTLED);
+
+    // A gesture, not a Pressable — so it is driven the way the card's own
+    // drag is. BEGAN → ACTIVE → END is a tap that was not cancelled, which
+    // is what makes `success` true in the handler.
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId('now-playing-bubble-tap'), [
+        { state: 2 }, { state: 4 }, { state: 5 },
+      ]);
+    });
+
+    await waitFor(() => expect(onBandHeight).toHaveBeenLastCalledWith(band), SETTLED);
+    await waitFor(() => expect(view.queryByTestId('now-playing-bubble')).toBeNull(), SETTLED);
   });
 
   test('…and pulling it back up returns the strip, not the panel', async () => {

@@ -85,7 +85,14 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
-jest.mock('@react-navigation/native', () => ({ useFocusEffect: (cb) => cb() }));
+jest.mock('@react-navigation/native', () => ({
+  // An EFFECT, not a call during render — the real hook runs on focus and
+  // re-runs only when the callback changes, so `(cb) => cb()` made every
+  // render look like a focus and broke the moment anything re-rendered.
+  useFocusEffect: (cb) => require('react').useEffect(cb, [cb]),
+  // The focus chat head jumps to the Tasks tab when it is tapped.
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock('../../../../context/MusicPlayerContext', () => ({ useMusicPlayer: () => mockMusicPlayer }));
 jest.mock('../../../../context/ServerContext', () => ({
   useServer: () => ({

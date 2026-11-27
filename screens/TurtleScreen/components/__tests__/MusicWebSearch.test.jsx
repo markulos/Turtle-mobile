@@ -84,7 +84,13 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
-jest.mock('@react-navigation/native', () => ({ useFocusEffect: (callback) => callback() }));
+jest.mock('@react-navigation/native', () => ({
+  // An EFFECT, not a call during render — the real hook runs on focus, not
+  // on every re-render.
+  useFocusEffect: (callback) => require('react').useEffect(callback, [callback]),
+  // The focus chat head jumps to the Tasks tab when it is tapped.
+  useNavigation: () => ({ navigate: jest.fn() }),
+}));
 jest.mock('../../../../context/MusicPlayerContext', () => ({ useMusicPlayer: () => mockMusicPlayer }));
 jest.mock('../../../../context/ServerContext', () => ({
   useServer: () => ({

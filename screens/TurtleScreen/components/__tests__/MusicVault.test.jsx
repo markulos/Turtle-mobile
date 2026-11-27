@@ -23,6 +23,9 @@ const mockPlayRows = jest.fn();
 const mockRenameInQueue = jest.fn();
 const mockRefreshLibrary = jest.fn();
 const mockRetrySetup = jest.fn();
+const mockNavigation = { navigate: jest.fn() };
+/** The app-level socket's copy of the focus timer. Null unless a test sets it. */
+const mockDownloads = { pomodoroView: null };
 const mockApi = {
   get: jest.fn(() => Promise.resolve({})),
   post: jest.fn(() => Promise.resolve({})),
@@ -97,9 +100,16 @@ jest.mock('@react-navigation/native', () => ({
    * with no navigator in the tree is exactly `useEffect(cb, [cb])`.
    */
   useFocusEffect: (callback) => require('react').useEffect(callback, [callback]),
+  // The focus chat head jumps to the Tasks tab when it is tapped.
+  useNavigation: () => mockNavigation,
 }));
 jest.mock('../../../../context/MusicPlayerContext', () => ({
   useMusicPlayer: () => mockMusicPlayer,
+}));
+// Only the hook: the real module opens a socket, and the vault wants one
+// field off it (the live focus block, for the second chat head).
+jest.mock('../../../../context/DownloadsContext', () => ({
+  useDownloads: () => mockDownloads,
 }));
 jest.mock('../../../../context/ServerContext', () => ({
   useServer: () => ({
@@ -1293,3 +1303,65 @@ test('THE LIFT GOES UP ON RELEASE and only comes down on the settle', async () =
   );
 });
 
+
+/**
+ * ── THE SECOND CHAT HEAD ─────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "make another bubble also if there is a focus session
+ * ongoing".
+ */
+describe('the focus chat head', () => {
+  afterEach(() => { mockDownloads.pomodoroView = null; });
+
+  const running = (overrides = {}) => ({
+    status: 'active',
+    mode: 'focus',
+    totalDuration: 25 * 60000,
+    startedAt: Date.now() - 60000,
+    endsAt: Date.now() + 18 * 60000 + 30000,
+    ...overrides,
+  });
+
+  test('there is no bubble when nothing is running', async () => {
+    const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+    expect(view.queryByTestId('focus-bubble')).toBeNull();
+  });
+
+  test('a running block floats one, counting down in MINUTES', async () => {
+    mockDownloads.pomodoroView = running();
+    const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+    expect(view.getByTestId('focus-bubble')).toBeTruthy();
+    // 18:30 left reads as "18 min" — a circle this size has room for a
+    // number and a unit, not for a clock.
+    expect(view.getByText('18')).toBeTruthy();
+    expect(view.getByText('min')).toBeTruthy();
+  });
+
+  test('…and in SECONDS once there is under a minute of it', async () => {
+    mockDownloads.pomodoroView = running({ endsAt: Date.now() + 42000 });
+    const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+    expect(view.getByText('sec')).toBeTruthy();
+  });
+
+  test('AN ENDED BLOCK IS NOT A RUNNING ONE', async () => {
+    // `pomodoroView` replays the last completed block to every socket on
+    // connect (see utils/pomodoroState), so "there is a payload" is not
+    // the same question as "there is a session ongoing".
+    mockDownloads.pomodoroView = { ...running(), status: 'completed' };
+    const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+    expect(view.queryByTestId('focus-bubble')).toBeNull();
+  });
+
+  test('tapping it goes to the tab the timer lives on', async () => {
+    mockDownloads.pomodoroView = running();
+    mockNavigation.navigate.mockClear();
+    const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+    expect(view.getByTestId('focus-bubble')).toBeTruthy();
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId('focus-bubble-tap'), [
+        { state: 2 }, { state: 4 }, { state: 5 },
+      ]);
+    });
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Tasks');
+  });
+});

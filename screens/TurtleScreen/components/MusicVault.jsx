@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, TouchableOpacity, FlatList, ActivityIndicator, StyleSheet, Pressable, Alert,
-  Animated, Keyboard, ScrollView,
+  Animated, Keyboard, ScrollView, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -9,8 +9,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useSharedValue } from 'react-native-reanimated';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
+import { useDownloads } from '../../../context/DownloadsContext';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { useServer } from '../../../context/ServerContext';
 import { useOpenTarget } from '../../../context/OpenTargetContext';
@@ -25,7 +26,15 @@ import {
 } from '../../../services/playlistGuests';
 import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
-import NowPlayingCard, { restingBandOf } from './NowPlayingCard';
+import NowPlayingCard, { BUBBLE_MARGIN, BUBBLE_SIZE, restingBandOf } from './NowPlayingCard';
+import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
+
+/**
+ * The focus chat head's own ground — a near-black that the accent can be
+ * measured against. Two, because a break should not look like work.
+ */
+const FOCUS_BUBBLE_FOCUS = '#2A2320';
+const FOCUS_BUBBLE_BREAK = '#1F3A2E';
 import { ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
@@ -3347,7 +3356,99 @@ export default function MusicVault({
           grain={grain}
         />
       )) : null}
+
+      {/* ── THE SECOND CHAT HEAD ─────────────────────────────────────────
+          Mark, 2026-11-26: "make another bubble also if there is a focus
+          session ongoing".
+
+          `pomodoroView` is the app-level socket's own copy of the timer,
+          skew-corrected and already stripped of a dismissed ended-card
+          (context/DownloadsContext, utils/pomodoroState) — so this needs
+          no API read of its own and cannot disagree with the Focus page
+          or the Live Activity about when the block ends.
+
+          stackIndex 1 parks it ABOVE the music bubble rather than on top
+          of it. The two do not collide with each other, only with the
+          navbar and the walls; two bodies is a different simulation and
+          this one is an experiment. */}
+      <FocusBubble bottomInset={Math.max(insets.bottom, bottomInset)} topInset={insets.top} />
     </View>
+  );
+}
+
+/**
+ * The focus block, as a chat head.
+ *
+ * Its own component so the countdown's once-a-second tick re-renders a
+ * 62pt circle rather than the whole vault — the library list underneath is
+ * hundreds of rows, and a timer that re-rendered it every second would be
+ * the most expensive clock in the app.
+ */
+function FocusBubble({ topInset, bottomInset }) {
+  const { pomodoroView } = useDownloads();
+  const navigation = useNavigation();
+  const win = useWindowDimensions();
+  const theme = useTheme();
+  const live = pomodoroView?.status === 'active' ? pomodoroView : null;
+
+  // Re-rendered on a tick only while there is something to count.
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!live) return undefined;
+    const id = setInterval(() => bump((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [live]);
+
+  const { bounds, dock } = useMemo(() => boundsFor({
+    width: win.width,
+    height: win.height,
+    topInset,
+    bottomInset,
+    size: BUBBLE_SIZE,
+    margin: BUBBLE_MARGIN,
+  }), [win.width, win.height, topInset, bottomInset]);
+
+  const open = useCallback(() => { navigation.navigate('Tasks'); }, [navigation]);
+
+  if (!live) return null;
+
+  const left = Math.max(0, live.endsAt - Date.now());
+  const mins = Math.floor(left / 60000);
+  const secs = Math.floor((left % 60000) / 1000);
+  // Minutes while there are minutes, then seconds — the same shape a
+  // kitchen timer uses, and the only one that fits legibly in a circle.
+  const face = mins > 0 ? `${mins}` : `${secs}`;
+  const unit = mins > 0 ? 'min' : 'sec';
+  const isBreak = live.mode === 'break';
+  // The bubble carries its OWN ground, so the ink is measured against that
+  // rather than against the page token: a pale or fluorescent accent is
+  // perfectly readable on this near-black circle and `accentInk` would
+  // darken it for a cream background that is nowhere near it. See
+  // utils/accentColor — a caller that knows the composited surface is
+  // allowed to measure, and this one knows it exactly.
+  const ground = isBreak ? FOCUS_BUBBLE_BREAK : FOCUS_BUBBLE_FOCUS;
+  const ink = readableOn(theme?.colors?.accent || '#FACC15', ground);
+
+  return (
+    <FloatingBubble
+      visible
+      size={BUBBLE_SIZE}
+      bounds={bounds}
+      obstacle={dock}
+      stackIndex={1}
+      onPress={open}
+      style={{
+        backgroundColor: ground,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: 'rgba(255,255,255,0.16)',
+      }}
+      testID="focus-bubble"
+    >
+      <Text style={[styles.focusBubbleFace, { color: ink }]}>
+        {face}
+      </Text>
+      <Text style={styles.focusBubbleUnit}>{unit}</Text>
+    </FloatingBubble>
   );
 }
 
@@ -3355,6 +3456,10 @@ const styles = StyleSheet.create({
   // The floating search dock. zIndex so it paints over the lists it is
   // stacked with rather than relying on tree order.
   dockFloat: { position: 'absolute', left: 0, right: 0, top: 0, zIndex: 5 },
+  // The focus chat head's face: the number big enough to read at a glance
+  // from across a desk, the unit small enough to be a footnote to it.
+  focusBubbleFace: { fontSize: 22, fontWeight: '800', letterSpacing: -0.5, lineHeight: 25 },
+  focusBubbleUnit: { fontSize: 9.5, fontWeight: '700', letterSpacing: 0.4, color: 'rgba(255,255,255,0.55)' },
   // Hangs BELOW the dock (negative bottom) so it dissolves the page under it
   // without eating into the dock's own room.
   dockFade: { position: 'absolute', left: 0, right: 0, bottom: -14, height: 14 },

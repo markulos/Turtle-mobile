@@ -68,7 +68,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Dimensions, Pressable, StyleSheet, Text, TextInput, View,
+  Dimensions, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -88,6 +88,7 @@ import { isEmptyFrame } from '../../../utils/blurhashAverage';
 import { periodFor } from '../../../services/trackTempo';
 import { titleLine } from '../../../utils/trackTitle';
 import MarqueeText from '../../../components/MarqueeText';
+import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -306,35 +307,45 @@ const SPRING = { damping: 28, stiffness: 220, mass: 0.9 };
 export const FLING_PROJECTION = 0.12;
 
 /**
- * ── THE THIRD STOP ───────────────────────────────────────────────────────
+ * ── THE THIRD STOP IS A BUBBLE ───────────────────────────────────────────
  *
  * Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
- * collapse it more".
+ * collapse it more", and then: "on collapse of the collapse, can you make
+ * the music widget be a bubble that collides with the navbar like a bubble
+ * that can be thrown around the screen and on tap it comes back down as a
+ * move motion transform … similar to how the old messenger used to float
+ * around your screen".
  *
- * So the value runs -1 → 0 → 1: tucked away, strip, panel. Tucked, the card
- * slides further down until only this much of it is left — the grab handle
- * and the name of what is playing, which is enough to say the music is still
- * there and to be the target that brings it back. Everything below that goes
- * with it, and the vault's list gets the room.
+ * So the value still runs -1 → 0 → 1 — bubble, strip, panel — but the
+ * bottom stop is no longer a sliver of card. It used to leave 52 points of
+ * handle and title above the dock, which on a real phone was partly BEHIND
+ * the floating dock and read as the bar having been cut off rather than
+ * put away.
+ *
+ * Now the card leaves completely and a chat head takes its place
+ * (components/FloatingBubble). That is why the tuck is the whole band: the
+ * card has nothing left to show at this stop, and the thing that says the
+ * music is still playing is the bubble, which can be anywhere on screen.
  */
 export const MINI = -1;
 export const STRIP = 0;
 export const FULL = 1;
-export const MINI_PEEK = 52;
+
+/** How big the chat head is, and how far it floats clear of the walls. */
+export const BUBBLE_SIZE = 62;
+export const BUBBLE_MARGIN = 12;
 
 /**
- * How much further down the card goes when it is tucked away.
+ * How much further down the card goes when it is put away: ALL of it.
  *
- * `footer` is the strip's own bottom padding — the dock's room plus a breath.
- * It has to come OFF the tuck: the bottom of the band is that padding, so
- * tucking by the whole band less the peek slides the name down behind the
- * floating dock, which is a peek you cannot read and cannot tap. Leaving the
- * footer in place parks the sliver just above the dock, where the rest of the
- * app ends.
+ * The band is the whole of what shows above the screen's bottom edge, so
+ * sliding by exactly that puts the card's top edge on the bottom edge and
+ * nothing of it is left. There is no peek to preserve any more — the
+ * bubble is the peek, and it is not attached to the card at all.
  */
-export function tuckOf(band, footer) {
+export function tuckOf(band) {
   'worklet';
-  return Math.max(0, band - MINI_PEEK - Math.max(0, footer));
+  return Math.max(0, band);
 }
 
 /**
@@ -1052,14 +1063,14 @@ export default function NowPlayingCard({
       // a hundred-odd points — so a drag measured in sheet units moved the
       // card at a quarter speed on the way down.
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
+      const tuck = tuckOf(bandOf(stripH.value, footerH.value));
       const from = positionOf(sheetStart.value, travel, tuck);
       const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
       sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
+      const tuck = tuckOf(bandOf(stripH.value, footerH.value));
       const here = positionOf(sheet.value, travel, tuck);
       const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
       // The fling's speed in the units of the half it is heading into, so the
@@ -1087,7 +1098,7 @@ export default function NowPlayingCard({
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
-    const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
+    const tuck = tuckOf(bandOf(stripH.value, footerH.value));
     return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
   });
 
@@ -1259,7 +1270,11 @@ export default function NowPlayingCard({
   // sliver it leaves when tucked away. This is the point of the third stop:
   // the list gets the room back.
   useEffect(() => {
-    onBandHeight?.(resting === MINI ? Math.min(band, MINI_PEEK + footer) : band);
+    // NOTHING at the bubble stop. The card is entirely off the screen there
+    // and the chat head floats over the list rather than reserving a place
+    // in it — so the library gets every point back, which is the whole
+    // reason to put the bar away.
+    onBandHeight?.(resting === MINI ? 0 : band);
   }, [band, resting, footer, onBandHeight]);
 
   /**
@@ -1289,6 +1304,32 @@ export default function NowPlayingCard({
     // progress bar, and a dependency that moved with it would restart this
     // on every tick.
   }, [title, slide]);
+
+  /**
+   * ── THE CHAT HEAD ──────────────────────────────────────────────────────
+   *
+   * Only at the bubble stop, and `resting` rather than the shared value
+   * because this is a React mount: it appears once the card has actually
+   * settled away, and goes the moment the card is on its way back. The
+   * bubble does its own fade, so the handover is a cross-dissolve rather
+   * than one thing popping in where another popped out.
+   *
+   * The walls come from the same helper both bubbles use, so the music one
+   * and the focus one cannot disagree about where the navbar is.
+   */
+  const win = useWindowDimensions();
+  const { bounds: bubbleBounds, dock: bubbleDock } = useMemo(() => boundsFor({
+    width: win.width,
+    height: win.height,
+    topInset,
+    bottomInset: Math.max(bottomInset, 0),
+    size: BUBBLE_SIZE,
+    margin: BUBBLE_MARGIN,
+  }), [win.width, win.height, topInset, bottomInset]);
+
+  // Tapping it is "come back" — the card springs from the bubble stop to the
+  // bar, which is the move Mark asked for. The bubble fades as it goes.
+  const recall = useCallback(() => { snap(STRIP); }, [snap]);
 
   const stepTo = useCallback((dir, go) => {
     way.current = dir;
@@ -1691,6 +1732,44 @@ export default function NowPlayingCard({
           </Reanimated.View>
         </Reanimated.View>
       </GestureDetector>
+
+      {/* ── THE CHAT HEAD ────────────────────────────────────────────────
+          OUTSIDE the card's gesture detector and after it in the tree, so
+          it floats over the whole screen and takes its own touches. The
+          host it sits in is already an absolute fill with `box-none`, so
+          the bubble can be anywhere without anything else being covered. */}
+      {resting === MINI ? (
+        <FloatingBubble
+          visible
+          size={BUBBLE_SIZE}
+          bounds={bubbleBounds}
+          obstacle={bubbleDock}
+          onPress={recall}
+          style={{ backgroundColor: '#1C222E', borderWidth: StyleSheet.hairlineWidth, borderColor: INK.edge }}
+          testID="now-playing-bubble"
+        >
+          {hasArt ? (
+            <Image
+              source={{ uri: artworkUri }}
+              style={StyleSheet.absoluteFill}
+              contentFit="cover"
+              transition={160}
+              testID="now-playing-bubble-art"
+            />
+          ) : (
+            <AlbumPlaceholder size={BUBBLE_SIZE} trackKey={title} />
+          )}
+          {/* A scrim and the state glyph over the art: the album alone is
+              a pretty circle that does not say it is a control, and at 62
+              points the artwork is decoration rather than information. */}
+          <View style={[StyleSheet.absoluteFill, styles.bubbleScrim]} />
+          <Icon
+            name={isPlaying && !preparing ? 'pause' : 'play'}
+            size={24}
+            color={INK.title}
+          />
+        </FloatingBubble>
+      ) : null}
     </View>
   );
 }
@@ -1981,4 +2060,8 @@ const styles = StyleSheet.create({
   // The morphing glyph fills the target, so both of its stacked faces are
   // centred on the same point however far through the turn they are.
   playFace: { width: PLAY_KEY, height: PLAY_KEY },
+  // Enough to carry a white glyph over any album. A cover can be anything,
+  // including a white one, so the glyph needs its own ground rather than
+  // trusting the picture to be dark.
+  bubbleScrim: { backgroundColor: 'rgba(0,0,0,0.42)' },
 });
