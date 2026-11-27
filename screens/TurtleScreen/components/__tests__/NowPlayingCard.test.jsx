@@ -53,6 +53,13 @@ const offsetOf = (view) => view.getByTestId('now-playing-surface')
   .props.jestAnimatedStyle?.value?.transform?.[0]?.translateY;
 
 /**
+ * How solid the card is. Below the bar it no longer travels — it dissolves
+ * while the ball forms in its place — so this is what the tuck moves now.
+ */
+const fadeOf = (view) => view.getByTestId('now-playing-surface')
+  .props.jestAnimatedStyle?.value?.opacity;
+
+/**
  * BEGAN → ACTIVE → ACTIVE → END, which is what a finger does.
  *
  * Two active frames, and not for show: RNGH hands the first to `onStart` —
@@ -917,27 +924,43 @@ describe('dragging it open and shut', () => {
     await waitFor(() => expect(offsetOf(view)).toBeCloseTo(parked, 0), SETTLED);
   });
 
-  test('PULLING DOWN TURNS IT INTO A BUBBLE, and gives the list ALL the room', async () => {
-    // Mark, 2026-11-26: "in collapsed mode make it possible to drag down to
-    // collapse it more", and then "on collapse of the collapse … make the
-    // music widget be a bubble". The card leaves completely, a chat head
-    // takes its place, and the library gets every point back — the bubble
-    // floats OVER the list rather than reserving a place in it.
+  test('PULLING DOWN MORPHS IT INTO A BALL, and gives the list ALL the room', async () => {
+    // Mark, 2026-11-26: "on pull down let it turn into a ball by morphing
+    // into one". The card does NOT slide away any more — it holds still and
+    // dissolves while the ball, which starts as this card's own rectangle,
+    // becomes a ball over the same gesture. Two objects moving is exactly
+    // what a morph is not.
     const onBandHeight = jest.fn();
     const view = await open({ onBandHeight });
     const parked = offsetOf(view);
     const band = onBandHeight.mock.calls.slice(-1)[0]?.[0];
     expect(view.queryByTestId('now-playing-bubble')).toBeNull();
+    expect(fadeOf(view)).toBeCloseTo(1, 2);
 
     await drag(300, 1500);
 
-    await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
+    // It FADES rather than travelling — the surface stays parked where the
+    // bar was for the whole of the tuck.
+    await waitFor(() => expect(fadeOf(view)).toBeLessThan(0.02), SETTLED);
+    expect(offsetOf(view)).toBeCloseTo(parked, 0);
     await waitFor(() => expect(onBandHeight).toHaveBeenLastCalledWith(0), SETTLED);
     // Asserted because the reserve used to be reported as 0 before the
     // first layout too, and 0 satisfies any "it shrank" check by accident.
     expect(band).toBeGreaterThan(0);
     // …and the thing that says the music is still playing has arrived.
     await waitFor(() => expect(view.getByTestId('now-playing-bubble')).toBeTruthy(), SETTLED);
+    // …wearing bars, not a transport glyph.
+    expect(view.getByTestId('now-playing-bubble-bars')).toBeTruthy();
+  });
+
+  test('THE BALL KEY DOES THE SAME THING AS THE PULL', async () => {
+    // Mark, 2026-11-26: "on collapse mode have a ball icon to turn it to a
+    // ball". A gesture nobody has been told about is half a feature.
+    const view = await open();
+    expect(view.queryByTestId('now-playing-bubble')).toBeNull();
+    await act(async () => { fireEvent.press(view.getByTestId('now-playing-to-ball')); });
+    await waitFor(() => expect(view.getByTestId('now-playing-bubble')).toBeTruthy(), SETTLED);
+    await waitFor(() => expect(fadeOf(view)).toBeLessThan(0.02), SETTLED);
   });
 
   test('TAPPING THE BUBBLE BRINGS THE BAR BACK', async () => {
@@ -971,10 +994,19 @@ describe('dragging it open and shut', () => {
     const view = await open({ onExpandedChange });
     const parked = offsetOf(view);
     await drag(300, 1500);
-    await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
+    // Gone to a ball — which below the bar is a FADE, not a slide.
+    await waitFor(() => expect(fadeOf(view)).toBeLessThan(0.02), SETTLED);
 
     await drag(-300, -1500);
-    await waitFor(() => expect(offsetOf(view)).toBeCloseTo(parked, 0), SETTLED);
+    // Back to a solid bar, parked exactly where it was rather than on up
+    // into the panel. BOTH in the one `waitFor`: the card is solid again
+    // the instant the value crosses zero, but the spring is still settling
+    // for a few frames after that, so checking the offset separately reads
+    // it mid-flight.
+    await waitFor(() => {
+      expect(fadeOf(view)).toBeCloseTo(1, 2);
+      expect(offsetOf(view)).toBeCloseTo(parked, 0);
+    }, SETTLED);
     expect(onExpandedChange).not.toHaveBeenCalledWith(true);
   });
 

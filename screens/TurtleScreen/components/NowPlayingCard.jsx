@@ -73,8 +73,8 @@ import {
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Reanimated, {
-  Easing, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withSpring,
-  withTiming,
+  Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useDerivedValue,
+  useSharedValue, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -89,6 +89,7 @@ import { periodFor } from '../../../services/trackTempo';
 import { titleLine } from '../../../utils/trackTitle';
 import MarqueeText from '../../../components/MarqueeText';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
+import SoundBars from '../../../components/SoundBars';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -1090,16 +1091,28 @@ export default function NowPlayingCard({
   // the measured heights ARE the travel, and a height that moved mid-spring
   // would move the ground the spring is standing on.
 
-  // The surface slides down out of the way, leaving its top edge at the band.
+  /**
+   * The surface slides down out of the way, leaving its top edge at the band.
+   *
+   * ── AND BELOW THE BAR IT FADES RATHER THAN SLIDING ─────────────────────
+   *
+   * Mark, 2026-11-26: "on pull down let it turn into a ball by morphing into
+   * one". It used to slide the whole card further down while a ball faded in
+   * somewhere else — two objects moving, which is exactly what a morph is
+   * not. The ball is the one thing moving now (it starts as this card's own
+   * rectangle and becomes a ball, see the FloatingBubble below), so the card
+   * holds still and dissolves under it.
+   *
+   * The tuck DISTANCE is untouched: it is still the range the finger drags
+   * through, and `positionOf`/`sheetAt` still map the gesture against it.
+   * Only what the card does about it has changed.
+   */
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
-    // …and further still once the value goes negative. Below the strip the
-    // card simply leaves: the content is NOT counter-translated for this part
-    // (see contentStyle, which only ever undoes `travel`), so the controls
-    // ride down out of sight and only the handle and the name are left.
-    const tucked = tuckedOf(sheet.value);
-    const tuck = tuckOf(bandOf(stripH.value, footerH.value));
-    return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
+    return {
+      opacity: 1 - tuckedOf(sheet.value),
+      transform: [{ translateY: travel * (1 - held(sheet.value)) }],
+    };
   });
 
   /**
@@ -1188,6 +1201,17 @@ export default function NowPlayingCard({
       transform: [{ translateY: drop * (1 - held(sheet.value)) }],
     };
   });
+  /**
+   * The ball key: only on the BAR.
+   *
+   * Gone as the card opens — there is nothing to turn into a ball on a
+   * full-screen panel — and gone again as it becomes one, since a button
+   * riding the morph it started is a button in the way.
+   */
+  const ballKeyStyle = useAnimatedStyle(() => ({
+    opacity: (1 - held(sheet.value)) * (1 - tuckedOf(sheet.value)),
+  }));
+
   /**
    * The caption is the one thing with no mark of its own.
    *
@@ -1327,9 +1351,50 @@ export default function NowPlayingCard({
     margin: BUBBLE_MARGIN,
   }), [win.width, win.height, topInset, bottomInset]);
 
+  /**
+   * The rectangle the ball grows out of: this card's own glass, in screen
+   * points. The glass's foot sits `footer - BAR_FOOT` above the bottom of
+   * the screen and it is BAR_HEIGHT tall — the same two numbers `glassStyle`
+   * uses, so the ball starts exactly where the bar is rather than near it.
+   */
+  const barRect = useMemo(() => ({
+    x: BAR_INSET,
+    y: win.height - (footer - BAR_FOOT) - BAR_HEIGHT,
+    width: Math.max(0, win.width - BAR_INSET * 2),
+    height: BAR_HEIGHT,
+    radius: BAR_RADIUS,
+  }), [win.width, win.height, footer]);
+
+  /**
+   * 0 → 1 as the bar becomes a ball, driven 1:1 by the finger. This is the
+   * same `tuckedOf` the card fades on, so the two halves of the morph —
+   * the card going and the ball arriving — cannot drift apart.
+   */
+  const morph = useDerivedValue(() => tuckedOf(sheet.value), [sheet]);
+
+  /**
+   * MOUNTED FOR THE WHOLE OF THE MORPH, not just at the end.
+   *
+   * A ball that only appears once the card has settled away cannot be the
+   * thing the card turned into. React state, because mounting is a render —
+   * but only two of them per gesture, at the crossings.
+   */
+  const [morphing, setMorphing] = useState(false);
+  useAnimatedReaction(
+    () => sheet.value < -0.0001,
+    (now, prev) => {
+      if (prev !== null && now !== prev) runOnJS(setMorphing)(now);
+    },
+    [],
+  );
+
   // Tapping it is "come back" — the card springs from the bubble stop to the
-  // bar, which is the move Mark asked for. The bubble fades as it goes.
+  // bar, which is the move Mark asked for. The ball morphs back as it goes.
   const recall = useCallback(() => { snap(STRIP); }, [snap]);
+  // …and the button on the bar that puts it there in the first place.
+  // Mark, 2026-11-26: "on collapse mode have a ball icon to turn it to a
+  // ball" — a gesture nobody has been told about is half a feature.
+  const toBall = useCallback(() => { tapHaptic(); snap(MINI); }, [snap]);
 
   const stepTo = useCallback((dir, go) => {
     way.current = dir;
@@ -1728,6 +1793,30 @@ export default function NowPlayingCard({
                 </Pressable>
                 {key('fast-forward', SIDE_GLYPH, canNext, () => stepTo(1, onNext), 'Next track')}
               </Reanimated.View>
+
+              {/* ── THE BALL KEY ───────────────────────────────────────
+                  Mark, 2026-11-26: "on collapse mode have a ball icon to
+                  turn it to a ball". Pulling the bar down does the same
+                  thing, but a gesture nobody has been told about is half a
+                  feature — this is the half you can see.
+
+                  ABSOLUTE, so it cannot touch the header's measured height:
+                  that height is what `headerTopOf` centres on, and a button
+                  in the flow would move the title off its mark. Inset by
+                  BAR_INSET plus a breath, because the strip is the full
+                  surface and the glass is inset inside it. */}
+              <Reanimated.View style={[styles.ballKey, ballKeyStyle]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Shrink the player to a ball"
+                  hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  onPress={toBall}
+                  style={({ pressed }) => [{ opacity: pressed ? 0.5 : 1 }]}
+                  testID="now-playing-to-ball"
+                >
+                  <Icon name="circle-outline" size={19} color={INK.quiet} />
+                </Pressable>
+              </Reanimated.View>
             </View>
           </Reanimated.View>
         </Reanimated.View>
@@ -1738,35 +1827,54 @@ export default function NowPlayingCard({
           it floats over the whole screen and takes its own touches. The
           host it sits in is already an absolute fill with `box-none`, so
           the bubble can be anywhere without anything else being covered. */}
-      {resting === MINI ? (
+      {morphing || resting === MINI ? (
         <FloatingBubble
           visible
           size={BUBBLE_SIZE}
           bounds={bubbleBounds}
           obstacle={bubbleDock}
+          morph={morph}
+          from={barRect}
           onPress={recall}
-          style={{ backgroundColor: '#1C222E', borderWidth: StyleSheet.hairlineWidth, borderColor: INK.edge }}
+          style={styles.ball}
           testID="now-playing-bubble"
         >
-          {hasArt ? (
-            <Image
-              source={{ uri: artworkUri }}
-              style={StyleSheet.absoluteFill}
-              contentFit="cover"
-              transition={160}
-              testID="now-playing-bubble-art"
-            />
-          ) : (
-            <AlbumPlaceholder size={BUBBLE_SIZE} trackKey={title} />
-          )}
-          {/* A scrim and the state glyph over the art: the album alone is
-              a pretty circle that does not say it is a control, and at 62
-              points the artwork is decoration rather than information. */}
-          <View style={[StyleSheet.absoluteFill, styles.bubbleScrim]} />
-          <Icon
-            name={isPlaying && !preparing ? 'pause' : 'play'}
-            size={24}
-            color={INK.title}
+          {/* THE SAME GRADIENT. Mark, 2026-11-26: "keep the same gradient
+              colour". So the ball is not given a colour of its own — it
+              wears the card's own material, in the same order: the dark
+              pane, the track's mood wash over it, the sheen over that, and
+              the tooth on top. The bar does not hand its look over to
+              something else when it shrinks; it keeps it.
+
+              NO BlurView, and that is the one difference. A blur under a
+              layer that MOVES is re-computed every frame, and this one
+              moves whenever it is thrown — see MoodWash's header for what
+              that cost the whole app the last time. The pane underneath is
+              opaque instead, which on a 62pt circle nobody can tell from
+              frosted glass. */}
+          <View style={[StyleSheet.absoluteFill, styles.ballPane]} />
+          <View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
+          />
+          <MoodWash trackKey={title} progress={washStep(position, duration)} />
+          <LinearGradient
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+            {...panelSheen(DIM)}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 0, y: 1 }}
+          />
+          <Grain fine level={grain} />
+          {/* …and the bars, which say "still playing" the way a transport
+              glyph never did: the ball is not a pause button, it is the
+              music where you left it. Tapping it brings the bar back. */}
+          <SoundBars
+            playing={isPlaying && !preparing}
+            colour={INK.title}
+            width={22}
+            height={17}
+            testID="now-playing-bubble-bars"
           />
         </FloatingBubble>
       ) : null}
@@ -2060,8 +2168,20 @@ const styles = StyleSheet.create({
   // The morphing glyph fills the target, so both of its stacked faces are
   // centred on the same point however far through the turn they are.
   playFace: { width: PLAY_KEY, height: PLAY_KEY },
-  // Enough to carry a white glyph over any album. A cover can be anything,
-  // including a white one, so the glyph needs its own ground rather than
-  // trusting the picture to be dark.
-  bubbleScrim: { backgroundColor: 'rgba(0,0,0,0.42)' },
+  // The ball wears the card's hairline, so a circle on a pale library has
+  // the same edge the bar has.
+  ball: { borderWidth: StyleSheet.hairlineWidth, borderColor: INK.edge },
+  // What the BlurView would have been standing on. The card's frost is a
+  // translucent tint meant to go over a blur; with no blur under it on the
+  // ball, this is the pane it tints.
+  ballPane: { backgroundColor: '#161B24' },
+  /**
+   * The ball key, pinned to the bar's top-right corner.
+   *
+   * `right` is BAR_INSET plus a breath because this sits in the STRIP,
+   * which is the full surface width, while the glass it has to look inset
+   * within is BAR_INSET narrower. The same trap the timeline's margin fell
+   * into — see `sliderBlock`.
+   */
+  ballKey: { position: 'absolute', top: 6, right: BAR_INSET + 12 },
 });

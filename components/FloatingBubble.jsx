@@ -44,7 +44,8 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Reanimated, {
-  runOnJS, useAnimatedStyle, useFrameCallback, useSharedValue, withSpring, withTiming,
+  runOnJS, useAnimatedReaction, useAnimatedStyle, useFrameCallback, useSharedValue,
+  withSpring, withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { impactHaptic, tapHaptic } from '../utils/haptics';
@@ -343,6 +344,41 @@ export function boundsFor({
 
 const SETTLE = { damping: 18, stiffness: 180, mass: 0.7 };
 
+/**
+ * ── THE MORPH ────────────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "on pull down let it turn into a ball by morphing into
+ * one … and make it bounce off the navbar on pull down as it morphs".
+ *
+ * The first version handed over: the bar slid away and a ball faded in
+ * where it had been. Two objects, and it read as two.
+ *
+ * So the bubble can start life as the BAR'S OWN RECTANGLE and become a ball
+ * over the course of the gesture. `morph` is a shared value the host drives
+ * — the card's own `tucked`, so it is 1:1 with the finger — and `from` is
+ * the rect it starts at. At 0 this view is the bar, at 1 it is the ball,
+ * and the card fades its own glass out underneath over the same range. One
+ * object changing shape, which is what a morph is.
+ *
+ * Interpolating WIDTH and HEIGHT is a layout write per frame, which this
+ * codebase otherwise avoids. Affordable for the same reason the card's own
+ * glass animates its edges: there is one child, it is an absolute fill, and
+ * it only moves while a finger does.
+ */
+export function lerp(a, b, t) {
+  'worklet';
+  return a + (b - a) * t;
+}
+
+/**
+ * How hard the ball is dropped onto the navbar when the morph finishes.
+ *
+ * Mark asked for it to bounce off the bar as it morphs. It settles ten
+ * points above the dock, so without a shove there is nothing to bounce
+ * off — this is the push that makes the landing a landing.
+ */
+export const DROP_VELOCITY = 1150;
+
 function FloatingBubble({
   /** Mounted and catchable. Fades and shrinks away when false. */
   visible = true,
@@ -353,6 +389,13 @@ function FloatingBubble({
   obstacle = null,
   /** Which bubble in the stack this is — only affects where it first appears. */
   stackIndex = 0,
+  /**
+   * 0 → 1, bar to ball. A shared value, driven by the host's own gesture.
+   * Omit it and the bubble is simply always a ball.
+   */
+  morph = null,
+  /** The rect it morphs OUT of: `{ x, y, width, height, radius }`. */
+  from = null,
   onPress,
   children,
   style,
@@ -419,6 +462,31 @@ function FloatingBubble({
   useEffect(() => {
     shown.value = withTiming(visible ? 1 : 0, { duration: visible ? 220 : 160 });
   }, [visible, shown]);
+
+  /**
+   * ── IT LANDS ─────────────────────────────────────────────────────────
+   *
+   * Mark, 2026-11-26: "make it bounce off the navbar on pull down as it
+   * morphs". The ball finishes the morph a few points above the dock, so
+   * on its own it would simply appear there. This drops it the moment the
+   * morph completes: it falls, hits the bar, and bounces — which is both
+   * what was asked for and the thing that tells you, without a word, that
+   * this is now a physical object you can throw.
+   *
+   * On the CROSSING, not on the value: a reaction that fired whenever
+   * `morph` was 1 would re-drop the ball on every frame it sat still.
+   */
+  useAnimatedReaction(
+    () => (morph ? morph.value : 0),
+    (now, prev) => {
+      if (prev === null || !morph) return;
+      if (now >= 1 && prev < 1) {
+        vy.value = DROP_VELOCITY;
+        runOnJS(wake)();
+      }
+    },
+    [morph],
+  );
 
   // A rotation, or a dock that changed height, moves the walls under a
   // bubble that is already parked. Rather than leave it outside the room —
@@ -487,26 +555,49 @@ function FloatingBubble({
   // the drag-or-press distinction the offsets above already encode.
   const gesture = useMemo(() => Gesture.Race(pan, tap), [pan, tap]);
 
-  const bubbleStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: x.value },
-      { translateY: y.value },
-      { scale: (0.6 + 0.4 * shown.value) * (1 + 0.08 * held.value) },
-    ],
-    opacity: shown.value,
-  }));
+  const bubbleStyle = useAnimatedStyle(() => {
+    // No `from` rect means there is nothing to morph out of: it is a ball
+    // from the first frame, which is what the focus bubble wants.
+    const m = morph && from ? Math.min(1, Math.max(0, morph.value)) : 1;
+    // The press swell rides on TOP of the morph, so grabbing it mid-change
+    // still answers the thumb.
+    const swell = 1 + 0.08 * held.value;
+    if (m >= 1) {
+      return {
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        transform: [
+          { translateX: x.value },
+          { translateY: y.value },
+          { scale: (0.6 + 0.4 * shown.value) * swell },
+        ],
+        opacity: shown.value,
+      };
+    }
+    return {
+      width: lerp(from.width, size, m),
+      height: lerp(from.height, size, m),
+      borderRadius: lerp(from.radius, size / 2, m),
+      transform: [
+        { translateX: lerp(from.x, x.value, m) },
+        { translateY: lerp(from.y, y.value, m) },
+        { scale: swell },
+      ],
+      opacity: shown.value,
+    };
+  });
 
   return (
     <GestureDetector gesture={gesture}>
       <Reanimated.View
         testID={testID}
+        // Not catchable until it IS a ball. Mid-morph the card's own drag
+        // owns the finger — one drag, one owner — and a second handler
+        // under the same thumb is how a pull-down turns into a throw
+        // nobody asked for.
         pointerEvents={visible ? 'auto' : 'none'}
-        style={[
-          styles.bubble,
-          { width: size, height: size, borderRadius: size / 2 },
-          style,
-          bubbleStyle,
-        ]}
+        style={[styles.bubble, style, bubbleStyle]}
       >
         {children}
       </Reanimated.View>
