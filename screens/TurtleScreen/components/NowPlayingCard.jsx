@@ -1035,6 +1035,21 @@ export default function NowPlayingCard({
   // read from below its own declaration is a ReferenceError under this
   // transform rather than undefined.
   const win = useWindowDimensions();
+  /**
+   * The surface IS the window, and is told so rather than measured.
+   *
+   * It used to be the host's onLayout — but the host stops above the
+   * navbar now, so measuring it would hand the geometry a screen that is
+   * a navbar too short and park the card that far down. The window is
+   * what every other number here is written against, and it is known
+   * without waiting for a layout pass.
+   */
+  useEffect(() => {
+    surfaceH.value = Math.max(1, win.height);
+    sawSurface.current = true;
+    noteMeasured();
+  }, [win.height, surfaceH, noteMeasured]);
+
   // Which of the three stops the card is parked at. The ref is what the tap
   // reads (no render in the way); the state is only for the bottom reserve
   // the vault keeps clear, which shrinks when the card tucks away.
@@ -1635,14 +1650,18 @@ export default function NowPlayingCard({
        * pager lift: above everything for the whole of the journey, at either
        * end of it.
        */
-      style={[StyleSheet.absoluteFill, styles.host, settled ? styles.over : styles.under, hostStyle]}
+      style={[
+        StyleSheet.absoluteFill,
+        styles.host,
+        // ABOVE THE NAVBAR, always. Nothing inside this can be touched
+        // below here, because nothing inside it exists below here.
+        { bottom: Math.max(0, bottomInset) },
+        settled ? styles.over : styles.under,
+        hostStyle,
+      ]}
       pointerEvents="box-none"
       testID={testID}
-      onLayout={(e) => {
-        surfaceH.value = Math.max(1, e.nativeEvent.layout.height);
-        sawSurface.current = true;
-        noteMeasured();
-      }}
+
     >
       {/* The glass runs behind the clock now, and it is dark in both app
           modes — so the hood's own ink has to follow it up. Declarative:
@@ -1691,7 +1710,7 @@ export default function NowPlayingCard({
             // is handled by the content's own padding instead, so the glass
             // runs behind the clock and the battery the way a full-screen
             // player's does — and the status bar goes light while it is up.
-            { top: 0 },
+            { top: 0, height: win.height },
             surfaceStyle,
           ]}
         >
@@ -2126,6 +2145,26 @@ export default function NowPlayingCard({
 const styles = StyleSheet.create({
   // `overflow: hidden` is what lets the surface run off the bottom of the
   // screen instead of needing an animated height.
+  /**
+   * ── THE CARD CANNOT REACH THE NAVBAR ───────────────────────────────────
+   *
+   * Mark, 2026-11-27, after two goes at this: "the bug of not changing tabs
+   * persists".
+   *
+   * Both earlier attempts tried to stop the card CAPTURING touches over the
+   * dock — pointerEvents, then a negative hitSlop on the gesture. Neither
+   * held, and the lesson is that "please do not take this touch" is the
+   * wrong kind of fix when the alternative is available: the host simply
+   * ends above the navbar now, and with `overflow: hidden` a point outside
+   * a parent's bounds is never hit-tested into its children. There is no
+   * handler to negotiate with because there is no view there at all.
+   *
+   * It costs nothing visually. The glass already stops at the same line,
+   * and the strip already reserves that room as padding — so the only
+   * thing below it was empty, clipped surface.
+   *
+   * The bottom inset is applied inline from `bottomInset`; see the render.
+   */
   host: { overflow: 'hidden' },
   over: { zIndex: 500, elevation: 500 },
   // Above the A–Z rail (60) and the lists, below the ⋯ card (400).
@@ -2138,10 +2177,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    // Deliberately BELOW the host's foot: collapsed, the surface is slid down
-    // by its travel and this is the part that leaves the screen. The host
-    // clips it, so the rounded top corners survive the whole trip.
-    bottom: 0,
+    // Its HEIGHT is set inline, to the window — not stretched to the host's
+    // foot. The host is shorter than the screen now (it stops above the
+    // navbar, see the note there) and the whole geometry is written against
+    // a full-screen surface, so the two had to stop being the same number.
+    // What hangs below the host is clipped, which is what it was always for.
     borderCurve: 'continuous',
     overflow: 'hidden',
   },

@@ -111,6 +111,13 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+// A REAL PHONE, not jsdom's 750x1334. The card's travel is the window
+// height less its band, so on a fake screen that tall every drag in this
+// file is a third of the journey instead of over half and nothing opens.
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+}));
 jest.mock('@react-navigation/native', () => ({
   /**
    * AN EFFECT, not a call during render.
@@ -1295,9 +1302,14 @@ test('THE CARD IS DRAGGED, not switched — the finger moves it 1:1', async () =
       // TWO active frames, and not for show: RNGH gives the first one to
       // onStart (that is where the gesture reads the value it is continuing
       // from) and only the second to onUpdate. A one-frame drag moves nothing.
-      { state: 4, translationY: -100, velocityY: -900 },
-      { state: 4, translationY: -200, velocityY: -900 },
-      { state: 5, translationY: -200, velocityY: -900 },
+      // PAST THE MIDPOINT. The travel is the window less the band — ~698
+      // on this phone — so a 200pt pull is under a third of the journey and
+      // correctly falls back to the bar. It used to 'open' only because the
+      // surface was never measured in jest and the travel was the 640pt
+      // seed; the window drives it now, so the number has to be a real one.
+      { state: 4, translationY: -220, velocityY: -900 },
+      { state: 4, translationY: -440, velocityY: -900 },
+      { state: 5, translationY: -440, velocityY: -900 },
     ]);
   });
   // Up, and committed: the surface has moved off its parked position and the

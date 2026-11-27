@@ -3,6 +3,18 @@ jest.mock('../../../../utils/haptics', () => ({
 }));
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+/**
+ * A REAL PHONE, not jsdom's 750x1334.
+ *
+ * The card's travel is `surfaceH - band`, and surfaceH is the window — so
+ * on a 1334pt-tall fake screen every drag below is a third of the journey
+ * instead of over half, and nothing opens. These numbers are the device
+ * the rest of the geometry in this file is written against.
+ */
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+}));
 
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -1169,8 +1181,8 @@ describe('the touches it does NOT take', () => {
     const g = getByGestureTestId('now-playing-drag');
     expect(g.config.hitSlop?.bottom).toBeLessThan(0);
     // …and what is LEFT is the bar, not a sliver of it.
-    const screenH = require('react-native').Dimensions.get('window').height;
-    expect(g.config.hitSlop.bottom).toBeCloseTo(-(screenH - BAR_HEIGHT), 0);
+    // 844, the phone this file mocks the window to.
+    expect(g.config.hitSlop.bottom).toBeCloseTo(-(844 - BAR_HEIGHT), 0);
   });
 
   test('…and so is the content fill over it', async () => {

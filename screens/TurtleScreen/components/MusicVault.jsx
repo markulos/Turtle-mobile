@@ -274,6 +274,11 @@ export default function MusicVault({
   // and ball to read. Null outside the provider — which is how this page's
   // own tests mount without one.
   const musicSeam = useMusicBall();
+  // Read inside the blur teardown, which must not be rebuilt every time
+  // either of these changes — a focus effect that re-runs is a focus
+  // effect that fires its teardown, and this one has a side effect.
+  const nowTrackRef = useRef(null);
+  const musicBubbleRef = useRef(true);
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const {
@@ -519,8 +524,29 @@ export default function MusicVault({
   const [vaultFocused, setVaultFocused] = useState(false);
   useFocusEffect(useCallback(() => {
     setVaultFocused(true);
-    return () => setVaultFocused(false);
-  }, []));
+    return () => {
+      setVaultFocused(false);
+      /**
+       * LEAVING THE TAB BALLS THE PLAYER.
+       *
+       * Mark, 2026-11-27: "on navbar change of tab just make the music
+       * widget turn into a bubble". The panel only renders where this
+       * page is publishing, so without this it would simply vanish on the
+       * way out and the music would be playing with nothing on screen
+       * saying so. Turning it into the ball is the honest handover: the
+       * same object, in the form that belongs on every other tab.
+       *
+       * Only when there IS something to ball, and only when the floating
+       * player is switched on — otherwise the setting would be overruled
+       * by a tab change.
+       */
+      if (nowTrackRef.current && musicBubbleRef.current) musicSeam?.setBalled?.(true);
+    };
+  }, [musicSeam]));
+
+  // Kept current for the blur teardown above.
+  nowTrackRef.current = nowTrack;
+  musicBubbleRef.current = musicBubble;
 
   const publishNowPlaying = musicSeam?.publishNowPlaying;
   const setCaptionHandler = musicSeam?.setCaptionHandler;
