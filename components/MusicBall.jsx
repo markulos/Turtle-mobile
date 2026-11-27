@@ -127,28 +127,42 @@ function MusicBall() {
   // `balled` would be unreachable from a Settings screen that has just
   // taken away the thing that brings it back.
   if (!musicBubble) return null;
-  // `morphing` as well as `balled`, and that is the difference between a
-  // morph and a fade: `balled` only turns true once the card has SETTLED
-  // at the bubble stop, so mounting on it alone meant the ball arrived
-  // after the gesture was over. It mounts at the first point of the pull
-  // now, as the bar's own rectangle, and `morph` carries it in.
+  /**
+   * ── IF ANYTHING IS PLAYING, THERE IS A BALL ──────────────────────────
+   *
+   * Mark, 2026-11-27: "let the music widget appear even if music was
+   * played from the search results list from search. Just have the bubble
+   * show up anytime any music is playing as a redundancy fallback".
+   *
+   * It used to mount on `balled`, which only the VAULT ever sets — so
+   * anything the vault did not publish (a track started from a search
+   * result it does not count as the current row, a preview, anything
+   * reached by a path nobody thought about) left the music playing with
+   * nothing on screen saying so and no way back to the player.
+   *
+   * The player's own `activeTrack` is the honest test, and it is true for
+   * every one of those paths without anyone having to enumerate them.
+   */
   if (!activeTrack) return null;
-  // MOUNTED EARLY, and silent until it is wanted. A ball that waits for a
-  // React render to exist cannot start moving on the same frame as the
-  // finger, and that gap is what read as the bar fading out before
-  // anything arrived. While a bar is on screen (barRect) it is already
-  // here at morph 0 — drawn at zero opacity, taking no touches — so the
-  // first point of the pull moves it on the UI thread with nothing to wait
-  // for.
-  const ready = ball?.balled || ball?.morphing || !!ball?.barRect;
-  if (!ready) return null;
+
+  /**
+   * …and it is SHOWN unless the bar already is.
+   *
+   * A bar on screen means `barRect`, and then the ball is still mounted —
+   * drawn at nothing and taking no touches — so a pull can morph it on the
+   * same frame as the finger instead of waiting for a React render. Two
+   * representations of one player at once would be the redundancy nobody
+   * wants.
+   */
+  const panelOnScreen = !!ball?.barRect;
+  const showing = !!ball?.balled || !panelOnScreen;
 
   const title = titleOf(activeTrack);
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} testID="music-ball-host">
       <FloatingBubble
-        interactive={!!ball?.balled}
+        interactive={showing}
         visible
         size={BALL_SIZE}
         bounds={bounds}

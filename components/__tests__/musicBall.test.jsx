@@ -107,7 +107,17 @@ beforeEach(() => {
 });
 
 describe('when it is there at all', () => {
-  test('NOTHING until the player has been balled', async () => {
+  test('ANYTHING PLAYING MEANS A BALL — it does not wait to be balled', async () => {
+    // Mark, 2026-11-27: "just have the bubble show up anytime any music is
+    // playing as a redundancy fallback". It used to mount on `balled`,
+    // which only the vault sets, so a track started by any path the vault
+    // did not publish left nothing on screen at all.
+    const view = await mount();
+    expect(view.getByTestId('music-ball')).toBeTruthy();
+  });
+
+  test('…and nothing when nothing is playing', async () => {
+    mockPlayer.activeTrack = null;
     const view = await mount();
     expect(view.queryByTestId('music-ball')).toBeNull();
   });
@@ -190,7 +200,10 @@ describe('tapping it', () => {
     });
 
     expect(navigateToTab).toHaveBeenCalledWith(BALL_HOME_TAB);
-    await waitFor(() => expect(view.queryByTestId('music-ball')).toBeNull());
+    // The ball STAYS — something is still playing, and until the Music tab
+    // puts a bar on screen it is the only thing saying so. It goes quiet
+    // when a bar arrives, not when the flag flips.
+    expect(view.getByTestId('music-ball')).toBeTruthy();
   });
 });
 
@@ -422,10 +435,11 @@ describe('mounting in time to morph', () => {
 
   test('…and it starts as the BAR, not as a ball', async () => {
     const view = await mount();
-    await act(async () => {
-      ctl.publishBarRect(barRect);
-      ctl.setMorphing(true);
-    });
+    // The bar exists BEFORE the pull does, which is the real order and the
+    // one the morph needs: `from` has to be a rect by the time the ball
+    // reads it, or it has nothing to be the shape of.
+    await act(async () => { ctl.publishBarRect(barRect); });
+    await act(async () => { ctl.setMorphing(true); });
     const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
     // morph is 0, so the animated style is the bar's rectangle — a 62pt
     // circle here would mean the morph never ran and the card merely faded.
@@ -449,11 +463,15 @@ describe('mounting in time to morph', () => {
     expect(view.getByTestId('music-ball').props.pointerEvents).toBe('none');
   });
 
-  test('…and with no bar on screen either, it is gone entirely', async () => {
+  test('…and with no bar on screen it is simply a ball again', async () => {
+    // Not gone: something is still playing. With no bar to hide behind it
+    // is the fallback, which is the whole point of it.
     const view = await mount();
     await act(async () => { ctl.setMorphing(true); });
     await act(async () => { ctl.setMorphing(false); });
-    expect(view.queryByTestId('music-ball')).toBeNull();
+    const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
+    expect(style.width).toBe(62);
+    expect(style.opacity).toBeGreaterThan(0);
   });
 
   test('with no bar on screen it does NOT pretend to morph out of one', async () => {
