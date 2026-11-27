@@ -102,21 +102,20 @@ const AnimatedText = Reanimated.createAnimatedComponent(TextInput);
 /**
  * ── TURNING A PANEL INTO A STRIP WITHOUT A SECOND SET OF CONTROLS ────────
  *
- * The expanded layout is the real one; collapsed is the same boxes, scaled
- * and slid down into each other's whitespace. Nothing re-lays out, which is
- * the rule the whole card hangs on.
+ * The expanded layout is the real one; collapsed is the same boxes, slid
+ * down into each other's whitespace. Nothing re-lays out, which is the rule
+ * the whole card hangs on.
  *
- * THE CONTROLS DO NOT SCALE. Mark, 2026-11-26: "keep their size consistent
- * from open to close". A transport that grew as the card opened read as the
- * buttons resizing under the thumb, which is the one thing a control must
- * never do — you aim at a target that is still moving. They are full size in
- * both states and simply slide up into place.
+ * NOTHING SCALES ANY MORE, type included. Mark, 2026-11-26: "keep their size
+ * consistent from open to close" for the controls, and then "make the top
+ * have the header song title … a larger font" for the title — which, on a
+ * card whose two states share one set of boxes, means one size for both. A
+ * title that shrank to 0.7 on the bar was the reason it read small there.
  *
- * The TITLE still does, and it is type rather than a control: 20pt bold
- * centred is a heading on an open card and a shout on a bar, and 0.7 of it
- * is within a point of the size the old strip used.
+ * So the difference between the two states is now PURELY position: every
+ * block is translated to a target measured from the bar's own top edge. See
+ * `headerTopOf` / `trackTopOf` / `keysTopOf`.
  */
-export const TITLE_SCALE = 0.7;
 
 /**
  * ── THE BAR IS THE COMPOSER, TO THE POINT ────────────────────────────────
@@ -140,10 +139,10 @@ export const TITLE_SCALE = 0.7;
  *                                                  ────
  *                                                   138
  *
- * Collapsed, this card's glass is exactly that tall. Everything else about
- * the compaction is derived from it (see `squeezeOf`) rather than tuned, so
- * a change to the expanded layout moves the squeeze and leaves the bar the
- * size it is supposed to be.
+ * Collapsed, this card's glass is exactly that tall, and every position
+ * inside it is a fraction of this number rather than a tuned constant — so
+ * a change to the expanded layout moves the DROPS and leaves the bar, and
+ * everything in it, where it is supposed to be.
  */
 export const BAR_HEIGHT = 138;
 
@@ -169,34 +168,118 @@ export const BAR_FOOT = 10;
 export const CARD_RADIUS = 24;
 
 /**
- * How much the strip has to give back to be BAR_HEIGHT tall.
+ * The collapsed band: how much of the card shows above the dock.
  *
- * Scaling the title alone leaves the panel's generous spacing behind — it
- * shrinks the ink, not the air around it — so the blocks also slide into one
- * another's dead space. This is the TOTAL of that sliding, and it is a
- * subtraction rather than a pair of constants: whatever the expanded layout
- * measures, the collapsed bar comes out the one height.
+ * Exported pure because it is three things at once — the height the surface
+ * stops at, the distance the spring travels, and the room the vault's track
+ * list has to keep clear at the bottom — and those three must never be
+ * computed twice and drift.
  *
- * `footer` is in it because the strip's bottom padding is inside the band but
- * only BAR_FOOT of it is inside the glass — the rest is the dock's room.
+ * It is the glass (BAR_HEIGHT) plus the part of the footer that falls below
+ * it, which is the dock's room. A strip with less than that to show simply
+ * shows what it has rather than being padded out to a bar with a hole in it.
  */
-export function squeezeOf(stripH, titlesH, footer) {
+export function bandOf(stripH, footer) {
   'worklet';
   const target = BAR_HEIGHT + Math.max(0, footer) - BAR_FOOT;
-  return Math.max(0, stripH - titlesH * (1 - TITLE_SCALE) - target);
+  return Math.min(Math.max(0, stripH), target);
+}
+
+/** How far the surface slides between collapsed and expanded. */
+export function travelOf(surfaceH, stripH, footer) {
+  'worklet';
+  return Math.max(0, surfaceH - bandOf(stripH, footer));
 }
 
 /**
- * …and how that total is split between the two gaps, top-down.
+ * The strip's own bottom padding: the dock's room plus a real gap.
  *
- * Half into the air above the keys and half into the air above the track.
- * Both have it to give — the slider centres a 4pt line in a 36pt target (16
- * points of nothing above it) and the key row carries a 52pt glyph in a 68pt
- * one (12 above it) — and an even split keeps each draw well inside what the
- * block below it can absorb, so nothing collides however the two states are
- * reached.
+ * Mark, 2026-11-26: "bring the controls a little more up". The dock floats
+ * over the foot of this card, so the transport was ending within a few
+ * points of it — close enough to read as crowded and to catch the wrong
+ * target.
  */
-export const SQUEEZE_SLIDER = 0.5;
+export const STRIP_FOOT = 18;
+
+export function footerFor(bottomInset) {
+  'worklet';
+  return Math.max(bottomInset, 0) + STRIP_FOOT;
+}
+
+/**
+ * What a list under this card must keep clear at its foot, for a dock of a
+ * given size — the bar, the gap below it and the dock itself.
+ *
+ * Exported because the vault needs it for the FIRST frame, before this card
+ * has mounted and reported its band. That used to be a hand-written 150,
+ * which was wrong by about ninety points — the last track in the library sat
+ * behind the bar until something else forced a re-render. Anything that has
+ * to guess this should guess with the card's own arithmetic.
+ */
+export function restingBandOf(bottomInset) {
+  'worklet';
+  // No strip is shorter than the bar it is being held to, so the natural
+  // height never binds here: this is the target, in full.
+  return BAR_HEIGHT + footerFor(bottomInset) - BAR_FOOT;
+}
+
+/**
+ * ── THE BAR IN THREE PARTS ───────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "make the timeline wider, more thin, exact vertical
+ * center of the widget and make the top have the header song title …
+ * centered horizontally and a larger font (whatever fits well in that half
+ * top space) and make the control buttons fit in the bottom half".
+ *
+ * So the bar is a halved box with the track ON the dividing line:
+ *
+ *     0 ─────────────────────────  the glass's top edge
+ *            header, centred in the top half      ← 0.25 · BAR_HEIGHT
+ *    69 ─────────────────────────  THE TRACK, dead centre
+ *            transport, centred in the bottom half ← 0.75 · BAR_HEIGHT
+ *   138 ─────────────────────────  the glass's foot
+ *
+ * Each of these answers "where is this block's TOP edge, measured from the
+ * top of the bar" — a centre less half the block's own measured height. The
+ * previous version split one total squeeze by a ratio, which put the track
+ * wherever the arithmetic happened to land it; naming the three positions
+ * is both what was asked for and the only way the track is reliably on the
+ * centre line rather than near it.
+ *
+ * The blocks' own heights are MEASURED rather than assumed, so a longer
+ * title or a different glyph size re-centres instead of drifting.
+ */
+export function headerTopOf(headerH) {
+  'worklet';
+  return BAR_HEIGHT * 0.25 - headerH / 2;
+}
+
+export function trackTopOf(sliderH) {
+  'worklet';
+  return BAR_HEIGHT * 0.5 - sliderH / 2;
+}
+
+export function keysTopOf(keysH) {
+  'worklet';
+  return BAR_HEIGHT * 0.75 - keysH / 2;
+}
+
+/**
+ * How far a block slides between open and collapsed.
+ *
+ * `naturalTop` is where the block sits in the expanded flow — `onLayout`'s
+ * own `y`, which is exact and free, rather than a sum of the heights above
+ * it. `targetTop` is one of the three above, measured from the bar's top
+ * edge, and the bar's top edge is `stripH - band` down the strip.
+ *
+ * Never negative: a block whose target is ABOVE where it naturally sits
+ * would have to ride up out of the glass, where nothing clips it and it
+ * would be drawn over the vault. It stays put instead.
+ */
+export function dropTo(naturalTop, targetTop, stripH, footer) {
+  'worklet';
+  return Math.max(0, (stripH - bandOf(stripH, footer)) + targetTop - naturalTop);
+}
 
 /**
  * The release spring — CRITICALLY DAMPED, and that is the fix for "it lags at
@@ -311,33 +394,6 @@ export function stopFor(position, velocityY, travel, tuck) {
 }
 
 /**
- * The collapsed band: how much of the card shows above the dock.
- *
- * The strip's LAYOUT height, less the slack its two scaled blocks give back.
- * Exported pure because it is three things at once — the height the surface
- * stops at, the distance the spring travels, and the room the vault's track
- * list has to keep clear at the bottom — and those three must never be
- * computed twice and drift.
- */
-export function bandOf(stripH, titlesH, footer) {
-  'worklet';
-  const slack = titlesH * (1 - TITLE_SCALE);
-  // The natural height of the compacted strip, and the height it is being
-  // held to. The squeeze is the difference, so these two agree by
-  // construction and the band is BAR_HEIGHT + the dock's room whenever the
-  // strip has that much to give — which, with a transport in it, it always
-  // does. Shorter than the target it simply stays its own size rather than
-  // being padded out to a bar with a hole in it.
-  return Math.max(0, stripH - slack - squeezeOf(stripH, titlesH, footer));
-}
-
-/** How far the surface slides between collapsed and expanded. */
-export function travelOf(surfaceH, stripH, titlesH, footer) {
-  'worklet';
-  return Math.max(0, surfaceH - bandOf(stripH, titlesH, footer));
-}
-
-/**
  * The TUCKED half of the value, 0 → 1 as it goes from the strip to put away.
  * The mirror of `held`, and the thing the controls fade out on.
  */
@@ -426,13 +482,35 @@ const INK = {
 // on dark glass the light is the only thing that shows.
 const DIM = { mode: 'dark' };
 
-// A thin line with a small knob, as in the reference Mark sent: the track is
-// a hairline of information and the handle is the only thing on it that is
-// supposed to catch the eye. The 44pt TARGET is unchanged — see sliderHit.
-// Big enough to still be the primary control with nothing behind it: the
-// skip keys are 40, and a 34pt glyph that had been carrying a 68pt disc
-// reads as the smallest of the three the moment the disc goes.
-const PLAY_GLYPH = 52;
+/**
+ * ── THE TRANSPORT, SIZED TO THE BOTTOM HALF ──────────────────────────────
+ *
+ * Mark, 2026-11-26: "make the control buttons fit in the bottom half resize
+ * for that to happen".
+ *
+ * The bottom half is 69pt. The key row has to sit inside it with air at both
+ * ends, which puts the row at 48 and the play glyph at 36 — down from a
+ * 68pt row and a 52pt glyph, which on their own were more than half the bar.
+ *
+ * 48 IS STILL A TARGET. Apple's floor is 44, and `hitSlop` adds 14 on every
+ * side on top of that, so the thing you can actually hit is 76 square. The
+ * glyph got smaller; the button did not.
+ *
+ * Both states share these numbers — the open card's transport is the bar's.
+ * That is Mark's own earlier rule ("keep their size consistent from open to
+ * close"): a control that resizes as the card moves is one you aim at while
+ * it is still going somewhere.
+ */
+const PLAY_GLYPH = 36;
+const PLAY_KEY = 48;
+const SIDE_GLYPH = 30;
+
+/**
+ * The air between the strip's blocks on the OPEN card — and, under the
+ * transport, the room that lets the whole compaction happen at all. See the
+ * `strip` style for why the last one is not optional.
+ */
+const STRIP_GAP = 16;
 
 // One corner radius for every clay surface on this card, so the sleeve, the
 // artwork and the frame around them can never round by different amounts.
@@ -841,13 +919,26 @@ export default function NowPlayingCard({
   // Measured. Seeded non-zero so the first frame computes a collapsed card
   // rather than a travel of nothing, which would flash it open on mount.
   const surfaceH = useSharedValue(640);
-  // The real strip on a notched phone: 8 of top padding, a 48pt title block,
-  // a 36pt timeline, a 72pt key row and ~67 of dock room. Seeded at the
-  // ANSWER rather than near it, because the band is now held to a target and
-  // a seed below that target has nothing to squeeze — which is one frame of
-  // a bar taller than the composer before the first layout corrects it.
-  const stripH = useSharedValue(231);
-  const titlesH = useSharedValue(48);
+  /**
+   * The three blocks, each as the `y` and the `height` its own onLayout
+   * reports. Both halves matter: the height is what centres the block on its
+   * target, and the y is where it is sliding FROM — taking it from the
+   * layout rather than adding up the heights above it is what keeps a
+   * caption, or a title that wrapped, from silently shifting everything.
+   *
+   * Seeded at the real OPEN layout on a notched phone: 8 of top padding, a
+   * 50pt header, a 36pt timeline and a 48pt key row, with STRIP_GAP between
+   * each pair and once more under the transport, over ~67 of dock room. So
+   * the first frame draws a bar of the right shape rather than one that
+   * snaps into place when the first onLayout lands.
+   */
+  const stripH = useSharedValue(8 + 50 + 16 + 36 + 16 + 48 + 16 + 67);
+  const headerY = useSharedValue(8);
+  const headerH = useSharedValue(50);
+  const sliderY = useSharedValue(8 + 50 + 16);
+  const sliderH = useSharedValue(36);
+  const keysY = useSharedValue(8 + 50 + 16 + 36 + 16);
+  const keysH = useSharedValue(48);
   // Seeded from the window rather than waiting for the first layout: a cover
   // that starts at zero is a frame of empty card behind the clip edge, and —
   // since the region it measures is only the space the band leaves — the
@@ -952,15 +1043,15 @@ export default function NowPlayingCard({
       // different distances — strip→panel is the whole card, strip→tucked is
       // a hundred-odd points — so a drag measured in sheet units moved the
       // card at a quarter speed on the way down.
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
+      const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
       const from = positionOf(sheetStart.value, travel, tuck);
       const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
       sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
-      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
+      const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
+      const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
       const here = positionOf(sheet.value, travel, tuck);
       const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
       // The fling's speed in the units of the half it is heading into, so the
@@ -972,7 +1063,7 @@ export default function NowPlayingCard({
         if (finished) runOnJS(settle)(next);
       });
       runOnJS(commit)(next);
-    }), [sheet, sheetStart, surfaceH, stripH, titlesH, settle, commit]);
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -982,13 +1073,13 @@ export default function NowPlayingCard({
 
   // The surface slides down out of the way, leaving its top edge at the band.
   const surfaceStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
     // …and further still once the value goes negative. Below the strip the
     // card simply leaves: the content is NOT counter-translated for this part
     // (see contentStyle, which only ever undoes `travel`), so the controls
     // ride down out of sight and only the handle and the name are left.
     const tucked = tuckedOf(sheet.value);
-    const tuck = tuckOf(bandOf(stripH.value, titlesH.value, footerH.value), footerH.value);
+    const tuck = tuckOf(bandOf(stripH.value, footerH.value), footerH.value);
     return { transform: [{ translateY: travel * (1 - held(sheet.value)) + tuck * tucked }] };
   });
 
@@ -1016,7 +1107,7 @@ export default function NowPlayingCard({
     // Over the first third, so the bar is a card almost as soon as you pull
     // rather than at the very end of the gesture.
     const grown = Math.min(1, open / 0.33);
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
     const inset = BAR_INSET * (1 - grown);
     return {
       left: inset,
@@ -1033,60 +1124,67 @@ export default function NowPlayingCard({
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
   const contentStyle = useAnimatedStyle(() => {
-    const travel = travelOf(surfaceH.value, stripH.value, titlesH.value, footerH.value);
+    const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
     return { transform: [{ translateY: -travel * (1 - held(sheet.value)) }] };
   });
 
   /**
-   * ── WHICH BLOCK MOVES, NOW THAT THE TRANSPORT IS LAST ──────────────────
+   * ── EVERY BLOCK SLIDES TO ITS OWN MARK ─────────────────────────────────
    *
    * The order down the card is TITLE, TIMELINE, KEYS — the Now Playing
-   * widget's, which is the layout Mark sent. The compaction follows the
-   * order: the BOTTOM block is the anchor and everything above it slides
-   * down into the dead space of the block beneath, so the bar builds upward
-   * from the transport and nothing below the finger ever shifts.
+   * widget's, which is the layout Mark sent — and each one is translated to
+   * a position measured from the bar's top edge rather than by a share of
+   * one pooled squeeze. That is what puts the track on the centre line
+   * exactly, instead of wherever the arithmetic came out.
    *
-   * So the keys are the ones that no longer move, and the timeline is the
-   * one that does.
+   * `held(sheet)` runs 0→1 as the card opens, so each drop is simply undone
+   * on the way up and the blocks ride back to their expanded positions.
    */
-  // The transport is the bottom block and does not move at ALL between the
-  // two states — same size, same place. It only goes when the card is tucked.
-  const keysStyle = useAnimatedStyle(() => ({
-    // Gone once the card is tucked away. The peek is only as tall as the name
-    // plus the dock's own clearance, so the timeline and the keys are inside
-    // it whether they are wanted or not; fading them is what makes the sliver
-    // read as "put away" rather than as a bar with the dock sitting on top of
-    // its scrubber.
-    opacity: 1 - tuckedOf(sheet.value),
-  }));
-  // The timeline comes down into the air above the keys — which, read the
-  // other way, is the track lifting off the transport as the card opens.
+  const headerStyle = useAnimatedStyle(() => {
+    const drop = dropTo(
+      headerY.value, headerTopOf(headerH.value), stripH.value, footerH.value,
+    );
+    return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
+  });
   const sliderStyle = useAnimatedStyle(() => {
-    const drop = squeezeOf(stripH.value, titlesH.value, footerH.value) * SQUEEZE_SLIDER;
+    const drop = dropTo(
+      sliderY.value, trackTopOf(sliderH.value), stripH.value, footerH.value,
+    );
+    return {
+      // Gone once the card is tucked away. The peek is only as tall as the
+      // name plus the dock's own clearance, so the timeline and the keys are
+      // inside it whether they are wanted or not; fading them is what makes
+      // the sliver read as "put away" rather than as a bar with the dock
+      // sitting on top of its scrubber.
+      opacity: 1 - tuckedOf(sheet.value),
+      transform: [{ translateY: drop * (1 - held(sheet.value)) }],
+    };
+  });
+  const keysStyle = useAnimatedStyle(() => {
+    const drop = dropTo(
+      keysY.value, keysTopOf(keysH.value), stripH.value, footerH.value,
+    );
     return {
       opacity: 1 - tuckedOf(sheet.value),
       transform: [{ translateY: drop * (1 - held(sheet.value)) }],
     };
   });
-  // The title closes the same gap, plus the half of its own that its scale
-  // left under it, plus its share of the squeeze into the air above the track.
-  const titlesStyle = useAnimatedStyle(() => {
-    const open = held(sheet.value);
-    const squeeze = squeezeOf(stripH.value, titlesH.value, footerH.value);
-    const drop = squeeze + (titlesH.value * (1 - TITLE_SCALE)) / 2;
-    return {
-      transform: [
-        { translateY: drop * (1 - open) },
-        { scale: TITLE_SCALE + (1 - TITLE_SCALE) * open },
-      ],
-    };
-  });
-  // The caption rides the FULL compaction: it is the band's top edge, and
-  // `bandOf` measures down from exactly here.
+  /**
+   * The caption is the one thing with no mark of its own.
+   *
+   * The bar is spoken for — a header in the top half, the track on the
+   * centre line, the transport in the bottom — so a transcript line has
+   * nowhere to be on it, and riding to the band's top edge would put it
+   * through the grab handle. It follows the header down and fades out as
+   * the card closes, which leaves it exactly where it is useful: on the
+   * open card, under the album, where the words are big enough to follow.
+   */
   const captionStyle = useAnimatedStyle(() => {
-    const drop = titlesH.value * (1 - TITLE_SCALE)
-      + squeezeOf(stripH.value, titlesH.value, footerH.value);
-    return { transform: [{ translateY: drop * (1 - held(sheet.value)) }] };
+    const open = held(sheet.value);
+    const drop = dropTo(
+      headerY.value, headerTopOf(headerH.value), stripH.value, footerH.value,
+    );
+    return { opacity: open, transform: [{ translateY: drop * (1 - open) }] };
   });
 
   /**
@@ -1137,23 +1235,24 @@ export default function NowPlayingCard({
   // The band, in React, for the vault's list reserve. Thresholded to whole
   // points: a write per sub-pixel wobble would re-render the whole vault.
   const [band, setBand] = useState(0);
-  // Mark, 2026-11-26: "bring the controls a little more up". The dock floats
-  // over the foot of this card, so the transport was ending within a few
-  // points of it — close enough to read as crowded and to catch the wrong
-  // target. This is the dock's room plus a real gap.
-  const footer = Math.max(bottomInset, 0) + 18;
+  const footer = footerFor(bottomInset);
 
-  useEffect(() => { footerH.value = footer; }, [footer, footerH]);
+  const remeasure = useCallback(() => {
+    const next = Math.round(bandOf(stripH.value, footerH.value));
+    setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
+  }, [stripH, footerH]);
+
+  // The band is the glass PLUS the dock's room, so it moves with the footer
+  // and not only with a layout — a rotation changes the safe area without
+  // necessarily re-laying the strip out. Remeasuring here is what keeps the
+  // vault's bottom reserve honest when that happens.
+  useEffect(() => { footerH.value = footer; remeasure(); }, [footer, footerH, remeasure]);
   // What the card actually occupies where it is parked — the band, or the
   // sliver it leaves when tucked away. This is the point of the third stop:
   // the list gets the room back.
   useEffect(() => {
     onBandHeight?.(resting === MINI ? Math.min(band, MINI_PEEK + footer) : band);
   }, [band, resting, footer, onBandHeight]);
-  const remeasure = useCallback(() => {
-    const next = Math.round(bandOf(stripH.value, titlesH.value, footerH.value));
-    setBand((prev) => (Math.abs(prev - next) >= 1 ? next : prev));
-  }, [stripH, titlesH]);
 
   /**
    * ── CHANGING TRACK IS A MOVEMENT ─────────────────────────────────────
@@ -1428,7 +1527,7 @@ export default function NowPlayingCard({
 
             {/* ── the band ─────────────────────────────────────────────── */}
             <View
-              style={[styles.strip, { paddingBottom: footer }]}
+              style={[styles.strip, { paddingBottom: footer + STRIP_GAP }]}
               onLayout={(e) => { stripH.value = e.nativeEvent.layout.height; remeasure(); }}
             >
               {caption ? (
@@ -1449,8 +1548,13 @@ export default function NowPlayingCard({
               ) : null}
 
               <Reanimated.View
-                style={titlesStyle}
-                onLayout={(e) => { titlesH.value = e.nativeEvent.layout.height; remeasure(); }}
+                style={headerStyle}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  headerY.value = y;
+                  headerH.value = height;
+                  remeasure();
+                }}
               >
                 {/* The handle AND the way in: tapping the title opens the card,
                     tapping it again puts it away. The pan above takes over the
@@ -1463,11 +1567,17 @@ export default function NowPlayingCard({
                   style={styles.titles}
                 >
                   <View style={[styles.grabHandle, { backgroundColor: INK.dead }]} />
-                  {/* ONE LINE, LEFT ALIGNED, with the artist after a bar.
-                      Mark, 2026-11-26. The artist is read off the filename —
-                      "Metric_-_Help_I_m_Alive" — because nothing in this
-                      vault stores one; utils/trackTitle is careful about
-                      when a dash is a separator and when it is a hyphen.
+                  {/* THE HEADER LINE: the song, and the artist after a bar
+                      when the filename gives one up — "Metric_-_Help_I_m_
+                      Alive" — because nothing in this vault stores one.
+                      utils/trackTitle is careful about when a dash is a
+                      separator and when it is a hyphen.
+
+                      NO FALLBACK ARTIST. It used to be handed `subtitle`,
+                      which put the source on the end of the title — and the
+                      line below is the subtitle, so every track with no
+                      artist in its name read "Geronimo_s_Cadillac | Audio"
+                      over "Audio". The second line is where that belongs.
 
                       It does not WRAP. A two-line filename pushed the whole
                       band taller for one track and shorter for the next, and
@@ -1482,7 +1592,7 @@ export default function NowPlayingCard({
                     testID="now-playing-title"
                   >
                     <Text style={[styles.title, { color: INK.title }]}>
-                      {titleLine(title, subtitle)}
+                      {titleLine(title)}
                     </Text>
                   </MarqueeText>
                   </Reanimated.View>
@@ -1505,7 +1615,15 @@ export default function NowPlayingCard({
                   and it puts the two times at the top of the bar where the
                   eye already is rather than at the very bottom edge, hard
                   against the dock. */}
-              <Reanimated.View style={sliderStyle}>
+              <Reanimated.View
+                style={sliderStyle}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  sliderY.value = y;
+                  sliderH.value = height;
+                  remeasure();
+                }}
+              >
                 <Slider
                   position={position}
                   duration={duration}
@@ -1521,8 +1639,14 @@ export default function NowPlayingCard({
 
               <Reanimated.View
                 style={[styles.keys, keysStyle]}
+                onLayout={(e) => {
+                  const { y, height } = e.nativeEvent.layout;
+                  keysY.value = y;
+                  keysH.value = height;
+                  remeasure();
+                }}
               >
-                {key('rewind', 40, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
+                {key('rewind', SIDE_GLYPH, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={toggleLabel || (preparing ? 'Loading' : isPlaying ? 'Pause' : 'Play')}
@@ -1552,7 +1676,7 @@ export default function NowPlayingCard({
                     />
                   )}
                 </Pressable>
-                {key('fast-forward', 40, canNext, () => stepTo(1, onNext), 'Next track')}
+                {key('fast-forward', SIDE_GLYPH, canNext, () => stepTo(1, onNext), 'Next track')}
               </Reanimated.View>
             </View>
           </Reanimated.View>
@@ -1676,15 +1800,24 @@ const styles = StyleSheet.create({
   clayCast: { position: 'absolute', transform: [{ translateX: 1.5 }, { translateY: 2 }] },
   clayLit: { position: 'absolute', transform: [{ translateX: -1.5 }, { translateY: -1.5 }] },
   /**
-   * 8, not 2. This padding is what the grab handle sits on, and the band's
-   * top edge is measured from it — at 2 the handle came within a couple of
-   * points of a 28pt corner radius, which on the bar reads as the card
-   * having been cut off rather than as something you can pull.
+   * THE EXPANDED STRIP IS THE LOOSE ONE, and it has to be.
    *
-   * It costs nothing in height: the strip getting taller moves the SQUEEZE,
-   * not the band (see `squeezeOf`), so the bar is 138 either way.
+   * Collapsed, every block is translated to a mark inside a 138pt bar. The
+   * distance it travels to get there is `its mark` minus `where it already
+   * is` — so if the open layout is no taller than the bar, every drop comes
+   * out at zero and the two states look identical. The panel's generous
+   * spacing is not decoration; it is the room the compaction spends.
+   *
+   * STRIP_GAP is that room: between each pair of blocks, and once more
+   * UNDER the transport. The last one is the load-bearing one. Without it
+   * the key row sits flush on the footer, which is exactly where it needs
+   * to end up collapsed — so it would have nowhere to travel from, and the
+   * open card's transport would be jammed against the dock besides.
+   *
+   * None of it costs height on the bar: a taller strip moves the drops, not
+   * the band (see `bandOf`), so the bar is 138 whatever this is.
    */
-  strip: { alignSelf: 'stretch', paddingTop: 8 },
+  strip: { alignSelf: 'stretch', paddingTop: 8, gap: STRIP_GAP },
   captionRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 4 },
   captionText: { flex: 1, minWidth: 0, fontSize: 12.5, fontStyle: 'italic' },
   /**
@@ -1706,24 +1839,41 @@ const styles = StyleSheet.create({
   // Still centred — it is a grip, not a label, and a grab handle off to one
   // side is one nobody finds.
   grabHandle: { width: 32, height: 4, borderRadius: 2, marginBottom: 6, alignSelf: 'center' },
-  title: { fontSize: 18, fontWeight: '800', letterSpacing: -0.3, lineHeight: 22, textAlign: 'center' },
+  /**
+   * 20, not 18-scaled-to-12.6. Mark, 2026-11-26: "make the top have the
+   * header song title … a larger font (whatever fits well in that half top
+   * space)". The top half is 69pt; the handle and its margin take 10 and
+   * the byline takes 16, which leaves 24 for the title's line box and 19
+   * points of air. 20/24 is the largest that sits in that without the two
+   * lines touching.
+   */
+  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3, lineHeight: 24, textAlign: 'center' },
   subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16, textAlign: 'center' },
-  // A ROW now: elapsed, the track, what is left. See the note on Slider.
+  /**
+   * A ROW: elapsed, the track, what is left (see the note on Slider).
+   *
+   * WIDER — Mark, 2026-11-26. The inset came in from 24 to 12 and the gap
+   * from 10 to 6, which on a 370pt bar is 44 more points of line. The
+   * labels carry the rest: 44 each is enough for "-1:02:03", because this
+   * vault is full of hour-long recordings and a label that grew mid-track
+   * would shove the line sideways.
+   */
   sliderBlock: {
     alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 24,
+    gap: 6,
+    paddingHorizontal: 12,
   },
-  // 44 tall and the full width: the TARGET, not the line inside it.
-  // 36, not 44. Still a target you cannot miss with the hitSlop below it,
-  // and eight points off a bar that is mostly air between controls.
-  // `flex: 1` is what gives the two times their fixed ends and the line
-  // everything in between.
+  // The TARGET, not the line inside it: 36 tall and everything the labels
+  // leave. `flex: 1` is what gives the two times their fixed ends and the
+  // line all of the middle.
   sliderHit: { flex: 1, minWidth: 0, height: 36, justifyContent: 'center' },
-  sliderTrack: { height: 4, borderRadius: 2, overflow: 'hidden' },
-  sliderFill: { height: '100%', borderRadius: 2 },
+  // THINNER — 3, not 4. At the exact centre of the bar with nothing else on
+  // its line, the track is a rule rather than a bar of its own, and the
+  // played part is the only thing on it meant to be read at a glance.
+  sliderTrack: { height: 3, borderRadius: 1.5, overflow: 'hidden' },
+  sliderFill: { height: '100%', borderRadius: 1.5 },
   thumb: {
     position: 'absolute',
     width: THUMB,
@@ -1744,22 +1894,23 @@ const styles = StyleSheet.create({
    * set the row's height instead of the 36pt track doing it.
    */
   time: {
-    width: 52,
+    width: 44,
     height: 16,
-    fontSize: 11.5,
+    fontSize: 11,
     lineHeight: 16,
     fontVariant: ['tabular-nums'],
     padding: 0,
   },
   timeRight: { textAlign: 'right' },
+  // No padding of its own any more: the row is POSITIONED now (keysTopOf),
+  // so a pad at the top would only move it off the mark it is being centred
+  // on. The gap opens up to 36 because the keys themselves got smaller — the
+  // row reads as three controls rather than one wide cluster.
   keys: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 30,
-    // Tight, because this padding is paid for twice: it is air in the panel
-    // AND height in the band, and the band is a bar.
-    paddingTop: 4,
+    gap: 36,
   },
   /**
    * THE GLYPH IS THE BUTTON — no disc behind it.
@@ -1775,12 +1926,12 @@ const styles = StyleSheet.create({
    * glyph takes the colour the disc used to.
    */
   playKey: {
-    width: 68,
-    height: 68,
+    width: PLAY_KEY,
+    height: PLAY_KEY,
     alignItems: 'center',
     justifyContent: 'center',
   },
   // The morphing glyph fills the target, so both of its stacked faces are
   // centred on the same point however far through the turn they are.
-  playFace: { width: 68, height: 68 },
+  playFace: { width: PLAY_KEY, height: PLAY_KEY },
 });

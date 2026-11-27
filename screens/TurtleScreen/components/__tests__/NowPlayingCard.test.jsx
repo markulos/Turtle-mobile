@@ -10,9 +10,9 @@ import { ledgeOffset } from '../../../../components/ClaudeTurtleMark';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import NowPlayingCard, {
-  BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, MINI_PEEK, SQUEEZE_SLIDER, STRIP,
-  TITLE_SCALE, bandOf, clock, coverSize, fractionAt, held, positionOf, sheetAt, squeezeOf,
-  stepLimited, stopFor, travelOf, tuckOf, tuckedOf,
+  BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, MINI_PEEK, STRIP,
+  bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
+  sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
 } from '../NowPlayingCard';
 
 /**
@@ -138,21 +138,17 @@ describe('bandOf', () => {
    *
    * The band is the glass plus the dock's room, so the glass itself is
    * `band - footer + BAR_FOOT`, and THAT is the number that has to equal the
-   * composer's 138. Asserted across a spread of measured strips, because the
-   * whole point of deriving the squeeze was that the answer stops depending
-   * on what the expanded layout happens to measure.
+   * composer's 138, whatever the expanded layout happens to measure.
    */
   test('THE BAR IS THE COMPOSER’S HEIGHT, whatever the strip measures', () => {
-    // The real strip on a notched phone is ~231: 8 of top padding, a 48pt
-    // title block, a 36pt timeline, a 72pt key row and ~67 of dock room. The
-    // spread is everything from that down to the point where there is
-    // nothing left to squeeze, plus a caption's worth above it.
+    // The real strip on a notched phone is 257: 8 of top padding, a 50pt
+    // header, a 36pt timeline and a 48pt key row, 16 between each pair and
+    // once more under the transport, over ~67 of dock room. The spread runs
+    // from below that up through a caption's worth and well beyond.
     const footer = 67;
-    for (const stripH of [215, 225, 240, 280, 320]) {
-      for (const titlesH of [40, 46, 52]) {
-        const glass = bandOf(stripH, titlesH, footer) - footer + BAR_FOOT;
-        expect(glass).toBeCloseTo(BAR_HEIGHT, 5);
-      }
+    for (const stripH of [205, 257, 280, 320, 360]) {
+      const glass = bandOf(stripH, footer) - footer + BAR_FOOT;
+      expect(glass).toBeCloseTo(BAR_HEIGHT, 5);
     }
   });
 
@@ -166,58 +162,99 @@ describe('bandOf', () => {
     expect(footer - BAR_FOOT - dock).toBe(8);
   });
 
-  test('a taller strip is the SAME band — the squeeze absorbs it', () => {
-    // The old formula passed every extra point of strip straight into the
-    // band, which is how the bar's height drifted with the panel's layout.
-    // A caption adds ~20 to the strip and must not add 20 to the bar.
-    expect(bandOf(245, 46, 67)).toBeCloseTo(bandOf(225, 46, 67), 5);
+  test('a taller strip is the SAME band — the drops absorb it', () => {
+    // The original formula passed every extra point of strip straight into
+    // the band, which is how the bar's height drifted with the panel's
+    // layout. A caption adds ~20 to the strip and must not add 20 to the bar.
+    expect(bandOf(277, 67)).toBeCloseTo(bandOf(257, 67), 5);
   });
 
-  test('THE KEYS DO NOT COME INTO IT — same size in both states', () => {
-    // Mark, 2026-11-26: "keep their size consistent from open to close".
-    // The transport used to scale, and the band was computed from the slack
-    // that left behind. It no longer scales, so it has no slack, and the
-    // band cannot depend on it — a formula that still did would move the
-    // card's parking place every time a key changed size. The footer is the
-    // third argument because the band holds the dock's room as well as the
-    // glass; the keys are still not in it.
-    expect(bandOf.length).toBe(3);
+  test('NOTHING ABOUT THE CONTENT COMES INTO IT — the strip and the dock', () => {
+    // The band used to be computed from the slack a scaled title left
+    // behind, so every change to the type moved the card's parking place.
+    // Nothing scales now and the band is a target, so there are exactly two
+    // arguments: how much there is, and how much of it the dock owns.
+    expect(bandOf.length).toBe(2);
   });
 
   test('never negative, however little has been measured', () => {
     // Before the first layout the seeds are estimates, and an estimate that
     // came out negative would park the card above its own top edge.
-    expect(bandOf(0, 400, 67)).toBe(0);
-    // A strip SHORTER than the target is not padded out to it — there is
-    // nothing to squeeze, so it stays its own size rather than becoming a
-    // bar with a hole in the bottom of it.
-    expect(squeezeOf(10, 0, 67)).toBe(0);
-    expect(bandOf(10, 0, 67)).toBe(10);
+    expect(bandOf(0, 67)).toBe(0);
+    // A strip SHORTER than the target shows what it has rather than being
+    // padded out to a bar with a hole in the bottom of it.
+    expect(bandOf(10, 67)).toBe(10);
+  });
+});
+
+/**
+ * ── THE THREE MARKS ──────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-26: "make the timeline … exact vertical center of the
+ * widget and make the top have the header song title … and make the control
+ * buttons fit in the bottom half".
+ *
+ * These three are the whole of that sentence, in arithmetic. They are also
+ * the thing a screenshot cannot prove to a point, which is why they are
+ * pinned here and not only looked at.
+ */
+describe('the three marks', () => {
+  test('THE TRACK IS DEAD CENTRE, whatever the row measures around it', () => {
+    for (const sliderH of [28, 36, 44]) {
+      // The row is centred on the line, so its middle IS the bar's middle.
+      expect(trackTopOf(sliderH) + sliderH / 2).toBeCloseTo(BAR_HEIGHT / 2, 5);
+    }
   });
 
-  test('A PANEL’S CONTROLS FIT IN A BAR — which is the whole trick', () => {
-    // Measured off the real layout on a notched phone: 8 of top padding, a
-    // 48pt title block, a 36pt timeline row, a 72pt key row and ~67 of dock
-    // clearance. FULL-SIZE controls cost more than scaled ones did, and the
-    // squeeze that buys them back has to stay something the blocks can
-    // actually give: more than the slider's 16pt of air above its track, and
-    // the two states start overlapping instead of closing up.
-    const squeeze = squeezeOf(8 + 48 + 36 + 72 + 67, 48, 67);
-    expect(squeeze).toBeGreaterThan(0);
-    expect(squeeze * SQUEEZE_SLIDER).toBeLessThan(16);
-    expect(squeeze * (1 - SQUEEZE_SLIDER)).toBeLessThan(16);
+  test('the header is centred in the TOP half, the keys in the BOTTOM', () => {
+    expect(headerTopOf(50) + 25).toBeCloseTo(BAR_HEIGHT / 4, 5);
+    expect(keysTopOf(48) + 24).toBeCloseTo(BAR_HEIGHT * 0.75, 5);
+  });
+
+  test('…and at the real sizes the three blocks do not collide', () => {
+    const header = { top: headerTopOf(50), h: 50 };
+    const keys = { top: keysTopOf(48), h: 48 };
+    // The header's last line of ink is clear of the track…
+    expect(header.top + header.h).toBeLessThan(BAR_HEIGHT / 2);
+    // …the transport starts below it…
+    expect(keys.top).toBeGreaterThan(BAR_HEIGHT / 2);
+    // …and both ends sit inside the glass rather than against it.
+    expect(header.top).toBeGreaterThan(4);
+    expect(BAR_HEIGHT - (keys.top + keys.h)).toBeGreaterThan(4);
+  });
+
+  test('A BLOCK NEVER RIDES UP OUT OF THE BAR', () => {
+    // A drop is how far DOWN a block slides to reach its mark. A negative
+    // one would lift it above the glass's top edge, where it is drawn over
+    // the vault instead of being clipped.
+    for (const stripH of [60, 120, 209, 400]) {
+      for (const naturalTop of [0, 8, 100, 300]) {
+        expect(dropTo(naturalTop, trackTopOf(36), stripH, 67)).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  test('…and at rest each block lands exactly on its mark', () => {
+    // The real open layout: header at y=8, timeline at 74, keys at 126.
+    const stripH = 257;
+    const footer = 67;
+    const barTop = stripH - bandOf(stripH, footer);
+    const lands = (y, target) => dropTo(y, target, stripH, footer) + y - barTop;
+    expect(lands(8, headerTopOf(50))).toBeCloseTo(headerTopOf(50), 5);
+    expect(lands(74, trackTopOf(36))).toBeCloseTo(trackTopOf(36), 5);
+    expect(lands(126, keysTopOf(48))).toBeCloseTo(keysTopOf(48), 5);
   });
 });
 
 describe('travelOf', () => {
   test('the card height, less whatever stays on screen', () => {
-    expect(travelOf(640, 190, 46, 67)).toBeCloseTo(640 - bandOf(190, 46, 67), 5);
+    expect(travelOf(640, 257, 67)).toBeCloseTo(640 - bandOf(257, 67), 5);
   });
 
   test('A CARD SHORTER THAN ITS OWN BAND TRAVELS NOWHERE', () => {
     // Rather than travelling backwards, which would park the strip off the
     // top of the screen on a very short window.
-    expect(travelOf(100, 400, 0, 67)).toBe(0);
+    expect(travelOf(100, 400, 67)).toBe(0);
   });
 });
 
@@ -372,9 +409,10 @@ describe('the card', () => {
 
   test('shows the name, the timeline and three keys at both ends', async () => {
     const view = await open();
-    // One line now: the song, a bar, then who it is by. See utils/trackTitle
-    // on where the artist comes from when nothing stores one.
-    expect(view.getByText('Being the Beloved  |  Audio')).toBeTruthy();
+    // The header is the SONG, and the artist after a bar only when the
+    // filename gives one up (see utils/trackTitle). "Being the Beloved" has
+    // no artist in it, so the header is just the name.
+    expect(view.getByText('Being the Beloved')).toBeTruthy();
     expect(view.getByTestId('now-playing-slider')).toBeTruthy();
     expect(view.getByTestId('now-playing-toggle')).toBeTruthy();
     expect(view.getByTestId('now-playing-previous-track')).toBeTruthy();
@@ -385,6 +423,22 @@ describe('the card', () => {
     // written from the UI thread, so they are fields rather than <Text>.
     expect(view.getByTestId('now-playing-elapsed')).toBeTruthy();
     expect(view.getByTestId('now-playing-remaining')).toBeTruthy();
+  });
+
+  test('THE SOURCE IS NOT SAID TWICE', async () => {
+    // It was, and it was plainly visible on the bar: the header took
+    // `subtitle` as its FALLBACK ARTIST, so a track whose filename names no
+    // artist read "Geronimo_s_Cadillac | Audio" directly over a second line
+    // that said "Audio". The byline is the one place that belongs.
+    const view = await open({ title: 'Geronimo_s_Cadillac', subtitle: 'Audio' });
+    expect(view.getByText('Geronimo_s_Cadillac')).toBeTruthy();
+    expect(view.queryByText('Geronimo_s_Cadillac  |  Audio')).toBeNull();
+    expect(view.getByTestId('music-transport-sub').props.children).toBe('Audio');
+  });
+
+  test('…but a filename that DOES name an artist still credits one', async () => {
+    const view = await open({ title: 'Metric_-_Help_I_m_Alive', subtitle: 'Audio' });
+    expect(view.getByText('Help_I_m_Alive  |  Metric')).toBeTruthy();
   });
 
   test('THE RIGHT-HAND CLOCK COUNTS DOWN, not up', async () => {
@@ -514,10 +568,14 @@ describe('the card', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  test('THE PLAY KEY IS A GLYPH, and still a 68pt target', async () => {
+  test('THE PLAY KEY IS A GLYPH, and still a target you cannot miss', async () => {
     // Mark, 2026-11-26: "keep the hitbox for pause and play the same size for
-    // responsiveness but remove the circle backdrop". The disc is gone; the
-    // BOX must not go with it. Shrinking the target to fit the ink is how a
+    // responsiveness but remove the circle backdrop", and then "make the
+    // control buttons fit in the bottom half resize for that to happen".
+    //
+    // The box came down from 68 to 48 to fit the half it now lives in, and
+    // the floor is what this guards: 44 is Apple's, and the hitSlop puts
+    // another 14 on every side. Shrinking a target to fit the ink is how a
     // play button starts missing presses, and it is invisible in a
     // screenshot — hence a test.
     const view = await open();
@@ -525,8 +583,10 @@ describe('the card', () => {
     const box = StyleSheet.flatten(
       typeof key.props.style === 'function' ? key.props.style({ pressed: false }) : key.props.style,
     );
-    expect(box.width).toBe(68);
-    expect(box.height).toBe(68);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    // …and it still fits the bottom half with air at both ends.
+    expect(box.height).toBeLessThan(BAR_HEIGHT / 2);
     expect(key.props.hitSlop).toEqual({ top: 14, bottom: 14, left: 14, right: 14 });
     // …and nothing is drawn behind it any more.
     expect(box.backgroundColor).toBeUndefined();
@@ -811,10 +871,21 @@ describe('dragging it open and shut', () => {
     await drag(300, 1500);
 
     await waitFor(() => expect(offsetOf(view)).toBeGreaterThan(parked + 1), SETTLED);
+    // The sliver it leaves is the peek PLUS the dock's room — the peek is
+    // what you can see and the footer is what the dock is standing on, and
+    // the list has to clear both. `bottomInset` defaults to 0 here, and the
+    // strip adds 18 on top of it (see `footer` in the card).
+    const footer = 18;
+    const tucked = Math.min(band, MINI_PEEK + footer);
     await waitFor(
-      () => expect(onBandHeight).toHaveBeenLastCalledWith(Math.min(MINI_PEEK, band)),
+      () => expect(onBandHeight).toHaveBeenLastCalledWith(tucked),
       SETTLED,
     );
+    // …and it genuinely gave the room back, which is the point of the
+    // gesture. Asserted because the reserve used to be reported as 0 before
+    // the first layout, and 0 satisfies any "it shrank" check by accident.
+    expect(band).toBeGreaterThan(0);
+    expect(tucked).toBeLessThan(band);
   });
 
   test('…and pulling it back up returns the strip, not the panel', async () => {

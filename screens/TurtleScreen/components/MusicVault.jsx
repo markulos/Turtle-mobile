@@ -25,7 +25,7 @@ import {
 } from '../../../services/playlistGuests';
 import TrackActionsSheet from './TrackActionsSheet';
 import PlaylistActionsSheet from './PlaylistActionsSheet';
-import NowPlayingCard from './NowPlayingCard';
+import NowPlayingCard, { restingBandOf } from './NowPlayingCard';
 import { ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
@@ -1803,10 +1803,14 @@ export default function MusicVault({
    * reserving the bar reserves both. With nothing playing there is no bar,
    * and the dock is what is left to clear.
    *
-   * The `|| 150` covers the single frame before the bar's onLayout lands.
+   * The fallback covers the frame before the bar has reported itself, and it
+   * is the CARD'S OWN arithmetic rather than a number typed here — it used to
+   * be a flat 150, which on a notched phone was ninety points short, so the
+   * last track in the library sat behind the bar until something forced a
+   * re-render.
    */
   const listPadBottom = nowTrack
-    ? (nowBarH || 150) + 16
+    ? (nowBarH || restingBandOf(Math.max(insets.bottom, bottomInset))) + 16
     : Math.max(insets.bottom, bottomInset) + 24;
 
   /**

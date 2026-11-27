@@ -3,6 +3,7 @@ import { Alert, StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicVault from '../MusicVault';
+import { restingBandOf } from '../NowPlayingCard';
 import { __resetForTests, getPending } from '../../../../services/offlineQueue';
 
 // The outbox persists to AsyncStorage; keep it in memory for the test run.
@@ -85,7 +86,17 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@react-navigation/native', () => ({
-  useFocusEffect: (callback) => callback(),
+  /**
+   * AN EFFECT, not a call during render.
+   *
+   * This used to be `(callback) => callback()`, which ran the body on every
+   * RENDER — so "refreshes whenever the vault opens" was really counting
+   * renders, and any component that legitimately re-rendered once more on
+   * mount made it fail. The real hook runs the body when the screen gains
+   * focus and re-runs it only when the callback's identity changes, which
+   * with no navigator in the tree is exactly `useEffect(cb, [cb])`.
+   */
+  useFocusEffect: (callback) => require('react').useEffect(callback, [callback]),
 }));
 jest.mock('../../../../context/MusicPlayerContext', () => ({
   useMusicPlayer: () => mockMusicPlayer,
@@ -242,11 +253,13 @@ describe('MusicVault', () => {
     test('reserves the transport bar when a track is loaded', async () => {
       // activeTrack is 'two', which IS in the library, so the bar is up.
       const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
-      // The bar has not been measured in this environment (no layout), so the
-      // reserve is the documented fallback — what matters is that it is the
-      // BAR being reserved, which already includes the dock, and not the bare
-      // dock inset.
-      expect(padOf(view)).toBe(150 + 16);
+      // The bar reports its own resting height now, so the reserve is the
+      // real one: the 138pt card, the gap under it and the dock. It used to
+      // be a flat 150 typed into the vault, which was ninety points short of
+      // this and left the last track behind the bar.
+      expect(padOf(view)).toBe(restingBandOf(96) + 16);
+      // …which is the bar, its gap and the dock — not the bare dock inset.
+      expect(padOf(view)).toBeGreaterThan(96 + 24);
     });
 
     test('reserves the dock when nothing is playing', async () => {
