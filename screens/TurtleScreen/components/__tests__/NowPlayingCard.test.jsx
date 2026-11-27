@@ -1202,3 +1202,52 @@ describe('the touches it does NOT take', () => {
     await waitFor(() => expect(onExpandedChange).toHaveBeenCalledWith(true), SETTLED);
   });
 });
+
+/**
+ * ── IT IS NOT DRAWN BEFORE IT IS MEASURED ────────────────────────────────
+ *
+ * Mark, 2026-11-27: "on initial open of the widget it jumps to a strange
+ * size before adjusting itself to its right dimensions".
+ *
+ * Every number the geometry hangs on starts as an estimate — `surfaceH` at
+ * 640 against a real 844, the strip at 257. `travel` is `surfaceH - band`,
+ * so on the first frame it is two hundred points short and the card is
+ * drawn that much too tall, then snaps the instant onLayout lands.
+ */
+describe('the first frame', () => {
+  const hostOpacity = (view) =>
+    view.getByTestId('now-playing-card').props.jestAnimatedStyle?.value?.opacity;
+
+  const layout = (view, id, box) => act(async () => {
+    fireEvent(view.getByTestId(id), 'layout', { nativeEvent: { layout: box } });
+  });
+
+  test('NOTHING IS PAINTED until both measurements have landed', async () => {
+    const view = await open();
+    expect(hostOpacity(view)).toBe(0);
+
+    // One of the two is not enough: the travel needs both.
+    await layout(view, 'now-playing-surface', { x: 0, y: 0, width: 390, height: 844 });
+    expect(hostOpacity(view)).toBe(0);
+  });
+
+  test('…and then it appears', async () => {
+    const view = await open();
+    await layout(view, 'now-playing-surface', { x: 0, y: 0, width: 390, height: 844 });
+    await layout(view, 'now-playing-strip', { x: 0, y: 0, width: 390, height: 257 });
+    await waitFor(() => expect(hostOpacity(view)).toBeCloseTo(1, 2), SETTLED);
+  });
+
+  test('the seeds are still there, for the frame AFTER it is measured', async () => {
+    // The gate is not a licence to drop them: a card with no size at all
+    // would be a different flash, not no flash. The surface's seed must
+    // stay a plausible screen rather than zero.
+    const view = await open();
+    await layout(view, 'now-playing-surface', { x: 0, y: 0, width: 390, height: 844 });
+    await layout(view, 'now-playing-strip', { x: 0, y: 0, width: 390, height: 257 });
+    await waitFor(() => expect(hostOpacity(view)).toBeCloseTo(1, 2), SETTLED);
+    // Parked a band up from the bottom, not at zero and not off-screen.
+    expect(offsetOf(view)).toBeGreaterThan(0);
+    expect(offsetOf(view)).toBeLessThan(844);
+  });
+});

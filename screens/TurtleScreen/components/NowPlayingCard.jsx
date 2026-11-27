@@ -961,6 +961,33 @@ export default function NowPlayingCard({
   // rather than a travel of nothing, which would flash it open on mount.
   const surfaceH = useSharedValue(640);
   /**
+   * ── NOTHING IS DRAWN UNTIL IT HAS BEEN MEASURED ────────────────────────
+   *
+   * Mark, 2026-11-27: "on initial open of the widget it jumps to a strange
+   * size before adjusting itself to its right dimensions".
+   *
+   * Every number this card's geometry is built from starts as an estimate —
+   * `surfaceH` at 640 against a real 844, the strip at 257, each block at
+   * its own guess. `travel` is `surfaceH - band`, so on the very first
+   * frame it is two hundred points short and the card is drawn that much
+   * too tall: a big slab of glass that snaps to a bar the instant the first
+   * onLayout lands. The seeds were there to avoid a frame of a card with no
+   * size at all, and they trade one flash for another.
+   *
+   * So it is simply not painted until the two measurements the geometry
+   * actually hangs on have arrived. A shared value rather than state: this
+   * must not cost a render, and it fades in over a tenth of a second so the
+   * arrival is a soft one rather than a pop.
+   */
+  const measured = useSharedValue(0);
+  const sawSurface = useRef(false);
+  const sawStrip = useRef(false);
+  const noteMeasured = useCallback(() => {
+    if (!sawSurface.current || !sawStrip.current) return;
+    if (measured.value === 1) return;
+    measured.value = withTiming(1, { duration: 110 });
+  }, [measured]);
+  /**
    * The three blocks, each as the `y` and the `height` its own onLayout
    * reports. Both halves matter: the height is what centres the block on its
    * target, and the y is where it is sliding FROM — taking it from the
@@ -1339,6 +1366,14 @@ export default function NowPlayingCard({
     };
   });
   // The vault dims behind the glass rather than disappearing.
+  /**
+   * The whole card, held back until it has been measured. On the HOST
+   * rather than on the surface so it stays a separate concern from the
+   * tuck fade — one of them is "this is turning into a ball", the other is
+   * "this does not know its own size yet", and reading one number for both
+   * is how they end up fighting.
+   */
+  const hostStyle = useAnimatedStyle(() => ({ opacity: measured.value }));
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * held(sheet.value) }));
 
   // Handed to the slider so its thumb grows out of the line with the card.
@@ -1568,7 +1603,7 @@ export default function NowPlayingCard({
   );
 
   return (
-    <View
+    <Reanimated.View
       /**
        * THE CARD CHANGES LAYERS WITH ITS STATE, and it has to.
        *
@@ -1583,10 +1618,14 @@ export default function NowPlayingCard({
        * pager lift: above everything for the whole of the journey, at either
        * end of it.
        */
-      style={[StyleSheet.absoluteFill, styles.host, settled ? styles.over : styles.under]}
+      style={[StyleSheet.absoluteFill, styles.host, settled ? styles.over : styles.under, hostStyle]}
       pointerEvents="box-none"
       testID={testID}
-      onLayout={(e) => { surfaceH.value = Math.max(1, e.nativeEvent.layout.height); }}
+      onLayout={(e) => {
+        surfaceH.value = Math.max(1, e.nativeEvent.layout.height);
+        sawSurface.current = true;
+        noteMeasured();
+      }}
     >
       {/* The glass runs behind the clock now, and it is dark in both app
           modes — so the hood's own ink has to follow it up. Declarative:
@@ -1814,7 +1853,13 @@ export default function NowPlayingCard({
             {/* ── the band ─────────────────────────────────────────────── */}
             <View
               style={[styles.strip, { paddingBottom: footer + STRIP_GAP }]}
-              onLayout={(e) => { stripH.value = e.nativeEvent.layout.height; remeasure(); }}
+              testID="now-playing-strip"
+              onLayout={(e) => {
+                stripH.value = e.nativeEvent.layout.height;
+                remeasure();
+                sawStrip.current = true;
+                noteMeasured();
+              }}
             >
               {caption ? (
                 <Reanimated.View style={captionStyle}>
@@ -2057,7 +2102,7 @@ export default function NowPlayingCard({
           />
         </FloatingBubble>
       ) : null}
-    </View>
+    </Reanimated.View>
   );
 }
 
