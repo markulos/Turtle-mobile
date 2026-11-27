@@ -13,8 +13,8 @@
  * screenshot. Here they are a loop and an assertion.
  */
 import {
-  FRICTION, MAX_LAUNCH, MAX_STEP, MAX_SUBSTEPS, RESTITUTION, SLEEP,
-  boundsFor, clampTo, homeFor, inside, obstacleFor, stepBubble,
+  FACE_NONE, FACE_TOP, FRICTION, MAX_LAUNCH, MAX_STEP, MAX_SUBSTEPS, RESTITUTION, SLEEP,
+  boundsFor, clampTo, homeFor, inside, obstacleFor, pushOut, stepBubble,
 } from '../FloatingBubble';
 import { BAR_CONTENT_HEIGHT as DOCK_BAR_HEIGHT } from '../tabBarLayout';
 
@@ -245,20 +245,67 @@ describe('clampTo', () => {
 });
 
 describe('homeFor', () => {
-  test('bottom right, which is where a thumb already is', () => {
-    const h = homeFor(bounds, SIZE, 0);
+  /**
+   * Mark, 2026-11-26: "the bubble for music player idle should be over the
+   * navbar so it can be accessed easily."
+   *
+   * It shipped parked at `bounds.bottom`, which is a legal position for the
+   * corner and a terrible one to idle in: the dock's capsule covered 32 of
+   * the bubble's 62 points and the rest poked into the home-indicator
+   * strip. Half a circle you cannot tap. It is not fixable with z-order —
+   * the dock is a sibling of the screen in the navigator and paints after
+   * everything a screen draws — so the only answer is to sit above it.
+   */
+  test('IT IDLES ABOVE THE NAVBAR, not behind it', () => {
+    const h = homeFor(bounds, grown, SIZE, 0);
     expect(h.x).toBe(bounds.right);
-    expect(h.y).toBe(bounds.bottom);
+    // Clear of the bar, by the gap and not by luck.
+    expect(inside(h, grown)).toBe(false);
+    expect(h.y + SIZE).toBeLessThanOrEqual(dock.top);
+    // …and still down in thumb country rather than halfway up the screen.
+    expect(h.y).toBeGreaterThan(bounds.bottom - SIZE * 2);
+  });
+
+  test('the old home was genuinely behind the bar — the bug, pinned', () => {
+    // Kept as an assertion so nobody "simplifies" home back to the corner:
+    // this is what that corner actually is on a phone.
+    expect(inside({ x: bounds.right, y: bounds.bottom }, grown)).toBe(true);
   });
 
   test('…and a second bubble stacks ABOVE the first, not on it', () => {
-    const first = homeFor(bounds, SIZE, 0);
-    const second = homeFor(bounds, SIZE, 1);
+    const first = homeFor(bounds, grown, SIZE, 0);
+    const second = homeFor(bounds, grown, SIZE, 1);
     expect(second.x).toBe(first.x);
     expect(first.y - second.y).toBeGreaterThanOrEqual(SIZE);
+    expect(inside(second, grown)).toBe(false);
   });
 
   test('a stack taller than the screen still starts inside it', () => {
-    expect(homeFor(bounds, SIZE, 99).y).toBeGreaterThanOrEqual(bounds.top);
+    expect(homeFor(bounds, grown, SIZE, 99).y).toBeGreaterThanOrEqual(bounds.top);
+  });
+
+  test('no dock is no floor — it uses the whole room', () => {
+    expect(homeFor(bounds, null, SIZE, 0).y).toBe(bounds.bottom);
+  });
+});
+
+describe('pushOut', () => {
+  test('a finger cannot park it behind the navbar either', () => {
+    // The drag runs every position through this, so dragging DOWN onto the
+    // bar stops on top of it rather than sliding underneath — where
+    // nothing inside a screen can paint, and the bubble would be gone.
+    const dragged = pushOut({ x: 180, y: bounds.bottom }, bounds, grown);
+    expect(inside(dragged, grown)).toBe(false);
+    expect(dragged.y).toBe(grown.top);
+    expect(dragged.face).toBe(FACE_TOP);
+  });
+
+  test('somewhere legal is left alone', () => {
+    const free = pushOut({ x: 100, y: 200 }, bounds, grown);
+    expect(free).toEqual({ x: 100, y: 200, face: FACE_NONE });
+  });
+
+  test('and with no dock at all, everywhere is legal', () => {
+    expect(pushOut({ x: 1, y: 2 }, bounds, null).face).toBe(FACE_NONE);
   });
 });

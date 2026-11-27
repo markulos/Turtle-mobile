@@ -109,6 +109,49 @@ export function inside(p, r) {
   return p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
 }
 
+/** Which face a push came out through, so the caller can flip that axis. */
+export const FACE_NONE = 0;
+export const FACE_TOP = 1;
+export const FACE_BOTTOM = 2;
+export const FACE_LEFT = 3;
+export const FACE_RIGHT = 4;
+
+/**
+ * GET OUT OF THE DOCK, through the nearest face that leads somewhere legal.
+ *
+ * Shared by the throw and the DRAG, which is the point of pulling it out:
+ * a bubble you can bounce off the navbar but then quietly park behind it
+ * with your thumb is a bubble you have lost. One rule, both paths.
+ *
+ * "Somewhere legal" is the qualifier that matters, and it is not a detail.
+ * The dock is not a small object in the middle of the room: it runs ten
+ * points off each edge of a 390pt screen, so once it is grown by the bubble
+ * it spans WIDER than the whole range the bubble's corner can take. There is
+ * no "beside it" to escape to, and "below it" is off the bottom of the
+ * screen. Only the faces whose exit lands inside `bounds` compete; on a
+ * phone that leaves exactly one, and the bubble rests on the bar.
+ */
+export function pushOut(p, bounds, dock) {
+  'worklet';
+  if (!inside(p, dock)) return { x: p.x, y: p.y, face: FACE_NONE };
+
+  const outT = dock.top >= bounds.top ? p.y - dock.top : Infinity;
+  const outB = dock.bottom <= bounds.bottom ? dock.bottom - p.y : Infinity;
+  const outL = dock.left >= bounds.left ? p.x - dock.left : Infinity;
+  const outR = dock.right <= bounds.right ? dock.right - p.x : Infinity;
+  const least = Math.min(outT, outB, outL, outR);
+
+  // Nowhere legal — a dock taller than the room above it, which is not a
+  // phone we ship but is a shape a rotation can pass through. Go to the top
+  // of the room: being above the bar is the one answer that never leaves the
+  // bubble hidden behind it.
+  if (least === Infinity) return { x: p.x, y: bounds.top, face: FACE_BOTTOM };
+  if (least === outT) return { x: p.x, y: dock.top, face: FACE_TOP };
+  if (least === outB) return { x: p.x, y: dock.bottom, face: FACE_BOTTOM };
+  if (least === outL) return { x: dock.left, y: p.y, face: FACE_LEFT };
+  return { x: dock.right, y: p.y, face: FACE_RIGHT };
+}
+
 /**
  * How many pieces one frame may be cut into. See `stepBubble`.
  *
@@ -150,51 +193,16 @@ export function substepBubble(s, dt, bounds, dock, cfg) {
   if (y < bounds.top) { y = bounds.top; vy = Math.abs(vy) * restitution; }
   if (y > bounds.bottom) { y = bounds.bottom; vy = -Math.abs(vy) * restitution; }
 
-  /**
-   * ── THE DOCK ─────────────────────────────────────────────────────────
-   *
-   * Out through the nearest face — but only through a face that leads
-   * somewhere the bubble is ALLOWED to be, and that qualifier is the whole
-   * difficulty here.
-   *
-   * The dock is not a small object in the middle of the room. It runs
-   * 10 points off each edge of a 390pt screen, so once it is grown by the
-   * bubble it spans more than the entire range the bubble's corner can
-   * take: there is no "left of it" or "right of it" to escape to, and
-   * "below it" is off the bottom of the screen. The first version picked
-   * the nearest face unconditionally, which meant a bubble that fell on
-   * the bar was pushed DOWN to `dock.bottom` — outside the box — and then
-   * the next frame's wall clamp shoved it straight back in. That is the
-   * failure the box test caught, and the tunnelling test caught its
-   * shadow: a bubble pinned inside the dock reads as having gone through.
-   *
-   * So each face is checked for whether its exit is inside `bounds`, and
-   * only the reachable ones compete. On a phone that leaves exactly one —
-   * up — and the bubble rests on the navbar, which is what it should do.
-   */
-  if (inside({ x, y }, dock)) {
-    const upOk = dock.top >= bounds.top;
-    const downOk = dock.bottom <= bounds.bottom;
-    const leftOk = dock.left >= bounds.left;
-    const rightOk = dock.right <= bounds.right;
-
-    const outT = upOk ? y - dock.top : Infinity;
-    const outB = downOk ? dock.bottom - y : Infinity;
-    const outL = leftOk ? x - dock.left : Infinity;
-    const outR = rightOk ? dock.right - x : Infinity;
-    const least = Math.min(outT, outB, outL, outR);
-
-    if (least === Infinity) {
-      // Nowhere legal to go — a dock taller than the room above it, which
-      // is not a phone we ship but is a state a rotation can pass through.
-      // Up, and let the wall clamp decide; being above the bar is the one
-      // answer that never hides the bubble behind it.
-      y = bounds.top;
-      vy = Math.abs(vy) * restitution;
-    } else if (least === outT) { y = dock.top; vy = -Math.abs(vy) * restitution; }
-    else if (least === outB) { y = dock.bottom; vy = Math.abs(vy) * restitution; }
-    else if (least === outL) { x = dock.left; vx = -Math.abs(vx) * restitution; }
-    else { x = dock.right; vx = Math.abs(vx) * restitution; }
+  // ── the dock ───────────────────────────────────────────────────────────
+  // `pushOut` decides where; this decides what that does to the velocity.
+  const out = pushOut({ x, y }, bounds, dock);
+  if (out.face !== FACE_NONE) {
+    x = out.x;
+    y = out.y;
+    if (out.face === FACE_TOP) vy = -Math.abs(vy) * restitution;
+    else if (out.face === FACE_BOTTOM) vy = Math.abs(vy) * restitution;
+    else if (out.face === FACE_LEFT) vx = -Math.abs(vx) * restitution;
+    else vx = Math.abs(vx) * restitution;
   }
 
   // ── the air ────────────────────────────────────────────────────────────
@@ -264,19 +272,41 @@ export function clampTo(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
+/** How far a parked bubble floats clear of the navbar it sits on. */
+export const HOME_GAP = 10;
+
 /**
- * Where the bubble appears and returns to.
+ * Where the bubble idles.
  *
- * A thrown bubble rests wherever it stops, but it has to START somewhere and
- * it has to have somewhere to go home to. The right-hand side just above the
- * dock is the Messenger convention and it is also the corner of the screen a
- * thumb already lives in.
+ * Mark, 2026-11-26: "the bubble for music player idle should be over the
+ * navbar so it can be accessed easily."
+ *
+ * ── WHY IT CANNOT SIMPLY BE THE BOTTOM-RIGHT CORNER ──────────────────────
+ *
+ * It was, and that put it BEHIND the dock. The bubble's corner may go as low
+ * as `bounds.bottom` — the screen's foot less the bubble and a margin, 770
+ * on an 844pt phone — and the dock's capsule runs 733 to 802. So a bubble
+ * parked at the legal bottom had 32 of its 62 points covered by the navbar
+ * and the rest poking into the home-indicator strip. Half a circle you
+ * cannot tap, which is exactly what Mark saw.
+ *
+ * It is not a z-order problem and cannot be fixed as one: the dock is a
+ * sibling of the screen in the navigator, painted after everything the
+ * screen draws, so nothing inside a screen can be over it. The bubble has
+ * to sit ABOVE the bar instead — which is also where a thumb resting on the
+ * dock already is.
+ *
+ * `dock` here is the GROWN obstacle, so `dock.top` is already the lowest
+ * corner that still clears the bar.
  */
-export function homeFor(bounds, size, stackIndex = 0) {
+export function homeFor(bounds, dock, size, stackIndex = 0) {
   'worklet';
+  const floor = dock
+    ? Math.min(bounds.bottom, dock.top - HOME_GAP)
+    : bounds.bottom;
   return {
     x: bounds.right,
-    y: Math.max(bounds.top, bounds.bottom - stackIndex * (size + 12)),
+    y: Math.max(bounds.top, floor - stackIndex * (size + HOME_GAP)),
   };
 }
 
@@ -328,7 +358,11 @@ function FloatingBubble({
   style,
   testID = 'floating-bubble',
 }) {
-  const home = useMemo(() => homeFor(bounds, size, stackIndex), [bounds, size, stackIndex]);
+  const dock = useMemo(() => obstacleFor(obstacle, size), [obstacle, size]);
+  const home = useMemo(
+    () => homeFor(bounds, dock, size, stackIndex),
+    [bounds, dock, size, stackIndex],
+  );
 
   const x = useSharedValue(home.x);
   const y = useSharedValue(home.y);
@@ -339,8 +373,6 @@ function FloatingBubble({
   const dragging = useSharedValue(0);
   const held = useSharedValue(0);
   const shown = useSharedValue(visible ? 1 : 0);
-
-  const dock = useMemo(() => obstacleFor(obstacle, size), [obstacle, size]);
 
   /**
    * The loop only runs while the bubble is actually moving.
@@ -388,16 +420,19 @@ function FloatingBubble({
     shown.value = withTiming(visible ? 1 : 0, { duration: visible ? 220 : 160 });
   }, [visible, shown]);
 
-  // A rotation or a dock that changed height moves the walls under a bubble
-  // that is already parked. Rather than leave it outside the room, walk it
-  // back in — a spring, because a bubble that teleports on rotation reads as
-  // a glitch rather than as the screen having changed shape.
+  // A rotation, or a dock that changed height, moves the walls under a
+  // bubble that is already parked. Rather than leave it outside the room —
+  // or, worse, inside the navbar — walk it back to somewhere legal. A
+  // spring, because a bubble that teleports on rotation reads as a glitch
+  // rather than as the screen having changed shape.
   useEffect(() => {
-    const nx = clampTo(x.value, bounds.left, bounds.right);
-    const ny = clampTo(y.value, bounds.top, bounds.bottom);
-    if (nx !== x.value) x.value = withSpring(nx, SETTLE);
-    if (ny !== y.value) y.value = withSpring(ny, SETTLE);
-  }, [bounds, x, y]);
+    const p = pushOut({
+      x: clampTo(x.value, bounds.left, bounds.right),
+      y: clampTo(y.value, bounds.top, bounds.bottom),
+    }, bounds, dock);
+    if (p.x !== x.value) x.value = withSpring(p.x, SETTLE);
+    if (p.y !== y.value) y.value = withSpring(p.y, SETTLE);
+  }, [bounds, dock, x, y]);
 
   const pan = useMemo(() => Gesture.Pan()
     .withTestId(`${testID}-pan`)
@@ -418,8 +453,16 @@ function FloatingBubble({
       runOnJS(grabbed)();
     })
     .onUpdate((e) => {
-      x.value = clampTo(grabX.value + e.translationX, bounds.left, bounds.right);
-      y.value = clampTo(grabY.value + e.translationY, bounds.top, bounds.bottom);
+      // The navbar is solid to a FINGER too, not only to a throw. Without
+      // this you can bounce the bubble off the dock all day and then
+      // quietly park it behind the dock by hand, which is a bubble you have
+      // lost — nothing inside a screen paints over the tab bar.
+      const p = pushOut({
+        x: clampTo(grabX.value + e.translationX, bounds.left, bounds.right),
+        y: clampTo(grabY.value + e.translationY, bounds.top, bounds.bottom),
+      }, bounds, dock);
+      x.value = p.x;
+      y.value = p.y;
     })
     .onEnd((e) => {
       dragging.value = 0;
@@ -431,7 +474,7 @@ function FloatingBubble({
       vx.value = vxe;
       vy.value = vye;
       runOnJS(wake)();
-    }), [bounds, dragging, grabX, grabY, held, testID, vx, vy, x, y, grabbed, wake]);
+    }), [bounds, dock, dragging, grabX, grabY, held, testID, vx, vy, x, y, grabbed, wake]);
 
   const tap = useMemo(() => Gesture.Tap()
     .withTestId(`${testID}-tap`)
