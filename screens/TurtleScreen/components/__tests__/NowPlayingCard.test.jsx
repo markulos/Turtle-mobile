@@ -1155,9 +1155,16 @@ describe('with the floating player turned off', () => {
  * is sized to the visible card and nothing more.
  */
 describe('the touches it does NOT take', () => {
-  test('THE SURFACE IS BOX-NONE — it covers the dock', async () => {
-    const view = await open();
-    expect(view.getByTestId('now-playing-surface').props.pointerEvents).toBe('box-none');
+  test('THE HANDLER IS CUT BACK TO THE BAR, so the dock is reachable', async () => {
+    // A NEGATIVE hitSlop shrinks the region. Collapsed, only the top
+    // BAR_HEIGHT of the full-screen surface is the bar; everything below
+    // is transparent with the navbar under it.
+    await open();
+    const g = getByGestureTestId('now-playing-drag');
+    expect(g.config.hitSlop?.bottom).toBeLessThan(0);
+    // …and what is LEFT is the bar, not a sliver of it.
+    const screenH = require('react-native').Dimensions.get('window').height;
+    expect(g.config.hitSlop.bottom).toBeCloseTo(-(screenH - BAR_HEIGHT), 0);
   });
 
   test('…and so is the content fill over it', async () => {
@@ -1167,13 +1174,24 @@ describe('the touches it does NOT take', () => {
     expect(content).toBeTruthy();
   });
 
-  test('THE GLASS IS THE HANDLE, because it is the only box the card fills', async () => {
-    // Collapsed it is the bar; open it is the screen. Either way it is
-    // exactly what you can see, so dragging it can never mean dragging
-    // something underneath it.
+  test('THE DRAG IS AN ANCESTOR OF THE CONTROLS, so any of them can pull', async () => {
+    // The glass is a SIBLING of the controls. Putting the gesture there
+    // meant a touch on the title, the timeline or the keys — most of the
+    // bar — never reached it, and only the empty gaps could be dragged.
     const view = await open();
-    const glass = view.getByTestId('now-playing-glass');
-    expect(glass.props.pointerEvents).toBeUndefined();
+    const surface = view.getByTestId('now-playing-surface');
+    const ids = [];
+    const walk = (n) => {
+      if (n?.props?.testID) ids.push(n.props.testID);
+      (n?.children || []).forEach((c) => { if (typeof c === 'object') walk(c); });
+    };
+    walk(surface);
+    // Everything you can put a thumb on is INSIDE the view the pan is on.
+    expect(ids).toEqual(expect.arrayContaining([
+      'music-now-playing-open', 'now-playing-slider', 'now-playing-toggle',
+    ]));
+    // …and the glass is painted only.
+    expect(view.getByTestId('now-playing-glass').props.pointerEvents).toBe('none');
   });
 
   test('the drag still works from the glass', async () => {

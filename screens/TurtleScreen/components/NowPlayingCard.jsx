@@ -1004,6 +1004,10 @@ export default function NowPlayingCard({
    */
   const expandedRef = useRef(false);
   const [settled, setSettled] = useState(false);
+  // ABOVE the pan: its hitSlop is measured against the window, and a const
+  // read from below its own declaration is a ReferenceError under this
+  // transform rather than undefined.
+  const win = useWindowDimensions();
   // Which of the three stops the card is parked at. The ref is what the tap
   // reads (no render in the way); the state is only for the bottom reserve
   // the vault keeps clear, which shrinks when the card tucks away.
@@ -1073,6 +1077,24 @@ export default function NowPlayingCard({
 
   const pan = useMemo(() => Gesture.Pan()
     .withTestId('now-playing-drag')
+    /**
+     * ── THE AREA, CUT BACK TO WHAT YOU CAN SEE ─────────────────────────
+     *
+     * A NEGATIVE hitSlop shrinks a handler's region. The surface is the
+     * full screen tall, but collapsed only its top BAR_HEIGHT is the bar —
+     * everything below that is transparent, and the navbar is under it. So
+     * the handler stops at the bar's foot and a tab press gets through.
+     *
+     * Open, there is nothing to cut: the card IS the screen and a drag
+     * anywhere on it should close it, the dock included.
+     *
+     * Bounding the HANDLER rather than the view is what lets the gesture
+     * stay on the surface, where it is an ancestor of the title, the
+     * timeline and the keys — so a pull can start on any of them. Moving
+     * the gesture down to the glass instead made the bar draggable only
+     * from its empty gaps.
+     */
+    .hitSlop(settled ? undefined : { bottom: -(Math.max(0, win.height - BAR_HEIGHT)) })
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
@@ -1111,7 +1133,10 @@ export default function NowPlayingCard({
         if (finished) runOnJS(settle)(next);
       });
       runOnJS(commit)(next);
-    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit]);
+    // `settled` and the window are in here because the hitSlop above is
+    // read when the gesture is BUILT, not per touch — so the handler has to
+    // be rebuilt when the card changes ends or the screen changes shape.
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, settled, win.height]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -1164,9 +1189,25 @@ export default function NowPlayingCard({
    */
   const glassStyle = useAnimatedStyle(() => {
     const open = held(sheet.value);
-    // Over the first third, so the bar is a card almost as soon as you pull
-    // rather than at the very end of the gesture.
-    const grown = Math.min(1, open / 0.33);
+    /**
+     * THE SHAPE FOLLOWS THE WHOLE MOVEMENT, eased at both ends.
+     *
+     * Mark, 2026-11-27: "on close from full size to widget in music tab it
+     * doesn't morph cleanly."
+     *
+     * It was `min(1, open / 0.33)` — the entire change of shape crammed
+     * into the first third of the travel. Opening that reads as eager,
+     * which is what it was for. CLOSING it reads as broken: the card slides
+     * two thirds of the way down at full width and then pinches into the
+     * bar's inset all at once, right at the end, which is a snap and not a
+     * morph.
+     *
+     * A smoothstep over the whole range instead. The inset, the corner and
+     * the slide are now one movement with no step in it anywhere, and
+     * because it is eased rather than linear the card still leaves the bar
+     * behind early on the way up.
+     */
+    const grown = open * open * (3 - 2 * open);
     const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
     const inset = BAR_INSET * (1 - grown);
     return {
@@ -1369,7 +1410,6 @@ export default function NowPlayingCard({
    * The walls come from the same helper both bubbles use, so the music one
    * and the focus one cannot disagree about where the navbar is.
    */
-  const win = useWindowDimensions();
   const { bounds: bubbleBounds, dock: bubbleDock } = useMemo(() => boundsFor({
     width: win.width,
     height: win.height,
@@ -1567,22 +1607,27 @@ export default function NowPlayingCard({
         />
       </Reanimated.View>
 
-      {/* ── THE SURFACE TAKES NO TOUCHES ────────────────────────────────
-          It is a FULL-HEIGHT box translated down, so collapsed it spans the
-          whole bottom of the screen — the navbar included. That did not
-          matter while the card lived inside a screen, because the dock is a
-          later sibling of the screen and later siblings win hit-testing. At
-          the app's root the card is drawn AFTER the dock, so the very same
-          box swallowed every tab press: the app could not be navigated at
-          all while something was playing.
+      {/* ── THE DRAG IS ON THE SURFACE, BOUNDED ─────────────────────────
+          The surface is a FULL-HEIGHT box translated down, so collapsed it
+          spans the whole bottom of the screen — the navbar included. Inside
+          a screen that was harmless, because the dock is a later sibling of
+          the screen and later siblings win hit-testing; at the app's root
+          the card is drawn AFTER the dock, so the same box swallowed every
+          tab press.
 
-          So the surface is box-none and the drag lives on the GLASS, which
-          is already animated to exactly the visible card — the bar when
-          collapsed, the whole screen when open. Touches below the bar fall
-          through to the dock, which is what they were aimed at. */}
+          The first fix moved the gesture onto the GLASS, and that was
+          wrong: the glass is a SIBLING of the controls, not an ancestor of
+          them, so a touch landing on the title, the timeline or the keys —
+          which is most of the bar — never reached it at all. Only the bare
+          gaps could be dragged, which is exactly "not as responsive on pull
+          down".
+
+          So it is back on the surface, where it is an ancestor of
+          everything and a drag can start anywhere on the card, and the
+          AREA is bounded instead: see `pan`'s hitSlop. */}
+      <GestureDetector gesture={pan}>
       <Reanimated.View
           testID="now-playing-surface"
-          pointerEvents="box-none"
           style={[
             styles.surface,
             // TOP OF THE SCREEN, not top of the safe area. Mark, 2026-11-26:
@@ -1603,12 +1648,11 @@ export default function NowPlayingCard({
               would only ever be visible in transit. The vault behind also
               dims as the card rises (the scrim), and the three together are
               what buy the glass — a frost over a blank wall is just a wall. */}
-          <GestureDetector gesture={pan}>
           <Reanimated.View
-            // AUTO, because this is the drag handle now. Everything inside
-            // it is a painted layer with pointerEvents="none", and the
-            // controls are a LATER sibling of this view, so they still take
-            // their own taps in front of it.
+            // Painted only. The drag is on the SURFACE, which is an
+            // ancestor of the controls as well as of this — see the note
+            // there for what happened when it was moved here.
+            pointerEvents="none"
             testID="now-playing-glass"
             style={[styles.glass, { borderColor: INK.edge }, glassStyle]}
           >
@@ -1649,7 +1693,6 @@ export default function NowPlayingCard({
               if it CHANGES. See MoodWash for what happened when one did. */}
           <Grain fine level={grain} />
           </Reanimated.View>
-          </GestureDetector>
 
           {/* BOX-NONE for the same reason the surface is: this is an
               absolute fill of a full-height box, so taking touches itself
@@ -1952,6 +1995,7 @@ export default function NowPlayingCard({
             </View>
           </Reanimated.View>
         </Reanimated.View>
+      </GestureDetector>
 
       {/* ── THE CHAT HEAD ────────────────────────────────────────────────
           OUTSIDE the card's gesture detector and after it in the tree, so
