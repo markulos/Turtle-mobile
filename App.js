@@ -60,6 +60,8 @@ import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { VaultProvider } from './context/VaultContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { MusicPlayerProvider } from './context/MusicPlayerContext';
+import { MusicBallProvider } from './context/MusicBallContext';
+import MusicBall from './components/MusicBall';
 import { ClaudeQueueProvider } from './context/ClaudeQueueContext';
 import { CommandBusProvider } from './context/CommandBusContext';
 import { OpenTargetProvider } from './context/OpenTargetContext';
@@ -860,6 +862,7 @@ export default function App() {
                   <OfflineMediaProvider>
                   <DownloadsProvider>
                   <MusicPlayerProvider>
+                  <MusicBallProvider>
                   <VaultProvider>
                     <ClaudeQueueProvider>
                       <CommandBusProvider>
@@ -894,6 +897,24 @@ export default function App() {
                             Draws nothing; guarded like its neighbours so a
                             failed settings read can never blank the app. */}
                         <ErrorBoundary label="accent sync" fallback={null}><AccountAccentSync /></ErrorBoundary>
+                        {/* ── THE MUSIC BALL, OVER EVERYTHING ──────────
+                            Mark, 2026-11-27: "make the morphed music ball
+                            appear globally across the app no matter the
+                            navbar tab".
+
+                            A SIBLING of AppContent, and that position is
+                            the feature. Inside a screen the ball died with
+                            the Media tab, and could never paint over the
+                            dock — the tab bar is a sibling of the screen
+                            and is drawn after everything a screen draws.
+                            Out here it outlives every tab and is genuinely
+                            on top, which is what a chat head is.
+
+                            Guarded like its neighbours: it draws nothing
+                            until there is a track AND it has been balled,
+                            and a physics bug in a floating toy has no
+                            business taking the app down with it. */}
+                        <ErrorBoundary label="music ball" fallback={null}><MusicBall /></ErrorBoundary>
                         {/* Floating share-upload progress / outcome toast. Rendered
                             here (NOT inside ShareTargetScreen) so it persists after
                             the share sheet dismisses and overlays the main app. */}
@@ -948,6 +969,7 @@ export default function App() {
                       </CommandBusProvider>
                     </ClaudeQueueProvider>
                   </VaultProvider>
+                  </MusicBallProvider>
                   </MusicPlayerProvider>
                   </DownloadsProvider>
                   </OfflineMediaProvider>

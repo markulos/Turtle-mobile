@@ -45,6 +45,14 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { frostBorderColor, FROST_OVERLAP, blurProps, frostOverlayColor } from '../../utils/frostedChat';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../utils/haptics';
 import { dockOccupied } from '../../components/tabBarLayout';
+import { useMusicBall } from '../../context/MusicBallContext';
+
+/**
+ * The composer's own side inset — `inputArea`'s marginHorizontal, named so
+ * the rect published to the music ball and the card it describes cannot
+ * drift apart. See the `onLayout` on `composer-card`.
+ */
+const COMPOSER_SIDE_INSET = 10;
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
 import { inkOn } from '../../utils/accentColor';
@@ -231,7 +239,7 @@ export default function TurtleScreen() {
     // grain slider that dusts every textured surface in the app.
     dockTheme: dockThemeKey, dockStyle, dockColor, grain,
   } = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const { api, isConnected, getBaseUrl, serverIP } = useServer();
   // Identity for the header bar: the server profile's name/avatar when set,
   // otherwise the deterministic animal name + silhouette (see utils/avatar), so
@@ -326,6 +334,13 @@ export default function TurtleScreen() {
     ? { backgroundColor: composerSkin.chip, shadowOpacity: 0 }
     : null;
   const insets = useSafeAreaInsets();
+  // The music ball floats over every tab and bounces off the furniture; the
+  // composer is furniture. Null outside the provider, which is how the
+  // screen's own tests mount without one.
+  const { publishSolid } = useMusicBall() || {};
+  // …and it goes with the screen. A rect left behind would have the ball
+  // bouncing off a message box that is not on this tab.
+  useEffect(() => () => publishSolid?.('composer', null), [publishSolid]);
   // Measured height of the floating bottom dock (cards + frosted composer).
   // It's an absolute overlay over the full-height message list, so we inset
   // the list by this height — the newest message rests just clear of the dock
@@ -3488,6 +3503,36 @@ export default function TurtleScreen() {
           composerSkin && { backgroundColor: composerSkin.fill, borderColor: composerSkin.edge },
         ]}
         testID="composer-card"
+        /**
+         * ── TELL THE MUSIC BALL WHERE THIS IS ──────────────────────────
+         *
+         * Mark, 2026-11-27: "make the music ball also collide with any
+         * orchestrator message box". The ball lives at the app's root and
+         * has no way to see inside a screen, so the screen says.
+         *
+         * COMPUTED, not measured in the window. `onLayout` gives this view's
+         * box relative to its parent, which is several levels below the
+         * screen — but the two numbers that place it are already known
+         * exactly: it is inset 10 either side, and its foot sits
+         * `dockOccupied + COMPOSER_MARGIN` above the bottom of the screen
+         * (that is the `marginBottom` above). Only the HEIGHT has to be
+         * measured, and that is what this hands back.
+         *
+         * At rest, which is when it matters. The keyboard lifts the
+         * composer and this does not follow it up — while you are typing
+         * you are not throwing a ball around, and a measure-on-every-
+         * keyboard-frame would cost more than the case is worth.
+         */
+        onLayout={(e) => {
+          const h = e.nativeEvent.layout.height;
+          const foot = windowHeight - (dockOccupied(insets.bottom) + COMPOSER_MARGIN);
+          publishSolid?.('composer', {
+            left: COMPOSER_SIDE_INSET,
+            right: windowWidth - COMPOSER_SIDE_INSET,
+            top: foot - h,
+            bottom: foot,
+          });
+        }}
       >
         {/* The frost is the DARK mode's material: a blur under an opaque band
             is a blur nobody can see, and paying for it every frame of a

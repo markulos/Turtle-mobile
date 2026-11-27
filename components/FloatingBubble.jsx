@@ -103,11 +103,39 @@ export function obstacleFor(rect, size) {
   };
 }
 
+/**
+ * …and the whole furniture of the screen, grown the same way.
+ *
+ * Mark, 2026-11-27: "make the music ball also collide with any orchestrator
+ * message box". There is more than one solid thing now — the navbar on
+ * every tab, and the composer on the ones that have one — so the obstacle
+ * is a LIST. Nulls are dropped here rather than guarded for on every frame.
+ */
+export function obstaclesFor(rects, size) {
+  if (!rects) return [];
+  const list = Array.isArray(rects) ? rects : [rects];
+  const out = [];
+  for (const r of list) {
+    if (r) out.push(obstacleFor(r, size));
+  }
+  return out;
+}
+
 /** Is the point inside the (already grown) rect? */
 export function inside(p, r) {
   'worklet';
   if (!r) return false;
   return p.x > r.left && p.x < r.right && p.y > r.top && p.y < r.bottom;
+}
+
+/** …any of them? */
+export function insideAny(p, rects) {
+  'worklet';
+  if (!rects) return false;
+  for (let i = 0; i < rects.length; i += 1) {
+    if (inside(p, rects[i])) return true;
+  }
+  return false;
 }
 
 /** Which face a push came out through, so the caller can flip that axis. */
@@ -132,25 +160,100 @@ export const FACE_RIGHT = 4;
  * screen. Only the faces whose exit lands inside `bounds` compete; on a
  * phone that leaves exactly one, and the bubble rests on the bar.
  */
-export function pushOut(p, bounds, dock) {
+/**
+ * How many times the furniture is allowed to shove the ball in one step.
+ *
+ * Each pass can only move it off one solid; a second is what resolves the
+ * overlap between two. The loop stops as soon as it is clear rather than
+ * always paying for every pass.
+ */
+export const PUSH_PASSES = 3;
+
+/**
+ * ── AN EXIT HAS TO LEAD SOMEWHERE EMPTY ──────────────────────────────────
+ *
+ * Mark, 2026-11-27: "make the music ball also collide with any orchestrator
+ * message box". The navbar stopped being the only solid thing, and the
+ * moment there were two the naive rule fell apart.
+ *
+ * Grown by the bubble, the composer spans 525→725 and the navbar 671→802:
+ * they OVERLAP. So "leave the navbar through its nearest face" is `y = 671`,
+ * which is inside the composer; and "leave the composer through its nearest
+ * face" is `y = 725`, which is back inside the navbar. A ball dropped
+ * between them flipped from one to the other forever, and no number of
+ * passes fixes a rule that is choosing wrongly — it just alternates faster.
+ *
+ * So a candidate exit now has to clear BOTH tests: inside the room, and not
+ * inside a DIFFERENT solid. That makes the composer's "up" the only legal
+ * way out of the pair, which is also the one a person would expect.
+ *
+ * A piece of furniture with no legal exit at all is SKIPPED rather than
+ * resolved: another solid's push may free it, and jumping to the fallback
+ * on the first one that happens to be checked first is how a ball wedged
+ * under the composer ended up at the top of the screen.
+ */
+export function pushOut(p, bounds, docks) {
   'worklet';
-  if (!inside(p, dock)) return { x: p.x, y: p.y, face: FACE_NONE };
+  if (!docks || docks.length === 0) return { x: p.x, y: p.y, face: FACE_NONE };
 
-  const outT = dock.top >= bounds.top ? p.y - dock.top : Infinity;
-  const outB = dock.bottom <= bounds.bottom ? dock.bottom - p.y : Infinity;
-  const outL = dock.left >= bounds.left ? p.x - dock.left : Infinity;
-  const outR = dock.right <= bounds.right ? dock.right - p.x : Infinity;
-  const least = Math.min(outT, outB, outL, outR);
+  let x = p.x;
+  let y = p.y;
+  let face = FACE_NONE;
 
-  // Nowhere legal — a dock taller than the room above it, which is not a
-  // phone we ship but is a shape a rotation can pass through. Go to the top
-  // of the room: being above the bar is the one answer that never leaves the
-  // bubble hidden behind it.
-  if (least === Infinity) return { x: p.x, y: bounds.top, face: FACE_BOTTOM };
-  if (least === outT) return { x: p.x, y: dock.top, face: FACE_TOP };
-  if (least === outB) return { x: p.x, y: dock.bottom, face: FACE_BOTTOM };
-  if (least === outL) return { x: dock.left, y: p.y, face: FACE_LEFT };
-  return { x: dock.right, y: p.y, face: FACE_RIGHT };
+  for (let pass = 0; pass < PUSH_PASSES; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < docks.length; i += 1) {
+      const d = docks[i];
+      if (!inside({ x, y }, d)) continue;
+
+      let bestCost = Infinity;
+      let bx = x;
+      let by = y;
+      let bf = FACE_NONE;
+
+      for (let f = FACE_TOP; f <= FACE_RIGHT; f += 1) {
+        let cx = x;
+        let cy = y;
+        let cost = 0;
+        if (f === FACE_TOP) { cy = d.top; cost = y - d.top; }
+        else if (f === FACE_BOTTOM) { cy = d.bottom; cost = d.bottom - y; }
+        else if (f === FACE_LEFT) { cx = d.left; cost = x - d.left; }
+        else { cx = d.right; cost = d.right - x; }
+
+        if (cost >= bestCost) continue;
+        if (cx < bounds.left || cx > bounds.right) continue;
+        if (cy < bounds.top || cy > bounds.bottom) continue;
+
+        let blocked = false;
+        for (let j = 0; j < docks.length; j += 1) {
+          if (j !== i && inside({ x: cx, y: cy }, docks[j])) { blocked = true; break; }
+        }
+        if (blocked) continue;
+
+        bestCost = cost;
+        bx = cx;
+        by = cy;
+        bf = f;
+      }
+
+      if (bf !== FACE_NONE) {
+        x = bx;
+        y = by;
+        face = bf;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+
+  // Genuinely boxed in — furniture taller than the room above it, which is
+  // not a phone we ship but is a shape a rotation can pass through. The top
+  // of the room is the one answer that never leaves the ball hidden behind
+  // something, which is the failure that actually costs you the ball.
+  if (insideAny({ x, y }, docks)) {
+    return { x, y: bounds.top, face: FACE_BOTTOM };
+  }
+  return { x, y, face };
 }
 
 /**
@@ -297,14 +400,25 @@ export const HOME_GAP = 10;
  * to sit ABOVE the bar instead — which is also where a thumb resting on the
  * dock already is.
  *
- * `dock` here is the GROWN obstacle, so `dock.top` is already the lowest
- * corner that still clears the bar.
+ * `docks` are the GROWN obstacles, so each `top` is already the lowest
+ * corner that still clears that piece of furniture. The ball rests above
+ * the HIGHEST of them — on the Turtle tab that is the composer rather than
+ * the navbar, and parking under the composer would be the same mistake as
+ * parking under the dock.
  */
-export function homeFor(bounds, dock, size, stackIndex = 0) {
+export function homeFor(bounds, docks, size, stackIndex = 0) {
   'worklet';
-  const floor = dock
-    ? Math.min(bounds.bottom, dock.top - HOME_GAP)
-    : bounds.bottom;
+  let floor = bounds.bottom;
+  if (docks) {
+    for (let i = 0; i < docks.length; i += 1) {
+      const d = docks[i];
+      // Only furniture the ball would actually land ON — something off to
+      // one side of the home column is not a floor for it.
+      if (d && bounds.right > d.left && bounds.right < d.right) {
+        floor = Math.min(floor, d.top - HOME_GAP);
+      }
+    }
+  }
   return {
     x: bounds.right,
     y: Math.max(bounds.top, floor - stackIndex * (size + HOME_GAP)),
@@ -385,7 +499,10 @@ function FloatingBubble({
   size = 62,
   /** The box the bubble's TOP-LEFT may occupy. See `boundsFor` in the host. */
   bounds,
-  /** The dock, in screen points, un-grown. Grown here. */
+  /**
+   * The solid furniture, in screen points, un-grown — one rect or a list of
+   * them. The navbar on every tab, plus the composer where there is one.
+   */
   obstacle = null,
   /** Which bubble in the stack this is — only affects where it first appears. */
   stackIndex = 0,
@@ -401,7 +518,7 @@ function FloatingBubble({
   style,
   testID = 'floating-bubble',
 }) {
-  const dock = useMemo(() => obstacleFor(obstacle, size), [obstacle, size]);
+  const dock = useMemo(() => obstaclesFor(obstacle, size), [obstacle, size]);
   const home = useMemo(
     () => homeFor(bounds, dock, size, stackIndex),
     [bounds, dock, size, stackIndex],

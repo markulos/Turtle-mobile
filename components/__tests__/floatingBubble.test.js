@@ -14,7 +14,7 @@
  */
 import {
   FACE_NONE, FACE_TOP, FRICTION, MAX_LAUNCH, MAX_STEP, MAX_SUBSTEPS, RESTITUTION, SLEEP,
-  boundsFor, clampTo, homeFor, inside, obstacleFor, pushOut, stepBubble,
+  boundsFor, clampTo, homeFor, inside, insideAny, obstacleFor, obstaclesFor, pushOut, stepBubble,
 } from '../FloatingBubble';
 import { BAR_CONTENT_HEIGHT as DOCK_BAR_HEIGHT } from '../tabBarLayout';
 
@@ -23,6 +23,8 @@ const SCREEN = { width: 390, height: 844, topInset: 59, bottomInset: 111, size: 
 
 const { bounds, dock } = boundsFor(SCREEN);
 const grown = obstacleFor(dock, SIZE);
+/** The furniture, as the simulation takes it: a list. */
+const solids = [grown];
 
 /** 60Hz, which is the floor the step is tuned against. */
 const DT = 1 / 60;
@@ -32,7 +34,7 @@ const settle = (start, maxFrames = 2000) => {
   const trace = [start];
   let s = { ...start };
   for (let i = 0; i < maxFrames; i += 1) {
-    s = stepBubble(s, DT, bounds, grown);
+    s = stepBubble(s, DT, bounds, solids);
     trace.push(s);
     if (s.asleep) break;
   }
@@ -77,7 +79,7 @@ describe('obstacleFor', () => {
 
 describe('stepBubble', () => {
   test('a bubble at rest stays at rest, and says so', () => {
-    const s = stepBubble({ x: 100, y: 100, vx: 0, vy: 0 }, DT, bounds, grown);
+    const s = stepBubble({ x: 100, y: 100, vx: 0, vy: 0 }, DT, bounds, solids);
     expect(s.x).toBe(100);
     expect(s.y).toBe(100);
     expect(s.asleep).toBe(true);
@@ -132,7 +134,7 @@ describe('stepBubble', () => {
     for (let y = bounds.top; y < grown.top; y += 23) {
       const trace = settle({ x: 180, y, vx: 0, vy: MAX_LAUNCH });
       for (const s of trace) {
-        expect(inside({ x: s.x, y: s.y }, grown)).toBe(false);
+        expect(insideAny({ x: s.x, y: s.y }, solids)).toBe(false);
       }
     }
   });
@@ -142,7 +144,7 @@ describe('stepBubble', () => {
     // so it must come back up. Exiting sideways here would read as the
     // bubble being swallowed and spat out of the end of the navbar.
     const justAbove = grown.top - 1;
-    const s = stepBubble({ x: 180, y: justAbove, vx: 0, vy: 1200 }, DT, bounds, grown);
+    const s = stepBubble({ x: 180, y: justAbove, vx: 0, vy: 1200 }, DT, bounds, solids);
     expect(s.y).toBeLessThanOrEqual(grown.top);
     expect(s.vy).toBeLessThan(0);
   });
@@ -162,7 +164,7 @@ describe('stepBubble', () => {
     // — including hard against the left end, which the first version
     // pushed sideways to an x the walls then shoved straight back in.
     for (const x of [bounds.left, 180, bounds.right]) {
-      const s = stepBubble({ x, y: grown.top + 4, vx: 0, vy: 400 }, DT, bounds, grown);
+      const s = stepBubble({ x, y: grown.top + 4, vx: 0, vy: 400 }, DT, bounds, solids);
       expect(s.y).toBeLessThanOrEqual(grown.top);
       expect(s.vy).toBeLessThan(0);
     }
@@ -172,7 +174,7 @@ describe('stepBubble', () => {
     // Not a phone we ship, but a rotation passes through shapes like this
     // and a bubble parked under the navbar is one nobody can get back.
     const silly = { left: -100, right: 1000, top: 0, bottom: 900 };
-    const s = stepBubble({ x: 180, y: 400, vx: 0, vy: 300 }, DT, bounds, silly);
+    const s = stepBubble({ x: 180, y: 400, vx: 0, vy: 300 }, DT, bounds, [silly]);
     expect(s.y).toBe(bounds.top);
   });
 
@@ -184,7 +186,7 @@ describe('stepBubble', () => {
     const run = (dt) => {
       let s = { x: 40, y: 300, vx: 1400, vy: 0 };
       for (let t = 0; t < 2; t += dt) {
-        s = stepBubble(s, dt, bounds, grown);
+        s = stepBubble(s, dt, bounds, solids);
         if (s.asleep) break;
       }
       return s.x;
@@ -198,7 +200,7 @@ describe('stepBubble', () => {
   });
 
   test('a bounce gives back less than it took — nothing is perpetual', () => {
-    const hit = stepBubble({ x: bounds.left + 1, y: 300, vx: -900, vy: 0 }, DT, bounds, grown);
+    const hit = stepBubble({ x: bounds.left + 1, y: 300, vx: -900, vy: 0 }, DT, bounds, solids);
     expect(hit.vx).toBeGreaterThan(0);
     expect(hit.vx).toBeLessThan(900 * RESTITUTION + 1);
   });
@@ -208,7 +210,7 @@ describe('stepBubble', () => {
     // unbounded that is the bubble teleporting. The frame is cut into at
     // most MAX_SUBSTEPS pieces of at most MAX_STEP each, so the worst a
     // single callback can do is bounded and small.
-    const s = stepBubble({ x: 180, y: 400, vx: 9999, vy: 9999 }, 0.3, bounds, grown);
+    const s = stepBubble({ x: 180, y: 400, vx: 9999, vy: 9999 }, 0.3, bounds, solids);
     const moved = Math.hypot(s.x - 180, s.y - 400);
     expect(moved).toBeLessThanOrEqual(MAX_SUBSTEPS * MAX_STEP + 0.001);
     expect(moved).toBeLessThan(200);
@@ -224,9 +226,9 @@ describe('stepBubble', () => {
   });
 
   test('the sleep threshold is what stops it creeping', () => {
-    const crawl = stepBubble({ x: 180, y: 400, vx: SLEEP - 1, vy: 0 }, DT, bounds, grown);
+    const crawl = stepBubble({ x: 180, y: 400, vx: SLEEP - 1, vy: 0 }, DT, bounds, solids);
     expect(crawl.asleep).toBe(true);
-    const moving = stepBubble({ x: 180, y: 400, vx: SLEEP * 4, vy: 0 }, DT, bounds, grown);
+    const moving = stepBubble({ x: 180, y: 400, vx: SLEEP * 4, vy: 0 }, DT, bounds, solids);
     expect(moving.asleep).toBe(false);
   });
 
@@ -257,10 +259,10 @@ describe('homeFor', () => {
    * everything a screen draws — so the only answer is to sit above it.
    */
   test('IT IDLES ABOVE THE NAVBAR, not behind it', () => {
-    const h = homeFor(bounds, grown, SIZE, 0);
+    const h = homeFor(bounds, solids, SIZE, 0);
     expect(h.x).toBe(bounds.right);
     // Clear of the bar, by the gap and not by luck.
-    expect(inside(h, grown)).toBe(false);
+    expect(insideAny(h, solids)).toBe(false);
     expect(h.y + SIZE).toBeLessThanOrEqual(dock.top);
     // …and still down in thumb country rather than halfway up the screen.
     expect(h.y).toBeGreaterThan(bounds.bottom - SIZE * 2);
@@ -269,19 +271,19 @@ describe('homeFor', () => {
   test('the old home was genuinely behind the bar — the bug, pinned', () => {
     // Kept as an assertion so nobody "simplifies" home back to the corner:
     // this is what that corner actually is on a phone.
-    expect(inside({ x: bounds.right, y: bounds.bottom }, grown)).toBe(true);
+    expect(insideAny({ x: bounds.right, y: bounds.bottom }, solids)).toBe(true);
   });
 
   test('…and a second bubble stacks ABOVE the first, not on it', () => {
-    const first = homeFor(bounds, grown, SIZE, 0);
-    const second = homeFor(bounds, grown, SIZE, 1);
+    const first = homeFor(bounds, solids, SIZE, 0);
+    const second = homeFor(bounds, solids, SIZE, 1);
     expect(second.x).toBe(first.x);
     expect(first.y - second.y).toBeGreaterThanOrEqual(SIZE);
-    expect(inside(second, grown)).toBe(false);
+    expect(insideAny(second, solids)).toBe(false);
   });
 
   test('a stack taller than the screen still starts inside it', () => {
-    expect(homeFor(bounds, grown, SIZE, 99).y).toBeGreaterThanOrEqual(bounds.top);
+    expect(homeFor(bounds, solids, SIZE, 99).y).toBeGreaterThanOrEqual(bounds.top);
   });
 
   test('no dock is no floor — it uses the whole room', () => {
@@ -294,18 +296,97 @@ describe('pushOut', () => {
     // The drag runs every position through this, so dragging DOWN onto the
     // bar stops on top of it rather than sliding underneath — where
     // nothing inside a screen can paint, and the bubble would be gone.
-    const dragged = pushOut({ x: 180, y: bounds.bottom }, bounds, grown);
-    expect(inside(dragged, grown)).toBe(false);
+    const dragged = pushOut({ x: 180, y: bounds.bottom }, bounds, solids);
+    expect(insideAny(dragged, solids)).toBe(false);
     expect(dragged.y).toBe(grown.top);
     expect(dragged.face).toBe(FACE_TOP);
   });
 
   test('somewhere legal is left alone', () => {
-    const free = pushOut({ x: 100, y: 200 }, bounds, grown);
+    const free = pushOut({ x: 100, y: 200 }, bounds, solids);
     expect(free).toEqual({ x: 100, y: 200, face: FACE_NONE });
   });
 
   test('and with no dock at all, everywhere is legal', () => {
     expect(pushOut({ x: 1, y: 2 }, bounds, null).face).toBe(FACE_NONE);
+  });
+});
+
+/**
+ * ── THE SECOND SOLID ─────────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "make the music ball also collide with any orchestrator
+ * message box". The navbar is no longer the only thing in the room, and two
+ * pieces of furniture can touch — the composer floats a few points above
+ * the dock — so being pushed off one can land the ball inside the other.
+ */
+describe('more than one obstacle', () => {
+  // The composer: inset 10 either side, ~138 tall, floating 8 above the
+  // dock. The real numbers, from TurtleScreen's `inputArea`.
+  const composer = {
+    left: 10,
+    right: SCREEN.width - 10,
+    bottom: dock.top - 8,
+    top: dock.top - 8 - 138,
+  };
+  const both = obstaclesFor([dock, composer], SIZE);
+
+  test('obstaclesFor grows them all and drops the empty slots', () => {
+    expect(both).toHaveLength(2);
+    expect(obstaclesFor([null, dock, undefined], SIZE)).toHaveLength(1);
+    expect(obstaclesFor(null, SIZE)).toEqual([]);
+    // A bare rect is still accepted, so a screen with only the dock does
+    // not have to wrap it in an array to be understood.
+    expect(obstaclesFor(dock, SIZE)).toHaveLength(1);
+  });
+
+  test('THE COMPOSER IS SOLID TOO', () => {
+    const onIt = { x: 180, y: composer.top - SIZE + 4 };
+    expect(insideAny(onIt, both)).toBe(true);
+    const out = pushOut(onIt, bounds, both);
+    expect(insideAny(out, both)).toBe(false);
+  });
+
+  test('…and being pushed off one does not strand it inside the other', () => {
+    // The whole reason pushOut runs more than one pass. Dropped into the
+    // gap between the composer's foot and the navbar's head — a single
+    // pass pushes it up off the dock and leaves it in the composer.
+    const wedged = { x: 180, y: (composer.bottom + dock.top) / 2 - SIZE / 2 };
+    const out = pushOut(wedged, bounds, both);
+    expect(insideAny(out, both)).toBe(false);
+  });
+
+  test('a thrown ball settles clear of BOTH, never inside one', () => {
+    for (const vy of [-MAX_LAUNCH, 0, MAX_LAUNCH]) {
+      for (const vx of [-MAX_LAUNCH, 0, MAX_LAUNCH]) {
+        let s = { x: 180, y: bounds.top + 40, vx, vy };
+        for (let i = 0; i < 400; i += 1) {
+          s = stepBubble(s, DT, bounds, both);
+          if (s.asleep) break;
+        }
+        expect(s.asleep).toBe(true);
+        expect(insideAny(s, both)).toBe(false);
+        expect(s.y).toBeGreaterThanOrEqual(bounds.top - 0.001);
+        expect(s.y).toBeLessThanOrEqual(bounds.bottom + 0.001);
+      }
+    }
+  });
+
+  test('IT IDLES ON THE HIGHEST THING UNDER IT, not under the composer', () => {
+    // On the Turtle tab the floor is the composer, not the navbar. Parking
+    // on the dock's head would put the ball behind the message box, which
+    // is the same mistake as parking it behind the dock.
+    const h = homeFor(bounds, both, SIZE, 0);
+    expect(insideAny(h, both)).toBe(false);
+    expect(h.y + SIZE).toBeLessThanOrEqual(composer.top);
+  });
+
+  test('…and furniture off to one side is not a floor', () => {
+    // A narrow box in the left margin must not hold the ball up on the
+    // right, which is where it rests.
+    const aside = { left: 0, right: 60, top: 300, bottom: 360 };
+    const docks = obstaclesFor([dock, aside], SIZE);
+    expect(homeFor(bounds, docks, SIZE, 0).y)
+      .toBe(homeFor(bounds, [obstacleFor(dock, SIZE)], SIZE, 0).y);
   });
 });

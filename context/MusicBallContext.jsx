@@ -1,0 +1,138 @@
+/**
+ * MusicBallContext — where the music ball lives, so it can live everywhere.
+ *
+ * Mark, 2026-11-27: "make the morphed music ball appear globally across the
+ * app no matter the navbar tab".
+ *
+ * ── WHY THE BALL CANNOT STAY IN THE VAULT ────────────────────────────────
+ *
+ * It was rendered inside NowPlayingCard, which is mounted inside MusicVault,
+ * which is a page of the Media tab. So it existed only while you were
+ * looking at the music library — switch tabs and the thing whose whole job
+ * is to say "the music is still there" went away with the screen.
+ *
+ * Worse, nothing inside a screen can paint over the tab bar: the dock is a
+ * sibling of the screen in the navigator and is drawn after everything a
+ * screen draws. That is why the ball could only ever idle ABOVE the navbar
+ * and never on it. Mounted at the app root, after the NavigationContainer,
+ * it finally can.
+ *
+ * ── WHAT IS SHARED, AND WHAT IS NOT ──────────────────────────────────────
+ *
+ * Only the handful of things the two halves genuinely have to agree about:
+ *
+ *   · `balled` — is the player a ball right now. The card writes it when its
+ *     own sheet settles; the ball writes it back to false when tapped.
+ *   · `morph`  — a SHARED VALUE, 0 → 1, that the card drives from its drag
+ *     so the ball can be the shape the bar is turning into. A shared value
+ *     and not state, because this moves with a finger and state would put a
+ *     React render between every frame of it.
+ *   · `barRect` — where the bar IS, for the ball to morph out of. Null when
+ *     the card is not mounted, which is most of the app — and then the ball
+ *     simply appears rather than morphing, because there is nothing on
+ *     screen for it to have come from.
+ *
+ * Everything else the ball needs (what is playing, whether it is playing,
+ * how far through) it reads from MusicPlayerContext, which has been app-wide
+ * all along.
+ */
+import React, {
+  createContext, useCallback, useContext, useMemo, useRef, useState,
+} from 'react';
+import { useSharedValue } from 'react-native-reanimated';
+
+const MusicBallContext = createContext(null);
+
+export function MusicBallProvider({ children }) {
+  const [balled, setBalled] = useState(false);
+  /**
+   * The bar's rectangle, as a REF with a version counter rather than as the
+   * state itself.
+   *
+   * The card measures this from the window and its own footer, and it would
+   * otherwise publish a new object identity on every one of its renders —
+   * and it re-renders twice a second for the progress bar. That would be two
+   * re-renders a second of the app's root. The counter only moves when the
+   * numbers actually do.
+   */
+  const rectRef = useRef(null);
+  const [rectVersion, setRectVersion] = useState(0);
+  const publishBarRect = useCallback((rect) => {
+    const prev = rectRef.current;
+    const same = prev && rect
+      && prev.x === rect.x && prev.y === rect.y
+      && prev.width === rect.width && prev.height === rect.height
+      && prev.radius === rect.radius;
+    if (same) return;
+    if (!prev && !rect) return;
+    rectRef.current = rect;
+    setRectVersion((v) => v + 1);
+  }, []);
+
+  // 0 is "a bar", 1 is "a ball". Owned here so the card can drive it and the
+  // ball can read it without either knowing about the other.
+  const morph = useSharedValue(0);
+
+  /**
+   * ── THE FURNITURE THE BALL BOUNCES OFF ─────────────────────────────────
+   *
+   * Mark, 2026-11-27: "make the music ball also collide with any
+   * orchestrator message box".
+   *
+   * The navbar the ball can work out for itself — it is the same on every
+   * tab and `boundsFor` derives it from the dock's own constants. Anything
+   * else has to say where it is, because only the screen drawing it knows:
+   * a REGISTRY, keyed by name, so a screen registers on mount and clears on
+   * unmount and the ball never has to know which screens exist.
+   *
+   * Same ref-plus-version shape as the bar's rect, and for the same reason:
+   * the composer re-renders on every keystroke, and publishing a fresh
+   * object each time would re-render the app's root with it.
+   */
+  const solidsRef = useRef({});
+  const [solidsVersion, setSolidsVersion] = useState(0);
+  const publishSolid = useCallback((key, rect) => {
+    const prev = solidsRef.current[key] || null;
+    const same = prev && rect
+      && prev.left === rect.left && prev.top === rect.top
+      && prev.right === rect.right && prev.bottom === rect.bottom;
+    if (same) return;
+    if (!prev && !rect) return;
+    if (rect) solidsRef.current = { ...solidsRef.current, [key]: rect };
+    else {
+      const next = { ...solidsRef.current };
+      delete next[key];
+      solidsRef.current = next;
+    }
+    setSolidsVersion((v) => v + 1);
+  }, []);
+
+  const value = useMemo(() => ({
+    balled,
+    setBalled,
+    morph,
+    publishBarRect,
+    publishSolid,
+    // Read through the refs so the identity below only changes when the
+    // numbers do; the version counters are what make that a dependency.
+    barRect: rectRef.current,
+    solids: Object.values(solidsRef.current),
+  }), [balled, morph, publishBarRect, publishSolid, rectVersion, solidsVersion]);
+
+  return (
+    <MusicBallContext.Provider value={value}>{children}</MusicBallContext.Provider>
+  );
+}
+
+/**
+ * Null outside the provider rather than throwing.
+ *
+ * NowPlayingCard is rendered in tests that mount it on its own, and a card
+ * that cannot be tested without the whole app around it is a card nobody
+ * will test. Every caller treats "no provider" as "no global ball".
+ */
+export function useMusicBall() {
+  return useContext(MusicBallContext);
+}
+
+export default MusicBallContext;

@@ -1,0 +1,157 @@
+/**
+ * MusicBall — the chat head, at the app's root, over every tab.
+ *
+ * Mark, 2026-11-27: "make the morphed music ball appear globally across the
+ * app no matter the navbar tab".
+ *
+ * ── WHERE THIS IS MOUNTED, AND WHY IT MATTERS ────────────────────────────
+ *
+ * After the NavigationContainer, not inside a screen. Two things follow
+ * from that and both of them are the point:
+ *
+ *   · it OUTLIVES the Media tab. The ball's whole job is to say the music
+ *     is still playing while the bar is put away, and the version that
+ *     lived inside MusicVault vanished the moment you went to read a note.
+ *   · it paints OVER THE DOCK. Nothing inside a screen can — the tab bar is
+ *     a sibling of the screen and is drawn after it — which is why the ball
+ *     could only ever idle above the navbar. Up here it is genuinely on top
+ *     of everything, which is what a chat head is.
+ *
+ * ── IT HAS NO NAVIGATION HOOK ────────────────────────────────────────────
+ *
+ * `useNavigation` needs a navigator above it in the tree and there is none
+ * up here. `services/navigationRef` is the sanctioned way in for code
+ * outside the tree — its own header is clear that this is the exception the
+ * ref exists for, and it parks a request made before the navigator is ready
+ * rather than dropping it.
+ */
+import React, { useCallback, useMemo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useWindowDimensions } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import FloatingBubble, { boundsFor } from './FloatingBubble';
+import SoundBars from './SoundBars';
+import Grain from './Grain';
+import { useMusicPlayer } from '../context/MusicPlayerContext';
+import { useMusicBall } from '../context/MusicBallContext';
+import { useTheme } from '../context/ThemeContext';
+import { panelFrostDim, panelSheen } from '../utils/frostedChat';
+import MoodWash, { washStep } from '../screens/TurtleScreen/components/MoodWash';
+import { titleOf } from '../services/musicTrackMapper';
+import { navigate } from '../services/navigationRef';
+
+/** The same circle the card used to draw, and the same clearance. */
+export const BALL_SIZE = 62;
+export const BALL_MARGIN = 12;
+
+/** The pane the mood wash tints. See the note on the blur, below. */
+const BALL_PANE = '#161B24';
+const BALL_EDGE = 'rgba(255,255,255,0.14)';
+/** The card's glass is dark in both app modes, so its sheen takes dark. */
+const DIM = { mode: 'dark' };
+
+/**
+ * Where tapping the ball takes you.
+ *
+ * The Media tab, because that is where the bar it turns back into lives —
+ * tapping a chat head opens the conversation, not a shrug. Un-balling is
+ * what actually restores the bar, and the card does that for itself when it
+ * sees `balled` go false.
+ */
+export const BALL_HOME_TAB = 'Photos';
+
+function MusicBall() {
+  const ball = useMusicBall();
+  const { activeTrack, isPlaying, preparing, position, duration } = useMusicPlayer();
+  const theme = useTheme();
+  const insets = useSafeAreaInsets();
+  const win = useWindowDimensions();
+
+  const { bounds, dock } = useMemo(() => boundsFor({
+    width: win.width,
+    height: win.height,
+    topInset: insets.top,
+    // dockOccupied's own base. The bubble's walls are worked out from the
+    // same numbers the dock is drawn from (see boundsFor), so "bounces off
+    // the navbar" means the navbar and not an approximation of it.
+    bottomInset: insets.bottom,
+    size: BALL_SIZE,
+    margin: BALL_MARGIN,
+  }), [win.width, win.height, insets.top, insets.bottom]);
+
+  /**
+   * The navbar, plus whatever else is on screen and solid.
+   *
+   * The dock the ball works out for itself — it is the same on every tab.
+   * The rest is registered by the screen drawing it (the Turtle tab's
+   * composer today), because only that screen knows where it is and
+   * whether it is there at all.
+   */
+  const registered = ball?.solids;
+  const solids = useMemo(
+    () => [dock, ...(registered || [])],
+    [dock, registered],
+  );
+
+  const recall = useCallback(() => {
+    ball?.setBalled(false);
+    navigate(BALL_HOME_TAB);
+  }, [ball]);
+
+  if (!ball?.balled || !activeTrack) return null;
+
+  const title = titleOf(activeTrack);
+
+  return (
+    <View pointerEvents="box-none" style={StyleSheet.absoluteFill} testID="music-ball-host">
+      <FloatingBubble
+        visible
+        size={BALL_SIZE}
+        bounds={bounds}
+        obstacle={solids}
+        // Only morphs when the bar is actually on screen to morph out of.
+        // On every other tab there is nothing for it to have come from, so
+        // it arrives on its own scale-and-fade instead of pretending.
+        morph={ball.barRect ? ball.morph : null}
+        from={ball.barRect}
+        onPress={recall}
+        style={styles.ball}
+        testID="music-ball"
+      >
+        {/* THE CARD'S OWN MATERIAL, in the card's own order — see the note
+            where NowPlayingCard used to draw this. No BlurView: a blur
+            under a layer that MOVES is recomputed every frame, and this one
+            moves whenever it is thrown. */}
+        <View style={[StyleSheet.absoluteFill, styles.pane]} />
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
+        />
+        <MoodWash trackKey={title} progress={washStep(position, duration)} />
+        <LinearGradient
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          {...panelSheen(DIM)}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+        />
+        <Grain fine level={theme?.grain ?? 1} />
+        <SoundBars
+          playing={isPlaying && !preparing}
+          colour="#FFFFFF"
+          width={22}
+          height={17}
+          testID="music-ball-bars"
+        />
+      </FloatingBubble>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  ball: { borderWidth: StyleSheet.hairlineWidth, borderColor: BALL_EDGE },
+  pane: { backgroundColor: BALL_PANE },
+});
+
+export default React.memo(MusicBall);

@@ -73,7 +73,7 @@ import {
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Reanimated, {
-  Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useDerivedValue,
+  Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle,
   useSharedValue, withSpring, withTiming,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -90,6 +90,7 @@ import { titleLine } from '../../../utils/trackTitle';
 import MarqueeText from '../../../components/MarqueeText';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import SoundBars from '../../../components/SoundBars';
+import { useMusicBall } from '../../../context/MusicBallContext';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
 import MoodWash, { washStep } from './MoodWash';
@@ -1366,14 +1367,66 @@ export default function NowPlayingCard({
   }), [win.width, win.height, footer]);
 
   /**
-   * 0 → 1 as the bar becomes a ball, driven 1:1 by the finger. This is the
-   * same `tuckedOf` the card fades on, so the two halves of the morph —
-   * the card going and the ball arriving — cannot drift apart.
+   * ── THE BALL IS NOT DRAWN HERE ANY MORE ────────────────────────────────
+   *
+   * Mark, 2026-11-27: "make the morphed music ball appear globally across
+   * the app no matter the navbar tab".
+   *
+   * It used to be a child of this card, which meant it only existed while
+   * the music library was on screen — and could never paint over the dock,
+   * because nothing inside a screen can. It lives at the app's root now
+   * (components/MusicBall). What is left here is the card's half of the
+   * conversation: the shape the ball grows out of, how far through the
+   * morph the finger is, and whether we are balled at all.
    */
-  const morph = useDerivedValue(() => tuckedOf(sheet.value), [sheet]);
+  const ball = useMusicBall();
 
   /**
-   * MOUNTED FOR THE WHOLE OF THE MORPH, not just at the end.
+   * 0 → 1 as the bar becomes a ball, driven 1:1 by the finger. The SHARED
+   * value from the context when there is one, so the root-level ball reads
+   * the very same object this writes — a copy would be a frame behind, and
+   * a frame behind on a morph is a seam.
+   */
+  const localMorph = useSharedValue(0);
+  const morph = ball?.morph || localMorph;
+  useAnimatedReaction(
+    () => tuckedOf(sheet.value),
+    (now) => { morph.value = now; },
+    [morph],
+  );
+
+  // Where the ball grows FROM, republished only when the numbers move.
+  const publishBarRect = ball?.publishBarRect;
+  useEffect(() => {
+    publishBarRect?.(barRect);
+    return () => publishBarRect?.(null);
+  }, [publishBarRect, barRect]);
+
+  /**
+   * THE TWO HALVES AGREE ON ONE BOOLEAN.
+   *
+   * This card writes it when its own sheet settles; the ball writes it back
+   * to false when it is tapped — possibly from another tab, with this card
+   * not even mounted. The effect below is this side listening: if the world
+   * says we are not a ball and the card is still parked at that stop, come
+   * back to the bar.
+   *
+   * It converges rather than looping because both sides only ever write a
+   * value that differs from the one they just read, and React drops a
+   * `setState` to the value it already holds.
+   */
+  const balled = ball?.balled ?? false;
+  const setBalled = ball?.setBalled;
+  useEffect(() => { setBalled?.(resting === MINI); }, [resting, setBalled]);
+  useEffect(() => {
+    if (!setBalled) return;
+    if (!balled && restingRef.current === MINI) snap(STRIP);
+    if (balled && restingRef.current !== MINI) snap(MINI);
+  }, [balled, setBalled, snap]);
+
+  /**
+   * MOUNTED FOR THE WHOLE OF THE MORPH, not just at the end — and only when
+   * there is no root-level ball to do it instead.
    *
    * A ball that only appears once the card has settled away cannot be the
    * thing the card turned into. React state, because mounting is a render —
@@ -1827,7 +1880,11 @@ export default function NowPlayingCard({
           it floats over the whole screen and takes its own touches. The
           host it sits in is already an absolute fill with `box-none`, so
           the bubble can be anywhere without anything else being covered. */}
-      {morphing || resting === MINI ? (
+      {/* Only when there is no root-level ball to do it instead. With the
+          provider mounted — which is the whole app — this stays null and
+          components/MusicBall draws the ball over every tab. Kept so the
+          card still works, and still tests, on its own. */}
+      {!ball && (morphing || resting === MINI) ? (
         <FloatingBubble
           visible
           size={BUBBLE_SIZE}
