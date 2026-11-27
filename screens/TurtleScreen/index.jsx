@@ -334,13 +334,43 @@ export default function TurtleScreen() {
     ? { backgroundColor: composerSkin.chip, shadowOpacity: 0 }
     : null;
   const insets = useSafeAreaInsets();
-  // The music ball floats over every tab and bounces off the furniture; the
-  // composer is furniture. Null outside the provider, which is how the
-  // screen's own tests mount without one.
+  /**
+   * ── THE COMPOSER'S HITBOX LIVES AND DIES WITH THE TAB ──────────────────
+   *
+   * The music ball floats over every tab and bounces off the furniture, and
+   * the composer is furniture — but only while you are looking at it.
+   *
+   * Mark, 2026-11-27: "if the orchestrator is not there on the page don't
+   * let the collide hitbox be there also."
+   *
+   * Clearing it on UNMOUNT is not enough, and that was the bug: the tab
+   * navigator keeps a screen mounted once it has been opened, so leaving
+   * the Turtle tab never unmounts this and the rect stayed registered. The
+   * ball then bounced off an invisible message box on Notes, on Tasks, on
+   * the Media vault — everywhere, for the rest of the session.
+   *
+   * So it is published on FOCUS and cleared on blur. `useFocusEffect`
+   * rather than `useIsFocused` deliberately: it is already imported here,
+   * every test that mocks the navigator already provides it, and the
+   * publish/clear pair is exactly its shape.
+   *
+   * `publishSolid` is null outside the provider, which is how this screen's
+   * own tests mount without one.
+   */
   const { publishSolid } = useMusicBall() || {};
-  // …and it goes with the screen. A rect left behind would have the ball
-  // bouncing off a message box that is not on this tab.
-  useEffect(() => () => publishSolid?.('composer', null), [publishSolid]);
+  /** The last rect the composer measured, whether or not anyone wanted it. */
+  const composerRectRef = useRef(null);
+  const composerVisibleRef = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      composerVisibleRef.current = true;
+      publishSolid?.('composer', composerRectRef.current);
+      return () => {
+        composerVisibleRef.current = false;
+        publishSolid?.('composer', null);
+      };
+    }, [publishSolid]),
+  );
   // Measured height of the floating bottom dock (cards + frosted composer).
   // It's an absolute overlay over the full-height message list, so we inset
   // the list by this height — the newest message rests just clear of the dock
@@ -3526,12 +3556,19 @@ export default function TurtleScreen() {
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
           const foot = windowHeight - (dockOccupied(insets.bottom) + COMPOSER_MARGIN);
-          publishSolid?.('composer', {
+          const rect = {
             left: COMPOSER_SIDE_INSET,
             right: windowWidth - COMPOSER_SIDE_INSET,
             top: foot - h,
             bottom: foot,
-          });
+          };
+          // Remembered either way, so the focus effect above has something
+          // to publish the next time this tab comes back — but only handed
+          // over while this screen is the one on screen. A background tab
+          // still lays out on a rotation, and that must not put a hitbox
+          // on top of whatever you are actually looking at.
+          composerRectRef.current = rect;
+          if (composerVisibleRef.current) publishSolid?.('composer', rect);
         }}
       >
         {/* The frost is the DARK mode's material: a blur under an opaque band

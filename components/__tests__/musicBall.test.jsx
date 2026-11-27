@@ -62,7 +62,9 @@ import React from 'react';
 import { act, render, waitFor } from '@testing-library/react-native';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import MusicBall, { BALL_HOME_TAB } from '../MusicBall';
-import { IDLE_AFTER_MS, IDLE_FADE_MS, IDLE_OPACITY, ROUSE_MS, boundsFor } from '../FloatingBubble';
+import {
+  IDLE_AFTER_MS, IDLE_FADE_MS, IDLE_OPACITY, ROUSE_MS, boundsFor, insideAny, obstaclesFor,
+} from '../FloatingBubble';
 import { dockOccupied } from '../tabBarLayout';
 import { MusicBallProvider, useMusicBall } from '../../context/MusicBallContext';
 import { navigateToTab } from '../../services/navigationRef';
@@ -293,5 +295,58 @@ describe('what the mocks were covering for', () => {
     // cannot go past `bounds.bottom`, and the whole capsule is below that.
     expect(wrong.dock.top).toBeGreaterThan(real.bounds.bottom);
     expect(real.dock.top).toBeLessThan(real.bounds.bottom);
+  });
+});
+
+/**
+ * ── FURNITURE THAT IS NOT ON THE PAGE ────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "if the orchestrator is not there on the page don't let
+ * the collide hitbox be there also."
+ *
+ * The registry's contract, from the ball's side. The screen's half — only
+ * publishing while focused — is in TurtleScreen, and the reason it has to
+ * be focus and not mount is that the tab navigator keeps a screen alive
+ * once it has been opened: clearing on unmount would have left the
+ * composer's rect registered for the rest of the session.
+ */
+describe('a hitbox only exists while its furniture does', () => {
+  const composer = { left: 10, right: 380, top: 500, bottom: 640 };
+
+  test('CLEARING IT LEAVES NOTHING BEHIND', async () => {
+    await mount();
+    await act(async () => { ctl.publishSolid('composer', composer); });
+    await waitFor(() => expect(ctl.solids).toEqual([composer]));
+    await act(async () => { ctl.publishSolid('composer', null); });
+    await waitFor(() => expect(ctl.solids).toEqual([]));
+    // …and the ball is free to sit where the message box used to be.
+    const { bounds, dock } = boundsFor({
+      width: 390, height: 844, topInset: 59, dockRoom: dockOccupied(34), size: 62,
+    });
+    const none = obstaclesFor([dock, ...ctl.solids], 62);
+    expect(none).toHaveLength(1);
+    expect(insideAny({ x: 180, y: composer.top - 62 + 10 }, none)).toBe(false);
+    expect(bounds.bottom).toBeGreaterThan(0);
+  });
+
+  test('…and re-registering it puts the hitbox back', async () => {
+    await mount();
+    await act(async () => { ctl.publishSolid('composer', composer); });
+    await act(async () => { ctl.publishSolid('composer', null); });
+    await act(async () => { ctl.publishSolid('composer', composer); });
+    await waitFor(() => expect(ctl.solids).toEqual([composer]));
+    const solid = obstaclesFor(ctl.solids, 62);
+    expect(insideAny({ x: 180, y: composer.top - 62 + 10 }, solid)).toBe(true);
+  });
+
+  test('clearing one does not clear the others', async () => {
+    await mount();
+    await act(async () => {
+      ctl.publishSolid('composer', composer);
+      ctl.publishSolid('somethingElse', { left: 0, right: 90, top: 200, bottom: 260 });
+    });
+    await waitFor(() => expect(ctl.solids).toHaveLength(2));
+    await act(async () => { ctl.publishSolid('composer', null); });
+    await waitFor(() => expect(ctl.solids).toHaveLength(1));
   });
 });
