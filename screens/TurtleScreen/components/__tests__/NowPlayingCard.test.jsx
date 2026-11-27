@@ -1080,3 +1080,59 @@ describe('dragging it open and shut', () => {
     expect(band).toBeGreaterThanOrEqual(0);
   });
 });
+
+/**
+ * ── SETTINGS → MUSIC → FLOATING PLAYER, OFF ──────────────────────────────
+ *
+ * Mark, 2026-11-27: "have an option to not have the bubble and simply the
+ * controls for music is just in music".
+ *
+ * The dangerous half is not hiding the ball — it is the PULL. With no ball
+ * to become, a card that still tucked would slide off the bottom of the
+ * screen with nothing left anywhere to bring it back.
+ */
+describe('with the floating player turned off', () => {
+  test('stepLimited refuses to go below the bar', () => {
+    // From the bar, a hard throw downwards still stops at the bar.
+    expect(stepLimited(STRIP, MINI, STRIP)).toBe(STRIP);
+    // …and from the panel it is still allowed to reach the bar.
+    expect(stepLimited(FULL, STRIP, STRIP)).toBe(STRIP);
+    // With it on, the tuck is a stop again.
+    expect(stepLimited(STRIP, MINI, MINI)).toBe(MINI);
+  });
+
+  test('THE BAR CANNOT BE PULLED AWAY', async () => {
+    const onBandHeight = jest.fn();
+    const view = await open({ bubbleEnabled: false, onBandHeight });
+    const parked = offsetOf(view);
+
+    await drag(300, 1500);
+
+    // Still solid, still parked: no fade to a ball, no travel.
+    await waitFor(() => {
+      expect(fadeOf(view)).toBeCloseTo(1, 2);
+      expect(offsetOf(view)).toBeCloseTo(parked, 0);
+    }, SETTLED);
+    expect(view.queryByTestId('now-playing-bubble')).toBeNull();
+    // …and the list keeps reserving room for a bar that is still there.
+    expect(onBandHeight).not.toHaveBeenLastCalledWith(0);
+  });
+
+  test('…and the ball key is neither shown nor tappable', async () => {
+    const view = await open({ bubbleEnabled: false });
+    const key = view.getByTestId('now-playing-to-ball');
+    // Still mounted — it is an absolute child of a strip that must not
+    // change layout between states — but invisible and deaf.
+    const host = view.getByTestId('now-playing-to-ball').parent;
+    expect(host.props.pointerEvents ?? host.parent?.props?.pointerEvents).toBe('none');
+    expect(key).toBeTruthy();
+  });
+
+  test('the bar still opens into the full panel', async () => {
+    // Turning the ball off must not cost the gesture that was there first.
+    const onExpandedChange = jest.fn();
+    const view = await open({ bubbleEnabled: false, onExpandedChange });
+    await drag(-300, -1500);
+    await waitFor(() => expect(onExpandedChange).toHaveBeenCalledWith(true), SETTLED);
+  });
+});

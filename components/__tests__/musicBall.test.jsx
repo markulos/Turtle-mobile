@@ -24,9 +24,14 @@ jest.mock('../../services/navigationRef', () => ({
   navigateToTab: jest.fn(),
 }));
 // The real one reaches for AsyncStorage, which has no native module here.
-jest.mock('../../context/ThemeContext', () => ({
-  useTheme: () => ({ mode: 'dark', grain: 1, colors: { accent: '#b8b400' } }),
-}));
+//
+// THE CONTEXT SHAPE, not a theme object. `useTheme()` returns the whole
+// context and the palette is one field of it — the first version of this
+// mock returned the palette, which is the same confusion the component
+// itself had (it passed the context straight to `panelFrostDim`). A mock
+// that agrees with the bug is how both of them shipped.
+const mockTheme = { musicBubble: true, grain: 1, theme: { mode: 'dark', colors: { accent: '#b8b400' } } };
+jest.mock('../../context/ThemeContext', () => ({ useTheme: () => mockTheme }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
@@ -98,6 +103,7 @@ beforeEach(() => {
   ctl = null;
   navigateToTab.mockClear();
   mockPlayer.activeTrack = { id: 'one', filename: 'Help_I_m_Alive.mp3' };
+  mockTheme.musicBubble = true;
 });
 
 describe('when it is there at all', () => {
@@ -348,5 +354,43 @@ describe('a hitbox only exists while its furniture does', () => {
     await waitFor(() => expect(ctl.solids).toHaveLength(2));
     await act(async () => { ctl.publishSolid('composer', null); });
     await waitFor(() => expect(ctl.solids).toHaveLength(1));
+  });
+});
+
+/**
+ * ── THE SETTING THAT TURNS IT OFF ────────────────────────────────────────
+ *
+ * Mark, 2026-11-27: "in settings … have an option to not have the bubble
+ * and simply the controls for music is just in music but by default have
+ * the bubble active."
+ */
+describe('Settings → Music → Floating player', () => {
+  test('ON BY DEFAULT, and a phone that never answered still gets one', () => {
+    // Read off the source rather than the module: importing ThemeContext
+    // for real pulls AsyncStorage, which has no native module here. What
+    // matters is the two halves of "default on" — the initial state, and
+    // a stored value treated as ON unless it is explicitly the string
+    // 'false'. Get the second wrong and every existing phone loses the
+    // ball on first launch, which no render test would notice.
+    const src = require('fs').readFileSync(
+      require('path').join(__dirname, '..', '..', 'context', 'ThemeContext.js'), 'utf8',
+    );
+    expect(src).toMatch(/useState\(true\);\s*$/m);
+    expect(src).toContain("setMusicBubbleState(savedBubble !== 'false')");
+    expect(src).toMatch(/musicBubble: true,/);
+  });
+
+  test('turned OFF, there is no ball however balled we are', async () => {
+    mockTheme.musicBubble = false;
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    expect(view.queryByTestId('music-ball')).toBeNull();
+  });
+
+  test('…and turning it back on brings it back', async () => {
+    mockTheme.musicBubble = true;
+    const view = await mount();
+    await act(async () => { ctl.setBalled(true); });
+    await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
   });
 });

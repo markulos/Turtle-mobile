@@ -380,10 +380,11 @@ export function sheetAt(position, travel, tuck) {
  * is a deliberate extra you ask for from the strip. So a release can only
  * ever move to a neighbouring stop, however hard it was thrown.
  */
-export function stepLimited(from, next) {
+export function stepLimited(from, next, lowest = MINI) {
   'worklet';
-  const base = Math.max(MINI, Math.min(FULL, Math.round(from)));
-  return Math.max(base - 1, Math.min(base + 1, next));
+  const floor = Math.max(MINI, Math.min(STRIP, lowest));
+  const base = Math.max(floor, Math.min(FULL, Math.round(from)));
+  return Math.max(floor, Math.max(base - 1, Math.min(base + 1, next)));
 }
 
 /**
@@ -890,6 +891,12 @@ export default function NowPlayingCard({
   onExpandedChange,
   /** (points: number) => void — how much the collapsed card occupies. */
   onBandHeight,
+  /**
+   * Settings → Music → Floating player. Off, this card has no bubble stop:
+   * the bar is as small as it goes. Defaults true so a caller that has not
+   * heard of the setting behaves the way the app does.
+   */
+  bubbleEnabled = true,
   testID = 'now-playing-card',
 }) {
   const c = colors;
@@ -937,6 +944,19 @@ export default function NowPlayingCard({
   // ── the drive ──────────────────────────────────────────────────────────
   const sheet = useSharedValue(0);
   const sheetStart = useSharedValue(0);
+  /**
+   * MAY THIS CARD BECOME A BALL?
+   *
+   * Settings → Music → Floating player. Off, the bar is the lowest stop:
+   * the pull-down has nowhere to go, the ball key is gone, and the card
+   * cannot be put somewhere there is no longer anything to fetch it back
+   * from. On by default — see ThemeContext's MUSIC_BUBBLE_KEY.
+   *
+   * A shared value because the gesture reads it on the UI thread, where a
+   * React prop is not available.
+   */
+  const canBall = useSharedValue(true);
+  useEffect(() => { canBall.value = bubbleEnabled; }, [bubbleEnabled, canBall]);
   // Measured. Seeded non-zero so the first frame computes a collapsed card
   // rather than a travel of nothing, which would flash it open on mount.
   const surfaceH = useSharedValue(640);
@@ -1065,16 +1085,23 @@ export default function NowPlayingCard({
       // a hundred-odd points — so a drag measured in sheet units moved the
       // card at a quarter speed on the way down.
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, footerH.value));
+      const tuck = canBall.value ? tuckOf(bandOf(stripH.value, footerH.value)) : 0;
       const from = positionOf(sheetStart.value, travel, tuck);
       const to = Math.min(travel + tuck, Math.max(0, from + e.translationY));
       sheet.value = sheetAt(to, travel, tuck);
     })
     .onEnd((e) => {
       const travel = Math.max(1, travelOf(surfaceH.value, stripH.value, footerH.value));
-      const tuck = tuckOf(bandOf(stripH.value, footerH.value));
+      const tuck = canBall.value ? tuckOf(bandOf(stripH.value, footerH.value)) : 0;
       const here = positionOf(sheet.value, travel, tuck);
-      const next = stepLimited(sheetStart.value, stopFor(here, e.velocityY, travel, tuck));
+      // With the floating player off there is no ball to become, so the
+      // bar is the lowest stop. Letting the card tuck anyway would hide it
+      // with nothing left on screen to bring it back.
+      const next = stepLimited(
+        sheetStart.value,
+        stopFor(here, e.velocityY, travel, tuck),
+        canBall.value ? MINI : STRIP,
+      );
       // The fling's speed in the units of the half it is heading into, so the
       // spring takes over at the speed the finger was already going.
       const span = Math.max(1, next < STRIP || sheet.value < STRIP ? tuck : travel);
@@ -1210,7 +1237,7 @@ export default function NowPlayingCard({
    * riding the morph it started is a button in the way.
    */
   const ballKeyStyle = useAnimatedStyle(() => ({
-    opacity: (1 - held(sheet.value)) * (1 - tuckedOf(sheet.value)),
+    opacity: canBall.value ? (1 - held(sheet.value)) * (1 - tuckedOf(sheet.value)) : 0,
   }));
 
   /**
@@ -1420,6 +1447,17 @@ export default function NowPlayingCard({
   const balled = ball?.balled ?? false;
   const setBalled = ball?.setBalled;
   useEffect(() => { setBalled?.(resting === MINI); }, [resting, setBalled]);
+  /**
+   * TURNING THE SETTING OFF WHILE ALREADY A BALL.
+   *
+   * The ball unmounts the moment the switch flips, so without this the card
+   * would stay parked at a stop nothing can reach any more — the bar gone,
+   * the ball gone, and no way to get the player back short of restarting
+   * the track. Come home instead.
+   */
+  useEffect(() => {
+    if (!bubbleEnabled && restingRef.current === MINI) snap(STRIP);
+  }, [bubbleEnabled, snap]);
   useEffect(() => {
     if (!setBalled) return;
     if (!balled && restingRef.current === MINI) snap(STRIP);
@@ -1860,7 +1898,10 @@ export default function NowPlayingCard({
                   in the flow would move the title off its mark. Inset by
                   BAR_INSET plus a breath, because the strip is the full
                   surface and the glass is inset inside it. */}
-              <Reanimated.View style={[styles.ballKey, ballKeyStyle]}>
+              <Reanimated.View
+                style={[styles.ballKey, ballKeyStyle]}
+                pointerEvents={bubbleEnabled ? 'auto' : 'none'}
+              >
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Shrink the player to a ball"

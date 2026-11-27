@@ -65,7 +65,11 @@ export const BALL_HOME_TAB = 'Photos';
 function MusicBall() {
   const ball = useMusicBall();
   const { activeTrack, isPlaying, preparing, position, duration } = useMusicPlayer();
-  const theme = useTheme();
+  // DESTRUCTURED. `useTheme()` hands back the whole context — the colour
+  // object is one field of it — so passing the context itself to
+  // `panelFrostDim` reads `.mode` off the wrong object and silently takes
+  // the light branch on a card that is dark in both app modes.
+  const { theme, musicBubble, grain } = useTheme();
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
 
@@ -106,6 +110,12 @@ function MusicBall() {
     navigateToTab(BALL_HOME_TAB);
   }, [ball]);
 
+  // Turned off in Settings → Music, the player never leaves the tab. The
+  // card refuses the bubble stop too (see NowPlayingCard), so this is a
+  // second lock rather than the only one — a ball left floating by a stale
+  // `balled` would be unreachable from a Settings screen that has just
+  // taken away the thing that brings it back.
+  if (!musicBubble) return null;
   if (!ball?.balled || !activeTrack) return null;
 
   const title = titleOf(activeTrack);
@@ -143,7 +153,7 @@ function MusicBall() {
           start={{ x: 0, y: 0 }}
           end={{ x: 0, y: 1 }}
         />
-        <Grain fine level={theme?.grain ?? 1} />
+        <Grain fine level={grain ?? 1} />
         <SoundBars
           playing={isPlaying && !preparing}
           colour="#FFFFFF"

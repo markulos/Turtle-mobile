@@ -63,6 +63,20 @@ const GRAIN_KEY = '@connected_pass_grain';
 // DEVICE like the rest of this file: it is how the music looks on THIS
 // screen, not something the pond needs to know.
 const SOUNDWAVE_KEY = '@connected_pass_soundwave';
+/**
+ * Whether the player may leave the Music tab as a floating ball.
+ *
+ * Mark, 2026-11-27: "in settings … have an option to not have the bubble and
+ * simply the controls for music is just in music but by default have the
+ * bubble active."
+ *
+ * ON by default, which is why a stored value is read as "anything but the
+ * string 'false'": a phone that has never been asked gets the ball, and only
+ * an explicit no turns it off. Per DEVICE like the rest of this file — it is
+ * where you want the controls on THIS screen, not something the pond needs
+ * to know.
+ */
+const MUSIC_BUBBLE_KEY = '@connected_pass_music_bubble';
 
 /**
  * How the dock marks the tab you are on: the filled accent CHIP behind the
@@ -436,6 +450,8 @@ const ThemeContext = createContext({
   grain: 1,
   soundwave: false,
   setSoundwave: () => {},
+  musicBubble: true,
+  setMusicBubble: () => {},
   setGrain: () => {},
   // The person's own named looks, newest first — see components/savedLooks.
   savedLooks: [],
@@ -484,6 +500,7 @@ export const ThemeProvider = ({ children }) => {
   const [savedLooks, setSavedLooksState] = useState([]);
   const [grain, setGrainState] = useState(1);
   const [soundwave, setSoundwaveState] = useState(false);
+  const [musicBubble, setMusicBubbleState] = useState(true);
   const [accent, setAccentState] = useState(DEFAULT_ACCENT);
   // The user's own colour, '#RRGGBB', or null if they have never mixed one.
   // Remembered even while a preset is selected, so the custom swatch still
@@ -499,6 +516,10 @@ export const ThemeProvider = ({ children }) => {
     try {
       const savedWave = await AsyncStorage.getItem(SOUNDWAVE_KEY);
       if (savedWave === 'true' || savedWave === 'false') setSoundwaveState(savedWave === 'true');
+      // Default ON: only an explicit 'false' turns the ball off, so a phone
+      // that has never seen this setting still gets one.
+      const savedBubble = await AsyncStorage.getItem(MUSIC_BUBBLE_KEY);
+      if (savedBubble !== null) setMusicBubbleState(savedBubble !== 'false');
       const savedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
       if (THEME_MODES.includes(savedTheme)) {
         setThemeModeState(savedTheme);
@@ -766,6 +787,16 @@ export const ThemeProvider = ({ children }) => {
     }
   };
 
+  const setMusicBubble = async (on) => {
+    const next = !!on;
+    setMusicBubbleState(next);
+    try {
+      await AsyncStorage.setItem(MUSIC_BUBBLE_KEY, String(next));
+    } catch (error) {
+      console.error('Error saving music bubble setting:', error);
+    }
+  };
+
   const setGrain = async (level) => {
     const next = Number.isFinite(level) ? Math.max(0, Math.min(2, level)) : 1;
     setGrainState(next);
@@ -916,6 +947,7 @@ export const ThemeProvider = ({ children }) => {
       savedLooks, saveLook, deleteLook, renameSavedLook,
       grain, setGrain,
       soundwave, setSoundwave,
+      musicBubble, setMusicBubble,
       // Exposed so useAccountAccent can wait for AsyncStorage before it
       // adopts the account's colour — reconciling first would be undone a
       // moment later by this phone's own stored answer.
@@ -927,7 +959,13 @@ export const ThemeProvider = ({ children }) => {
       dockStyle, setDockStyle, dockColor, setDockColor, dockInk, setDockInk, dockInkColor, setDockInkColor, dockGlow, setDockGlow, dockGlowColor, setDockGlowColor,
       dockTheme, setDockTheme,
     }),
-    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, isLoading],
+    // `soundwave` was MISSING from this list, and `musicBubble` would have
+    // inherited the same hole. The memo is what consumers read: a value
+    // whose state changes but whose dep is absent re-renders this provider
+    // and then hands everyone the identical object, so the switch moves in
+    // Settings and nothing anywhere else hears about it until some other
+    // dep happens to change. Both are in now.
+    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, soundwave, musicBubble, isLoading],
   );
 
   if (isLoading) {

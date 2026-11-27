@@ -95,6 +95,7 @@ const SETTING_TERMS = {
   shareUploads: 'share link upload limit size drive host visitors drop box unlimited megabytes guests',
   notifications: 'notifications push alerts reminders test sms text badge sound',
   soundwave: 'soundwave spectrum analyser analyzer visualizer visualiser bars music equaliser equalizer now playing artwork mp3',
+  musicBubble: 'floating player ball bubble chat head music mini player overlay globally every tab throw bounce navbar disable turn off keep in music only',
   gestureProbe: 'gesture probe debug developer performance lag jank stalls diagnostics',
   timeFormat: '24 hour time format clock twelve twenty four am pm military',
   dayCellTasks: 'list tasks day cells month grid titles dots appearance',
@@ -199,7 +200,7 @@ async function pollHealToCompletion(api, onProgress, { intervalMs = 2000, maxMs 
 }
 
 export default function SettingsScreen({ active = true }) {
-  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave } = useTheme();
+  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave, musicBubble, setMusicBubble } = useTheme();
   // The custom-colour sheet, opened by the last swatch in the Appearance row.
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const { serverIP, isConnected, pondEnv, loading, saveIP, checkConnection, api, getBaseUrl } = useServer();
@@ -263,6 +264,7 @@ export default function SettingsScreen({ active = true }) {
   }, [searching, searchQuery]);
   const SETTINGS_TABS = [
     { key: 'general', label: 'General', icon: 'tune' },
+    { key: 'music', label: 'Music', icon: 'music-circle-outline' },
     { key: 'calendar', label: 'Calendar', icon: 'calendar' },
     { key: 'connection', label: 'Connection', icon: 'server-network' },
     { key: 'security', label: 'Security', icon: 'shield-key' },
@@ -1236,8 +1238,29 @@ export default function SettingsScreen({ active = true }) {
             </SettingsSection>
             )}
 
-            {(searching || tabKey === 'general') && (
+            {(searching || tabKey === 'music') && (
             <SettingsSection title="Music" icon="music-circle-outline" query={searchQuery} styles={styles} theme={theme}>
+              <SettingsItem terms={SETTING_TERMS.musicBubble}>
+              <View style={styles.settingRow}>
+                <View style={styles.settingInfo}>
+                  <Text style={styles.settingLabel}>Floating player</Text>
+                  <Text style={styles.settingDescription}>
+                    {musicBubble
+                      ? 'Pull the player down and it becomes a ball you can throw around any screen — it bounces off the navbar and the message box, fades out of the way when you leave it, and taps back into the bar.'
+                      : 'Off — the player stays in Music. The bar can be opened and closed there, but it never leaves the tab.'}
+                  </Text>
+                </View>
+                <Switch
+                  value={!!musicBubble}
+                  onValueChange={setMusicBubble}
+                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                  thumbColor={musicBubble ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  testID="setting-music-bubble"
+                  accessibilityLabel={musicBubble ? 'Floating player, on' : 'Floating player, off'}
+                />
+              </View>
+              </SettingsItem>
+
               <SettingsItem terms={SETTING_TERMS.soundwave}>
               <View style={styles.settingRow}>
                 <View style={styles.settingInfo}>
