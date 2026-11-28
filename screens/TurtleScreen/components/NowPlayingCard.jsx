@@ -1211,7 +1211,28 @@ export default function NowPlayingCard({
       // is open or opening, when a drag anywhere on it should work.
       const bar = sheet.value <= 0.001;
       if (bar && dockOwnsTouch(touch.absoluteY, win.height, bottomInset)) {
+        // The tab gets its press - this gesture wants nothing to do with
+        // a touch down there.
         manager.fail();
+        /**
+         * ── AND THE BAR GETS OUT OF THE WAY ─────────────────────────
+         *
+         * Mark, 2026-11-28: "turn the widget to ball on navbar touch but
+         * make it seamless. I think that's the only way it could work."
+         *
+         * He is right, and it is the better behaviour besides. A full-width
+         * bar sitting on the dock is always going to be arguing with it over
+         * touches near the seam; a ball is not, because it is somewhere else
+         * by the time your finger lands.
+         *
+         * Seamless because it is the SAME morph as the pull-down - snapping
+         * the sheet to MINI, which the ball already follows frame for frame.
+         * Nothing new animates, and nothing crossfades.
+         *
+         * No haptic: the tab you just pressed gives you its own, and a
+         * second one on the same touch reads as a misfire.
+         */
+        if (canBall.value) runOnJS(snap)(MINI);
       }
     })
     .onTouchesMove((e, manager) => {

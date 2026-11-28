@@ -1205,6 +1205,13 @@ describe('the touches it does NOT take', () => {
     // Open, a drag anywhere closes it — the dock included.
     expect(src).toContain('const bar = sheet.value <= 0.001;');
     expect(src).toContain('if (bar && dockOwnsTouch(');
+    // …and the bar gets out of the dock's way as the tab takes the press:
+    // the same morph as a pull-down, so there is nothing to crossfade.
+    expect(src).toContain('if (canBall.value) runOnJS(snap)(MINI);');
+    // Only when the person has the floating player on. With it off the
+    // bar stays put and the tab still gets its press.
+    expect(src.indexOf('if (canBall.value) runOnJS(snap)(MINI);'))
+      .toBeGreaterThan(src.indexOf('manager.fail();'));
     // Refusing a touch means activating by hand, so the 8pt threshold
     // activeOffsetY used to give us has to be spelled out.
     expect(src).toContain('.manualActivation(true)');
