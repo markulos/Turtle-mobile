@@ -68,6 +68,13 @@ export function normalizeRouteKey(url) {
         if (/^\d{4,}$/.test(stem)) return ':x';                       // long numbers
         if (/^[0-9a-f-]{16,}$/i.test(stem)) return ':x';              // uuids/hashes
         if (/^(media|task|cs|csa|t)[-_][\w-]{6,}$/i.test(stem)) return ':x'; // app ids
+        // share_1795359797931_5ygxheod and friends. Without this every
+        // share a person creates becomes its OWN key for ever: nine of the
+        // first 157 keys in prod were one share each, which both grows the
+        // table without bound and splits one endpoint across as many rows
+        // as there are shares — so a slow one hides in plain sight, too
+        // thin anywhere to be noticed.
+        if (/^[a-z]+_\d{6,}_[a-z0-9]+$/i.test(stem)) return ':x';
         if (seg.length > 40) return ':x';
         return seg;
       })
@@ -76,6 +83,30 @@ export function normalizeRouteKey(url) {
   } catch {
     return 'api:(unparseable)';
   }
+}
+
+/**
+ * ── WHERE THE APP WAS WHEN IT STALLED ───────────────────────────────────
+ *
+ * Mark, 2026-11-28, asking what the telemetry can tell us. The answer was:
+ * less than it should. Two months of prod carried 7,313 `js_stall` samples
+ * — the most actionable row in the table, p95 811ms and a worst case of
+ * twenty-four seconds — and EVERY ONE of them had a null meta. We knew the
+ * thread froze constantly and had no idea where.
+ *
+ * gestureProbe learned this exact lesson already, and its own comment says
+ * so: thirteen freezes filed as plain "app" carried no hint of where to
+ * even start reading, so the scope rides on every sample from there on. It
+ * was never applied to the telemetry that actually ships to the pond — and
+ * the probe is dev-only, so none of what it learned reaches prod at all.
+ *
+ * Fed from the one place that already knows: the navigator's own
+ * onStateChange in App.js.
+ */
+let scope = null;
+
+export function setScope(name) {
+  scope = name || null;
 }
 
 export function record(k, ms, meta) {
@@ -253,7 +284,9 @@ if (!IS_TEST) {
       return; // the first interval includes module-eval time; not a stall
     }
     if (!appActive) return;
-    if (stallGate.accept(overshoot, STALL_OVERSHOOT_MS)) record('js_stall', overshoot);
+    // …tagged with the screen. A stall with no "where" is a number you
+    // can only watch; with one it is a place to go and look.
+    if (stallGate.accept(overshoot, STALL_OVERSHOOT_MS)) record('js_stall', overshoot, scope);
   }, HEARTBEAT_MS);
 }
 

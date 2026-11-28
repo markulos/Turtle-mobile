@@ -4,7 +4,7 @@
  * The fetch wrapper and timers are integration surface, deliberately not
  * unit-faked here.
  */
-import { normalizeRouteKey, record, createStallGate, createSuspensionFilter, _internals } from '../perfTelemetry';
+import { normalizeRouteKey, record, createStallGate, createSuspensionFilter, _internals, setScope } from '../perfTelemetry';
 
 describe('normalizeRouteKey', () => {
   it('collapses ids, uuids, and app-style keys to :x', () => {
@@ -158,5 +158,55 @@ describe('createStallGate ceiling', () => {
     gate.noteAppStateChange();
     expect(gate.accept(400_000, THRESHOLD)).toBe(false); // amnesty
     expect(gate.accept(450, THRESHOLD)).toBe(true);      // gate re-armed, not stuck
+  });
+});
+
+/**
+ * ── WHAT THE PROD DATA ASKED FOR ─────────────────────────────────────────
+ *
+ * Read off two months of real samples on 2026-11-28, not imagined:
+ *
+ *   · 7,313 `js_stall` rows, p95 811ms, worst case 24s — every single one
+ *     with a null meta. The most actionable number in the table and no
+ *     indication of where to go and look.
+ *   · 9 of the first 157 distinct keys were a single share each, because
+ *     the normaliser did not recognise a share id. One per share, for ever.
+ */
+describe('what the samples have to carry to be worth collecting', () => {
+  test('A SHARE ID IS AN ID', () => {
+    expect(normalizeRouteKey('https://p/api/shared-albums/share_1795359797931_5ygxheod/items'))
+      .toBe('api:/api/shared-albums/:x/items');
+    expect(normalizeRouteKey('https://p/api/folder-access/share_1793366442946_swlzqu34'))
+      .toBe('api:/api/folder-access/:x');
+    // Two different shares are ONE key, which is the entire point — a slow
+    // endpoint split across a row per share is invisible in every summary.
+    expect(normalizeRouteKey('https://p/api/shared-folders/share_1795783996092_8mdqr63u/items'))
+      .toBe(normalizeRouteKey('https://p/api/shared-folders/share_1111111111111_aaaaaaaa/items'));
+  });
+
+  test('…but a real path segment is not mistaken for one', () => {
+    // The rule is <word>_<long digits>_<alnum>. Ordinary names must survive
+    // it, or the summary loses the endpoints it is there to name.
+    expect(normalizeRouteKey('https://p/api/media/buckets')).toBe('api:/api/media/buckets');
+    expect(normalizeRouteKey('https://p/api/shared-tracks')).toBe('api:/api/shared-tracks');
+    expect(normalizeRouteKey('https://p/api/mobile-updates/status'))
+      .toBe('api:/api/mobile-updates/status');
+  });
+
+  test('A STALL SAYS WHICH SCREEN IT HAPPENED ON', () => {
+    // The scope is set from the navigator's onStateChange and rides on the
+    // sample. Without it the stall count is something you can only watch.
+    setScope('Photos');
+    record('js_stall', 900, 'Photos');
+    const last = _internals.buffer[_internals.buffer.length - 1];
+    expect(last.k).toBe('js_stall');
+    expect(last.meta).toBe('Photos');
+  });
+
+  test('…and an unknown screen is simply absent, not the string "null"', () => {
+    setScope(null);
+    record('js_stall', 900, null);
+    const last = _internals.buffer[_internals.buffer.length - 1];
+    expect(last.meta).toBeUndefined();
   });
 });

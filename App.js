@@ -88,6 +88,7 @@ import ProfileScreen from './screens/ProfileScreen';
 import VaultUnlockApproval from './components/VaultUnlockApproval';
 import GestureProbeOverlay from './components/GestureProbeOverlay';
 import gestureProbe from './utils/gestureProbe';
+import { setScope as setPerfScope } from './services/perfTelemetry';
 import DevProfiler from './components/DevProfiler';
 import PomodoroNotifications from './components/PomodoroNotifications';
 import MessageNotifications from './components/MessageNotifications';
@@ -804,6 +805,9 @@ function AppContent() {
           if (!state) return;
           const route = state.routes?.[state.index];
           gestureProbe.setScope(route?.name || null);
+          // …and the same to the telemetry that actually ships. A js_stall
+          // with no screen on it is a number you can only watch.
+          setPerfScope(route?.name || null);
         }}
       >
         {/* Times every commit under the navigator, so a stall on any screen
