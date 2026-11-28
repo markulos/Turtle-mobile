@@ -1706,7 +1706,7 @@ export default function NowPlayingCard({
          * this jumping about on first paint.
          */
         { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
-        settled ? styles.over : styles.under,
+        overlaying ? styles.over : styles.under,
         hostStyle,
       ]}
       pointerEvents="box-none"
