@@ -185,6 +185,16 @@ export function MusicBallProvider({ children }) {
    */
   const [expanded, setExpanded] = useState(false);
 
+  /**
+   * Where the ball should land next time it is sent home.
+   *
+   * Set by the bar when a navbar press is what balled it, so the ball
+   * appears under the finger that did it rather than in the corner.
+   * Plain state and not a shared value: it changes once per ball, and
+   * the home it feeds is a useMemo on the JS side.
+   */
+  const [landX, setLandX] = useState(undefined);
+
   const value = useMemo(() => ({
     balled,
     setBalled,
@@ -198,6 +208,8 @@ export function MusicBallProvider({ children }) {
     setExpanded,
     morph,
     publishBarRect,
+    landX,
+    setLandX,
     publishSolid,
     // Read through the refs so the identity below only changes when the
     // numbers do; the version counters are what make that a dependency.

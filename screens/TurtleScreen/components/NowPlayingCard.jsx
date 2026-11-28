@@ -908,6 +908,11 @@ export default function NowPlayingCard({
    * heard of the setting behaves the way the app does.
    */
   bubbleEnabled = true,
+  /**
+   * Told the screen x of a press that landed on the dock, just before the
+   * bar balls itself out of the way, so the ball can appear there.
+   */
+  onDockTouch,
   testID = 'now-playing-card',
 }) {
   const c = colors;
@@ -1232,7 +1237,14 @@ export default function NowPlayingCard({
          * No haptic: the tab you just pressed gives you its own, and a
          * second one on the same touch reads as a misfire.
          */
-        if (canBall.value) runOnJS(snap)(MINI);
+        if (canBall.value) {
+          // …and it lands where you pressed. Mark, 2026-11-28: "also let
+          // it go to where the user clicked on for the navbar." Told
+          // BEFORE the snap, so the ball has its spot for the first frame
+          // of the morph rather than sliding to it afterwards.
+          if (onDockTouch) runOnJS(onDockTouch)(touch.absoluteX);
+          runOnJS(snap)(MINI);
+        }
       }
     })
     .onTouchesMove((e, manager) => {

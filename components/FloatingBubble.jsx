@@ -406,7 +406,14 @@ export const HOME_GAP = 10;
  * the navbar, and parking under the composer would be the same mistake as
  * parking under the dock.
  */
-export function homeFor(bounds, docks, size, stackIndex = 0) {
+/**
+ * @param preferX where the ball was ASKED to land, if anywhere. Mark,
+ *   2026-11-28: "also let it go to where the user clicked on for the
+ *   navbar" — a bar that balls itself because you pressed a tab should
+ *   leave the ball under your finger, not fly to the corner. Clamped to
+ *   the bounds, so a press at the very edge still lands on screen.
+ */
+export function homeFor(bounds, docks, size, stackIndex = 0, preferX) {
   'worklet';
   let floor = bounds.bottom;
   if (docks) {
@@ -419,8 +426,9 @@ export function homeFor(bounds, docks, size, stackIndex = 0) {
       }
     }
   }
+  const wanted = Number.isFinite(preferX) ? preferX : bounds.right;
   return {
-    x: bounds.right,
+    x: Math.min(bounds.right, Math.max(bounds.left, wanted)),
     y: Math.max(bounds.top, floor - stackIndex * (size + HOME_GAP)),
   };
 }
@@ -545,6 +553,8 @@ function FloatingBubble({
   obstacle = null,
   /** Which bubble in the stack this is — only affects where it first appears. */
   stackIndex = 0,
+  /** Where to park, when something asked for a spot. See homeFor. */
+  homeX,
   /**
    * 0 → 1, bar to ball. A shared value, driven by the host's own gesture.
    * Omit it and the bubble is simply always a ball.
@@ -559,8 +569,8 @@ function FloatingBubble({
 }) {
   const dock = useMemo(() => obstaclesFor(obstacle, size), [obstacle, size]);
   const home = useMemo(
-    () => homeFor(bounds, dock, size, stackIndex),
-    [bounds, dock, size, stackIndex],
+    () => homeFor(bounds, dock, size, stackIndex, homeX),
+    [bounds, dock, size, stackIndex, homeX],
   );
 
   const x = useSharedValue(home.x);

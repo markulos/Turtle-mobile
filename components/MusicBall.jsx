@@ -170,6 +170,9 @@ function MusicBall() {
         size={BALL_SIZE}
         bounds={bounds}
         obstacle={solids}
+        // Where the bar was when a navbar press balled it, so the ball
+        // turns up under that finger instead of in the corner.
+        homeX={ball?.landX}
         // Only morphs when the bar is actually on screen to morph out of.
         // On every other tab there is nothing for it to have come from, so
         // it arrives on its own scale-and-fade instead of pretending.

@@ -393,3 +393,33 @@ describe('more than one obstacle', () => {
       .toBe(homeFor(bounds, [obstacleFor(dock, SIZE)], SIZE, 0).y);
   });
 });
+
+/**
+ * Mark, 2026-11-28: "also let it go to where the user clicked on for the
+ * navbar." A bar that balls itself because you pressed a tab should leave
+ * the ball under that finger, not fly off to the corner.
+ */
+describe('homeFor, asked for a spot', () => {
+  const bounds = { left: 12, right: 316, top: 60, bottom: 700 };
+
+  test('IT LANDS WHERE IT WAS ASKED', () => {
+    expect(homeFor(bounds, null, 62, 0, 150).x).toBe(150);
+  });
+
+  test('…and clamps to the bounds, so an edge press still lands on screen', () => {
+    expect(homeFor(bounds, null, 62, 0, 0).x).toBe(12);
+    expect(homeFor(bounds, null, 62, 0, 9999).x).toBe(316);
+  });
+
+  test('ASKED FOR NOTHING, it still goes to its corner', () => {
+    expect(homeFor(bounds, null, 62, 0).x).toBe(316);
+    expect(homeFor(bounds, null, 62, 0, undefined).x).toBe(316);
+    expect(homeFor(bounds, null, 62, 0, NaN).x).toBe(316);
+  });
+
+  test('THE HEIGHT IS THE SAME WHEREVER IT LANDS — it still clears the dock', () => {
+    const dock = [{ left: 0, right: 390, top: 640, bottom: 700 }];
+    expect(homeFor(bounds, dock, 62, 0, 150).y)
+      .toBe(homeFor(bounds, dock, 62, 0).y);
+  });
+});

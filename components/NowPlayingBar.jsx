@@ -151,6 +151,7 @@ function NowPlayingBar() {
       tint={vault?.tint || tint}
       topInset={insets.top}
       bottomInset={dockOccupied(insets.bottom)}
+      onDockTouch={ball?.setLandX}
       soundwave={soundwave}
       grain={grain}
       bubbleEnabled={musicBubble}
