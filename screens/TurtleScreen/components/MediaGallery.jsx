@@ -2902,6 +2902,16 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       openSharedFromNotice(t);
       return;
     }
+    if (pendingTarget.kind === 'musicPlayer') {
+      // The music BALL, asking for the page its bar lives on. Landing on
+      // this tab is not enough: it remembers whichever of Boards, Music or
+      // Files you were last on, so tapping the ball could put you on Files
+      // with the player nowhere in sight.
+      clearTarget();
+      setPhotosOpen(false);
+      handleTabPress('music');
+      return;
+    }
     if (pendingTarget.kind === 'sharedPlaylist' || pendingTarget.kind === 'sharedTrack') {
       setPhotosOpen(false);
       handleTabPress('music');

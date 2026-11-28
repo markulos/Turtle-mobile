@@ -35,6 +35,7 @@ import SoundBars from './SoundBars';
 import Grain from './Grain';
 import { useMusicPlayer } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
+import { useOpenTarget } from '../context/OpenTargetContext';
 import { useTheme } from '../context/ThemeContext';
 import { panelFrostDim, panelSheen } from '../utils/frostedChat';
 import MoodWash, { washStep } from '../screens/TurtleScreen/components/MoodWash';
@@ -116,10 +117,17 @@ function MusicBall() {
    * `undefined()` and took the app down.
    */
   const setBalled = ball?.setBalled;
+  const { open: openTarget } = useOpenTarget();
   const recall = useCallback(() => {
     setBalled?.(false);
+    // THE MUSIC PAGE, not merely the tab it is on. The Media tab remembers
+    // whichever of Boards, Music or Files you were last looking at — so
+    // once the ball started appearing for music begun anywhere, tapping it
+    // could land you on Files with the player nowhere in sight. This is
+    // the same door the shared-track notices use.
+    openTarget?.({ kind: 'musicPlayer' });
     navigateToTab(BALL_HOME_TAB);
-  }, [setBalled]);
+  }, [setBalled, openTarget]);
 
   // Turned off in Settings → Music, the player never leaves the tab. The
   // card refuses the bubble stop too (see NowPlayingCard), so this is a

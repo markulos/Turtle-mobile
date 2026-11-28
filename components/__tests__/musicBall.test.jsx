@@ -32,6 +32,10 @@ jest.mock('../../services/navigationRef', () => ({
 // that agrees with the bug is how both of them shipped.
 const mockTheme = { musicBubble: true, grain: 1, theme: { mode: 'dark', colors: { accent: '#b8b400' } } };
 jest.mock('../../context/ThemeContext', () => ({ useTheme: () => mockTheme }));
+const mockOpenTarget = jest.fn();
+jest.mock('../../context/OpenTargetContext', () => ({
+  useOpenTarget: () => ({ open: mockOpenTarget, clear: jest.fn(), pending: null }),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, bottom: 34, left: 0, right: 0 }),
 }));
@@ -102,6 +106,7 @@ const mount = () => render(
 beforeEach(() => {
   ctl = null;
   navigateToTab.mockClear();
+  mockOpenTarget.mockClear();
   mockPlayer.activeTrack = { id: 'one', filename: 'Help_I_m_Alive.mp3' };
   mockTheme.musicBubble = true;
 });
@@ -200,6 +205,10 @@ describe('tapping it', () => {
     });
 
     expect(navigateToTab).toHaveBeenCalledWith(BALL_HOME_TAB);
+    // …and the MUSIC PAGE on it. The tab remembers whichever of Boards,
+    // Music or Files you were last on, so the tab alone could land you
+    // somewhere the player is not.
+    expect(mockOpenTarget).toHaveBeenCalledWith({ kind: 'musicPlayer' });
     // The ball STAYS — something is still playing, and until the Music tab
     // puts a bar on screen it is the only thing saying so. It goes quiet
     // when a bar arrives, not when the flag flips.
