@@ -78,9 +78,6 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
-import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
-import { dimBlurProps, panelFrostDim, panelSheen } from '../../../utils/frostedChat';
 import SoundwaveArt from './SoundwaveArt';
 import Grain from '../../../components/Grain';
 import AlbumPlaceholder from './AlbumPlaceholder';
@@ -90,10 +87,11 @@ import { titleLine } from '../../../utils/trackTitle';
 import MarqueeText from '../../../components/MarqueeText';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import SoundBars from '../../../components/SoundBars';
+import PlayerGlass from '../../../components/PlayerGlass';
 import { useMusicBall } from '../../../context/MusicBallContext';
 import ClaudeTurtleBuddy from '../../../components/ClaudeTurtleBuddy';
 import { CLAUDE_MARK_LEVEL, ledgeOffset } from '../../../components/ClaudeTurtleMark';
-import MoodWash, { washStep } from './MoodWash';
+import { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
@@ -494,7 +492,6 @@ const INK = {
 
 // The pane is dark whatever the app is, so its sheen takes the dark branch:
 // on dark glass the light is the only thing that shows.
-const DIM = { mode: 'dark' };
 
 /**
  * ── THE TRANSPORT, SIZED TO THE BOTTOM HALF ──────────────────────────────
@@ -1742,42 +1739,13 @@ export default function NowPlayingCard({
             testID="now-playing-glass"
             style={[styles.glass, { borderColor: INK.edge }, glassStyle]}
           >
-          <BlurView
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-            {...dimBlurProps()}
+          <PlayerGlass
+            blur
+            theme={theme}
+            trackKey={title}
+            wash={washStep(position, duration)}
+            grain={grain}
           />
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
-          />
-          <LinearGradient
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-            {...panelSheen(DIM)}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-          />
-          {/* THE LIGHT IN THE ROOM — the track's own colour, sweeping slowly
-              across the card as the song plays. Over the sheen and under
-              everything else, so it tints the glass rather than the album or
-              the type.
-              utils/trackMood is plain about where the colour comes from: the
-              track's NAME, because the player hands out no samples to read a
-              real mood off. And the drift is arithmetic on the position this
-              card already re-renders for — the version that ran a clock here
-              re-blurred the whole screen sixty times a second. */}
-          <MoodWash trackKey={title} progress={washStep(position, duration)} />
-          {/* THE TOOTH. Mark, 2026-11-26: "make the backdrop a fine grain so
-              it has some texture to it" — the same speckle the sleeve and
-              the app's neumorphic pages carry, at the person's own level.
-              Over the wash so it breaks up the gradient's banding, under the
-              content so it never falls on type or on the album.
-
-              STATIC, which is the whole reason it is affordable here: it
-              sits above the blur, and a layer above a blur is only expensive
-              if it CHANGES. See MoodWash for what happened when one did. */}
-          <Grain fine level={grain} />
           </Reanimated.View>
 
           {/* BOX-NONE for the same reason the surface is: this is an
@@ -2123,20 +2091,12 @@ export default function NowPlayingCard({
               that cost the whole app the last time. The pane underneath is
               opaque instead, which on a 62pt circle nobody can tell from
               frosted glass. */}
-          <View style={[StyleSheet.absoluteFill, styles.ballPane]} />
-          <View
-            pointerEvents="none"
-            style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
+          <PlayerGlass
+            theme={theme}
+            trackKey={title}
+            wash={washStep(position, duration)}
+            grain={grain}
           />
-          <MoodWash trackKey={title} progress={washStep(position, duration)} />
-          <LinearGradient
-            pointerEvents="none"
-            style={StyleSheet.absoluteFill}
-            {...panelSheen(DIM)}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-          />
-          <Grain fine level={grain} />
           {/* …and the bars, which say "still playing" the way a transport
               glyph never did: the ball is not a pause button, it is the
               music where you left it. Tapping it brings the bar back. */}
@@ -2463,10 +2423,6 @@ const styles = StyleSheet.create({
   // The ball wears the card's hairline, so a circle on a pale library has
   // the same edge the bar has.
   ball: { borderWidth: StyleSheet.hairlineWidth, borderColor: INK.edge },
-  // What the BlurView would have been standing on. The card's frost is a
-  // translucent tint meant to go over a blur; with no blur under it on the
-  // ball, this is the pane it tints.
-  ballPane: { backgroundColor: '#161B24' },
   /**
    * The ball key, pinned to the bar's top-right corner.
    *

@@ -29,16 +29,15 @@ import React, { useCallback, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWindowDimensions } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import FloatingBubble, { boundsFor } from './FloatingBubble';
 import SoundBars from './SoundBars';
-import Grain from './Grain';
+import PlayerGlass from './PlayerGlass';
+import { washStep } from '../screens/TurtleScreen/components/MoodWash';
 import { useMusicPlayer } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
 import { useOpenTarget } from '../context/OpenTargetContext';
 import { useTheme } from '../context/ThemeContext';
-import { panelFrostDim, panelSheen } from '../utils/frostedChat';
-import MoodWash, { washStep } from '../screens/TurtleScreen/components/MoodWash';
+
 import { titleOf } from '../services/musicTrackMapper';
 import { navigateToTab } from '../services/navigationRef';
 import { dockOccupied } from './tabBarLayout';
@@ -47,11 +46,7 @@ import { dockOccupied } from './tabBarLayout';
 export const BALL_SIZE = 62;
 export const BALL_MARGIN = 12;
 
-/** The pane the mood wash tints. See the note on the blur, below. */
-const BALL_PANE = '#161B24';
 const BALL_EDGE = 'rgba(255,255,255,0.14)';
-/** The card's glass is dark in both app modes, so its sheen takes dark. */
-const DIM = { mode: 'dark' };
 
 /**
  * Where tapping the ball takes you.
@@ -184,24 +179,17 @@ function MusicBall() {
         style={styles.ball}
         testID="music-ball"
       >
-        {/* THE CARD'S OWN MATERIAL, in the card's own order — see the note
-            where NowPlayingCard used to draw this. No BlurView: a blur
-            under a layer that MOVES is recomputed every frame, and this one
-            moves whenever it is thrown. */}
-        <View style={[StyleSheet.absoluteFill, styles.pane]} />
-        <View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
+        {/* THE CARD'S OWN MATERIAL, from the same component the card
+            uses — so the ball cannot drift out of step with the bar it
+            came out of. No BlurView here: a blur under a layer that
+            MOVES is recomputed every frame, and this one moves whenever
+            it is thrown. */}
+        <PlayerGlass
+          theme={theme}
+          trackKey={title}
+          wash={washStep(position, duration)}
+          grain={grain ?? 1}
         />
-        <MoodWash trackKey={title} progress={washStep(position, duration)} />
-        <LinearGradient
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          {...panelSheen(DIM)}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-        />
-        <Grain fine level={grain ?? 1} />
         <SoundBars
           playing={isPlaying && !preparing}
           colour="#FFFFFF"
@@ -216,7 +204,6 @@ function MusicBall() {
 
 const styles = StyleSheet.create({
   ball: { borderWidth: StyleSheet.hairlineWidth, borderColor: BALL_EDGE },
-  pane: { backgroundColor: BALL_PANE },
 });
 
 export default React.memo(MusicBall);

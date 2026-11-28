@@ -39,7 +39,7 @@
  *
  * Non-interactive and hidden from assistive tech: it is paint.
  */
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 
 const GRAIN = require('../assets/grain.png');
@@ -108,7 +108,20 @@ export function grainTiles(width, height, tile = GRAIN_TILE) {
  * opacity, so a surface keeps its relative weights and the setting moves all
  * of them together.
  */
-export default function Grain({
+/**
+ * MEMOIZED, and the tiles with it.
+ *
+ * Mark, 2026-11-28: "anything you can do to make the music widget stuff
+ * have better performance and be less laggy".
+ *
+ * This lays a GRID of image tiles — two dozen of them over a full-screen
+ * card — and it sits inside three surfaces of the player: the glass, the
+ * ball and the album sleeve. The player re-renders twice a second for the
+ * progress bar, so without this every one of those tiles was reconciled
+ * twice a second, three times over, to draw the same speckle it drew
+ * before. None of its props move between those renders.
+ */
+function Grain({
   level = 1, fine = false, opacity = GRAIN_OPACITY, radius = 0, style, testID = 'grain',
 }) {
   const strength = opacity
@@ -118,6 +131,13 @@ export default function Grain({
   // surface would lay dozens of tiles inside a small one and throw them away.
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [cols, rows] = grainTiles(size.width, size.height);
+  // The tile list is a pure function of the grid, so it is built when the
+  // grid changes and not when the song moves on by half a second.
+  const tiles = useMemo(() => Array.from({ length: cols * rows }, (_, i) => ({
+    key: i,
+    left: (i % cols) * GRAIN_TILE,
+    top: Math.floor(i / cols) * GRAIN_TILE,
+  })), [cols, rows]);
   // Off is off: no measurement to honour, no tiles to lay.
   if (strength <= 0) return null;
 
@@ -139,15 +159,15 @@ export default function Grain({
         style,
       ]}
     >
-      {Array.from({ length: cols * rows }, (_, i) => (
+      {tiles.map((t) => (
         <Image
-          key={i}
-          testID={i === 0 ? testID : undefined}
+          key={t.key}
+          testID={t.key === 0 ? testID : undefined}
           source={GRAIN}
           style={{
             position: 'absolute',
-            left: (i % cols) * GRAIN_TILE,
-            top: Math.floor(i / cols) * GRAIN_TILE,
+            left: t.left,
+            top: t.top,
             width: GRAIN_TILE,
             height: GRAIN_TILE,
           }}
@@ -156,3 +176,9 @@ export default function Grain({
     </View>
   );
 }
+
+/**
+ * The props are primitives and every call site passes literals, so this
+ * skips the whole grid on a render that changed nothing about it.
+ */
+export default React.memo(Grain);
