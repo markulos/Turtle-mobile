@@ -2634,16 +2634,44 @@ export default function MusicVault({
     : null;
   useEffect(() => {
     if (!publishNowPlaying) return undefined;
-    publishNowPlaying(vaultFocused && nowTrack ? {
-      title: titleOf(nowTrack),
-      subtitle: interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio')),
-      artworkUri: nowArtwork,
-      artworkBlurhash: nowTrack?.artworkUrl ? null : nowTrack?.blurhash,
-      canPrev,
-      canNext,
-      toggleLabel: interruptedLabel
-        ? 'Resume playback'
-        : preparing ? waitingLabel : isPlaying ? 'Pause' : 'Play',
+    /**
+     * ── BEING ON SCREEN AND KNOWING THE TRACK ARE TWO THINGS ───────────
+     *
+     * Mark, 2026-11-27: "the widget does not show up when it is a song
+     * shared with me".
+     *
+     * This used to publish only when `nowTrack` resolved, and `nowTrack`
+     * is this page's own `visibleTracks[current]` — MY library. A track
+     * somebody shared with me is not in it, so it came out null, nothing
+     * was published, and the panel's very EXISTENCE was gated on that.
+     * The same held for anything else started by a path this list does not
+     * account for, which is why the search results behaved the same way.
+     *
+     * So what is published while this page is focused is always an object.
+     * It says "the music page is on screen" by existing, and the fields
+     * are whatever this page happens to know — null where it does not.
+     * NowPlayingBar already falls back to the player for every one of
+     * them, which is the whole point of the seam.
+     *
+     * The skip keys default to LIVE rather than dead: with no row in this
+     * list there is no end of a queue to be at, and the player's own
+     * previous/next are the authority. A dead key is a worse lie than a
+     * live one that does nothing.
+     */
+    publishNowPlaying(vaultFocused ? {
+      title: nowTrack ? titleOf(nowTrack) : null,
+      subtitle: nowTrack
+        ? (interruptedLabel || (preparing ? waitingLabel : (sourceOf(nowTrack) || 'Audio')))
+        : null,
+      artworkUri: nowTrack ? nowArtwork : null,
+      artworkBlurhash: nowTrack && !nowTrack.artworkUrl ? nowTrack.blurhash : null,
+      canPrev: nowTrack ? canPrev : true,
+      canNext: nowTrack ? canNext : true,
+      toggleLabel: nowTrack
+        ? (interruptedLabel
+          ? 'Resume playback'
+          : preparing ? waitingLabel : isPlaying ? 'Pause' : 'Play')
+        : null,
       caption: nowCaption,
       bpm: nowBpm,
       tint: MUSIC_TINT(c),

@@ -1478,3 +1478,62 @@ describe('un-balling from the music tab', () => {
     expect(block[1].trim()).toBe('');
   });
 });
+
+/**
+ * ── A TRACK THIS PAGE'S LIST HAS NEVER HEARD OF ──────────────────────────
+ *
+ * Mark, 2026-11-27: "the widget does not show up when it is a song shared
+ * with me".
+ *
+ * `nowTrack` is `visibleTracks[current]` — MY library. A song somebody
+ * shared is not in it, so it resolved to null, the page published nothing,
+ * and the panel's very EXISTENCE was gated on that. Same for anything
+ * started from the search results, which is the shape this bug first
+ * appeared in.
+ *
+ * Being on screen and knowing the track are two different claims now.
+ */
+describe('a track the library does not contain', () => {
+  // Shaped like a real row: `titleOf` reads the FILENAME, which is how
+  // every other track in this vault is named.
+  const shared = { id: 'shared-9', mediaId: 'shared-9', filename: 'A Song From Michelle.mp3' };
+
+  test('STILL GETS A WIDGET', async () => {
+    const previous = mockMusicPlayer.activeTrack;
+    mockMusicPlayer.activeTrack = shared;
+    try {
+      const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+      await waitFor(() => expect(view.getByTestId('now-playing-bar')).toBeTruthy());
+      // Named by the PLAYER, since this page cannot name it.
+      expect(view.getByText('A Song From Michelle')).toBeTruthy();
+    } finally {
+      mockMusicPlayer.activeTrack = previous;
+    }
+  });
+
+  test('…with LIVE skip keys, because there is no queue to be at the end of', async () => {
+    const previous = mockMusicPlayer.activeTrack;
+    mockMusicPlayer.activeTrack = shared;
+    try {
+      const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+      await waitFor(() => expect(view.getByTestId('now-playing-bar')).toBeTruthy());
+      expect(view.getByLabelText('Previous track').props.accessibilityState)
+        .toMatchObject({ disabled: false });
+      expect(view.getByLabelText('Next track').props.accessibilityState)
+        .toMatchObject({ disabled: false });
+    } finally {
+      mockMusicPlayer.activeTrack = previous;
+    }
+  });
+
+  test('and nothing at all when nothing is playing', async () => {
+    const previous = mockMusicPlayer.activeTrack;
+    mockMusicPlayer.activeTrack = null;
+    try {
+      const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+      expect(view.queryByTestId('now-playing-bar')).toBeNull();
+    } finally {
+      mockMusicPlayer.activeTrack = previous;
+    }
+  });
+});

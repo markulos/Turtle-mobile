@@ -294,11 +294,14 @@ describe('previewing and downloading a result', () => {
     try {
       const view = await searchingTheWeb();
       await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
-      // Before the tap there is no bar: a track id the page knows nothing
-      // about must not put an empty transport on screen. Still true with
-      // the panel at the app's root — it renders only where this page is
-      // PUBLISHING, and this page has not heard of the row yet.
-      expect(view.queryByLabelText('Pause')).toBeNull();
+      // THE BAR IS ALREADY THERE, and since 2026-11-27 that is the point:
+      // a track this page's list has not heard of still has a player, or a
+      // song somebody shared with you would play with no widget at all.
+      // What it does not have yet is this page's knowledge — so the skip
+      // keys are live, because nothing has told it the queue is one long.
+      expect(view.getByLabelText('Pause')).toBeTruthy();
+      expect(view.getByLabelText('Previous track').props.accessibilityState)
+        .toMatchObject({ disabled: false });
 
       await fireEvent.press(view.getByLabelText('Preview Kavinsky - Nightcall'));
 
