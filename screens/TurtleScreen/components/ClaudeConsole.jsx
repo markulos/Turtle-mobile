@@ -266,6 +266,40 @@ export function consoleHeights(lift, maxHeight, progress) {
  * line: a short log has plenty and need not move at all; a log that fills the
  * box has none and rides the whole way, so its newest line stays in view.
  */
+/**
+ * ── THE LOG IS WINDOWED ────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-28: "the keyboard is slow on open only when the claude
+ * log opens because it fetches and loads too much at once ... load it in
+ * chunks and load more on scroll".
+ *
+ * The session keeps the last thousand lines (useClaudeSession's
+ * MAX_LINES) and this used to mount every one of them — in a plain
+ * ScrollView, with no virtualisation, and several of them carrying a
+ * nested horizontal ScrollView of their own. Opening the keyboard
+ * resizes this panel, which re-lays-out every row that is mounted; at a
+ * thousand rows that is the stall, and it lands exactly when the
+ * keyboard is trying to animate.
+ *
+ * So only the most recent CHUNK are mounted. Nothing about the live feed
+ * changes — new lines still append and the view is still pinned to the
+ * bottom, because the window is taken from the END.
+ */
+export const LOG_CHUNK = 80;
+
+/**
+ * The slice to mount, and how much is being held back.
+ *
+ * Pure, because the off-by-one here is the difference between "80 lines
+ * and 920 hidden" and quietly dropping the newest line.
+ */
+export function logWindow(lines, shown) {
+  const total = lines.length;
+  const take = Math.max(1, shown);
+  if (total <= take) return { visible: lines, older: 0 };
+  return { visible: lines.slice(total - take), older: total - take };
+}
+
 export function transcriptShift(take, slack) {
   'worklet';
   const shift = take - slack;
@@ -276,6 +310,24 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
   const { theme } = useTheme();
   const styles = createStyles(theme);
   const scrollRef = useRef(null);
+
+  /**
+   * How many lines are mounted. See `logWindow`.
+   *
+   * Grows a chunk at a time when the log is scrolled to its top, and
+   * resets whenever the session clears the transcript — a new session
+   * should not inherit the last one's scrollback.
+   */
+  const [shown, setShown] = useState(LOG_CHUNK);
+  const growing = useRef(false);
+  useEffect(() => {
+    if (transcript.length === 0) setShown(LOG_CHUNK);
+  }, [transcript.length]);
+  const { visible: shownLines, older } = logWindow(transcript, shown);
+  const showEarlier = useCallback(() => {
+    growing.current = true;
+    setShown((n) => n + LOG_CHUNK);
+  }, []);
   // Whether the card is opened to its full-height view. The state itself lives
   // in TurtleScreen (passed down): the dock has to reserve a FIXED slot of the
   // matching size, and it can only do that if it knows which state we're in.
@@ -522,12 +574,40 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
         }}
         onContentSizeChange={(w, h) => {
           contentHeightRef.current = h;
+          // A chunk that was just added is content appearing ABOVE the
+          // viewport, not the log growing at the bottom — so it must not
+          // be mistaken for new output and scrolled to.
+          if (growing.current) { growing.current = false; return; }
           noteTranscript();
         }}
+        /* Added content above the first visible row must not shove the
+           view down. Without this, loading a chunk makes the log jump by
+           exactly the height of what was loaded. */
+        maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+        scrollEventThrottle={64}
+        onScroll={(e) => {
+          if (older <= 0 || growing.current) return;
+          if (e.nativeEvent.contentOffset.y <= 24) showEarlier();
+        }}
       >
+        {older > 0 && (
+          /* THE EARLIER OUTPUT, and a way to ask for it.
+             Scrolling to the top loads the next chunk on its own, but a
+             gesture nobody has been told about is half a feature — and
+             this doubles as the answer to "where did the rest go". */
+          <Text
+            style={styles.metaLine}
+            onPress={showEarlier}
+            suppressHighlighting
+            accessibilityRole="button"
+            testID="claude-log-earlier"
+          >
+            {`▲ ${older} earlier line${older === 1 ? '' : 's'} — tap or scroll up to load`}
+          </Text>
+        )}
         {transcript.length === 0 ? (
           <Text style={styles.metaLine}>{isLogin ? 'Starting sign-in…' : 'Starting Claude…'}</Text>
-        ) : transcript.map((line) => {
+        ) : shownLines.map((line) => {
           const url = line.kind === 'login' ? (line.text.match(/https?:\/\/\S+/) || [])[0] : null;
           return (
             <View key={line.id} style={styles.lineRow}>
