@@ -26,6 +26,7 @@ import NowPlayingCard, {
   BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, STRIP,
   bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
   sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
+  dockOwnsTouch,
 } from '../NowPlayingCard';
 
 /**
@@ -1172,25 +1173,44 @@ describe('with the floating player turned off', () => {
  * is sized to the visible card and nothing more.
  */
 describe('the touches it does NOT take', () => {
-  test('THE HANDLER IS CUT BACK TO THE BAR, so the dock is reachable', async () => {
-    // A NEGATIVE hitSlop shrinks the region, from the named edge inwards.
-    // The pan is on the surface, which is the whole window, so collapsed
-    // it has to be trimmed at BOTH ends: everything above the bar, and
-    // the dock's room below it.
-    //
-    // It used to trim only the bottom, by (height - BAR_HEIGHT) — which
-    // leaves the TOP 138pt of the screen live, the far end from the bar.
-    // It was the host's clip doing this job, and that clip is what cut
-    // the open panel off at the navbar.
-    await open({ bottomInset: 96 });
-    const g = getByGestureTestId('now-playing-drag');
-    // The slop is in the SURFACE'S frame, which collapsed is translated
-    // down by `travel` — so the bar is the TOP of it and the dock's room
-    // is what the trim removes. 844 is the phone this file mocks.
-    expect(g.config.hitSlop.bottom).toBeCloseTo(-(844 - BAR_HEIGHT), 0);
-    expect(g.config.hitSlop.top).toBeUndefined();
+  /**
+   * Mark, 2026-11-28: "fix clicking the navbar tabs on the widget because
+   * it only works when it is a bubble."
+   *
+   * This was a negative hitSlop twice, in opposite directions, and neither
+   * held — a slop is measured in the surface's own frame, and that frame
+   * is the whole window AND translated down by `travel` while the card is
+   * a bar. The rule is in absolute screen coordinates now, where there is
+   * nothing left to reason wrongly about.
+   */
+  test('THE DOCK OWNS ITS OWN ROOM — a tab press is not a drag', () => {
+    const H = 844;
+    const DOCK = 111;
+    expect(dockOwnsTouch(H - 40, H, DOCK)).toBe(true);
+    expect(dockOwnsTouch(H - 1, H, DOCK)).toBe(true);
+    // A pull that starts on the bar, just above the dock.
+    expect(dockOwnsTouch(H - DOCK - 1, H, DOCK)).toBe(false);
+    expect(dockOwnsTouch(H - DOCK - BAR_HEIGHT, H, DOCK)).toBe(false);
+    // The boundary belongs to the player, not to the dock.
+    expect(dockOwnsTouch(H - DOCK, H, DOCK)).toBe(false);
   });
 
+  test('…and a phone with no dock gives the player everything', () => {
+    expect(dockOwnsTouch(843, 844, 0)).toBe(false);
+    expect(dockOwnsTouch(843, 844, undefined)).toBe(false);
+  });
+
+  test('THE RULE IS ONLY APPLIED WHILE IT IS A BAR', () => {
+    const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+    // Open, a drag anywhere closes it — the dock included.
+    expect(src).toContain('const bar = sheet.value <= 0.001;');
+    expect(src).toContain('if (bar && dockOwnsTouch(');
+    // Refusing a touch means activating by hand, so the 8pt threshold
+    // activeOffsetY used to give us has to be spelled out.
+    expect(src).toContain('.manualActivation(true)');
+    expect(src).toContain('manager.activate()');
+    expect(src).not.toContain('.hitSlop(');
+  });
   test('…and so is the content fill over it', async () => {
     const view = await open();
     const content = view.getByTestId('now-playing-surface').children
@@ -1331,17 +1351,6 @@ describe('full screen when open, out of the way when not', () => {
     }, SETTLED);
   });
 
-  test('…and the drag gives the screen back once it is open', async () => {
-    // Collapsed the handler is cut to the bar so the dock gets its
-    // presses; open there is nothing to cut.
-    const view = await open({ bottomInset: 96 });
-    expect(getByGestureTestId('now-playing-drag').config.hitSlop?.bottom).toBeLessThan(0);
-    await fireEvent.press(view.getByTestId('music-now-playing-open'));
-    await waitFor(
-      () => expect(getByGestureTestId('now-playing-drag').config.hitSlop).toBeUndefined(),
-      SETTLED,
-    );
-  });
 
   test('THE SURFACE IS THE WINDOW, not the host — which is why both can be true', async () => {
     // The host changes height between the two states. If the geometry were
@@ -1377,9 +1386,9 @@ describe('claiming the screen', () => {
     // No box on the card is sized to the dock any more…
     expect(src).not.toMatch(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/);
     expect(src).not.toContain("host: { overflow: 'hidden' }");
-    // …and the gesture carries the rule instead, cutting its own region
-    // back to the bar whenever the card is one.
-    expect(src).toContain("overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) }");
+    // …and the gesture carries the rule instead, in absolute screen
+    // coordinates, so no clip has to stand in for it.
+    expect(src).toContain('dockOwnsTouch(touch.absoluteY, win.height, bottomInset)');
   });
 
   test('…and it still lifts for the whole morph, not on arrival', () => {

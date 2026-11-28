@@ -145,6 +145,20 @@ const AnimatedText = Reanimated.createAnimatedComponent(TextInput);
  * a change to the expanded layout moves the DROPS and leaves the bar, and
  * everything in it, where it is supposed to be.
  */
+/**
+ * Does this touch belong to the navbar rather than to the player?
+ *
+ * In ABSOLUTE screen coordinates, which is the point: the gesture lives on
+ * a surface that is the whole window and is translated down by `travel`,
+ * so no region expressed in that surface’s own frame survives contact
+ * with reality — two different negative hitSlops failed here before this.
+ * A touch knows where it is on the glass; ask it.
+ */
+export function dockOwnsTouch(absoluteY, height, dockRoom) {
+  'worklet';
+  return absoluteY > height - Math.max(0, dockRoom || 0);
+}
+
 export const BAR_HEIGHT = 138;
 
 /**
@@ -940,6 +954,8 @@ export default function NowPlayingCard({
 
   // ── the drive ──────────────────────────────────────────────────────────
   const sheet = useSharedValue(0);
+  /** Where the finger went down — the manual drag threshold reads it. */
+  const grabY = useSharedValue(0);
   const sheetStart = useSharedValue(0);
   /**
    * MAY THIS CARD BECOME A BALL?
@@ -1163,17 +1179,46 @@ export default function NowPlayingCard({
      * from its empty gaps.
      */
     /**
-     * Mark, 2026-11-28: "the drag up or down to bubble and switching tabs
-     * on navbar are all broken." I had inverted this, reasoning that
-     * trimming up from the foot leaves the wrong end of the SCREEN live.
-     * It does — but the slop is in the SURFACE’S own frame, and collapsed
-     * that frame is translated down by `travel`, which puts the bar at the
-     * top of it and the dock’s room below. Trimming up from the foot is
-     * exactly right. Inverting it left a live band at the top of the
-     * window, nowhere near the bar, with the whole dock covered.
+     * ── THE DOCK BELONGS TO THE TABS ────────────────────────────────────
+     *
+     * Mark, 2026-11-28: "fix clicking the navbar tabs on the widget
+     * because it only works when it is a bubble."
+     *
+     * This was a negative `hitSlop`, twice, in both directions — and the
+     * reason neither held is that a slop is measured in the SURFACE’S
+     * frame, which is the full window AND is translated down by `travel`
+     * while the card is a bar. Reasoning about where that lands on the
+     * glass is how I got it backwards the first time and still short the
+     * second. The host’s `overflow: hidden` used to cover for it, and
+     * removing that clip is what finally stopped the open panel being cut
+     * off at the navbar — so it is not coming back.
+     *
+     * Say the rule where there is nothing to get wrong: a touch carries
+     * its own ABSOLUTE position on the screen. If it lands in the dock’s
+     * room and the card is only a bar, this gesture refuses it outright
+     * and the tab underneath gets its press.
+     *
+     * Refusing means driving activation by hand, so the drag threshold
+     * that `activeOffsetY` was giving us has to be spelled out too — it
+     * is the same 8pt, measured from where the finger went down.
      */
-    .hitSlop(overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
-    .activeOffsetY([-8, 8])
+    .manualActivation(true)
+    .onTouchesDown((e, manager) => {
+      const touch = e.allTouches[0];
+      if (!touch) return;
+      grabY.value = touch.absoluteY;
+      // `sheet` at rest as a bar is 0; anything above that and the card
+      // is open or opening, when a drag anywhere on it should work.
+      const bar = sheet.value <= 0.001;
+      if (bar && dockOwnsTouch(touch.absoluteY, win.height, bottomInset)) {
+        manager.fail();
+      }
+    })
+    .onTouchesMove((e, manager) => {
+      const touch = e.allTouches[0];
+      if (!touch) return;
+      if (Math.abs(touch.absoluteY - grabY.value) > 8) manager.activate();
+    })
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
       // that was driving it, and the finger continues from there.
