@@ -1155,6 +1155,30 @@ export default function NowPlayingCard({
   }, [onExpandedChange]);
 
   const snap = useCallback((next, velocity = 0) => {
+    /**
+     * ── THE ROOM IS CLAIMED BEFORE THE SPRING STARTS, NOT AFTER ─────────
+     *
+     * Mark, 2026-11-28: "on the music tab, on the first widget fullscreen
+     * it still does the clipping at the nav bar on morph."
+     *
+     * The reaction below notices the sheet leaving the bar and lifts the
+     * clip - but it does that by hopping to JS and setting React state,
+     * while the spring is already running on the UI thread. The first few
+     * frames of the morph are drawn against the old, short host, and those
+     * are exactly the frames where the panel is crossing the navbar. Later
+     * opens look clean because the JS thread is warm and the state lands
+     * inside a frame; the FIRST one, with the panel mounting around it, is
+     * the one you see.
+     *
+     * Every open starts here, on the JS thread, in the same tick that
+     * starts the spring. So say it here: the host is already full screen
+     * for frame one, and nothing has to be noticed.
+     *
+     * The reaction stays as the other half - it is what puts the clip BACK
+     * when the sheet comes to rest as a bar, and it is the only thing that
+     * sees a sheet moved from the UI thread.
+     */
+    if (next > STRIP) setOverlaying(true);
     commit(next);
     sheet.value = withSpring(next, { ...SPRING, velocity }, (finished) => {
       'worklet';

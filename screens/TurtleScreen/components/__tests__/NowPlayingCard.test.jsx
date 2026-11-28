@@ -1407,5 +1407,16 @@ describe('claiming the screen', () => {
      * nothing for three releases.
      */
     expect(src).toContain('if (now !== prev) runOnJS(setOverlaying)(now);');
+
+    /**
+     * …and the lift does not WAIT for that reaction. It hops to JS to set
+     * React state while the spring is already running on the UI thread, so
+     * the first frames of the morph - exactly the ones crossing the navbar
+     * - are drawn against the old, short host. Every open starts in snap,
+     * on the JS thread, in the same tick as the spring: claim it there.
+     */
+    expect(src).toContain('if (next > STRIP) setOverlaying(true);');
+    expect(src.indexOf('if (next > STRIP) setOverlaying(true);'))
+      .toBeLessThan(src.indexOf('sheet.value = withSpring(next'));
   });
 });
