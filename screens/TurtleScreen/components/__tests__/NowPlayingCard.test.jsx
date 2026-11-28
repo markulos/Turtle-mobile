@@ -1,3 +1,4 @@
+const fs = require('fs');
 jest.mock('../../../../utils/haptics', () => ({
   impactHaptic: jest.fn(), notifyHaptic: jest.fn(), tapHaptic: jest.fn(),
 }));
@@ -1328,5 +1329,53 @@ describe('full screen when open, out of the way when not', () => {
     const surface = StyleSheet.flatten(view.getByTestId('now-playing-surface').props.style);
     expect(surface.height).toBe(844);
     expect(surface.bottom).toBeUndefined();
+  });
+});
+
+/**
+ * ── THE MORPH IS FULL SCREEN FOR ALL OF ITS JOURNEY ──────────────────────
+ *
+ * Mark, 2026-11-28: "let the morph of the music widget to full screen not
+ * cutoff at navbar but simply go over it in one smooth transition".
+ *
+ * The host stops above the navbar while the card is a bar, which is what
+ * makes the tabs reachable. It was bound to `settled` — "the card has
+ * ARRIVED" — so for the whole of the way up the panel was still clipped at
+ * the dock and only jumped over it at the end. One transition, cut in two.
+ */
+describe('claiming the screen', () => {
+  const hostBottom = (view) => StyleSheet.flatten(
+    view.getByTestId('now-playing-card').props.style,
+  ).bottom;
+
+  test('A BAR LEAVES THE DOCK ALONE, an open panel covers it', async () => {
+    const view = await open({ bottomInset: 96 });
+    expect(hostBottom(view)).toBe(96);
+    await drag(-440, -1500);
+    await waitFor(() => expect(hostBottom(view)).toBe(0), SETTLED);
+    await drag(440, 1500);
+    await waitFor(() => expect(hostBottom(view)).toBe(96), SETTLED);
+  });
+
+  /**
+   * The two ends above were green BEFORE this was fixed. The bug was only
+   * ever in the MIDDLE — the host was bound to `settled`, 'the card has
+   * ARRIVED at the top', so all the way up it was still clipped at the dock
+   * and jumped over it at the last frame. One transition, cut in two.
+   *
+   * Jest cannot see that middle: fireGestureHandler always appends an END,
+   * and the spring has finished by the time act() returns, so every drag
+   * here is observed at a stop. So this reads the binding instead, which is
+   * the thing that was actually wrong and the thing that could regress.
+   */
+  test('…AND IT IS BOUND TO LEAVING THE BAR, not to arriving at the top', () => {
+    const src = fs.readFileSync(
+      require.resolve('../NowPlayingCard.jsx'), 'utf8',
+    );
+    const hosts = src.match(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/g) || [];
+    expect(hosts.length).toBeGreaterThan(0);
+    for (const h of hosts) expect(h).toContain('overlaying ?');
+    // …and that flag is the sheet having moved at all, not a stop.
+    expect(src).toContain('() => sheet.value > 0.001');
   });
 });

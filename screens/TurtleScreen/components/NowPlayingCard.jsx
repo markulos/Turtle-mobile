@@ -1028,6 +1028,35 @@ export default function NowPlayingCard({
    */
   const expandedRef = useRef(false);
   const [settled, setSettled] = useState(false);
+
+  /**
+   * ── IS THE CARD CLAIMING THE SCREEN? ─────────────────────────────────
+   *
+   * Mark, 2026-11-28: "let the morph of the music widget to full screen
+   * not cutoff at navbar but simply go over it in one smooth transition".
+   *
+   * The host stops above the navbar while this is a bar, and that is what
+   * makes the tabs reachable — a point outside a clipping parent is never
+   * hit-tested into its children, which is the only version of that fix
+   * that has held. But it was bound to `settled`, which is "the card has
+   * ARRIVED at the top", so for the whole of the journey up the panel was
+   * still being clipped at the dock and only snapped over it at the end.
+   * That is the cut-off in the screenshot.
+   *
+   * This is the honest question instead: has the card left the bar AT
+   * ALL? It flips once, on the first point of upward movement, so the
+   * host is full screen for every frame of the morph — and it is a single
+   * state change at the start, not a layout animated per frame, which is
+   * the thing that made this expensive the last time it was tried.
+   */
+  const [overlaying, setOverlaying] = useState(false);
+  useAnimatedReaction(
+    () => sheet.value > 0.001,
+    (now, prev) => {
+      if (prev !== null && now !== prev) runOnJS(setOverlaying)(now);
+    },
+    [],
+  );
   // ABOVE the pan: its hitSlop is measured against the window, and a const
   // read from below its own declaration is a ReferenceError under this
   // transform rather than undefined.
@@ -1133,7 +1162,7 @@ export default function NowPlayingCard({
      * the gesture down to the glass instead made the bar draggable only
      * from its empty gaps.
      */
-    .hitSlop(settled ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
+    .hitSlop(overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
@@ -1175,7 +1204,7 @@ export default function NowPlayingCard({
     // `settled` and the window are in here because the hitSlop above is
     // read when the gesture is BUILT, not per touch — so the handler has to
     // be rebuilt when the card changes ends or the screen changes shape.
-    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, settled, win.height, bottomInset]);
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, overlaying, win.height, bottomInset]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -1676,7 +1705,7 @@ export default function NowPlayingCard({
          * move when this does, which is what kept the earlier version of
          * this jumping about on first paint.
          */
-        { bottom: settled ? 0 : Math.max(0, bottomInset) },
+        { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
         settled ? styles.over : styles.under,
         hostStyle,
       ]}
@@ -1698,7 +1727,7 @@ export default function NowPlayingCard({
           // It dims the whole screen with the panel, and stops at the dock
           // while there is only a bar — so a tab tap is a tab tap and not
           // a dismiss of something that is not open.
-          { bottom: settled ? 0 : Math.max(0, bottomInset) },
+          { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
           scrimStyle,
         ]}
         pointerEvents={settled ? 'auto' : 'none'}
