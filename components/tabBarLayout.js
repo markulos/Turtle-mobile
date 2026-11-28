@@ -136,6 +136,18 @@ export const slotAtX = (x, screenWidth, count) => {
  * up from the block's bottom edge clears the turtle's descent and still leaves
  * the line inside the capsule.
  */
+/**
+ * The middle of slot `i`, in screen coordinates.
+ *
+ * For things that want to appear WHERE A TAB IS rather than under a
+ * finger — the music ball, when a tab press is what sent it home. Using
+ * the slot rather than the touch keeps it from landing half a thumb off
+ * centre, and means a scrub that ends on a tab lands in the same place a
+ * tap on it would.
+ */
+export const slotCenterX = (i, screenWidth, count) =>
+  clusterStart(screenWidth, count) + i * TAB_SLOT + TAB_SLOT / 2;
+
 export const UNDERLINE_W = 30;
 export const UNDERLINE_H = 3;
 

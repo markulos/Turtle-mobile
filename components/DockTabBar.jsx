@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { InteractionManager, StyleSheet, useWindowDimensions } from 'react-native';
+import { useMusicBall } from '../context/MusicBallContext';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing, runOnJS, runOnUI, useSharedValue, withTiming,
@@ -7,7 +8,7 @@ import Reanimated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBar } from '@react-navigation/bottom-tabs';
 
-import { dockOccupied, slotAtX, slotUnderTouch } from './tabBarLayout';
+import { dockOccupied, slotAtX, slotUnderTouch , slotCenterX } from './tabBarLayout';
 import {
   CHIP_SLIDE_BASE_MS, CHIP_SLIDE_MAX_MS, PAGE_FOLLOWS_AT, PRESS_BEZIER, PRESS_IN_MS, PRESS_OUT_MS,
   chipSlideMs,
@@ -173,6 +174,8 @@ export default function DockTabBar({
   const { state, navigation } = props;
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  // Null in the dock PREVIEWS, which render this outside the provider.
+  const ball = useMusicBall();
   const count = state.routes.length;
 
   // The chip's live position, shared with TabBarPill (App.js owns the value and
@@ -249,6 +252,29 @@ export default function DockTabBar({
   }, [answer, asked]);
 
   const chooseTab = useCallback((i) => {
+    /**
+     * ── THE PLAYER GETS OUT OF THE WAY ─────────────────────────────────
+     *
+     * Mark, 2026-11-28, on a press landing on the tab you are already
+     * on: "yes I want it."
+     *
+     * It cannot come from the player: collapsed, the bar ends above the
+     * dock precisely so this press reaches the tab, which means the card
+     * never sees the touch. The dock is the only thing that knows.
+     *
+     * Every selection, not just a change of tab — a change already balls
+     * it on blur, and saying it here too makes the two routes identical
+     * instead of one being a special case.
+     *
+     * `setBalled` is the same morph as the pull-down: the card watches
+     * it and snaps the sheet to MINI. Nothing new animates. With nothing
+     * playing, or the floating player switched off, there is no ball to
+     * go to and this is inert.
+     */
+    if (ball) {
+      ball.setLandX?.(slotCenterX(i, width, count));
+      ball.setBalled?.(true);
+    }
     // A LONG-PRESS is a different gesture with its own meaning: on Turtle it
     // opens the console. The finger that did it still has to come off the
     // glass, and that lift is not a tap. App.js raises this flag from
@@ -259,7 +285,7 @@ export default function DockTabBar({
       return;
     }
     requestTabWhenClear(navigation, i, answerAndRelease, stateRef.current);
-  }, [answerAndRelease, navigation, suppressTap]);
+  }, [answerAndRelease, navigation, suppressTap, ball, width, count]);
 
   // Held for the duration of a touch so that nothing deferred runs under the
   // thumb. The chip tracks the finger 1:1, which means every frame of the

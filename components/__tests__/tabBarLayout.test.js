@@ -10,7 +10,7 @@ import {
   BAR_CONTENT_HEIGHT, CARD_GAP_BOTTOM, PANEL_BOTTOM_GAP, PANEL_TOP_GAP,
   dockOccupied, panelBottomInset, panelTopInset,
   PILL_SIZE, BAR_VERTICAL_PAD, TAB_ITEM_PADDING, TAB_ICON_SLOT, clusterStart,
-  CARD_MARGIN_H, TAB_SLOT, slotAtX, slotUnderTouch,
+  CARD_MARGIN_H, TAB_SLOT, slotAtX, slotUnderTouch, slotCenterX,
 } from '../tabBarLayout';
 
 describe('how much room the dock really takes', () => {
@@ -216,5 +216,27 @@ describe('slotUnderTouch — which tab a LANDING touch is on, if any', () => {
 
   test('it follows the cluster when a tab is hidden', () => {
     expect(slotUnderTouch(centre(4, 5), ON_BAR, W, 5)).toBe(4);
+  });
+});
+
+/**
+ * Mark, 2026-11-28: the music ball should land on the tab you pressed.
+ * Using the SLOT rather than the raw touch keeps it from sitting half a
+ * thumb off centre, and makes a scrub that ends on a tab land where a tap
+ * on it would.
+ */
+describe('slotCenterX', () => {
+  test('IT IS THE MIDDLE OF THE SLOT, and the inverse of slotAtX', () => {
+    for (let i = 0; i < 5; i += 1) {
+      expect(slotAtX(slotCenterX(i, 390, 5), 390, 5)).toBe(i);
+    }
+  });
+
+  test('the slots are evenly spaced and the cluster is centred', () => {
+    const first = slotCenterX(0, 390, 5);
+    const last = slotCenterX(4, 390, 5);
+    expect(slotCenterX(1, 390, 5) - first).toBeCloseTo(TAB_SLOT, 5);
+    // Symmetric about the middle of the screen.
+    expect((first + last) / 2).toBeCloseTo(195, 5);
   });
 });
