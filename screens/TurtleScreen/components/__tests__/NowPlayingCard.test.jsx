@@ -1184,13 +1184,11 @@ describe('the touches it does NOT take', () => {
     // the open panel off at the navbar.
     await open({ bottomInset: 96 });
     const g = getByGestureTestId('now-playing-drag');
-    // 844, the phone this file mocks the window to.
-    expect(g.config.hitSlop.bottom).toBe(-96);
-    expect(g.config.hitSlop.top).toBeCloseTo(-(844 - 96 - BAR_HEIGHT), 0);
-    // What is left is the bar itself: a band exactly BAR_HEIGHT tall,
-    // sitting on the dock.
-    const live = 844 + g.config.hitSlop.top + g.config.hitSlop.bottom;
-    expect(live).toBeCloseTo(BAR_HEIGHT, 0);
+    // The slop is in the SURFACE'S frame, which collapsed is translated
+    // down by `travel` — so the bar is the TOP of it and the dock's room
+    // is what the trim removes. 844 is the phone this file mocks.
+    expect(g.config.hitSlop.bottom).toBeCloseTo(-(844 - BAR_HEIGHT), 0);
+    expect(g.config.hitSlop.top).toBeUndefined();
   });
 
   test('…and so is the content fill over it', async () => {
@@ -1379,8 +1377,9 @@ describe('claiming the screen', () => {
     // No box on the card is sized to the dock any more…
     expect(src).not.toMatch(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/);
     expect(src).not.toContain("host: { overflow: 'hidden' }");
-    // …and the gesture names the dock itself, so the rule survives.
-    expect(src).toContain('bottom: -Math.max(0, bottomInset)');
+    // …and the gesture carries the rule instead, cutting its own region
+    // back to the bar whenever the card is one.
+    expect(src).toContain("overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) }");
   });
 
   test('…and it still lifts for the whole morph, not on arrival', () => {

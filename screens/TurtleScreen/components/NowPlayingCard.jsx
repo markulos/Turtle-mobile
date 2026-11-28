@@ -1163,30 +1163,16 @@ export default function NowPlayingCard({
      * from its empty gaps.
      */
     /**
-     * ── THE GRAB IS THE BAR, AND NOTHING ELSE ───────────────────────────
-     *
-     * This pan lives on the surface, which is the whole window, because
-     * open it has to be draggable anywhere. Collapsed it must be
-     * draggable ONLY on the bar — the dock is underneath it and a tab tap
-     * is not a drag.
-     *
-     * The old slop said `bottom: -(height - BAR_HEIGHT)`, which shrinks
-     * the active area UP FROM THE FOOT and so leaves the top 138pt of the
-     * screen live — the opposite end from the bar. It never did anything
-     * useful; the host's clip was doing this job, and that clip is what
-     * cut the open panel off at the navbar.
-     *
-     * So say it properly: trim everything above the bar, and the dock's
-     * room below it.
+     * Mark, 2026-11-28: "the drag up or down to bubble and switching tabs
+     * on navbar are all broken." I had inverted this, reasoning that
+     * trimming up from the foot leaves the wrong end of the SCREEN live.
+     * It does — but the slop is in the SURFACE’S own frame, and collapsed
+     * that frame is translated down by `travel`, which puts the bar at the
+     * top of it and the dock’s room below. Trimming up from the foot is
+     * exactly right. Inverting it left a live band at the top of the
+     * window, nowhere near the bar, with the whole dock covered.
      */
-    .hitSlop(
-      overlaying
-        ? undefined
-        : {
-            top: -Math.max(0, win.height - Math.max(0, bottomInset) - BAR_HEIGHT),
-            bottom: -Math.max(0, bottomInset),
-          },
-    )
+    .hitSlop(overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
