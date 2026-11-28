@@ -1497,6 +1497,10 @@ describe('a track the library does not contain', () => {
   // Shaped like a real row: `titleOf` reads the FILENAME, which is how
   // every other track in this vault is named.
   const shared = { id: 'shared-9', mediaId: 'shared-9', filename: 'A Song From Michelle.mp3' };
+  // …and shaped like what the PLAYER actually holds: an @rntp item, which
+  // has a title and no filename at all. This is what a shared song looks
+  // like by the time the bar sees it.
+  const playerItem = { mediaId: 'shared-9', title: 'A Song From Michelle' };
 
   test('STILL GETS A WIDGET', async () => {
     const previous = mockMusicPlayer.activeTrack;
@@ -1521,6 +1525,23 @@ describe('a track the library does not contain', () => {
         .toMatchObject({ disabled: false });
       expect(view.getByLabelText('Next track').props.accessibilityState)
         .toMatchObject({ disabled: false });
+    } finally {
+      mockMusicPlayer.activeTrack = previous;
+    }
+  });
+
+  test('NAMED BY THE PLAYER when the player is the only one who knows', async () => {
+    // It read 'Unknown track'. `titleOf` reads a media ROW's originalName
+    // or filename, and the player's item is not a row — it has neither,
+    // just a title. So the one source that knew the name was asked last,
+    // after the one that answers 'Unknown track' when it finds nothing.
+    const previous = mockMusicPlayer.activeTrack;
+    mockMusicPlayer.activeTrack = playerItem;
+    try {
+      const view = await render(<MusicVault onClose={jest.fn()} bottomInset={96} />);
+      await waitFor(() => expect(view.getByTestId('now-playing-bar')).toBeTruthy());
+      expect(view.getByText('A Song From Michelle')).toBeTruthy();
+      expect(view.queryByText('Unknown track')).toBeNull();
     } finally {
       mockMusicPlayer.activeTrack = previous;
     }

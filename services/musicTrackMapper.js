@@ -17,12 +17,16 @@ const AUDIO_EXTENSION = /\.[a-z0-9]{2,5}$/i;
  */
 const STORAGE_NAME = /^media_\d+_[a-z0-9]+$/i;
 
+/** What a row with no name at all is called. Exported so nothing has to
+ *  spell it a second time to recognise it. */
+export const UNKNOWN_TRACK = 'Unknown track';
+
 export function titleOf(row) {
   const named = String(row?.originalName || '').replace(AUDIO_EXTENSION, '').trim();
   if (named) return named;
   const stored = String(row?.filename || '').replace(AUDIO_EXTENSION, '').trim();
   if (stored && !STORAGE_NAME.test(stored)) return stored;
-  return 'Unknown track';
+  return UNKNOWN_TRACK;
 }
 
 export function sourceOf(row) {

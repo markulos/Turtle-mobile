@@ -40,7 +40,7 @@ import { useMusicPlayer } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
 import { useTheme } from '../context/ThemeContext';
 import { dockOccupied } from './tabBarLayout';
-import { titleOf, sourceOf } from '../services/musicTrackMapper';
+import { UNKNOWN_TRACK, titleOf, sourceOf } from '../services/musicTrackMapper';
 import { preparingLabel } from '../services/preparingProgress';
 
 /** The player's accent, picked the way the vault has always picked it. */
@@ -96,9 +96,28 @@ function NowPlayingBar() {
    */
   if (!activeTrack || !vault) return null;
 
-  // The vault's title when it has one — it knows which row of its own list
-  // this is — and the player's otherwise.
-  const title = vault?.title || titleOf(activeTrack);
+  /**
+   * ── WHAT TO CALL IT ──────────────────────────────────────────────────
+   *
+   * Mark, 2026-11-27: "why does it read as unknown track?"
+   *
+   * Three sources, in the order of how much they know:
+   *
+   *   1. the VAULT, when the page recognises the row;
+   *   2. the PLAYER'S OWN title — what was handed to it when the track was
+   *      queued, which is the only name a shared song has here;
+   *   3. `titleOf`, which reads a media ROW's `originalName`/`filename`.
+   *
+   * Three was being asked first of an object that is not a row at all:
+   * `activeTrack` is the player's item, it has no filename, and `titleOf`
+   * answers 'Unknown track' when it finds none. So every song the vault
+   * could not name was called that, however well the player knew it.
+   */
+  const fromRow = titleOf(activeTrack);
+  const title = vault?.title
+    || (String(activeTrack?.title || '').trim() || null)
+    || (fromRow === UNKNOWN_TRACK ? null : fromRow)
+    || UNKNOWN_TRACK;
 
   return (
     <NowPlayingCard
