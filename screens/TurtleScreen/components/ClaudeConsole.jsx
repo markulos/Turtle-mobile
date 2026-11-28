@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { setLoad } from '../../../services/perfTelemetry';
 import {
   View,
   Text,
@@ -324,6 +325,24 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
     if (transcript.length === 0) setShown(LOG_CHUNK);
   }, [transcript.length]);
   const { visible: shownLines, older } = logWindow(transcript, shown);
+
+  /**
+   * Tell the telemetry how much log is mounted, so a stall recorded
+   * while this is up says what it was carrying.
+   *
+   * This is the dimension that was missing when Mark asked at what point
+   * the keyboard starts to drag: we could see that the Turtle screen had
+   * the worst stalls in the app and had no way to say what it had on it
+   * at the time. Bucketed to the nearest twenty — the question is "is it
+   * eighty or is it eight hundred", never "was it 143 or 144", and a
+   * distinct meta per line count would fragment the table the way the
+   * share ids did.
+   */
+  useEffect(() => {
+    if (!visible || !active) return undefined;
+    setLoad(`log:${Math.round(shownLines.length / 20) * 20}`);
+    return () => setLoad(null);
+  }, [visible, active, shownLines.length]);
   const showEarlier = useCallback(() => {
     growing.current = true;
     setShown((n) => n + LOG_CHUNK);

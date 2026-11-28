@@ -4,7 +4,7 @@
  * The fetch wrapper and timers are integration surface, deliberately not
  * unit-faked here.
  */
-import { normalizeRouteKey, record, createStallGate, createSuspensionFilter, _internals, setScope } from '../perfTelemetry';
+import { normalizeRouteKey, record, createStallGate, createSuspensionFilter, _internals, setScope, setLoad, stallMeta } from '../perfTelemetry';
 
 describe('normalizeRouteKey', () => {
   it('collapses ids, uuids, and app-style keys to :x', () => {
@@ -208,5 +208,53 @@ describe('what the samples have to carry to be worth collecting', () => {
     record('js_stall', 900, null);
     const last = _internals.buffer[_internals.buffer.length - 1];
     expect(last.meta).toBeUndefined();
+  });
+});
+
+/**
+ * ── THE SECOND DIMENSION ─────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-28: "at what point does the keyboard start to get laggy for
+ * the live log".
+ *
+ * The screen tag answers WHERE and the duration answers HOW BAD, and
+ * between them they still cannot answer AT WHAT POINT. That needs the size
+ * of the thing being blamed, recorded beside the stall it is suspected of
+ * causing.
+ */
+describe('a stall says what the screen was carrying', () => {
+  afterEach(() => { setScope(null); setLoad(null); });
+
+  test('SCREEN AND LOAD TOGETHER', () => {
+    setScope('Turtle');
+    setLoad('log:80');
+    expect(stallMeta()).toBe('Turtle log:80');
+  });
+
+  test('either one alone is still worth recording', () => {
+    setScope('Photos');
+    setLoad(null);
+    expect(stallMeta()).toBe('Photos');
+    setScope(null);
+    setLoad('log:200');
+    expect(stallMeta()).toBe('log:200');
+  });
+
+  test('…and neither is NULL, not the string "null"', () => {
+    // A literal 'null' in the column would group as a real value and make
+    // every untagged stall look like one place.
+    setScope(null);
+    setLoad(null);
+    expect(stallMeta()).toBeNull();
+  });
+
+  test('THE LOAD IS CLEARED WHEN THE HEAVY THING GOES', () => {
+    // Otherwise every later stall anywhere in the app is blamed on a log
+    // that was closed ten minutes ago — worse than no dimension at all,
+    // because it reads as evidence.
+    setScope('Turtle');
+    setLoad('log:80');
+    setLoad(null);
+    expect(stallMeta()).toBe('Turtle');
   });
 });

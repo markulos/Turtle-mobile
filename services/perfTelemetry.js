@@ -109,6 +109,36 @@ export function setScope(name) {
   scope = name || null;
 }
 
+/**
+ * ── AND WHAT WAS HEAVY ON IT ───────────────────────────────────────────
+ *
+ * Mark, 2026-11-28: "check with the telemetry at what point does the
+ * keyboard start to get laggy for the live log".
+ *
+ * It could not say. The screen tag answers WHERE and the duration
+ * answers HOW BAD, and between them they still cannot answer AT WHAT
+ * POINT — that needs the size of the thing being blamed, recorded
+ * beside the stall it is suspected of causing.
+ *
+ * So a screen may name the one heavy thing it currently has mounted.
+ * Deliberately a short free-form label rather than a number: the next
+ * question of this kind will be about some other screen and some other
+ * list, and a column called `lines` would not fit it.
+ *
+ * It rides only on `js_stall`, which is the only sample where "what was
+ * on screen" is the question being asked.
+ */
+let load = null;
+
+export function setLoad(label) {
+  load = label || null;
+}
+
+/** `Turtle log:80`, or just the screen, or nothing at all. */
+export function stallMeta() {
+  return [scope, load].filter(Boolean).join(' ') || null;
+}
+
 export function record(k, ms, meta) {
   if (buffer.length >= BUFFER_CAP) buffer.shift(); // oldest sample pays
   buffer.push({ k, ms: Math.round(ms), at: Date.now(), ...(meta ? { meta } : {}) });
@@ -286,7 +316,7 @@ if (!IS_TEST) {
     if (!appActive) return;
     // …tagged with the screen. A stall with no "where" is a number you
     // can only watch; with one it is a place to go and look.
-    if (stallGate.accept(overshoot, STALL_OVERSHOOT_MS)) record('js_stall', overshoot, scope);
+    if (stallGate.accept(overshoot, STALL_OVERSHOOT_MS)) record('js_stall', overshoot, stallMeta());
   }, HEARTBEAT_MS);
 }
 
