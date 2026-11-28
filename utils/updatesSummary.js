@@ -107,6 +107,30 @@ export function updateTags(id, { runningId, previewId, productionId } = {}) {
 }
 
 /**
+ * The build an update's JavaScript really IS: itself, or — for one the pond
+ * re-issued in order to go back — the update it was re-issued from.
+ *
+ * Why there are re-issues at all: a phone only ever takes an update NEWER than
+ * the one it is running, so the pond cannot send anyone back by pointing a
+ * channel at an old id. It files the old update again under a new id and
+ * today's date. Two rows in the log can therefore be the same JavaScript, and
+ * "is this channel already on that version?" has to be asked of the build, not
+ * of the id.
+ */
+export function originId(u) {
+  return String(u?.provenance?.reissueOf?.id || u?.id || '').toLowerCase();
+}
+
+/** The same, for an id looked up in the pond's list. An id the list does not
+ *  hold stands for itself. */
+export function originOfId(updates, id) {
+  if (!id) return '';
+  const want = String(id).toLowerCase();
+  const hit = Array.isArray(updates) ? updates.find((u) => String(u?.id || '').toLowerCase() === want) : null;
+  return hit ? originId(hit) : want;
+}
+
+/**
  * The update log: newest first, each with the publish message as its
  * description, and the labels that say where it sits. `updates` is what
  * GET /mobile-updates/status hands back.
@@ -122,7 +146,64 @@ export function updateLog(updates, heads = {}) {
     note: String(u?.provenance?.message || '').trim() || 'No description given.',
     commit: u?.provenance?.gitCommit || null,
     tags: updateTags(u?.id, heads),
+    // What "use this version" needs to know about the row.
+    origin: originId(u),
+    runtime: u?.runtimeVersion || null,
+    platform: u?.platform || null,
   }));
+}
+
+/**
+ * Can the owner go back to THIS row, and on which channels?
+ *
+ *   offered   show the "Use this version" key
+ *   channels  the channels it can be put on — never one already on this build
+ *   why       when it is not offered, the sentence that says so
+ *
+ * Two refusals are made here rather than left to the pond, because each is a
+ * button that would otherwise report success and change nothing:
+ *
+ *   another app build   an update is JavaScript for ONE native build (its
+ *                       runtime). A phone on a different build is told "no
+ *                       update" for it, so the channel would move and every
+ *                       phone would stay where it was.
+ *   already there       a channel whose head is this build, re-issued or not.
+ */
+export function versionChoices(row, {
+  canReissue = false, runtime = null, platform = null, previewOrigin = '', productionOrigin = '',
+} = {}) {
+  const none = (why) => ({ offered: false, channels: [], why });
+  if (!canReissue || !row?.id) return none('');
+  if (runtime && row.runtime && row.runtime !== runtime) {
+    return none('Made for a different app build, so this one cannot run it.');
+  }
+  if (platform && row.platform && row.platform !== platform) {
+    return none(`Made for ${row.platform === 'ios' ? 'iPhone' : 'Android'}, not this phone.`);
+  }
+  const origin = row.origin || String(row.id).toLowerCase();
+  const channels = [];
+  if (origin !== productionOrigin) channels.push('production');
+  if (origin !== previewOrigin) channels.push('preview');
+  if (channels.length === 0) return none('Preview and production are both on this version already.');
+  return { offered: true, channels, why: '' };
+}
+
+/**
+ * The sentence the pond sent with a refusal, when it sent one. The api layer
+ * throws "API Error 409: {json}"; the json's own `message` is written to be
+ * read ("no phone on production could take it"), so that is what the alert
+ * should say rather than the envelope around it.
+ */
+export function serverMessage(err) {
+  const msg = String((err && err.message) || err || 'Unknown error');
+  const at = msg.indexOf('{');
+  if (at >= 0) {
+    try {
+      const body = JSON.parse(msg.slice(at));
+      if (body && typeof body.message === 'string' && body.message.trim()) return body.message.trim();
+    } catch { /* not json after all — fall through to the plain wording */ }
+  }
+  return describeUpdateError(err);
 }
 
 /**

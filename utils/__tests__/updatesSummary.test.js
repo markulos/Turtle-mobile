@@ -1,4 +1,7 @@
-import { shortId, formatWhen, describeBuild, describeUpdateError, messageFor, summarizeLatest, updateTags, updateLog } from '../updatesSummary';
+import {
+  shortId, formatWhen, describeBuild, describeUpdateError, messageFor, summarizeLatest, updateTags, updateLog,
+  originId, originOfId, versionChoices, serverMessage,
+} from '../updatesSummary';
 
 describe('shortId', () => {
   it('takes the first eight characters, dashes removed', () => {
@@ -207,5 +210,94 @@ describe('updateLog', () => {
     expect(updateLog(null)).toEqual([]);
     expect(updateLog(undefined)).toEqual([]);
     expect(updateLog([])).toEqual([]);
+  });
+
+  it('carries what "use this version" needs: the build it is, and what it runs on', () => {
+    const [row] = updateLog([{
+      id: 'CCCC3333-0000-0000-0000-000000000000', runtimeVersion: 'rt-one', platform: 'ios',
+      provenance: { message: 'Back to aaaa1111: first', reissueOf: { id: 'aaaa1111-0000-0000-0000-000000000000' } },
+    }]);
+    expect(row.origin).toBe('aaaa1111-0000-0000-0000-000000000000');
+    expect(row.runtime).toBe('rt-one');
+    expect(row.platform).toBe('ios');
+  });
+});
+
+// Going back to an older version. A phone only takes an update NEWER than the
+// one it runs, so the pond re-issues the old one under a new id — which means
+// two rows can be the same JavaScript, and every question here is asked of the
+// build a row carries rather than of its id.
+describe('originId / originOfId', () => {
+  const A = 'aaaa1111-0000-0000-0000-000000000000';
+  const R = 'cccc3333-0000-0000-0000-000000000000';
+  const updates = [
+    { id: R, provenance: { reissueOf: { id: A } } },
+    { id: A, provenance: { message: 'first' } },
+  ];
+
+  it('an ordinary update is its own build; a re-issue is the one it came from', () => {
+    expect(originId(updates[1])).toBe(A);
+    expect(originId(updates[0])).toBe(A);
+    expect(originId(null)).toBe('');
+  });
+
+  it('looks a channel head up whatever its case, and lets an unknown id stand for itself', () => {
+    expect(originOfId(updates, R.toUpperCase())).toBe(A);
+    expect(originOfId(updates, A)).toBe(A);
+    expect(originOfId(updates, 'dddd4444-0000-0000-0000-000000000000')).toBe('dddd4444-0000-0000-0000-000000000000');
+    expect(originOfId(null, A)).toBe(A);
+    expect(originOfId(updates, null)).toBe('');
+  });
+});
+
+describe('versionChoices', () => {
+  const A = 'aaaa1111-0000-0000-0000-000000000000';
+  const B = 'bbbb2222-0000-0000-0000-000000000000';
+  const row = { id: A, origin: A, runtime: 'rt-one', platform: 'ios' };
+  const ctx = { canReissue: true, runtime: 'rt-one', platform: 'ios', previewOrigin: B, productionOrigin: B };
+
+  it('offers both channels for an older version neither is on', () => {
+    expect(versionChoices(row, ctx)).toEqual({ offered: true, channels: ['production', 'preview'], why: '' });
+  });
+
+  it('never offers a channel that is already on that build — even through a re-issue', () => {
+    // Production's head is a re-issue OF this row: its origin is this row's.
+    expect(versionChoices(row, { ...ctx, productionOrigin: A }).channels).toEqual(['preview']);
+    expect(versionChoices(row, { ...ctx, previewOrigin: A }).channels).toEqual(['production']);
+    const both = versionChoices(row, { ...ctx, previewOrigin: A, productionOrigin: A });
+    expect(both.offered).toBe(false);
+    expect(both.why).toMatch(/both on this version already/);
+  });
+
+  it('refuses an update made for another app build, and says why', () => {
+    const other = versionChoices({ ...row, runtime: 'rt-two' }, ctx);
+    expect(other.offered).toBe(false);
+    expect(other.channels).toEqual([]);
+    expect(other.why).toMatch(/different app build/);
+    expect(versionChoices({ ...row, platform: 'android' }, ctx).why).toMatch(/Android/);
+  });
+
+  it('does not guess a mismatch from a field the pond did not send', () => {
+    expect(versionChoices({ id: A, origin: A, runtime: null, platform: null }, ctx).offered).toBe(true);
+    expect(versionChoices(row, { ...ctx, runtime: null }).offered).toBe(true);
+  });
+
+  it('offers nothing on a pond that cannot re-issue, and makes no excuse for it', () => {
+    expect(versionChoices(row, { ...ctx, canReissue: false })).toEqual({ offered: false, channels: [], why: '' });
+    expect(versionChoices(row)).toEqual({ offered: false, channels: [], why: '' });
+    expect(versionChoices(null, ctx).offered).toBe(false);
+  });
+});
+
+describe('serverMessage', () => {
+  it('reads the sentence the pond sent, not the envelope around it', () => {
+    const e = new Error('API Error 409: {"success":false,"error":"OTHER_BUILD","message":"no phone on production could take it"}');
+    expect(serverMessage(e)).toBe('no phone on production could take it');
+  });
+
+  it('falls back to the plain wording when there is no sentence to read', () => {
+    expect(serverMessage(new Error('API Error 500: {"success":false}'))).toBe('API Error 500: {"success":false}');
+    expect(serverMessage(new Error('API Error 502: <html>{bad'))).toBe('API Error 502: <html>{bad');
+    expect(serverMessage(new Error('Network request failed'))).toMatch(/check the connection/);
   });
 });

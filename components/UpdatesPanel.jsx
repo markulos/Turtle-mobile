@@ -27,11 +27,22 @@
  *
  * Always visible (not collapsed): the answer to "what am I running?" is the
  * reason to open Settings, so it should never be one more tap away.
+ *
+ * ─── Going back ─────────────────────────────────────────────────────────────
+ *
+ * The log is also where the owner picks an OLDER version when an update
+ * breaks something: tap a row, "Use this version", choose who gets it. The
+ * pond does not point the channel at the old update — a phone refuses anything
+ * older than what it is running, which is why "Roll back" moved production
+ * twice on 2026-11-28 and this phone never left the update it was on. It files
+ * the old update again as a NEW one (POST /mobile-updates/reissue), and that is
+ * what phones take. Offered only on a pond that says it can (`can.reissue`).
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Switch, Alert,
+  View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Switch, Alert, Platform,
 } from 'react-native';
+import ActionButton from './ActionButton';
 import { depth } from '../utils/surfaceDepth';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Constants from 'expo-constants';
@@ -41,12 +52,17 @@ import { setAttention } from '../utils/attention';
 import { useTheme } from '../context/ThemeContext';
 import { useServer } from '../context/ServerContext';
 import { tapHaptic } from '../utils/haptics';
-import { describeBuild, describeUpdateError, formatWhen, messageFor, shortId, updateLog } from '../utils/updatesSummary';
+import {
+  describeBuild, describeUpdateError, formatWhen, messageFor, originOfId, serverMessage, shortId, updateLog, versionChoices,
+} from '../utils/updatesSummary';
 import { inkOn } from '../utils/accentColor';
 
 /** How many log rows show before "More info" — enough to see the last few
  *  publishes without the history swamping the answer above it. */
 const LOG_COLLAPSED = 3;
+
+/** Who gets the older version — the words on the two keys of the question. */
+const CHANNEL_CHOICE = { production: 'Everyone (production)', preview: 'Preview phones only' };
 
 /** What the native module says about THIS launch, gathered once. */
 function readBuild() {
@@ -126,6 +142,8 @@ export default function UpdatesPanel() {
   // is there anything newer", and a scrolling history under that answer buries
   // it. More info opens the rest.
   const [logOpen, setLogOpen] = useState(false);
+  // The log row whose options are showing — one at a time.
+  const [pickedId, setPickedId] = useState(null);
 
   const loadReleases = useCallback(async () => {
     if (!isConnected || !canUpdate) return;
@@ -187,6 +205,31 @@ export default function UpdatesPanel() {
     ]);
   }, [api, loadReleases]);
 
+  // Go back to an older version. The row closes and the keys dim the moment
+  // the choice is made; the pond's answer arrives behind that as a new row at
+  // the top of the log, and a check so THIS phone is offered it straight away.
+  const goBackTo = useCallback((row, channels) => {
+    const send = async (channel) => {
+      setPickedId(null);
+      setReleaseBusy(true);
+      try { await api.post('/mobile-updates/reissue', { updateId: row.id, channel }); }
+      catch (e) { Alert.alert('Could not go back', serverMessage(e)); }
+      finally { setReleaseBusy(false); loadReleases(); check(); }
+    };
+    Alert.alert(
+      `Go back to ${row.short}?`,
+      `${row.note}\n\nIt goes out as a new update, so phones already past it take it on their next check.`,
+      [
+        ...channels.map((ch) => ({
+          text: CHANNEL_CHOICE[ch] || ch,
+          style: ch === 'production' ? 'destructive' : 'default',
+          onPress: () => send(ch),
+        })),
+        { text: 'Cancel', style: 'cancel' },
+      ],
+    );
+  }, [api, loadReleases, check]);
+
   const styles = makeStyles(theme);
   const appVersion = Constants.expoConfig?.version || '—';
   const buildNumber = Constants.expoConfig?.ios?.buildNumber || Constants.nativeBuildVersion || null;
@@ -205,6 +248,16 @@ export default function UpdatesPanel() {
     productionId: prodHead,
   });
   const shownLog = logOpen ? log : log.slice(0, LOG_COLLAPSED);
+  // Rows are keys only where a tap can lead somewhere: the owner, on a pond
+  // that knows how to re-issue.
+  const canPick = showReleases && !!releases?.can?.reissue;
+  const pickContext = {
+    canReissue: canPick,
+    runtime: Updates.runtimeVersion || null,
+    platform: Platform.OS,
+    previewOrigin: originOfId(releases?.updates, previewHead),
+    productionOrigin: originOfId(releases?.updates, prodHead),
+  };
 
   const pill = (() => {
     if (!canUpdate) return { text: 'DEV BUILD', color: c.textSecondary };
@@ -358,21 +411,68 @@ export default function UpdatesPanel() {
       {log.length > 0 ? (
         <View style={styles.log} testID="updates-log">
           <Text style={styles.colLabelStrong}>UPDATE LOG</Text>
-          {shownLog.map((u) => (
-            <View key={u.id} style={styles.logRow} testID={`updates-log-${u.short}`}>
-              <View style={styles.logHead}>
-                <Text style={styles.logId} numberOfLines={1}>{u.short}</Text>
-                <Text style={styles.logWhen} numberOfLines={1}>{u.when}</Text>
-                <View style={{ flex: 1 }} />
-                {u.tags.map((t) => (
-                  <View key={t} style={[styles.logTag, t === 'running' && { borderColor: c.accentSuccess }]}>
-                    <Text style={[styles.logTagText, t === 'running' && { color: c.accentSuccess }]}>{t}</Text>
+          {canPick ? (
+            <Text style={styles.buildDetail} testID="updates-log-hint">Tap a version to go back to it.</Text>
+          ) : null}
+          {shownLog.map((u) => {
+            const picked = canPick && pickedId === u.id;
+            const choice = picked ? versionChoices(u, pickContext) : null;
+            const body = (
+              <>
+                <View style={styles.logHead}>
+                  <Text style={styles.logId} numberOfLines={1}>{u.short}</Text>
+                  <Text style={styles.logWhen} numberOfLines={1}>{u.when}</Text>
+                  <View style={{ flex: 1 }} />
+                  {u.tags.map((t) => (
+                    <View key={t} style={[styles.logTag, t === 'running' && { borderColor: c.accentSuccess }]}>
+                      <Text style={[styles.logTagText, t === 'running' && { color: c.accentSuccess }]}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.logNote}>{u.note}</Text>
+              </>
+            );
+            return (
+              <View key={u.id} testID={`updates-log-${u.short}`}>
+                {canPick ? (
+                  <ActionButton
+                    style={styles.logRow}
+                    activeOpacity={0.6}
+                    onPress={() => setPickedId(picked ? null : u.id)}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: picked }}
+                    accessibilityLabel={`Update ${u.short}. ${u.note}. ${picked ? 'Hide its options' : 'Show its options'}`}
+                    testID={`updates-log-row-${u.short}`}
+                  >
+                    {body}
+                  </ActionButton>
+                ) : (
+                  <View style={styles.logRow}>{body}</View>
+                )}
+                {picked ? (
+                  <View style={styles.logPick}>
+                    {choice.offered ? (
+                      <ActionButton
+                        style={[styles.secondaryBtn, styles.logPickBtn, { opacity: releaseBusy ? 0.5 : 1 }]}
+                        activeOpacity={0.6}
+                        haptic="medium"
+                        disabled={releaseBusy}
+                        onPress={() => goBackTo(u, choice.channels)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Go back to update ${u.short}`}
+                        testID={`updates-log-use-${u.short}`}
+                      >
+                        <Icon name="history" size={14} color={c.textPrimary} />
+                        <Text style={[styles.secondaryBtnText, { color: c.textPrimary }]} numberOfLines={1}>Use this version</Text>
+                      </ActionButton>
+                    ) : (
+                      <Text style={styles.buildDetail} testID={`updates-log-why-${u.short}`}>{choice.why}</Text>
+                    )}
                   </View>
-                ))}
+                ) : null}
               </View>
-              <Text style={styles.logNote}>{u.note}</Text>
-            </View>
-          ))}
+            );
+          })}
           {log.length > LOG_COLLAPSED ? (
             <TouchableOpacity
               style={styles.secondaryBtn}
@@ -427,7 +527,13 @@ const makeStyles = (theme) => {
     // The log. A hairline rule above it, then one block per update: the id and
     // date on a meta line, the publish message under it in reading ink.
     log: { marginTop: 12, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border, gap: 2 },
-    logRow: { paddingVertical: 7, gap: 2 },
+    // minHeight: with "use this version" the row is a key, and a one-line note
+    // would otherwise leave it under the 44pt a thumb needs.
+    logRow: { paddingVertical: 7, gap: 2, minHeight: 44, justifyContent: 'center' },
+    // The picked row's options sit under it, indented off nothing: same left
+    // edge as the note they belong to.
+    logPick: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingBottom: 8 },
+    logPickBtn: { height: 44 },
     logHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     logId: { fontSize: 11, fontWeight: '700', color: c.textSecondary, letterSpacing: 0.4 },
     logWhen: { fontSize: 11, color: c.textTertiary, flexShrink: 1 },
