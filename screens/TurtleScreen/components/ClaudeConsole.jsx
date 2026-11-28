@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { setLoad } from '../../../services/perfTelemetry';
 import {
   View,
@@ -301,6 +301,56 @@ export function logWindow(lines, shown) {
   return { visible: lines.slice(total - take), older: total - take };
 }
 
+/**
+ * ── ONE LINE OF THE LOG ────────────────────────────────────────────────
+ *
+ * Mark, 2026-11-28: "optimize the Claude log again for lazy loading".
+ *
+ * Windowing the log stopped a thousand rows being MOUNTED. This stops the
+ * eighty that are from being RECONCILED over and over: the console
+ * re-renders on every line that arrives, and an inline map re-runs its
+ * whole body each time, rebuilding eighty rows to add one. On a busy
+ * stream that is the window squared.
+ *
+ * Memoized on `line` and `styles`, both of which are now stable — a line
+ * is frozen once pushed, and the styles are memoized on the theme. So a
+ * new line costs one new row and nothing else.
+ *
+ * The login URL is matched in here rather than in the map, so the regex
+ * runs once per line for the life of the line instead of once per line
+ * per render.
+ */
+const LogLine = React.memo(function LogLine({ line, styles }) {
+  const url = line.kind === 'login' ? (line.text.match(/https?:\/\/\S+/) || [])[0] : null;
+  return (
+    <View style={styles.lineRow}>
+      {line.kind === 'banner' ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bannerScroll}>
+          <Text style={styles.bannerLine}>{line.text}</Text>
+        </ScrollView>
+      ) : line.kind === 'user' ? (
+        <Text style={styles.userLine} selectable>{`› ${line.text}`}</Text>
+      ) : line.kind === 'assistant' ? (
+        <Text style={styles.assistantLine} selectable>{line.text}</Text>
+      ) : line.kind === 'tool' ? (
+        <Text style={styles.toolLine} selectable>{`  ⚒ ${line.text}`}</Text>
+      ) : line.kind === 'error' ? (
+        <Text style={styles.errorLine} selectable>{`  ✗ ${line.text}`}</Text>
+      ) : line.kind === 'result' ? (
+        <Text style={styles.resultLine} selectable>{`  ✓ ${line.text}`}</Text>
+      ) : (
+        <Text style={styles.metaLine} selectable>{line.text}</Text>
+      )}
+      {url ? (
+        <TouchableOpacity style={styles.linkBtn} onPress={() => Linking.openURL(url).catch(() => {})}>
+          <Icon name="open-in-new" size={13} color="#fff" />
+          <Text style={styles.linkBtnText}>Open sign-in page</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+});
+
 export function transcriptShift(take, slack) {
   'worklet';
   const shift = take - slack;
@@ -309,7 +359,16 @@ export function transcriptShift(take, slack) {
 
 export default function ClaudeConsole({ transcript = [], active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
   const { theme } = useTheme();
-  const styles = createStyles(theme);
+  /**
+   * MEMOIZED ON THE THEME.
+   *
+   * `createStyles` calls `StyleSheet.create` and returns a NEW object, and
+   * it was doing that on every single render of a panel that re-renders on
+   * every line of a live stream. That is wasted work on its own — and it is
+   * also what makes memoizing anything below here impossible, because a
+   * fresh `styles` identity fails every props comparison it is passed to.
+   */
+  const styles = useMemo(() => createStyles(theme), [theme]);
   const scrollRef = useRef(null);
 
   /**
@@ -626,40 +685,9 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
         )}
         {transcript.length === 0 ? (
           <Text style={styles.metaLine}>{isLogin ? 'Starting sign-in…' : 'Starting Claude…'}</Text>
-        ) : shownLines.map((line) => {
-          const url = line.kind === 'login' ? (line.text.match(/https?:\/\/\S+/) || [])[0] : null;
-          return (
-            <View key={line.id} style={styles.lineRow}>
-              {line.kind === 'banner' ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.bannerScroll}
-                >
-                  <Text style={styles.bannerLine}>{line.text}</Text>
-                </ScrollView>
-              ) : line.kind === 'user' ? (
-                <Text style={styles.userLine} selectable>{`› ${line.text}`}</Text>
-              ) : line.kind === 'assistant' ? (
-                <Text style={styles.assistantLine} selectable>{line.text}</Text>
-              ) : line.kind === 'tool' ? (
-                <Text style={styles.toolLine} selectable>{`  ⚒ ${line.text}`}</Text>
-              ) : line.kind === 'error' ? (
-                <Text style={styles.errorLine} selectable>{`  ✗ ${line.text}`}</Text>
-              ) : line.kind === 'result' ? (
-                <Text style={styles.resultLine} selectable>{`  ✓ ${line.text}`}</Text>
-              ) : (
-                <Text style={styles.metaLine} selectable>{line.text}</Text>
-              )}
-              {url ? (
-                <TouchableOpacity style={styles.linkBtn} onPress={() => Linking.openURL(url).catch(() => {})}>
-                  <Icon name="open-in-new" size={13} color="#fff" />
-                  <Text style={styles.linkBtnText}>Open sign-in page</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          );
-        })}
+        ) : shownLines.map((line) => (
+          <LogLine key={line.id} line={line} styles={styles} />
+        ))}
       </ScrollView>
       </Animated.View>
       </View>

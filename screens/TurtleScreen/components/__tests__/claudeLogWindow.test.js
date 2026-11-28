@@ -89,3 +89,42 @@ describe('logWindow', () => {
     expect(LOG_CHUNK).toBeLessThan(200);
   });
 });
+
+/**
+ * ── AND THE ROWS THEMSELVES ──────────────────────────────────────────────
+ *
+ * Mark, 2026-11-28: "optimize the Claude log again for lazy loading".
+ *
+ * Windowing stopped a thousand rows being MOUNTED. It did nothing about the
+ * eighty that are being RECONCILED on every line that arrives — an inline
+ * map re-runs its whole body each render, rebuilding eighty rows to add
+ * one. On a busy stream that is the window squared.
+ *
+ * Both halves of the fix are invisible, so both are asserted.
+ */
+describe('the log does not rebuild itself to add one line', () => {
+  const SRC = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8',
+  );
+
+  test('THE ROW IS MEMOIZED', () => {
+    expect(SRC).toMatch(/const LogLine = React\.memo\(/);
+    // …and it is what the window actually renders.
+    expect(SRC).toMatch(/shownLines\.map\(\(line\) => \(\s*<LogLine/);
+  });
+
+  test('THE STYLES ARE STABLE, or the memo above never hits', () => {
+    // `createStyles` calls StyleSheet.create and returns a NEW object. Called
+    // per render it is both wasted work and a props comparison that can
+    // never succeed — the row would re-render on every line regardless.
+    expect(SRC).toMatch(/useMemo\(\(\) => createStyles\(theme\), \[theme\]\)/);
+    expect(SRC).not.toMatch(/const styles = createStyles\(theme\);/);
+  });
+
+  test('the url match happens per LINE, not per render', () => {
+    // It lives inside the memoized row now, so the regex runs once for the
+    // life of a line instead of once per line per render.
+    const row = SRC.slice(SRC.indexOf('const LogLine = React.memo('));
+    expect(row).toMatch(/line\.text\.match\(/);
+  });
+});
