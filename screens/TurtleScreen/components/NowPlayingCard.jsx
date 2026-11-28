@@ -1162,7 +1162,31 @@ export default function NowPlayingCard({
      * the gesture down to the glass instead made the bar draggable only
      * from its empty gaps.
      */
-    .hitSlop(overlaying ? undefined : { bottom: -Math.max(0, win.height - BAR_HEIGHT) })
+    /**
+     * ── THE GRAB IS THE BAR, AND NOTHING ELSE ───────────────────────────
+     *
+     * This pan lives on the surface, which is the whole window, because
+     * open it has to be draggable anywhere. Collapsed it must be
+     * draggable ONLY on the bar — the dock is underneath it and a tab tap
+     * is not a drag.
+     *
+     * The old slop said `bottom: -(height - BAR_HEIGHT)`, which shrinks
+     * the active area UP FROM THE FOOT and so leaves the top 138pt of the
+     * screen live — the opposite end from the bar. It never did anything
+     * useful; the host's clip was doing this job, and that clip is what
+     * cut the open panel off at the navbar.
+     *
+     * So say it properly: trim everything above the bar, and the dock's
+     * room below it.
+     */
+    .hitSlop(
+      overlaying
+        ? undefined
+        : {
+            top: -Math.max(0, win.height - Math.max(0, bottomInset) - BAR_HEIGHT),
+            bottom: -Math.max(0, bottomInset),
+          },
+    )
     .activeOffsetY([-8, 8])
     .onStart(() => {
       // The grab IS the interruption: assigning `sheet` cancels the spring
@@ -1705,7 +1729,6 @@ export default function NowPlayingCard({
          * move when this does, which is what kept the earlier version of
          * this jumping about on first paint.
          */
-        { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
         overlaying ? styles.over : styles.under,
         hostStyle,
       ]}
@@ -1724,10 +1747,9 @@ export default function NowPlayingCard({
         style={[
           StyleSheet.absoluteFill,
           styles.scrim,
-          // It dims the whole screen with the panel, and stops at the dock
-          // while there is only a bar — so a tab tap is a tab tap and not
-          // a dismiss of something that is not open.
-          { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
+          // It dims the whole screen, including the dock. Collapsed it is
+          // fully transparent AND pointerEvents none, so there is nothing
+          // there to intercept a tab tap.
           scrimStyle,
         ]}
         pointerEvents={settled ? 'auto' : 'none'}
@@ -2216,7 +2238,18 @@ const styles = StyleSheet.create({
    *
    * The bottom inset is applied inline from `bottomInset`; see the render.
    */
-  host: { overflow: 'hidden' },
+  /**
+   * NO CLIP.
+   *
+   * It used to be `overflow: hidden` with an animated bottom, so that
+   * collapsed it ended above the dock and a tab tap had no handler to
+   * negotiate with. That worked for touches and was wrong for paint: the
+   * open panel was cut off at the navbar with a hard line across it, and
+   * no amount of moving the EDGE fixed it, because the edge was the
+   * point. Touches are the gesture's own business now — see the slop on
+   * the pan — and this just paints.
+   */
+  host: {},
   over: { zIndex: 500, elevation: 500 },
   // Above the A–Z rail (60) and the lists, below the ⋯ card (400).
   under: { zIndex: 300, elevation: 300 },

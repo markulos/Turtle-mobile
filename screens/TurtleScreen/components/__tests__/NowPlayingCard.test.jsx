@@ -1173,15 +1173,24 @@ describe('with the floating player turned off', () => {
  */
 describe('the touches it does NOT take', () => {
   test('THE HANDLER IS CUT BACK TO THE BAR, so the dock is reachable', async () => {
-    // A NEGATIVE hitSlop shrinks the region. Collapsed, only the top
-    // BAR_HEIGHT of the full-screen surface is the bar; everything below
-    // is transparent with the navbar under it.
-    await open();
+    // A NEGATIVE hitSlop shrinks the region, from the named edge inwards.
+    // The pan is on the surface, which is the whole window, so collapsed
+    // it has to be trimmed at BOTH ends: everything above the bar, and
+    // the dock's room below it.
+    //
+    // It used to trim only the bottom, by (height - BAR_HEIGHT) — which
+    // leaves the TOP 138pt of the screen live, the far end from the bar.
+    // It was the host's clip doing this job, and that clip is what cut
+    // the open panel off at the navbar.
+    await open({ bottomInset: 96 });
     const g = getByGestureTestId('now-playing-drag');
-    expect(g.config.hitSlop?.bottom).toBeLessThan(0);
-    // …and what is LEFT is the bar, not a sliver of it.
     // 844, the phone this file mocks the window to.
-    expect(g.config.hitSlop.bottom).toBeCloseTo(-(844 - BAR_HEIGHT), 0);
+    expect(g.config.hitSlop.bottom).toBe(-96);
+    expect(g.config.hitSlop.top).toBeCloseTo(-(844 - 96 - BAR_HEIGHT), 0);
+    // What is left is the bar itself: a band exactly BAR_HEIGHT tall,
+    // sitting on the dock.
+    const live = 844 + g.config.hitSlop.top + g.config.hitSlop.bottom;
+    expect(live).toBeCloseTo(BAR_HEIGHT, 0);
   });
 
   test('…and so is the content fill over it', async () => {
@@ -1289,9 +1298,25 @@ describe('full screen when open, out of the way when not', () => {
     return flat.bottom;
   };
 
-  test('COLLAPSED, the card stops above the navbar', async () => {
+  /**
+   * Mark, 2026-11-28: "it still does a line in the bottom" — the open
+   * panel cut off square at the navbar.
+   *
+   * The host used to end above the dock while the card was a bar, so the
+   * dock stayed tappable. One box cannot both clip touches away from the
+   * navbar and paint over it, and every attempt to animate the EDGE
+   * between the two was the line Mark kept seeing. The clip is gone; the
+   * gesture carries the touch rule on its own slop instead.
+   */
+  test('IT FILLS THE SCREEN EVEN AS A BAR — there is no edge to see', async () => {
     const view = await open({ bottomInset: 96 });
-    expect(hostBottom(view)).toBe(96);
+    // absoluteFill’s own 0, with nothing overriding it.
+    expect(hostBottom(view)).toBe(0);
+    const flat = StyleSheet.flatten(
+      view.getByTestId('now-playing-card').props.style,
+    );
+    // …and nothing clips what it paints.
+    expect(flat.overflow).not.toBe('hidden');
   });
 
   test('OPEN, it fills the screen', async () => {
@@ -1301,7 +1326,6 @@ describe('full screen when open, out of the way when not', () => {
     // released (the panel needs the room to grow INTO), while the glass is
     // still on its spring for a few hundred milliseconds after that.
     await waitFor(() => {
-      expect(hostBottom(view)).toBe(0);
       const g = view.getByTestId('now-playing-glass').props.jestAnimatedStyle?.value;
       expect(g.bottom).toBe(0);
       expect(g.left).toBe(0);
@@ -1344,38 +1368,24 @@ describe('full screen when open, out of the way when not', () => {
  * the dock and only jumped over it at the end. One transition, cut in two.
  */
 describe('claiming the screen', () => {
-  const hostBottom = (view) => StyleSheet.flatten(
-    view.getByTestId('now-playing-card').props.style,
-  ).bottom;
-
-  test('A BAR LEAVES THE DOCK ALONE, an open panel covers it', async () => {
-    const view = await open({ bottomInset: 96 });
-    expect(hostBottom(view)).toBe(96);
-    await drag(-440, -1500);
-    await waitFor(() => expect(hostBottom(view)).toBe(0), SETTLED);
-    await drag(440, 1500);
-    await waitFor(() => expect(hostBottom(view)).toBe(96), SETTLED);
+  /**
+   * The panel's reach and the dock's touches used to be the same number —
+   * the host's bottom — which is why fixing either one broke the other.
+   * They are two different questions and they are answered in two
+   * different places now. This pins them apart.
+   */
+  test('THE PAINT IS NOT WHAT KEEPS THE DOCK TAPPABLE — the slop is', () => {
+    const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+    // No box on the card is sized to the dock any more…
+    expect(src).not.toMatch(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/);
+    expect(src).not.toContain("host: { overflow: 'hidden' }");
+    // …and the gesture names the dock itself, so the rule survives.
+    expect(src).toContain('bottom: -Math.max(0, bottomInset)');
   });
 
-  /**
-   * The two ends above were green BEFORE this was fixed. The bug was only
-   * ever in the MIDDLE — the host was bound to `settled`, 'the card has
-   * ARRIVED at the top', so all the way up it was still clipped at the dock
-   * and jumped over it at the last frame. One transition, cut in two.
-   *
-   * Jest cannot see that middle: fireGestureHandler always appends an END,
-   * and the spring has finished by the time act() returns, so every drag
-   * here is observed at a stop. So this reads the binding instead, which is
-   * the thing that was actually wrong and the thing that could regress.
-   */
-  test('…AND IT IS BOUND TO LEAVING THE BAR, not to arriving at the top', () => {
-    const src = fs.readFileSync(
-      require.resolve('../NowPlayingCard.jsx'), 'utf8',
-    );
-    const hosts = src.match(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/g) || [];
-    expect(hosts.length).toBeGreaterThan(0);
-    for (const h of hosts) expect(h).toContain('overlaying ?');
-    // …and that flag is the sheet having moved at all, not a stop.
+  test('…and it still lifts for the whole morph, not on arrival', () => {
+    const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+    expect(src).toContain('overlaying ? styles.over : styles.under');
     expect(src).toContain('() => sheet.value > 0.001');
   });
 });
