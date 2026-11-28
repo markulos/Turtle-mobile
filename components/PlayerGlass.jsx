@@ -54,6 +54,16 @@ function PlayerGlass({
   wash,
   /** The person's grain level (Settings → Appearance). */
   grain = 1,
+  /**
+   * The box this is being drawn into, when the caller knows it.
+   *
+   * Passed straight to the grain so it never measures itself. A surface
+   * whose size is ANIMATED — the player's glass during a morph — would
+   * otherwise fire a layout, a state write and a React render on every
+   * frame of the gesture.
+   */
+  width,
+  height,
 }) {
   return (
     <>
@@ -88,7 +98,7 @@ function PlayerGlass({
           STATIC, which is the whole reason it is affordable: it sits above
           the blur, and a layer above a blur is only expensive if it
           CHANGES. See MoodWash for what happened when one did. */}
-      <Grain fine level={grain} />
+      <Grain fine level={grain} width={width} height={height} />
     </>
   );
 }

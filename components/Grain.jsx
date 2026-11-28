@@ -123,13 +123,33 @@ export function grainTiles(width, height, tile = GRAIN_TILE) {
  */
 function Grain({
   level = 1, fine = false, opacity = GRAIN_OPACITY, radius = 0, style, testID = 'grain',
+  /**
+   * TELL IT ITS SIZE and it will not measure.
+   *
+   * Mark, 2026-11-28: the morph is not 60fps. This is a large part of
+   * why. The grid is normally measured with `onLayout`, which means a
+   * `setState` — and the player's glass CHANGES SIZE on every frame of
+   * the morph, so every frame fired a layout, a state write and a React
+   * render of the whole card, on the JS thread, in the middle of a
+   * gesture. An animation can be perfectly smooth on the UI thread and
+   * still stutter if the JS thread is re-rendering under it sixty times
+   * a second.
+   *
+   * A caller that already knows the box passes it and the measurement
+   * never happens. The speckle is uniform noise, so a grid sized to the
+   * window and clipped looks exactly like one sized to the view.
+   */
+  width,
+  height,
 }) {
   const strength = opacity
     * (Number.isFinite(level) ? Math.max(0, level) : 1)
     * (fine ? FINE_GRAIN : 1);
   // Measured rather than assumed: a fixed grid big enough for the largest
   // surface would lay dozens of tiles inside a small one and throw them away.
-  const [size, setSize] = useState({ width: 0, height: 0 });
+  const told = Number.isFinite(width) && Number.isFinite(height);
+  const [measured, setMeasured] = useState({ width: 0, height: 0 });
+  const size = told ? { width, height } : measured;
   const [cols, rows] = grainTiles(size.width, size.height);
   // The tile list is a pure function of the grid, so it is built when the
   // grid changes and not when the song moves on by half a second.
@@ -147,11 +167,11 @@ function Grain({
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      onLayout={(e) => {
-        const { width, height } = e.nativeEvent.layout;
-        setSize((prev) => (prev.width === width && prev.height === height
+      onLayout={told ? undefined : (e) => {
+        const box = e.nativeEvent.layout;
+        setMeasured((prev) => (prev.width === box.width && prev.height === box.height
           ? prev
-          : { width, height }));
+          : { width: box.width, height: box.height }));
       }}
       style={[
         StyleSheet.absoluteFillObject,

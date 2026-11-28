@@ -1269,6 +1269,27 @@ export default function NowPlayingCard({
       borderBottomRightRadius: BAR_RADIUS * (1 - grown),
     };
   });
+  /**
+   * …and the MATERIAL inside the glass stays still on the screen while
+   * the glass moves over it.
+   *
+   * The glass sits at (inset, travel·(1−open)) in screen coordinates, so
+   * this is exactly the negative of that. The layer is window-sized and
+   * only ever translated — never resized — which is the whole point:
+   * see the note at its render.
+   */
+  const materialStyle = useAnimatedStyle(() => {
+    const open = held(sheet.value);
+    const grown = open * open * (3 - 2 * open);
+    const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
+    return {
+      transform: [
+        { translateX: -BAR_INSET * (1 - grown) },
+        { translateY: -travel * (1 - open) },
+      ],
+    };
+  });
+
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
   const contentStyle = useAnimatedStyle(() => {
@@ -1739,13 +1760,43 @@ export default function NowPlayingCard({
             testID="now-playing-glass"
             style={[styles.glass, { borderColor: INK.edge }, glassStyle]}
           >
-          <PlayerGlass
-            blur
-            theme={theme}
-            trackKey={title}
-            wash={washStep(position, duration)}
-            grain={grain}
-          />
+          {/* ── THE MATERIAL NEVER CHANGES SIZE ──────────────────────
+              Mark, 2026-11-28: the morph is not 60fps.
+
+              The glass around this animates its EDGES — left, right,
+              bottom, radius — and that is a native layout pass every
+              frame. Everything inside it paid for that pass: a
+              BlurView re-computing its blur because its bounds moved,
+              a gradient re-rasterising, and the grain firing an
+              onLayout and a setState, which is a React render of this
+              whole card on the JS thread in the middle of a gesture.
+
+              So the material is a FIXED window-sized layer that only
+              ever moves, by a transform, to stay where it is on screen
+              while the glass clips it. Nothing in it resizes, so
+              nothing in it re-renders: the blur is computed once and
+              the morph becomes a reveal rather than a stretch.
+
+              `overflow: hidden` on the glass is what makes this a clip
+              and not a layer hanging out of the card. */}
+          <Reanimated.View
+            pointerEvents="none"
+            style={[
+              styles.material,
+              { width: win.width, height: win.height },
+              materialStyle,
+            ]}
+          >
+            <PlayerGlass
+              blur
+              theme={theme}
+              trackKey={title}
+              wash={washStep(position, duration)}
+              grain={grain}
+              width={win.width}
+              height={win.height}
+            />
+          </Reanimated.View>
           </Reanimated.View>
 
           {/* BOX-NONE for the same reason the surface is: this is an
@@ -2187,6 +2238,8 @@ const styles = StyleSheet.create({
       { offsetX: 0, offsetY: 14, blurRadius: 34, color: 'rgba(0,0,0,0.22)' },
     ],
   },
+  // Pinned to the glass's own top-left; the transform does the rest.
+  material: { position: 'absolute', left: 0, top: 0 },
   content: { flexDirection: 'column' },
   // Takes whatever the band leaves and centres the album in it. `flex: 1` is
   // the only reason nothing has to be measured for the cover to be the right
