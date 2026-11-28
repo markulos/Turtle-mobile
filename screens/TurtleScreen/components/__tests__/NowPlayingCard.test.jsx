@@ -1337,15 +1337,9 @@ describe('full screen when open, out of the way when not', () => {
    * between the two was the line Mark kept seeing. The clip is gone; the
    * gesture carries the touch rule on its own slop instead.
    */
-  test('IT FILLS THE SCREEN EVEN AS A BAR — there is no edge to see', async () => {
+  test('COLLAPSED, it ends above the navbar so the dock is the dock’s', async () => {
     const view = await open({ bottomInset: 96 });
-    // absoluteFill’s own 0, with nothing overriding it.
-    expect(hostBottom(view)).toBe(0);
-    const flat = StyleSheet.flatten(
-      view.getByTestId('now-playing-card').props.style,
-    );
-    // …and nothing clips what it paints.
-    expect(flat.overflow).not.toBe('hidden');
+    expect(hostBottom(view)).toBe(96);
   });
 
   test('OPEN, it fills the screen', async () => {
@@ -1394,17 +1388,24 @@ describe('claiming the screen', () => {
    */
   test('THE PAINT IS NOT WHAT KEEPS THE DOCK TAPPABLE — the slop is', () => {
     const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
-    // No box on the card is sized to the dock any more…
-    expect(src).not.toMatch(/bottom: \w+ \? 0 : Math\.max\(0, bottomInset\)/);
-    expect(src).not.toContain("host: { overflow: 'hidden' }");
-    // …and the gesture carries the rule instead, in absolute screen
-    // coordinates, so no clip has to stand in for it.
-    expect(src).toContain('dockOwnsTouch(touch.absoluteY, win.height, bottomInset)');
+    // The clip is what keeps the dock the dock's: collapsed the card
+    // ends above it, and overflow hidden means a touch down there is
+    // never hit-tested into these children at all.
+    expect(src).toMatch(/bottom: overlaying \? 0 : Math\.max\(0, bottomInset\)/);
+    expect(src).toContain("host: { overflow: 'hidden' }");
   });
 
   test('…and it still lifts for the whole morph, not on arrival', () => {
     const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
     expect(src).toContain('overlaying ? styles.over : styles.under');
     expect(src).toContain('() => sheet.value > 0.001');
+    /**
+     * NO `prev !== null`. Reanimated runs a reaction once on mount with
+     * prev === null, and the card mounts ALREADY OPEN when you tap the
+     * ball — so that first run was the only one that ever reported true,
+     * and the guard ate it. Everything bound to this flag silently did
+     * nothing for three releases.
+     */
+    expect(src).toContain('if (now !== prev) runOnJS(setOverlaying)(now);');
   });
 });

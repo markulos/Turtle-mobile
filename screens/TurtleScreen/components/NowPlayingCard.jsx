@@ -1074,7 +1074,19 @@ export default function NowPlayingCard({
   useAnimatedReaction(
     () => sheet.value > 0.001,
     (now, prev) => {
-      if (prev !== null && now !== prev) runOnJS(setOverlaying)(now);
+      /**
+       * No `prev !== null` guard, and that is the whole bug.
+       *
+       * Reanimated runs a reaction once on mount with prev === null.
+       * The card mounts ALREADY OPEN on the path that matters — tap the
+       * ball, land on Music with the panel up — so that first run is the
+       * only one that ever reports true, and the guard ate it. The flag
+       * stayed false for the whole life of the panel.
+       *
+       * Which is why binding the clip to it did nothing, and why I
+       * concluded the clip itself had to go. It did not.
+       */
+      if (now !== prev) runOnJS(setOverlaying)(now);
     },
     [],
   );
@@ -1793,6 +1805,20 @@ export default function NowPlayingCard({
          * move when this does, which is what kept the earlier version of
          * this jumping about on first paint.
          */
+        /**
+         * SHORT WHILE IT IS A BAR, the whole screen once it is a panel.
+         *
+         * Collapsed this ends above the navbar, and with overflow
+         * hidden a touch down there is never hit-tested into these
+         * children at all — so the tab gets its press from the system,
+         * not from anything we hand back. Open, it fills the screen and
+         * there is no edge to see.
+         *
+         * This is the third version of this line and the first one that
+         * can work, because `overlaying` only started telling the truth
+         * in the reaction above.
+         */
+        { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
         overlaying ? styles.over : styles.under,
         hostStyle,
       ]}
@@ -2313,7 +2339,7 @@ const styles = StyleSheet.create({
    * point. Touches are the gesture's own business now — see the slop on
    * the pan — and this just paints.
    */
-  host: {},
+  host: { overflow: 'hidden' },
   over: { zIndex: 500, elevation: 500 },
   // Above the A–Z rail (60) and the lists, below the ⋯ card (400).
   under: { zIndex: 300, elevation: 300 },
