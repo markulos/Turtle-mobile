@@ -271,10 +271,9 @@ export default function DockTabBar({
      * playing, or the floating player switched off, there is no ball to
      * go to and this is inert.
      */
-    if (ball) {
-      ball.setLandX?.(slotCenterX(i, width, count));
-      ball.setBalled?.(true);
-    }
+    // One call: the landing spot has to be set before the ball appears,
+    // or it shows up in the old place for a frame and slides.
+    ball?.sink?.(slotCenterX(i, width, count));
     // A LONG-PRESS is a different gesture with its own meaning: on Turtle it
     // opens the console. The finger that did it still has to come off the
     // glass, and that lift is not a tap. App.js raises this flag from

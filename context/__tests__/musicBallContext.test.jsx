@@ -74,3 +74,63 @@ describe('the write-only handle', () => {
     view.unmount();
   });
 });
+
+/**
+ * ── SINKING, AS OPPOSED TO MORPHING ──────────────────────────────────────
+ *
+ * Mark, 2026-11-28: on a tab switch the bar should "just disappear and the
+ * bubble that was hidden would just appear".
+ *
+ * A morph is worth paying for when it is the thing you are looking at —
+ * pulling the bar down, you watch the shape change. On a tab switch you are
+ * watching the page, and the spring competes with the navigator's own
+ * transition for the same frames.
+ */
+describe('sink', () => {
+  const mount = async () => {
+    const reads = [];
+    let actions = null;
+    function Probe() {
+      reads.push(useMusicBall());
+      actions = useMusicBallActions();
+      return null;
+    }
+    const view = await render(
+      <MusicBallProvider><Probe /></MusicBallProvider>,
+    );
+    return { reads, get actions() { return actions; }, view };
+  };
+  const last = (reads) => reads[reads.length - 1];
+
+  test('IT LANDS AND BALLS IN ONE CALL', async () => {
+    const probe = await mount();
+    await act(async () => { probe.actions.sink(217); });
+    expect(last(probe.reads).balled).toBe(true);
+    expect(last(probe.reads).landX).toBe(217);
+    expect(last(probe.reads).sunk).toBe(1);
+    probe.view.unmount();
+  });
+
+  /**
+   * A counter and not a flag: two tab presses in a row are two sinks, and a
+   * boolean that is already true says nothing the second time — the card
+   * would morph on the second one.
+   */
+  test('A SECOND SINK IS STILL A SINK', async () => {
+    const probe = await mount();
+    await act(async () => { probe.actions.sink(100); });
+    await act(async () => { probe.actions.sink(300); });
+    expect(last(probe.reads).sunk).toBe(2);
+    expect(last(probe.reads).landX).toBe(300);
+    probe.view.unmount();
+  });
+
+  test('…and a sink with nowhere named keeps the spot it had', async () => {
+    const probe = await mount();
+    await act(async () => { probe.actions.sink(217); });
+    await act(async () => { probe.actions.sink(undefined); });
+    expect(last(probe.reads).landX).toBe(217);
+    expect(last(probe.reads).sunk).toBe(2);
+    probe.view.unmount();
+  });
+});

@@ -1389,6 +1389,22 @@ describe('what the morph does NOT have to do', () => {
    * least able to afford it, for a value the gesture stopped reading
    * when the hitSlop went away.
    */
+  /**
+   * A tab switch SINKS rather than morphs: the bar disappears and the ball
+   * is simply there. The spring would be competing with the navigator's own
+   * transition for the same frames, and nobody is looking at the bar while
+   * the page is turning.
+   */
+  test('A SINK HAS NO JOURNEY', () => {
+    // Everything snap does except the spring.
+    expect(src()).toContain('const jump = useCallback((next) => {');
+    expect(src()).toContain('sheet.value = next;');
+    // …chosen by the counter, so a second tab press sinks too.
+    expect(src()).toContain('if (sunk !== sunkSeen.current) jump(MINI); else snap(MINI);');
+    // …and a pull-down still morphs.
+    expect(src()).toContain('if (!balled && restingRef.current === MINI) snap(STRIP);');
+  });
+
   test('THE GESTURE IS NOT REBUILT MID-MORPH', () => {
     const deps = src().match(/\}\), \[sheet, sheetStart[^\]]*\]/);
     expect(deps).toBeTruthy();

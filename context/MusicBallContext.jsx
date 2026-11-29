@@ -198,6 +198,26 @@ export function MusicBallProvider({ children }) {
   const [landX, setLandX] = useState(undefined);
 
   /**
+   * ── SINKING, AS OPPOSED TO MORPHING ─────────────────────────────────
+   *
+   * Mark, 2026-11-28: on a tab switch the bar should "just disappear and
+   * the bubble that was hidden would just appear… so that it is fast and
+   * it doesn’t have to be reliant on any dependencies in the back until
+   * it routes properly."
+   *
+   * He is right about the cost. A morph is worth paying for when it is
+   * the thing you are looking at — pulling the bar down, you are watching
+   * the shape change. On a tab switch you are watching the PAGE, and the
+   * spring is competing with the navigator’s own transition for the same
+   * frames. Two animations, one of which nobody asked to see.
+   *
+   * A counter rather than a boolean: two tab presses in a row are two
+   * sinks, and a flag that is already true says nothing the second time.
+   * The card reads the number, not the edge.
+   */
+  const [sunk, setSunk] = useState(0);
+
+  /**
    * ── WRITERS GET THEIR OWN HANDLE ──────────────────────────────────────
    *
    * The value below changes identity whenever a rect, a solid or the now
@@ -212,9 +232,22 @@ export function MusicBallProvider({ children }) {
    * These are `useState` setters, so they are stable for the life of the
    * provider and this memo can hold forever.
    */
+  /**
+   * Send the player home with no transition, landing at `x`.
+   *
+   * One call so a caller cannot do half of it — the landing spot has to
+   * be set BEFORE the ball appears or it shows up in the old place for a
+   * frame and slides, which is the exact jump this exists to avoid.
+   */
+  const sink = useCallback((atX) => {
+    if (Number.isFinite(atX)) setLandX(atX);
+    setSunk((n) => n + 1);
+    setBalled(true);
+  }, []);
+
   const actions = useMemo(
-    () => ({ setBalled, setLandX, setExpanded }),
-    [],
+    () => ({ setBalled, setLandX, setExpanded, sink }),
+    [sink],
   );
 
   const value = useMemo(() => ({
@@ -232,6 +265,8 @@ export function MusicBallProvider({ children }) {
     publishBarRect,
     landX,
     setLandX,
+    sunk,
+    sink,
     publishSolid,
     // Read through the refs so the identity below only changes when the
     // numbers do; the version counters are what make that a dependency.
@@ -239,7 +274,7 @@ export function MusicBallProvider({ children }) {
     solids: Object.values(solidsRef.current),
   }), [
     balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion,
-    landX,
+    landX, sunk, sink,
     publishNowPlaying, setCaptionHandler, pressCaption, expanded, nowVersion,
   ]);
 

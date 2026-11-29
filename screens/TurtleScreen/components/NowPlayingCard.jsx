@@ -1154,6 +1154,23 @@ export default function NowPlayingCard({
     }
   }, [onExpandedChange]);
 
+  /**
+   * The same destination, arrived at with no journey.
+   *
+   * Everything `snap` does except the spring: the stop is committed, the
+   * sheet is simply ASSIGNED, and the settle runs in the same tick. The
+   * card is gone and the ball is there on the next frame, with nothing
+   * to interpolate and nothing to compete with the navigator over.
+   *
+   * Assigning a shared value cancels any animation already running on
+   * it, so a sink landing mid-morph is safe — it simply ends it.
+   */
+  const jump = useCallback((next) => {
+    commit(next);
+    sheet.value = next;
+    settle(next);
+  }, [commit, settle, sheet]);
+
   const snap = useCallback((next, velocity = 0) => {
     /**
      * ── THE ROOM IS CLAIMED BEFORE THE SPRING STARTS, NOT AFTER ─────────
@@ -1725,6 +1742,15 @@ export default function NowPlayingCard({
    * `setState` to the value it already holds.
    */
   const balled = ball?.balled ?? false;
+  /**
+   * Which sink we have already acted on.
+   *
+   * A ref and not state: it only ever decides HOW the next transition
+   * runs, and a render of its own would be a render in the middle of the
+   * one frame this is trying to keep clear.
+   */
+  const sunk = ball?.sunk ?? 0;
+  const sunkSeen = useRef(sunk);
   const setBalled = ball?.setBalled;
   useEffect(() => { setBalled?.(resting === MINI); }, [resting, setBalled]);
   /**
@@ -1741,8 +1767,14 @@ export default function NowPlayingCard({
   useEffect(() => {
     if (!setBalled) return;
     if (!balled && restingRef.current === MINI) snap(STRIP);
-    if (balled && restingRef.current !== MINI) snap(MINI);
-  }, [balled, setBalled, snap]);
+    // A SINK is a tab switch: no morph, because the thing you are looking
+    // at is the page, and the spring would be competing with the
+    // navigator for those frames. See `sink` in MusicBallContext.
+    if (balled && restingRef.current !== MINI) {
+      if (sunk !== sunkSeen.current) jump(MINI); else snap(MINI);
+    }
+    sunkSeen.current = sunk;
+  }, [balled, setBalled, snap, jump, sunk]);
 
   /**
    * MOUNTED FOR THE WHOLE OF THE MORPH, not just at the end — and only when
