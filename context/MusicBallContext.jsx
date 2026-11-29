@@ -239,11 +239,30 @@ export function MusicBallProvider({ children }) {
    * be set BEFORE the ball appears or it shows up in the old place for a
    * frame and slides, which is the exact jump this exists to avoid.
    */
+  /**
+   * ── THE PIXELS DO NOT WAIT FOR REACT ──────────────────────────────
+   *
+   * Mark, 2026-11-28: "on tab change the morph back to bubble/ball has
+   * to be faster almost instant."
+   *
+   * Sinking through state meant: dock press → provider render → card
+   * render → effect → assign the sheet. Four steps, all on the JS
+   * thread, at the exact moment the navigator is spending that thread
+   * turning the page. The work was already instant; the QUEUE was not.
+   *
+   * A shared value crosses to the UI thread without a render. The card
+   * watches this number and drops to the ball the moment it changes;
+   * the React bookkeeping below still happens, just not in front.
+   */
+  const sinkTick = useSharedValue(0);
+
   const sink = useCallback((atX) => {
+    // FIRST, and off the JS thread: this is the half you can see.
+    sinkTick.value += 1;
     if (Number.isFinite(atX)) setLandX(atX);
     setSunk((n) => n + 1);
     setBalled(true);
-  }, []);
+  }, [sinkTick]);
 
   const actions = useMemo(
     () => ({ setBalled, setLandX, setExpanded, sink }),
@@ -267,6 +286,7 @@ export function MusicBallProvider({ children }) {
     setLandX,
     sunk,
     sink,
+    sinkTick,
     publishSolid,
     // Read through the refs so the identity below only changes when the
     // numbers do; the version counters are what make that a dependency.

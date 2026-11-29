@@ -1395,6 +1395,27 @@ describe('what the morph does NOT have to do', () => {
    * transition for the same frames, and nobody is looking at the bar while
    * the page is turning.
    */
+  /**
+   * Sinking through React meant dock press -> provider render -> card
+   * render -> effect -> assign the sheet: four JS-thread steps at the one
+   * moment the navigator is spending that thread turning the page. The
+   * work was always instant; the queue was not.
+   */
+  test('THE SINK DOES NOT WAIT FOR A RENDER', () => {
+    // A shared value crosses to the UI thread without one.
+    expect(src()).toContain('() => sinkTick.value');
+    expect(src()).toContain('sheet.value = MINI;');
+    // React still reconciles — just not in front.
+    expect(src()).toContain('runOnJS(settleSunk)();');
+    /**
+     * And this reaction KEEPS its prev === null guard, unlike the
+     * overlaying one: that reports a state and must report the state it
+     * mounted in, this reports an event. Sinking on mount would ball the
+     * player every time the card appeared.
+     */
+    expect(src()).toContain('if (prev === null || now === prev) return;');
+  });
+
   test('A SINK HAS NO JOURNEY', () => {
     // Everything snap does except the spring.
     expect(src()).toContain('const jump = useCallback((next) => {');

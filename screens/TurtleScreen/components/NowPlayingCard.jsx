@@ -1165,6 +1165,16 @@ export default function NowPlayingCard({
    * Assigning a shared value cancels any animation already running on
    * it, so a sink landing mid-morph is safe — it simply ends it.
    */
+  /**
+   * The bookkeeping for a sink the UI thread has already performed.
+   * The sheet is where it needs to be; this is the React side catching
+   * up, and it is why `jump` below does not have to be fast.
+   */
+  const settleSunk = useCallback(() => {
+    commit(MINI);
+    settle(MINI);
+  }, [commit, settle]);
+
   const jump = useCallback((next) => {
     commit(next);
     sheet.value = next;
@@ -1713,6 +1723,33 @@ export default function NowPlayingCard({
    * the very same object this writes — a copy would be a frame behind, and
    * a frame behind on a morph is a seam.
    */
+  /**
+   * A tab switch, heard on the UI thread.
+   *
+   * The React path below still runs and still reconciles — but it gets
+   * there after the navigator has finished with the JS thread, which on
+   * a tab change is several frames. This is the same destination,
+   * reached without asking anybody to render first.
+   */
+  const localTick = useSharedValue(0);
+  const sinkTick = ball?.sinkTick || localTick;
+  useAnimatedReaction(
+    () => sinkTick.value,
+    (now, prev) => {
+      /**
+       * `prev === null` IS the right guard here, unlike the overlaying
+       * reaction above — that one reports a STATE and has to report the
+       * state it mounted in; this one reports an EVENT, and the first
+       * run is just the baseline. Sinking on mount would ball the player
+       * every time the card appeared.
+       */
+      if (prev === null || now === prev) return;
+      sheet.value = MINI;
+      runOnJS(settleSunk)();
+    },
+    [sinkTick],
+  );
+
   const localMorph = useSharedValue(0);
   const morph = ball?.morph || localMorph;
   useAnimatedReaction(
