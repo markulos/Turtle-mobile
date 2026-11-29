@@ -24,6 +24,7 @@ import {
   musicAutoResume, musicPlayerService, onPlaybackInterrupted,
 } from '../services/musicPlayerService';
 import { musicOfflineStore } from '../services/musicOfflineStore';
+import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
 const MusicPlayerContext = createContext(null);
@@ -55,6 +56,10 @@ export function MusicPlayerProvider({ children }) {
   const [libraryError, setLibraryError] = useState(null);
   const [commandError, setCommandError] = useState(null);
   const sessionGeneration = useRef(0);
+  // Read by the restore effect, which runs before runCommand is declared
+  // and must not see the stale activeTrack its own closure captured.
+  const activeTrackRef = useRef(null);
+  const runCommandRef = useRef(null);
   const libraryRequestGeneration = useRef(0);
   const activeSessionRef = useRef({ authenticated: false, generation: 0, key: null });
   const previousSessionRef = useRef({ authenticated: false, key: null });
@@ -331,6 +336,42 @@ export function MusicPlayerProvider({ children }) {
     return () => subscription?.remove();
   }, [retrySetup]);
 
+  /**
+   * ── WHAT WAS PLAYING LAST TIME ──────────────────────────────────────
+   *
+   * Mark, 2026-11-29: "have some form of music memory of last played
+   * track on opening music by showing the widget with previously played
+   * on reopen app and opening music."
+   *
+   * The widget is drawn from `activeTrack`, which comes from the native
+   * player — so a cold start has nothing to draw and the bar is simply
+   * absent until you pick something. Remembering the item and loading it
+   * back into the queue gives the bar its content AND makes the play key
+   * work, which showing a remembered picture alone would not.
+   *
+   * `setQueue` and not `playQueue`: reopening the app is not a request
+   * to make noise. It arrives paused, exactly where a track sits when
+   * you pause it.
+   */
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || activeTrack) return undefined;
+    restored.current = true;
+    let cancelled = false;
+    (async () => {
+      const saved = await readLastTrack();
+      // Somebody started something while we were reading the disk; their
+      // choice wins over the one we remembered.
+      if (cancelled || !saved || activeTrackRef.current) return;
+      await runCommandRef.current?.(() => musicPlayerService.setQueue([saved], 0));
+    })();
+    return () => { cancelled = true; };
+  }, [activeTrack]);
+
+  useEffect(() => {
+    if (activeTrack) writeLastTrack(activeTrack);
+  }, [activeTrack]);
+
   const runCommand = useCallback(async (operation) => {
     const session = activeSessionRef.current;
     if (!session.authenticated) return;
@@ -351,6 +392,11 @@ export function MusicPlayerProvider({ children }) {
       }
     }
   }, [retrySetup]);
+
+  // Kept current for the restore effect above, which is declared first so
+  // it can run on the very first commit.
+  useEffect(() => { runCommandRef.current = runCommand; }, [runCommand]);
+  useEffect(() => { activeTrackRef.current = activeTrack; }, [activeTrack]);
 
   const playMedia = useCallback(
     async (mediaId) => {
