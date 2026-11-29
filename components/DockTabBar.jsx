@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { InteractionManager, StyleSheet, useWindowDimensions } from 'react-native';
-import { useMusicBall } from '../context/MusicBallContext';
+import { useMusicBallActions } from '../context/MusicBallContext';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing, runOnJS, runOnUI, useSharedValue, withTiming,
@@ -175,7 +175,7 @@ export default function DockTabBar({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   // Null in the dock PREVIEWS, which render this outside the provider.
-  const ball = useMusicBall();
+  const ball = useMusicBallActions();
   const count = state.routes.length;
 
   // The chip's live position, shared with TabBarPill (App.js owns the value and

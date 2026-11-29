@@ -1379,6 +1379,26 @@ describe('full screen when open, out of the way when not', () => {
  * ARRIVED" — so for the whole of the way up the panel was still clipped at
  * the dock and only jumped over it at the end. One transition, cut in two.
  */
+describe('what the morph does NOT have to do', () => {
+  const src = () => fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+
+  /**
+   * The Pan is rebuilt whenever one of its deps changes. `overlaying`
+   * flips at the START of a morph and again at the END — so listing it
+   * meant tearing down and reconstructing the handler on the two frames
+   * least able to afford it, for a value the gesture stopped reading
+   * when the hitSlop went away.
+   */
+  test('THE GESTURE IS NOT REBUILT MID-MORPH', () => {
+    const deps = src().match(/\}\), \[sheet, sheetStart[^\]]*\]/);
+    expect(deps).toBeTruthy();
+    expect(deps[0]).not.toContain('overlaying');
+    // What it does read is on the UI thread and needs no rebuild at all.
+    expect(src()).toContain('sheet.value <= 0.001');
+    expect(src()).toContain('touch.absoluteY');
+  });
+});
+
 describe('claiming the screen', () => {
   /**
    * The panel's reach and the dock's touches used to be the same number —
@@ -1407,6 +1427,8 @@ describe('claiming the screen', () => {
      * nothing for three releases.
      */
     expect(src).toContain('if (now !== prev) runOnJS(setOverlaying)(now);');
+    // …and nowhere else either. The guard is the trap, not the line.
+    expect(src).not.toContain('prev !== null &&');
 
     /**
      * …and the lift does not WAIT for that reaction. It hops to JS to set

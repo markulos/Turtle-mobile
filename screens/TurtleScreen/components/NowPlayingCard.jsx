@@ -1328,7 +1328,18 @@ export default function NowPlayingCard({
     // `settled` and the window are in here because the hitSlop above is
     // read when the gesture is BUILT, not per touch — so the handler has to
     // be rebuilt when the card changes ends or the screen changes shape.
-    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, overlaying, win.height, bottomInset]);
+    /**
+     * NO `overlaying` HERE.
+     *
+     * It used to gate the hitSlop, so the gesture had to be rebuilt when
+     * it changed. The slop is gone — the dock rule reads `sheet.value`
+     * and the touch’s own absolute position, both on the UI thread — so
+     * listing it only meant throwing away and reconstructing the whole
+     * Pan at the exact moment a morph starts and again when it ends.
+     * Those are the two frames least able to afford it, and rebuilding
+     * a handler mid-gesture is a good way to drop one.
+     */
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, win.height, bottomInset]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -1745,7 +1756,13 @@ export default function NowPlayingCard({
   useAnimatedReaction(
     () => sheet.value < -0.0001,
     (now, prev) => {
-      if (prev !== null && now !== prev) runOnJS(setMorphing)(now);
+      // Same shape as the overlaying reaction above, and the same
+      // reasoning: Reanimated’s first run has prev === null, and a card
+      // that mounts ALREADY at the ball would have had that one run
+      // swallowed and never reported again. It has not bitten here yet
+      // because the ball is reached by morphing rather than by mounting
+      // — but it is the identical trap, and it should not be left set.
+      if (now !== prev) runOnJS(setMorphing)(now);
     },
     [],
   );

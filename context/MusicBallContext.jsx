@@ -42,6 +42,8 @@ import React, {
 import { useSharedValue } from 'react-native-reanimated';
 
 const MusicBallContext = createContext(null);
+/** Stable setters only — see `useMusicBallActions`. */
+const MusicBallActions = createContext(null);
 
 export function MusicBallProvider({ children }) {
   const [balled, setBalled] = useState(false);
@@ -195,6 +197,26 @@ export function MusicBallProvider({ children }) {
    */
   const [landX, setLandX] = useState(undefined);
 
+  /**
+   * ── WRITERS GET THEIR OWN HANDLE ──────────────────────────────────────
+   *
+   * The value below changes identity whenever a rect, a solid or the now
+   * playing line moves — several times a second while the composer is
+   * being typed into. Anything that reads the context re-renders with it.
+   *
+   * The DOCK only ever writes: a tab press sends the player home. It has
+   * no business re-rendering because a rectangle moved, and the dock is
+   * the one component in the app where a dropped frame is felt directly
+   * — the chip tracks the thumb 1:1.
+   *
+   * These are `useState` setters, so they are stable for the life of the
+   * provider and this memo can hold forever.
+   */
+  const actions = useMemo(
+    () => ({ setBalled, setLandX, setExpanded }),
+    [],
+  );
+
   const value = useMemo(() => ({
     balled,
     setBalled,
@@ -217,11 +239,14 @@ export function MusicBallProvider({ children }) {
     solids: Object.values(solidsRef.current),
   }), [
     balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion,
+    landX,
     publishNowPlaying, setCaptionHandler, pressCaption, expanded, nowVersion,
   ]);
 
   return (
-    <MusicBallContext.Provider value={value}>{children}</MusicBallContext.Provider>
+    <MusicBallContext.Provider value={value}>
+      <MusicBallActions.Provider value={actions}>{children}</MusicBallActions.Provider>
+    </MusicBallContext.Provider>
   );
 }
 
@@ -232,6 +257,15 @@ export function MusicBallProvider({ children }) {
  * that cannot be tested without the whole app around it is a card nobody
  * will test. Every caller treats "no provider" as "no global ball".
  */
+/**
+ * The write-only half. See the `actions` memo for why it is separate.
+ *
+ * Null outside the provider, like its sibling — the dock renders inside
+ * the Settings previews with no pond around it.
+ */
+export function useMusicBallActions() {
+  return useContext(MusicBallActions);
+}
 export function useMusicBall() {
   return useContext(MusicBallContext);
 }
