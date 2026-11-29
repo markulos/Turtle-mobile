@@ -57,6 +57,7 @@ function NowPlayingBar() {
   const insets = useSafeAreaInsets();
 
   const vault = ball?.nowPlaying || null;
+  const balled = ball?.balled ?? false;
 
   /**
    * The toggle, replicated from the vault's own rule rather than passed:
@@ -94,7 +95,30 @@ function NowPlayingBar() {
    * over the navbar, which is what was asked for in the first place and
    * what nothing inside a screen can do.
    */
-  if (!activeTrack || !vault) return null;
+  /**
+   * ── THE WIDGET BELONGS TO THE MUSIC TAB; THE BALL DOES NOT ────────────
+   *
+   * Mark, 2026-11-28: "it is the music widget that lags behind and moves
+   * to the next tab before it disappears… can the music widget only exist
+   * as an element in the music tab and the bubble to exist in the global
+   * context?"
+   *
+   * That was already half true - `vault` is published by MusicVault and
+   * goes null when it blurs. The trouble is WHEN: a tab blur fires at the
+   * END of the navigator’s transition, so the bar outlived the page it
+   * belonged to and was still sitting over the new tab as it arrived. No
+   * amount of making the sink faster helps, because the sink was not what
+   * was holding it there.
+   *
+   * `balled` is the press itself - the dock sets it before the transition
+   * starts. Reading it here means the widget stops existing at the moment
+   * you ask for another tab, not when you get there.
+   *
+   * Safe for the pull-down, which is the other way in: the card writes
+   * `balled` from its OWN settle, by which point it has already finished
+   * morphing and is tucked off-screen. Nothing visible is cut short.
+   */
+  if (!activeTrack || !vault || balled) return null;
 
   /**
    * ── WHAT TO CALL IT ──────────────────────────────────────────────────
