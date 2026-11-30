@@ -1322,10 +1322,14 @@ describe('the first frame', () => {
  * surface's height stopped being the host's.
  */
 describe('full screen when open, out of the way when not', () => {
-  const hostBottom = (view) => {
-    const flat = StyleSheet.flatten(view.getByTestId('now-playing-card').props.style);
-    return flat.bottom;
-  };
+  /**
+   * ANIMATED, not a style object — which is the fix for the navbar line.
+   * The clip is derived from the sheet on the UI thread, so it changes
+   * ends on the frame the card moves rather than a render later. Read it
+   * where it now lives, or this passes on a value nobody paints.
+   */
+  const hostBottom = (view) =>
+    view.getByTestId('now-playing-card').props.jestAnimatedStyle?.value?.bottom;
 
   /**
    * Mark, 2026-11-28: "it still does a line in the bottom" — the open
@@ -1340,6 +1344,27 @@ describe('full screen when open, out of the way when not', () => {
   test('COLLAPSED, it ends above the navbar so the dock is the dock’s', async () => {
     const view = await open({ bottomInset: 96 });
     expect(hostBottom(view)).toBe(96);
+  });
+
+  /**
+   * Mark, 2026-11-29: the drag was the one that still clipped. Both ways
+   * in are asserted from here on, because the bug was never in the morph
+   * — it was in one of the two paths into it having its own fast route to
+   * the room it needed.
+   */
+  test('PULLED open, the room is claimed too — not only tapped open', async () => {
+    const view = await open({ bottomInset: 96 });
+    expect(hostBottom(view)).toBe(96);
+    await drag(-260, -900);
+    await waitFor(() => expect(hostBottom(view)).toBe(0), SETTLED);
+  });
+
+  test('…and pulling it back down gives the dock its room back', async () => {
+    const view = await open({ bottomInset: 96 });
+    await drag(-260, -900);
+    await waitFor(() => expect(hostBottom(view)).toBe(0), SETTLED);
+    await drag(300, 1500);
+    await waitFor(() => expect(hostBottom(view)).toBe(96), SETTLED);
   });
 
   test('OPEN, it fills the screen', async () => {
@@ -1437,25 +1462,54 @@ describe('what the morph does NOT have to do', () => {
 });
 
 describe('claiming the screen', () => {
+  const src = () => fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+
   /**
    * The panel's reach and the dock's touches used to be the same number —
    * the host's bottom — which is why fixing either one broke the other.
    * They are two different questions and they are answered in two
    * different places now. This pins them apart.
    */
-  test('THE PAINT IS NOT WHAT KEEPS THE DOCK TAPPABLE — the slop is', () => {
-    const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
+  test('THE PAINT IS NOT WHAT KEEPS THE DOCK TAPPABLE — the dock rule is', () => {
     // The clip is what keeps the dock the dock's: collapsed the card
     // ends above it, and overflow hidden means a touch down there is
     // never hit-tested into these children at all.
-    expect(src).toMatch(/bottom: overlaying \? 0 : Math\.max\(0, bottomInset\)/);
-    expect(src).toContain("host: { overflow: 'hidden' }");
+    expect(src()).toContain("host: { overflow: 'hidden' }");
+    expect(src()).toContain('if (bar && dockOwnsTouch(');
   });
 
-  test('…and it still lifts for the whole morph, not on arrival', () => {
-    const src = fs.readFileSync(require.resolve('../NowPlayingCard.jsx'), 'utf8');
-    expect(src).toContain('overlaying ? styles.over : styles.under');
-    expect(src).toContain('() => sheet.value > 0.001');
+  /**
+   * ── THE DRAG AND THE TAP GET THE SAME MORPH ────────────────────────────
+   *
+   * Mark, 2026-11-29: "why does on drag fullscreen the clipping at navbar
+   * still exist at times but on click fullscreen the music widget does not
+   * clip".
+   *
+   * Because the clip was React state. The UI thread cannot write it, so a
+   * finger moving the sheet had to go the long way round — reaction,
+   * runOnJS, render, commit — and the panel rose through every one of
+   * those frames clipped at the navbar. A tap went nowhere near that: it
+   * starts on the JS thread, and `snap` claimed the room in the same tick
+   * it started the spring. One morph, two paths, one of them behind.
+   */
+  test('THE CLIP IS READ OFF THE SHEET, not set from the JS thread', () => {
+    // On the UI thread, in the host's own animated style, so it changes
+    // ends on the frame the card leaves the bar — finger or spring.
+    expect(src()).toContain('bottom: sheet.value > 0.001 ? 0 : Math.max(0, bottomInset)');
+    // The prop is a dep, or the worklet would keep the inset it was built
+    // with and a rotation would clip against the wrong dock.
+    expect(src()).toMatch(/useAnimatedStyle\(\(\) => \(\{\s*opacity: measured\.value,[\s\S]*?\}\), \[bottomInset\]\)/);
+  });
+
+  test('…and NOT from React state, by either road', () => {
+    // The state version of the clip, in the render…
+    expect(src()).not.toContain('bottom: overlaying ?');
+    // …and the head start `snap` needed to paper over it for taps. A fast
+    // path for one of the two ways in is what the bug WAS.
+    expect(src()).not.toContain('setOverlaying(true);');
+    // What is left of the flag is the z-order, which has no frame to hit.
+    expect(src()).toContain('overlaying ? styles.over : styles.under');
+    expect(src()).toContain('() => sheet.value > 0.001');
     /**
      * NO `prev !== null`. Reanimated runs a reaction once on mount with
      * prev === null, and the card mounts ALREADY OPEN when you tap the
@@ -1463,19 +1517,8 @@ describe('claiming the screen', () => {
      * and the guard ate it. Everything bound to this flag silently did
      * nothing for three releases.
      */
-    expect(src).toContain('if (now !== prev) runOnJS(setOverlaying)(now);');
+    expect(src()).toContain('if (now !== prev) runOnJS(setOverlaying)(now);');
     // …and nowhere else either. The guard is the trap, not the line.
-    expect(src).not.toContain('prev !== null &&');
-
-    /**
-     * …and the lift does not WAIT for that reaction. It hops to JS to set
-     * React state while the spring is already running on the UI thread, so
-     * the first frames of the morph - exactly the ones crossing the navbar
-     * - are drawn against the old, short host. Every open starts in snap,
-     * on the JS thread, in the same tick as the spring: claim it there.
-     */
-    expect(src).toContain('if (next > STRIP) setOverlaying(true);');
-    expect(src.indexOf('if (next > STRIP) setOverlaying(true);'))
-      .toBeLessThan(src.indexOf('sheet.value = withSpring(next'));
+    expect(src()).not.toContain('prev !== null &&');
   });
 });

@@ -1051,24 +1051,36 @@ export default function NowPlayingCard({
   const [settled, setSettled] = useState(false);
 
   /**
-   * ── IS THE CARD CLAIMING THE SCREEN? ─────────────────────────────────
+   * ── THE Z-ORDER, AND NOTHING ELSE ANY MORE ───────────────────────────
    *
-   * Mark, 2026-11-28: "let the morph of the music widget to full screen
-   * not cutoff at navbar but simply go over it in one smooth transition".
+   * Mark, 2026-11-29: "why does on drag fullscreen the clipping at navbar
+   * still exist at times but on click fullscreen the music widget does
+   * not clip".
    *
-   * The host stops above the navbar while this is a bar, and that is what
-   * makes the tabs reachable — a point outside a clipping parent is never
-   * hit-tested into its children, which is the only version of that fix
-   * that has held. But it was bound to `settled`, which is "the card has
-   * ARRIVED at the top", so for the whole of the journey up the panel was
-   * still being clipped at the dock and only snapped over it at the end.
-   * That is the cut-off in the screenshot.
+   * Because of this flag, and the hop it takes to get here. It used to
+   * carry the CLIP as well — the host's bottom — and React state cannot
+   * be written from the UI thread, so the sequence was: the finger moves
+   * the sheet, the reaction below notices, `runOnJS` queues a call, the
+   * JS thread gets round to it, React renders, the commit lands. The
+   * panel is rising through all of that, and the frames it rises through
+   * are drawn against the old short host — which is the line across the
+   * navbar.
    *
-   * This is the honest question instead: has the card left the bar AT
-   * ALL? It flips once, on the first point of upward movement, so the
-   * host is full screen for every frame of the morph — and it is a single
-   * state change at the start, not a layout animated per frame, which is
-   * the thing that made this expensive the last time it was tried.
+   * A TAP never showed it because `snap` runs on the JS thread and used
+   * to claim the room in the same tick it started the spring, so the
+   * state landed with the spring's first frame. Two paths to one morph,
+   * one of them a frame or two behind: hence "at times", and hence the
+   * drag being the one that showed it.
+   *
+   * The clip is read straight off `sheet` in `hostStyle` now, on the UI
+   * thread, on the same frame as the movement it belongs to — whether
+   * that frame comes from a finger or from a spring. There is no longer
+   * a fast path and a slow one, because there is no path at all.
+   *
+   * What is left here is the Z-ORDER, which is a different question with
+   * a different deadline: it decides whether a ⋯ sheet opened from the
+   * list covers the strip, and nothing is on screen to argue with during
+   * a morph. A frame late is invisible, so this stays ordinary state.
    */
   const [overlaying, setOverlaying] = useState(false);
   useAnimatedReaction(
@@ -1183,29 +1195,19 @@ export default function NowPlayingCard({
 
   const snap = useCallback((next, velocity = 0) => {
     /**
-     * ── THE ROOM IS CLAIMED BEFORE THE SPRING STARTS, NOT AFTER ─────────
+     * ── NOTHING TO CLAIM HERE ANY MORE ──────────────────────────────────
      *
-     * Mark, 2026-11-28: "on the music tab, on the first widget fullscreen
-     * it still does the clipping at the nav bar on morph."
+     * This used to lift the clip itself — `if (next > STRIP)
+     * setOverlaying(true)` — so that a TAP had the room before its first
+     * frame. It worked, and that was the trouble: it worked only for the
+     * paths that come through here. A finger moves the sheet without
+     * asking this function anything, so the drag kept the slow route and
+     * clipped at the navbar while the tap did not.
      *
-     * The reaction below notices the sheet leaving the bar and lifts the
-     * clip - but it does that by hopping to JS and setting React state,
-     * while the spring is already running on the UI thread. The first few
-     * frames of the morph are drawn against the old, short host, and those
-     * are exactly the frames where the panel is crossing the navbar. Later
-     * opens look clean because the JS thread is warm and the state lands
-     * inside a frame; the FIRST one, with the panel mounting around it, is
-     * the one you see.
-     *
-     * Every open starts here, on the JS thread, in the same tick that
-     * starts the spring. So say it here: the host is already full screen
-     * for frame one, and nothing has to be noticed.
-     *
-     * The reaction stays as the other half - it is what puts the clip BACK
-     * when the sheet comes to rest as a bar, and it is the only thing that
-     * sees a sheet moved from the UI thread.
+     * The clip is derived from the sheet now (see `hostStyle`), which
+     * covers every way the card can move with one rule. A snap is back to
+     * being only what it says: commit the stop, start the spring.
      */
-    if (next > STRIP) setOverlaying(true);
     commit(next);
     sheet.value = withSpring(next, { ...SPRING, velocity }, (finished) => {
       'worklet';
@@ -1605,7 +1607,33 @@ export default function NowPlayingCard({
    * "this does not know its own size yet", and reading one number for both
    * is how they end up fighting.
    */
-  const hostStyle = useAnimatedStyle(() => ({ opacity: measured.value }));
+  /**
+   * ── AND THE CLIP, ON THE SAME FRAME AS THE MOVEMENT ──────────────────
+   *
+   * Collapsed, the host ends above the navbar: with `overflow: hidden` a
+   * touch down there is never hit-tested into these children at all, so
+   * the tab gets its press from the system and there is no handler to
+   * negotiate with. That is the one version of the dock fix that has
+   * held, and it is not going anywhere.
+   *
+   * It only has to let go for the morph — and it has to let go on the
+   * FRAME the card leaves the bar, not a render later. That is why it is
+   * here rather than in the state above: this worklet is evaluated with
+   * the sheet it is reading, so the room is claimed by whatever is
+   * driving the card, be that a finger mid-drag or a spring. A drag now
+   * crosses the navbar exactly the way a tap does.
+   *
+   * `bottom` is a layout prop, which this card avoids on principle — and
+   * affordable for the same reason the glass's inset is: the value only
+   * ever changes when the sheet crosses the bar, which is twice in a
+   * morph, and Reanimated applies nothing it has not seen change. It is
+   * cheaper than the state it replaces, which cost a render of the whole
+   * card at exactly that moment.
+   */
+  const hostStyle = useAnimatedStyle(() => ({
+    opacity: measured.value,
+    bottom: sheet.value > 0.001 ? 0 : Math.max(0, bottomInset),
+  }), [bottomInset]);
   const scrimStyle = useAnimatedStyle(() => ({ opacity: 0.45 * held(sheet.value) }));
 
   // Handed to the slider so its thumb grows out of the line with the card.
@@ -1902,33 +1930,16 @@ export default function NowPlayingCard({
         StyleSheet.absoluteFill,
         styles.host,
         /**
-         * SHORT WHILE IT IS A BAR, full screen once it is a panel.
+         * SHORT WHILE IT IS A BAR, the whole screen once it is a panel —
+         * and the change of ends is in `hostStyle` below, on the UI
+         * thread, because a clip that arrives a render after the movement
+         * it belongs to IS the line across the navbar. See there.
          *
-         * Collapsed it stops above the navbar, and that is what makes the
-         * tabs reachable: with overflow hidden, a point outside a parent
-         * is never hit-tested into its children, so there is no handler to
-         * negotiate with. Open, Mark wants the overlay to fill the screen
-         * — so it does.
-         *
-         * Free to change only because `surfaceH` is the WINDOW now rather
-         * than this view's measured height. The card's geometry does not
-         * move when this does, which is what kept the earlier version of
-         * this jumping about on first paint.
+         * Free to change at all only because `surfaceH` is the WINDOW
+         * rather than this view's measured height: the card's geometry
+         * does not move when this does, which is what used to make it
+         * jump about on first paint.
          */
-        /**
-         * SHORT WHILE IT IS A BAR, the whole screen once it is a panel.
-         *
-         * Collapsed this ends above the navbar, and with overflow
-         * hidden a touch down there is never hit-tested into these
-         * children at all — so the tab gets its press from the system,
-         * not from anything we hand back. Open, it fills the screen and
-         * there is no edge to see.
-         *
-         * This is the third version of this line and the first one that
-         * can work, because `overlaying` only started telling the truth
-         * in the reaction above.
-         */
-        { bottom: overlaying ? 0 : Math.max(0, bottomInset) },
         overlaying ? styles.over : styles.under,
         hostStyle,
       ]}
