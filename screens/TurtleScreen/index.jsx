@@ -3367,6 +3367,9 @@ export default function TurtleScreen() {
         >
         <ClaudeConsole
           transcript={claude.transcript}
+          // Bumped when the chat is left, so a scrollback grown to hundreds
+          // of rows does not stay mounted for the rest of the app's life.
+          logEpoch={claude.logEpoch}
           active={claudeActive}
           live={claude.live}
           // Only for the paused banner's tap-to-resume — the Live toggle itself

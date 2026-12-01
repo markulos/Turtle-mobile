@@ -102,6 +102,68 @@ describe('logWindow', () => {
  *
  * Both halves of the fix are invisible, so both are asserted.
  */
+/**
+ * ── AND THE WINDOW DOES NOT OUTLIVE THE PAGE ─────────────────────────────
+ *
+ * Mark, 2026-11-30: "can you atleast clear the cache for the Claude log
+ * after leaving the Claude chat page if that slows down the app".
+ *
+ * Only two things ever shrank the window: a new session, and the transcript
+ * going empty. Neither happens when you simply walk away — so a log read
+ * back to seven hundred rows kept all seven hundred mounted for the rest of
+ * the app's life, and paid for them on every keyboard open after that. That
+ * is the 2026-11-28 stall arriving by the side door.
+ *
+ * The limit of the fix is asserted here too, because it is a decision and
+ * not an oversight: the VIEW collapses on leaving, the transcript does not.
+ */
+describe('leaving the chat collapses the scrollback', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+  const CONSOLE = read('ClaudeConsole.jsx');
+  const HOOK = read('..', 'hooks', 'useClaudeSession.js');
+  const HOST = read('..', 'index.jsx');
+
+  test('THE CONSOLE COLLAPSES ON THE EPOCH, not only on an empty log', () => {
+    expect(CONSOLE).toContain('useEffect(() => { setShown(LOG_CHUNK); }, [logEpoch]);');
+    // …and the old trigger is still there: a new session must not inherit
+    // the last one's scrollback either.
+    expect(CONSOLE).toContain('if (transcript.length === 0) setShown(LOG_CHUNK);');
+  });
+
+  test('THE BUMP IS BEFORE THE LIVE-SESSION GUARD — the whole point', () => {
+    // `suspend` runs on every leave, but used to return immediately unless a
+    // session was running. The mounted rows are a cost whether or not it is,
+    // so this half has to be above that line.
+    const bump = HOOK.indexOf('setLogEpoch((n) => n + 1);');
+    const guard = HOOK.indexOf('if (!activeRef.current) return;');
+    expect(bump).toBeGreaterThan(-1);
+    expect(guard).toBeGreaterThan(-1);
+    expect(bump).toBeLessThan(guard);
+  });
+
+  test('…and the TRANSCRIPT is still only unloaded for a live session', () => {
+    /**
+     * Deliberate, and the reason is not performance. A live session can be
+     * got back — `claude:resume` replays the server's buffer. A finished one
+     * cannot: the pond deletes the session and `getTranscript` answers
+     * `events: []`, and the exchange never enters the persisted chat (the
+     * send path in TurtleScreen stops at the console). The lines on screen
+     * are the only copy of what was done, so leaving the tab must not be
+     * what destroys them.
+     */
+    const guard = HOOK.indexOf('if (!activeRef.current) return;');
+    const unload = HOOK.indexOf('setTranscript([]);              // unload');
+    expect(unload).toBeGreaterThan(guard);
+  });
+
+  test('the host wires the epoch through — a prop nobody passes is nothing', () => {
+    expect(HOST).toContain('logEpoch={claude.logEpoch}');
+    expect(HOOK).toMatch(/return \{[^}]*logEpoch[^}]*\}/);
+  });
+});
+
 describe('the log does not rebuild itself to add one line', () => {
   const SRC = require('fs').readFileSync(
     require('path').join(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8',

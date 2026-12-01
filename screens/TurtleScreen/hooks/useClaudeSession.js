@@ -75,6 +75,9 @@ export function useClaudeSession(serverIP, token) {
   const [mode, setMode] = useState(null);      // null | 'session' | 'login'
   const [admin, setAdmin] = useState(false);   // full-access (--dangerously-skip-permissions)
   const [transcript, setTranscript] = useState([]);
+  // Bumped when the rendered log should collapse back to its first chunk —
+  // on leaving the chat. The console watches it; see `suspend`.
+  const [logEpoch, setLogEpoch] = useState(0);
   // Pending Approve/Deny cards. The server emits `claude:permission` for each
   // gated tool call (incl. ExitPlanMode plan approvals) and blocks until we
   // answer. Each item: { requestId, toolName, summary, input, cwd, timeoutMs }.
@@ -490,10 +493,43 @@ export function useClaudeSession(serverIP, token) {
   // Suspend on LEAVING the chat: pause the stream AND unload the transcript
   // from the frontend (frees the rendered ScrollView + the transcript array) —
   // the session keeps running + buffering server-side, and the user retrieves
-  // it on demand (tap Live) which rebuilds from the buffer. No-op when no
-  // session is live. Does NOT auto-resume on return (retrieve-on-request).
+  // it on demand (tap Live) which rebuilds from the buffer. Does NOT
+  // auto-resume on return (retrieve-on-request).
   const suspend = useCallback(() => {
-    if (!activeRef.current) return;        // no live session → nothing to suspend
+    /**
+     * ── THE SCROLLBACK GOES BACK TO ONE CHUNK, LIVE SESSION OR NOT ──────
+     *
+     * Mark, 2026-11-30: "can you atleast clear the cache for the Claude log
+     * after leaving the Claude chat page if that slows down the app".
+     *
+     * The console mounts the last LOG_CHUNK lines and grows a chunk at a
+     * time as you scroll back (see ClaudeConsole.logWindow). Nothing ever
+     * shrank it again except the transcript going empty — so an afternoon
+     * of reading back through a long session left six or seven hundred
+     * rows mounted, and they STAYED mounted through every keyboard open
+     * after that. That is the stall from 2026-11-28 coming back by the
+     * side door, and it outlived the page you opened it on.
+     *
+     * So the view collapses whenever you leave, which costs nothing: the
+     * window is taken from the END, so the newest lines — the ones you
+     * come back to — are exactly the ones that stay. Scrolling back up
+     * grows it again.
+     *
+     * Before the guard below, because this half is about what is MOUNTED
+     * and is true whether or not a session is still running.
+     */
+    setLogEpoch((n) => n + 1);
+    /**
+     * …and the transcript ITSELF is only unloaded for a LIVE session,
+     * which is the only kind that can be got back: `claude:resume` replays
+     * the server's buffer. A finished session is deleted server-side —
+     * `getTranscript` answers `events: []` once the process is gone — and
+     * the Claude exchange never enters the persisted chat either (the send
+     * path stops at the console). So the lines on screen are the only copy
+     * that exists, and dropping them to save a bounded array of strings
+     * would be throwing away the record of the work to tidy up after it.
+     */
+    if (!activeRef.current) return;        // no live session → nothing to unload
     liveRef.current = false;
     setLive(false);
     attachedRef.current = false;   // so a later resume rebuilds from the buffer
@@ -502,5 +538,5 @@ export function useClaudeSession(serverIP, token) {
     socketRef.current?.emit('claude:pause', { token: tokenRef.current });
   }, []);
 
-  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcript, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
+  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcript, logEpoch, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
 }

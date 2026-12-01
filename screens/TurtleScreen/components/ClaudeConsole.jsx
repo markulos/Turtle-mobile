@@ -357,7 +357,7 @@ export function transcriptShift(take, slack) {
   return shift > 0 ? shift : 0;
 }
 
-export default function ClaudeConsole({ transcript = [], active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
+export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
   const { theme } = useTheme();
   /**
    * MEMOIZED ON THE THEME.
@@ -377,12 +377,21 @@ export default function ClaudeConsole({ transcript = [], active, live = true, on
    * Grows a chunk at a time when the log is scrolled to its top, and
    * resets whenever the session clears the transcript — a new session
    * should not inherit the last one's scrollback.
+   *
+   * …and whenever you LEAVE THE CHAT (`logEpoch`, bumped by the hook's
+   * `suspend`). Mark, 2026-11-30: a log read back to seven hundred rows
+   * kept all seven hundred mounted for the rest of the app's life,
+   * including every keyboard open after that — the 2026-11-28 stall,
+   * arriving by the side door and outliving the page it was opened on.
+   * Collapsing costs nothing: `logWindow` takes from the END, so the lines
+   * you come back to are the ones that stay.
    */
   const [shown, setShown] = useState(LOG_CHUNK);
   const growing = useRef(false);
   useEffect(() => {
     if (transcript.length === 0) setShown(LOG_CHUNK);
   }, [transcript.length]);
+  useEffect(() => { setShown(LOG_CHUNK); }, [logEpoch]);
   const { visible: shownLines, older } = logWindow(transcript, shown);
 
   /**
