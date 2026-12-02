@@ -39,6 +39,65 @@ const summarizeToolInput = (input) => {
 };
 
 /**
+ * ── ONE STREAM EVENT → THE LINES IT PRODUCES ─────────────────────────────
+ *
+ * Pure, and exported, for the same reason `logWindow` is: it is the half of
+ * the replay that can be read and tested without a socket, and it is what
+ * lets the whole of a re-attach be folded into ONE state update.
+ *
+ * It decides WHAT is shown. The side effects an event also carries (busy on
+ * a turn starting, busy off on its result) stay with the caller — a replay
+ * does not want them, because the bundle's own `busy` flag is the truth by
+ * the time six hundred buffered events have been read.
+ *
+ * Returns a (possibly empty) array, never null: the caller concatenates.
+ */
+export function linesFor(evt) {
+  if (!evt || !evt.type) return [];
+  if (evt.type === 'turtle_user') {
+    // Synthetic user turn emitted by the server (queue-drained tasks, and
+    // replayed turns on re-attach). Lets the console show the prompt that
+    // was sent even though no one typed it on this device.
+    const text = evt.text?.trim();
+    return text ? [{ kind: 'user', text }] : [];
+  }
+  if (evt.type === 'system') {
+    if (evt.subtype === 'init') {
+      return [{ kind: 'meta', text: `${evt.model || 'claude'} · ${(evt.tools || []).length} tools ready` }];
+    }
+    // Only the first retry, so a hiccup doesn't flood the panel.
+    if (evt.subtype === 'api_retry' && evt.attempt === 1) {
+      return [{ kind: 'error', text: `API ${evt.error_status || ''} ${evt.error || ''}`.trim() }];
+    }
+    return [];
+  }
+  if (evt.type === 'assistant') {
+    // Skip the CLI's synthetic error echo — `result` already reports it.
+    if (evt.message?.model === '<synthetic>' || evt.error) return [];
+    const out = [];
+    for (const block of evt.message?.content || []) {
+      if (block.type === 'text' && block.text?.trim()) out.push({ kind: 'assistant', text: block.text.trim() });
+      else if (block.type === 'tool_use') out.push({ kind: 'tool', text: `${block.name}(${summarizeToolInput(block.input)})` });
+    }
+    return out;
+  }
+  if (evt.type === 'result') {
+    if (evt.is_error) return [{ kind: 'error', text: evt.result || 'Error' }];
+    const secs = typeof evt.duration_ms === 'number' ? (evt.duration_ms / 1000).toFixed(1) : '?';
+    const cost = typeof evt.total_cost_usd === 'number' && evt.total_cost_usd > 0 ? ` · $${evt.total_cost_usd.toFixed(4)}` : '';
+    return [{ kind: 'result', text: `done · ${secs}s${cost}` }];
+  }
+  return [];
+}
+
+/** Does this event mean a turn STARTED (true), ENDED (false), or neither? */
+export function busyAfter(evt) {
+  if (evt?.type === 'turtle_user' && evt.text?.trim()) return true;
+  if (evt?.type === 'result') return false;
+  return null;
+}
+
+/**
  * useClaudeSession — drives a persistent Claude Code CLI session on the
  * server over socket.io AND owns the rendered transcript.
  *
@@ -125,9 +184,37 @@ export function useClaudeSession(serverIP, token) {
   // Cap the transcript (mirrors useTerminalSession) so a long live session
   // can't grow the array without bound — keep the most recent MAX_LINES.
   const MAX_LINES = 1000;
+  /**
+   * Append one line, or MANY IN ONE GO.
+   *
+   * ── Why the array form exists ──────────────────────────────────────────
+   * This used to take a single line, and every caller called it per line —
+   * including the re-attach replay, which walks the server's whole event
+   * buffer (up to CLAUDE_EVENT_BUFFER_MAX, 600 events) the moment you tap
+   * Live to catch up.
+   *
+   * `[...prev, line]` copies the WHOLE transcript, so a replay of ~700 lines
+   * did ~700 copies averaging ~350 entries — a quarter of a million element
+   * copies, synchronously, on the JS thread, in one socket callback. Past
+   * MAX_LINES each push also ran `.slice()`, a second full copy per line. It
+   * is the last of "it fetches and loads too much at once" that the 2026-11
+   * work did not reach: those three fixes were all about how many rows are
+   * MOUNTED, and none of them touched what it costs to get the lines in.
+   *
+   * Taking the batch collapses that to one concat and one cap check, whatever
+   * the length. The ids still come off the same counter in order.
+   *
+   * The ids are stamped BEFORE the updater, not inside it: an updater must be
+   * pure, and `idRef.current++` in there hands out different ids each time
+   * React chooses to re-invoke it — which would quietly remount every row
+   * below the change (and did, latently, in the single-line version).
+   */
   const push = useCallback((line) => {
+    const batch = Array.isArray(line) ? line : [line];
+    if (batch.length === 0) return;
+    const stamped = batch.map((l) => ({ id: `cl_${idRef.current++}`, ...l }));
     setTranscript((prev) => {
-      const next = [...prev, { id: `cl_${idRef.current++}`, ...line }];
+      const next = prev.concat(stamped);
       return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
     });
   }, []);
@@ -141,50 +228,43 @@ export function useClaudeSession(serverIP, token) {
     push({ kind: 'banner', text: CLAUDE_BANNER });
   }, [push]);
 
-  // Map one raw stream-json event → transcript line(s).
+  /**
+   * One live stream event: its lines, and what it says about `busy`.
+   *
+   * The mapping itself is `linesFor`, above and pure. All that is left here
+   * is the live guard and the one piece of state an event carries, so this
+   * and the replay below cannot drift into two different readings of the
+   * same stream.
+   */
   const handleEvent = useCallback((evt) => {
     // Live view paused → ignore the firehose entirely (no setState, no
     // re-render). The server already skips us, but in-flight events (or an
     // older server) are dropped here too. The buffered replay on resume sets
     // liveRef=true first, so this guard never swallows the catch-up.
     if (!liveRef.current) return;
-    if (!evt || !evt.type) return;
-    // Synthetic user turn emitted by the server (queue-drained tasks, and
-    // replayed turns on re-attach). Lets the console show the prompt that was
-    // sent even though no one typed it on this device.
-    if (evt.type === 'turtle_user') {
-      if (evt.text?.trim()) { push({ kind: 'user', text: evt.text.trim() }); setBusy(true); }
-      return;
+    const nowBusy = busyAfter(evt);
+    if (nowBusy !== null) setBusy(nowBusy);
+    push(linesFor(evt));
+  }, [push]);
+
+  /**
+   * The whole of a re-attach, in ONE state update.
+   *
+   * This is the catch-up you get on tapping Live: the server hands over its
+   * entire event buffer in a single message, and walking it event-by-event
+   * through `handleEvent` meant one transcript copy per LINE. See `push`.
+   *
+   * `busy` is deliberately not derived from the events here — the caller
+   * applies the bundle's own flag straight after, which is the truth by the
+   * time the last buffered event has been read.
+   */
+  const replay = useCallback((events) => {
+    const all = [];
+    for (const evt of (Array.isArray(events) ? events : [])) {
+      const lines = linesFor(evt);
+      for (const line of lines) all.push(line);
     }
-    if (evt.type === 'system') {
-      if (evt.subtype === 'init') {
-        push({ kind: 'meta', text: `${evt.model || 'claude'} · ${(evt.tools || []).length} tools ready` });
-      } else if (evt.subtype === 'api_retry' && evt.attempt === 1) {
-        // Only the first retry, so a hiccup doesn't flood the panel.
-        push({ kind: 'error', text: `API ${evt.error_status || ''} ${evt.error || ''}`.trim() });
-      }
-      return;
-    }
-    if (evt.type === 'assistant') {
-      // Skip the CLI's synthetic error echo — `result` already reports it.
-      if (evt.message?.model === '<synthetic>' || evt.error) return;
-      for (const block of evt.message?.content || []) {
-        if (block.type === 'text' && block.text?.trim()) push({ kind: 'assistant', text: block.text.trim() });
-        else if (block.type === 'tool_use') push({ kind: 'tool', text: `${block.name}(${summarizeToolInput(block.input)})` });
-      }
-      return;
-    }
-    if (evt.type === 'result') {
-      setBusy(false);
-      if (evt.is_error) {
-        push({ kind: 'error', text: evt.result || 'Error' });
-      } else {
-        const secs = typeof evt.duration_ms === 'number' ? (evt.duration_ms / 1000).toFixed(1) : '?';
-        const cost = typeof evt.total_cost_usd === 'number' && evt.total_cost_usd > 0 ? ` · $${evt.total_cost_usd.toFixed(4)}` : '';
-        push({ kind: 'result', text: `done · ${secs}s${cost}` });
-      }
-      return;
-    }
+    push(all);
   }, [push]);
 
   useEffect(() => {
@@ -242,7 +322,7 @@ export function useClaudeSession(serverIP, token) {
       setMode('session');            // reveal the console (parent mounts it on mode)
       setTranscript([]);
       push({ kind: 'meta', text: '↩ re-attached to the running session' });
-      for (const evt of (Array.isArray(b.events) ? b.events : [])) handleEvent(evt);
+      replay(b.events);
       setBusy(!!b.busy);
     });
 
@@ -318,7 +398,7 @@ export function useClaudeSession(serverIP, token) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [serverIP, handleEvent, push]);
+  }, [serverIP, handleEvent, replay, push]);
 
   // BATTERY: drop the Claude socket while the app is BACKGROUNDED and restore it
   // on return to the foreground. iOS suspends backgrounded JS anyway, so a live

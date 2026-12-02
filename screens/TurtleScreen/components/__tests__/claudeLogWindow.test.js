@@ -24,7 +24,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   removeItem: jest.fn(() => Promise.resolve()),
 }));
 
-import { LOG_CHUNK, logWindow } from '../ClaudeConsole';
+import { IDLE_COLLAPSE_MS, LOG_CHUNK, isAtTail, logWindow } from '../ClaudeConsole';
 
 const lines = (n) => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, text: `line ${i}` }));
 
@@ -188,5 +188,86 @@ describe('the log does not rebuild itself to add one line', () => {
     // life of a line instead of once per line per render.
     const row = SRC.slice(SRC.indexOf('const LogLine = React.memo('));
     expect(row).toMatch(/line\.text\.match\(/);
+  });
+});
+
+/**
+ * ── AND THE WINDOW COMES BACK DOWN ───────────────────────────────────────
+ *
+ * Mark, 2026-12-02: "fix the Claude log chunks for optimized performance".
+ *
+ * The window only ever GREW. Leaving the chat reset it (2026-11-30), but
+ * stay on the page and an afternoon of reading back leaves six or seven
+ * hundred rows mounted for the rest of the visit — every keyboard open
+ * after that paying for them. That is the 2026-11-28 stall again, through
+ * the one door still open.
+ *
+ * It collapses now once the log is at its tail AND the output has stopped.
+ * Both conditions are the feature: scrolled up IS reading history, and
+ * unmounting five hundred rows mid-stream is a dropped frame exactly where
+ * one would be seen.
+ */
+describe('isAtTail', () => {
+  const at = (y, view, content) => ({
+    contentOffset: { y }, layoutMeasurement: { height: view }, contentSize: { height: content },
+  });
+
+  test('the newest line in view is the tail', () => {
+    expect(isAtTail(at(900, 300, 1200))).toBe(true);
+  });
+
+  test('scrolled up to read is NOT the tail — the rows must stay', () => {
+    expect(isAtTail(at(200, 300, 1200))).toBe(false);
+    expect(isAtTail(at(0, 300, 1200))).toBe(false);
+  });
+
+  /** A log shorter than its box has no scrolling to do; it is always at
+   *  its end, and must not be read as "scrolled up". */
+  test('a log that does not fill its box is at its tail', () => {
+    expect(isAtTail(at(0, 300, 120))).toBe(true);
+    expect(isAtTail(at(0, 300, 300))).toBe(true);
+  });
+
+  test('a few points short of the end still counts', () => {
+    // iOS leaves sub-pixel offsets at the end of a fling; an exact compare
+    // would mean the window never collapsed on a real phone.
+    expect(isAtTail(at(889, 300, 1200))).toBe(true);
+    expect(isAtTail(at(860, 300, 1200))).toBe(false);
+  });
+
+  test('a half-measured scroll view is not a crash', () => {
+    expect(isAtTail({})).toBe(true);
+    expect(isAtTail({ contentOffset: { y: 10 } })).toBe(true);
+  });
+});
+
+describe('the collapse is wired to both conditions', () => {
+  const SRC = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8',
+  );
+
+  test('it waits for the output to stop', () => {
+    expect(IDLE_COLLAPSE_MS).toBeGreaterThan(1000);
+    // Short enough to have happened by the time you reach for the composer.
+    expect(IDLE_COLLAPSE_MS).toBeLessThan(6000);
+    expect(SRC).toMatch(/setTimeout\([\s\S]{0,200}IDLE_COLLAPSE_MS\)/);
+  });
+
+  test('it refuses to collapse while you are scrolled up reading', () => {
+    const effect = SRC.slice(SRC.indexOf('if (shown <= LOG_CHUNK) return undefined;'));
+    expect(effect.slice(0, 400)).toMatch(/if \(!atBottomRef\.current\) return;/);
+  });
+
+  test('it collapses to exactly one chunk, which is where it started', () => {
+    const effect = SRC.slice(SRC.indexOf('if (shown <= LOG_CHUNK) return undefined;'));
+    expect(effect.slice(0, 400)).toMatch(/setShown\(LOG_CHUNK\)/);
+  });
+
+  /** The timer is re-armed by a new line AND by arriving at the tail —
+   *  without the second, scrolling back down after the stream went quiet
+   *  would never collapse. */
+  test('the idle timer is re-armed by output and by reaching the tail', () => {
+    const effect = SRC.slice(SRC.indexOf('if (shown <= LOG_CHUNK) return undefined;'));
+    expect(effect.slice(0, 500)).toMatch(/\[shown, transcript\.length, reachedBottom\]/);
   });
 });

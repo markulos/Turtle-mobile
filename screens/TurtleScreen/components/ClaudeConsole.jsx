@@ -289,6 +289,25 @@ export function consoleHeights(lift, maxHeight, progress) {
 export const LOG_CHUNK = 80;
 
 /**
+ * How long the log must sit at its tail with nothing arriving before the
+ * window collapses back to one chunk. Long enough that a glance at the
+ * newest line on the way back up to the history you were reading does not
+ * throw that history away; short enough that it has happened by the time
+ * you reach for the composer. See the effect that uses it.
+ */
+export const IDLE_COLLAPSE_MS = 2500;
+
+/** Is the log at its newest line? The slack absorbs sub-pixel scroll ends. */
+export function isAtTail({ contentOffset, layoutMeasurement, contentSize }, slack = 24) {
+  const y = contentOffset?.y ?? 0;
+  const view = layoutMeasurement?.height ?? 0;
+  const content = contentSize?.height ?? 0;
+  // A log shorter than its box has no scroll to do and is always at its tail.
+  if (content <= view) return true;
+  return y + view >= content - slack;
+}
+
+/**
  * The slice to mount, and how much is being held back.
  *
  * Pure, because the off-by-one here is the difference between "80 lines
@@ -392,7 +411,18 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
     if (transcript.length === 0) setShown(LOG_CHUNK);
   }, [transcript.length]);
   useEffect(() => { setShown(LOG_CHUNK); }, [logEpoch]);
-  const { visible: shownLines, older } = logWindow(transcript, shown);
+  /**
+   * MEMOIZED. `logWindow` slices up to a thousand entries down to the window,
+   * and this panel re-renders on every line that arrives — so unmemoized it
+   * ran that slice per line AND handed `.map` a fresh array each time, which
+   * rebuilds all eighty row elements to add one. `LogLine` is memoized and
+   * bails out of re-rendering, but only after eighty elements have been
+   * allocated and eighty prop comparisons made.
+   */
+  const { visible: shownLines, older } = useMemo(
+    () => logWindow(transcript, shown),
+    [transcript, shown],
+  );
 
   /**
    * Tell the telemetry how much log is mounted, so a stall recorded
@@ -415,6 +445,41 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
     growing.current = true;
     setShown((n) => n + LOG_CHUNK);
   }, []);
+
+  /**
+   * ── AND IT COLLAPSES AGAIN WHEN YOU ARE DONE READING ───────────────────
+   *
+   * The window only ever GREW. Leaving the chat reset it (2026-11-30), but
+   * stay on the page — which is what you do when you are working — and an
+   * afternoon of scrolling back leaves six or seven hundred rows mounted for
+   * the rest of the visit, and every keyboard open after that pays for them.
+   * That is the 2026-11-28 stall again, by the remaining side door.
+   *
+   * So it goes back to one chunk once you are at the live tail and the output
+   * has stopped. Both halves matter:
+   *
+   *  · AT THE TAIL, because scrolled up IS reading history, and pulling the
+   *    rows out from under that is the one thing this must never do.
+   *  · AND IDLE, because unmounting five hundred rows is itself a commit —
+   *    cheap once, but not something to do in the middle of a stream, which
+   *    is exactly when a dropped frame would be seen.
+   *
+   * Costs nothing when it fires: `logWindow` takes from the END, so the lines
+   * at the tail you are looking at are precisely the ones that stay.
+   */
+  const atBottomRef = useRef(true);
+  // Bumped only when the log ARRIVES at the tail, so the timer below can be
+  // re-armed by scrolling without a state write on every scroll event.
+  const [reachedBottom, setReachedBottom] = useState(0);
+  useEffect(() => {
+    if (shown <= LOG_CHUNK) return undefined;
+    const id = setTimeout(() => {
+      if (!atBottomRef.current) return;
+      growing.current = false;
+      setShown(LOG_CHUNK);
+    }, IDLE_COLLAPSE_MS);
+    return () => clearTimeout(id);
+  }, [shown, transcript.length, reachedBottom]);
   // Whether the card is opened to its full-height view. The state itself lives
   // in TurtleScreen (passed down): the dock has to reserve a FIXED slot of the
   // matching size, and it can only do that if it knows which state we're in.
@@ -673,6 +738,15 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
         maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
         scrollEventThrottle={64}
         onScroll={(e) => {
+          // Whether we are at the newest line decides whether the window may
+          // collapse — see IDLE_COLLAPSE_MS. A ref, because this runs on every
+          // scroll frame; the state below is written only on the TRANSITION
+          // into the tail, which is what re-arms the idle timer.
+          const tail = isAtTail(e.nativeEvent);
+          if (tail !== atBottomRef.current) {
+            atBottomRef.current = tail;
+            if (tail) setReachedBottom((n) => n + 1);
+          }
           if (older <= 0 || growing.current) return;
           if (e.nativeEvent.contentOffset.y <= 24) showEarlier();
         }}
