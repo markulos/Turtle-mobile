@@ -25,6 +25,7 @@ import { useTheme } from '../../../context/ThemeContext';
 import { inkOn } from '../../../utils/accentColor';
 import { impactHaptic, notifyHaptic } from '../../../utils/haptics';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
+import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
 
 /**
  * THE LOG IS NOT THE BACKDROP — they were one thing and are now two.
@@ -285,8 +286,12 @@ export function consoleHeights(lift, maxHeight, progress) {
  * So only the most recent CHUNK are mounted. Nothing about the live feed
  * changes — new lines still append and the view is still pinned to the
  * bottom, because the window is taken from the END.
+ *
+ * How big a chunk, and how big a widening, is the contract this shares with
+ * the session hook — see ../claudeLogSizes. Re-exported here because every
+ * reader of this file (and its tests) already looks for LOG_CHUNK in it.
  */
-export const LOG_CHUNK = 80;
+export { LOG_CHUNK, LOG_STEP };
 
 /**
  * How long the log must sit at its tail with nothing arriving before the
@@ -452,7 +457,7 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
    */
   const showEarlier = useCallback(() => {
     growing.current = true;
-    if (older > 0) { setShown((n) => n + LOG_CHUNK); return; }
+    if (older > 0) { setShown((n) => n + LOG_STEP); return; }
     onLoadEarlier?.();
   }, [older, onLoadEarlier]);
 

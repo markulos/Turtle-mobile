@@ -2,20 +2,22 @@ import { useEffect, useRef, useState, useCallback } from 'react';
 import { AppState } from 'react-native';
 import { io } from 'socket.io-client';
 import { serverOrigin, getApiAuthToken } from '../../../context/ServerContext';
+import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
 
 // Same room the rest of the turtle app uses, so the server streams Claude
 // output back to this client. Single-user app → one shared session id.
 const DEFAULT_SESSION_ID = 'turtle-default';
 
 /**
- * How many log lines to ask the pond for at a time.
+ * TWO SIZES, BECAUSE THEY ARE TWO DIFFERENT JOBS.
  *
- * Matches ClaudeConsole's LOG_CHUNK, so one fetch fills exactly one widening
- * of the console's window — ask for less and scrolling back stutters through
- * two requests per screen; ask for more and the catch-up this exists to
- * shrink grows again.
+ * `LOG_FIRST` is the catch-up — attach, or tapping Live — and is the
+ * console's own first window, so it can never ask for less than the console
+ * is about to mount. `LOG_PAGE` is reading BACK: one tiny snippet per
+ * widening. Shared with the console rather than re-declared; see the file.
  */
-const LOG_PAGE = 80;
+const LOG_FIRST = LOG_CHUNK;
+const LOG_PAGE = LOG_STEP;
 
 // A little ASCII flourish shown when a session boots, instead of a flat
 // "Starting Claude…". Built programmatically (repeat + center-pad) so the
@@ -238,13 +240,25 @@ export function useClaudeSession(serverIP, token) {
     // If the socket connected before the token was ready, re-attach now that
     // we can authenticate — otherwise a running session wouldn't be re-shown.
     if (token && socketRef.current?.connected) {
-      socketRef.current.emit('claude:attach', { token, paged: true, limit: LOG_PAGE });
+      socketRef.current.emit('claude:attach', { token, paged: true, limit: LOG_FIRST, lines: true });
     }
   }, [token]);
 
   // Cap the transcript (mirrors useTerminalSession) so a long live session
   // can't grow the array without bound — keep the most recent MAX_LINES.
   const MAX_LINES = 1000;
+  /**
+   * Is the transcript full?
+   *
+   * The cap keeps the NEWEST lines, so once it is reached there is nowhere
+   * for OLDER history to go — see `loadEarlierLog`, which is the only thing
+   * that asks. A ref written on every render rather than a second piece of
+   * state: it is read inside callbacks, and one render of staleness cannot
+   * matter for a thousand-line threshold.
+   */
+  const transcriptRef = useRef(transcript);
+  transcriptRef.current = transcript;
+  const atHistoryCap = useCallback(() => transcriptRef.current.length >= MAX_LINES, []);
   /**
    * Append one line, or MANY IN ONE GO.
    *
@@ -325,10 +339,34 @@ export function useClaudeSession(serverIP, token) {
       first: typeof page?.first === 'number' ? page.first : remote.current.first,
       hasMore: !!page?.hasMore,
     };
-    setLogHasMore(!!page?.hasMore);
+    /**
+     * …and the pond having more is not enough on its own: we also have to
+     * have somewhere to put it. `atHistoryCap` is what stops the control
+     * offering a tap that cannot do anything — see `loadEarlierLog`.
+     */
+    setLogHasMore(!!page?.hasMore && !atHistoryCap());
     if (rows.length === 0) return;
     setTranscript((prev) => {
       const next = replace ? prev.concat(rows) : rows.concat(prev);
+      return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
+    });
+  }, [atHistoryCap]);
+
+  /**
+   * Take live rows the POND rendered — the lean channel's append.
+   *
+   * The same shape `adoptPage` takes and the same `srv_<i>` ids, because
+   * they are the same lines: one id space for the history and the tail means
+   * a page fetched right as output arrives cannot show a line twice.
+   *
+   * It is NOT `adoptPage`: that one also moves the cursor, and these rows are
+   * at the far END of the log. Treating them as a page would walk `first`
+   * forward and lose everything between it and the history we hold.
+   */
+  const adoptLive = useCallback((rows) => {
+    const lines = rows.map((l) => ({ id: `srv_${l.i}`, kind: l.kind, text: l.text }));
+    setTranscript((prev) => {
+      const next = prev.concat(lines);
       return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
     });
   }, []);
@@ -340,9 +378,23 @@ export function useClaudeSession(serverIP, token) {
    * the whole session in memory, it has a window of it and a cursor, and
    * reading further back is a request rather than something it was handed on
    * arrival whether it wanted it or not.
+   *
+   * ── AND IT STOPS AT THE CAP, RATHER THAN PRETENDING ──────────────────
+   *
+   * The transcript is capped at MAX_LINES and the cap keeps the NEWEST
+   * lines — so a page prepended to a full transcript is trimmed straight
+   * back off again. The tap did nothing, and the cursor still walked back
+   * over a page nobody ever saw: read far enough and the control becomes a
+   * button that quietly eats history.
+   *
+   * It took ~12 widenings to reach that at the old page size and takes ~48
+   * at this one, so it was never likely — but "unlikely" is how it stayed
+   * unnoticed, and a dead control is worse than an absent one. At the cap
+   * the control goes away instead.
    */
   const loadEarlierLog = useCallback(() => {
     if (!remote.current.hasMore || loadingLog.current) return;
+    if (atHistoryCap()) { setLogHasMore(false); return; }
     const socket = socketRef.current;
     if (!socket?.connected) return;
     loadingLog.current = true;
@@ -351,7 +403,7 @@ export function useClaudeSession(serverIP, token) {
       before: remote.current.first,
       limit: LOG_PAGE,
     });
-  }, []);
+  }, [atHistoryCap]);
 
   /**
    * The whole of a re-attach, in ONE batch.
@@ -403,7 +455,7 @@ export function useClaudeSession(serverIP, token) {
     // initial connect and every reconnect; the attach handler de-dupes replay.
     socket.on('connect', () => {
       if (!tokenRef.current) return;
-      socket.emit('claude:attach', { token: tokenRef.current, paged: true, limit: LOG_PAGE });
+      socket.emit('claude:attach', { token: tokenRef.current, paged: true, limit: LOG_FIRST, lines: true });
       // A reconnected socket is a fresh server-side socket with no paused flag,
       // so re-assert the pause or it would start re-streaming the firehose.
       if (!liveRef.current) socket.emit('claude:pause', { token: tokenRef.current });
@@ -493,6 +545,35 @@ export function useClaudeSession(serverIP, token) {
       else if (s?.running === false && !s?.stopped && typeof s?.code === 'number') push({ kind: 'meta', text: `session ended (exit ${s.code})` });
     });
     socket.on('claude:event', handleEvent);
+    /**
+     * ── THE LEAN LIVE CHANNEL ──────────────────────────────────────────
+     *
+     * Mark, 2026-12-02: "get pushed for realtime log updates only when
+     * there is realtime load updates".
+     *
+     * `claude:event` is every stream-json event the CLI emits, and MOST OF
+     * THEM RENDER TO NOTHING — a tool_result carrying a whole file, a
+     * retry past the first, a synthetic error echo. The phone was woken for
+     * each one, parsed it in full, and threw it away. That is the firehose,
+     * and its cost is paid before `linesFor` ever gets to say "no lines".
+     *
+     * We ask for `lines: true` and the pond sends this instead: the rows it
+     * has ALREADY RENDERED, when there are any, and silence otherwise. Rows
+     * carry their absolute index, so a live line and a fetched one share an
+     * id space and a page boundary can never double up.
+     *
+     * The two channels are exclusive — the pond sends one or the other per
+     * socket — so a pond that predates this keeps sending `claude:event`
+     * above and nothing here ever fires. No version to negotiate, and no
+     * line can arrive twice.
+     */
+    socket.on('claude:lines', (d) => {
+      if (!liveRef.current) return;
+      const rows = Array.isArray(d?.lines) ? d.lines : [];
+      if (rows.length === 0) return;
+      if (typeof d.busy === 'boolean') setBusy(d.busy);
+      adoptLive(rows);
+    });
     // Interactive approval cards. `claude:permission` parks a question; the
     // server blocks on it until we answer (claude:permission-answer) or it
     // times out. `claude:permission-resolved` fires on ANY resolution (our
@@ -542,7 +623,7 @@ export function useClaudeSession(serverIP, token) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [serverIP, handleEvent, replayLines, adoptPage, push]);
+  }, [serverIP, handleEvent, replayLines, adoptPage, adoptLive, push]);
 
   // BATTERY: drop the Claude socket while the app is BACKGROUNDED and restore it
   // on return to the foreground. iOS suspends backgrounded JS anyway, so a live
@@ -707,7 +788,7 @@ export function useClaudeSession(serverIP, token) {
     setLive(on);
     if (on) {
       attachedRef.current = false;
-      socketRef.current?.emit('claude:resume', { token: tokenRef.current, paged: true, limit: LOG_PAGE });
+      socketRef.current?.emit('claude:resume', { token: tokenRef.current, paged: true, limit: LOG_FIRST, lines: true });
     } else {
       socketRef.current?.emit('claude:pause', { token: tokenRef.current });
     }

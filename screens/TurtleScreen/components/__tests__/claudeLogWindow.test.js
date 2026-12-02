@@ -24,7 +24,9 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   removeItem: jest.fn(() => Promise.resolve()),
 }));
 
-import { IDLE_COLLAPSE_MS, LOG_CHUNK, isAtTail, logWindow } from '../ClaudeConsole';
+import {
+  COMPACT_MAX_HEIGHT, IDLE_COLLAPSE_MS, LOG_CHUNK, LOG_STEP, isAtTail, logWindow,
+} from '../ClaudeConsole';
 
 const lines = (n) => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, text: `line ${i}` }));
 
@@ -291,7 +293,7 @@ describe('the two layers of "earlier"', () => {
 
   test('local lines are shown before anything is fetched', () => {
     const fn = SRC.slice(SRC.indexOf('const showEarlier = useCallback('));
-    expect(fn.slice(0, 300)).toMatch(/if \(older > 0\) \{ setShown\(\(n\) => n \+ LOG_CHUNK\); return; \}/);
+    expect(fn.slice(0, 300)).toMatch(/if \(older > 0\) \{ setShown\(\(n\) => n \+ LOG_STEP\); return; \}/);
     expect(fn.slice(0, 300)).toMatch(/onLoadEarlier\?\.\(\)/);
   });
 
@@ -303,13 +305,31 @@ describe('the two layers of "earlier"', () => {
     expect(SRC).toMatch(/if \(!canShowEarlier \|\| growing\.current\) return;/);
   });
 
-  test('the page the phone asks for is the chunk it mounts', () => {
+  /**
+   * ── TINY SNIPPETS, AND THE TWO SIZES THAT MAKES ─────────────────────
+   *
+   * Mark, 2026-12-02: "let the realtime claude log load in tiny lazy
+   * loading snippets so that it is even lighter on loading."
+   *
+   * One number became two, and both are shared with the hook rather than
+   * written out twice (screens/TurtleScreen/claudeLogSizes).
+   */
+  test('the first paint is a screenful, and a widening is a snippet', () => {
     const hook = require('fs').readFileSync(
       require('path').join(__dirname, '..', '..', 'hooks', 'useClaudeSession.js'), 'utf8',
     );
-    // Ask for less and scrolling back stutters through two requests a screen.
-    expect(hook).toMatch(/const LOG_PAGE = 80;/);
-    expect(LOG_CHUNK).toBe(80);
+    // The catch-up can never be SMALLER than what the console mounts, or the
+    // panel begs for more before its first frame is cold.
+    expect(hook).toMatch(/const LOG_FIRST = LOG_CHUNK;/);
+    expect(hook).toMatch(/const LOG_PAGE = LOG_STEP;/);
+    // …and a widening is smaller than the first paint, which is the ask.
+    expect(LOG_STEP).toBeLessThan(LOG_CHUNK);
+    // A chunk still has to cover the tallest the panel can be, or it opens
+    // looking truncated with blank space under the last line. ~17pt a line.
+    expect(LOG_CHUNK * 17).toBeGreaterThan(COMPACT_MAX_HEIGHT);
+    // Neither is the old 80: that was ~1400pt of transcript, three times
+    // anything a phone can show.
+    expect(LOG_CHUNK).toBeLessThan(80);
   });
 });
 
@@ -319,8 +339,56 @@ describe('the catch-up asks for a page, not the firehose', () => {
   );
 
   test('attach and resume both ask for one', () => {
-    const asks = HOOK.match(/paged: true, limit: LOG_PAGE/g) || [];
+    const asks = HOOK.match(/paged: true, limit: LOG_FIRST, lines: true/g) || [];
     expect(asks.length).toBeGreaterThanOrEqual(3); // two attaches + resume
+  });
+
+  /**
+   * ── AND FOR THE LEAN LIVE CHANNEL ───────────────────────────────────
+   *
+   * Mark, 2026-12-02: "get pushed for realtime log updates only when there
+   * is realtime load updates". `claude:event` is every stream-json event
+   * the CLI emits and most of them render to nothing — the phone was woken
+   * for each, parsed it in full, and threw it away.
+   *
+   * `lines: true` asks the pond for the rows it has already rendered,
+   * when there are any. The pond sends one channel or the other per
+   * socket, so the `claude:event` handler stays wired for a pond that
+   * predates this and no line can ever arrive twice.
+   */
+  test('the live feed is the rendered rows, not the firehose', () => {
+    expect(HOOK).toMatch(/lines: true/);
+    expect(HOOK).toMatch(/socket\.on\('claude:lines'/);
+    // Still listening to the old one — that is the whole fallback.
+    expect(HOOK).toMatch(/socket\.on\('claude:event', handleEvent\)/);
+  });
+
+  /** Live rows are server rows: same `srv_` ids as a fetched page, so the
+   *  tail and the history share one id space and a page boundary arriving
+   *  mid-stream cannot show a line twice. */
+  test('a live row and a fetched row are the same line', () => {
+    const fn = HOOK.slice(HOOK.indexOf('const adoptLive = useCallback('));
+    expect(fn.slice(0, 400)).toMatch(/id: `srv_\$\{l\.i\}`/);
+  });
+
+  /**
+   * ── READING BACK STOPS AT THE CAP, RATHER THAN PRETENDING ───────────
+   *
+   * The transcript is capped at MAX_LINES and the cap keeps the NEWEST
+   * lines, so a page prepended to a full transcript is trimmed straight
+   * back off. The tap did nothing — and the cursor still walked back over
+   * a page nobody saw, so the control became a button that quietly eats
+   * history. Smaller pages do not create that, but they make it four
+   * times as many taps away instead of twelve, so it stops being
+   * theoretical.
+   */
+  test('a full transcript takes the earlier control away instead of eating history', () => {
+    const fn = HOOK.slice(HOOK.indexOf('const loadEarlierLog = useCallback('));
+    expect(fn.slice(0, 500)).toMatch(/if \(atHistoryCap\(\)\) \{ setLogHasMore\(false\); return; \}/);
+    // …and the cap is read off the transcript, not guessed at.
+    expect(HOOK).toMatch(/transcriptRef\.current\.length >= MAX_LINES/);
+    // The control is also not advertised on a page that lands at the cap.
+    expect(HOOK).toMatch(/setLogHasMore\(!!page\?\.hasMore && !atHistoryCap\(\)\);/);
   });
 
   /** A pond that predates paging answers with `events`, and a phone that
