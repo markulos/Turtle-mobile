@@ -79,7 +79,7 @@ function ShareMark({ count, theme, testID }) {
   );
 }
 
-function FolderTile({ name, covers = [], count = 0, size = TILE_SIZE, base = '', pending = false, onPress, onLongPress, theme, testID, sharedWith = 0 }) {
+function FolderTile({ name, covers = [], count = 0, size = TILE_SIZE, base = '', pending = false, onPress, onLongPress, theme, testID, sharedWith = 0, pinned = false }) {
   const [failed, setFailed] = useState(() => new Set());
   const urls = useMemo(
     () => (covers || []).map((t) => (String(t).startsWith('http') ? String(t) : `${String(base).replace(/\/api$/, '')}${t}`)).filter((u) => !failed.has(u)).slice(0, 4),
@@ -107,11 +107,11 @@ function FolderTile({ name, covers = [], count = 0, size = TILE_SIZE, base = '',
       accessibilityRole="button"
       // The badge is decorative to a screen reader — the fact it carries belongs
       // in the one label that is already being read, not as a second stop.
-      accessibilityLabel={
-        sharedWith > 0
-          ? `Open folder ${name}. Shared with ${sharedWith} ${sharedWith === 1 ? 'person' : 'people'}.`
-          : `Open folder ${name}`
-      }
+      accessibilityLabel={[
+        `Open folder ${name}`,
+        pinned ? 'Pinned to the top of Files.' : '',
+        sharedWith > 0 ? `Shared with ${sharedWith} ${sharedWith === 1 ? 'person' : 'people'}.` : '',
+      ].filter(Boolean).join('. ')}
       accessibilityState={{ disabled: pending }}
       style={({ pressed }) => [styles.wrap, { width: size + 16, opacity: pressed ? 0.6 : pending ? 0.5 : 1 }]}
       testID={testID}
@@ -128,6 +128,20 @@ function FolderTile({ name, covers = [], count = 0, size = TILE_SIZE, base = '',
           the mark off the tile (STYLE-RULES §2). */}
       <View style={styles.nameRow}>
         <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={2}>{name}</Text>
+        {/* With the share mark rather than on the collage, for the same
+            reason: the caption is where a folder's facts live and the tile
+            exists to show photographs. Accent, because a pin is STATE —
+            the same thing the share mark spends it on. */}
+        {pinned && (
+          <Icon
+            name="pin"
+            size={11}
+            color={c.accentInk}
+            testID={testID ? `${testID}-pinned` : undefined}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+        )}
         {sharedWith > 0 && (
           <ShareMark count={sharedWith} theme={theme} testID={testID ? `${testID}-shared` : undefined} />
         )}

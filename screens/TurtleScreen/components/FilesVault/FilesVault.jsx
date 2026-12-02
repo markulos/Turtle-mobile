@@ -16,7 +16,20 @@
  * the field rather than a sheet, so the name you type is also a search, and you
  * find out you already have a "Receipts" before you make the second one.
  *
- * SHARED WITH YOU is the second list on this page: folders other people have
+ * PINNED is the FIRST list on this page, above Unfiled: the folders and files
+ * you put there, however deep they live, so a folder four levels down is one
+ * tap from the tab rather than four. The list is the ACCOUNT's, not this
+ * phone's — the desktop Files tab reads and writes the same key — so the shelf
+ * is the same shelf on both. Pin from a folder's long-press sheet, a
+ * document's peek, or the select bar inside a folder; see utils/pinnedFiles.
+ *
+ * A pin is stored as an id and a cached NAME, which is all the shelf needs to
+ * draw a row — so it paints with no requests at all. What a row costs is paid
+ * when you TAP it: a folder's page fetches its own listing as it always did,
+ * and a file's row fetches that one row's metadata to open it. A phone's Files
+ * root is not the place to fire twelve requests nobody asked for.
+ *
+ * SHARED WITH YOU is the last list on this page: folders other people have
  * given me (`useSharedFolders`), below my own and under their own heading.
  * They are not mixed in — a row you cannot rename, move or fill, sitting
  * among ones you can, reads as a broken row rather than a guest.
@@ -30,22 +43,31 @@
  * MediaGallery's photos page.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Keyboard, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, Keyboard, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { useTheme } from '../../../../context/ThemeContext';
 import { useServer } from '../../../../context/ServerContext';
-import { impactHaptic, tapHaptic } from '../../../../utils/haptics';
+import { impactHaptic, notifyHaptic, tapHaptic } from '../../../../utils/haptics';
 import useFolderData from './useFolderData';
 import useFolderShares from './useFolderShares';
 import useSharedFolders, { sharedMeta } from './useSharedFolders';
 import PersonAvatar from '../../../../components/PersonAvatar';
 import { TILE_RADIUS } from './FolderTile';
 import VaultShareSheet from '../VaultShareSheet';
+import { FolderActionsSheet } from './FolderSheets';
 import { insetRule } from '../../../../utils/surfaceDepth';
-import { folderColor, folderTint, messageOf } from './filesUtils';
+import { documentIcon, folderColor, folderTint, isDocument, isPdf, messageOf } from './filesUtils';
+import { openDocument } from './documentOpen';
+import PdfViewer, { canRenderPdf } from './PdfViewer';
+import DocxViewer from './DocxViewer';
+import { isDocx } from '../../../../utils/docx';
+import {
+  adoptServerPinnedFiles, hasPin, notePinnedNames, pinnedFilesKnown,
+  toggleFolderPin, unpinFile, unpinFolder, usePinnedFiles,
+} from '../../../../utils/pinnedFiles';
 import { SCROLL_INDICATOR } from '../../../../utils/scrollIndicator';
 import {
   PICKER_GAP,
@@ -159,6 +181,17 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
   const [createError, setCreateError] = useState(null);
   // Which folder's share settings are open, from a tap on its share mark.
   const [shareFolder, setShareFolder] = useState(null);
+  // Which folder's long-press sheet is open. At the root that sheet offers
+  // only the two things this page can do — pin, and share — because rename,
+  // move and delete belong to the folder page you are standing on.
+  const [actionsFolder, setActionsFolder] = useState(null);
+  // A pinned FILE being read in-app: the same two viewers the folder page
+  // uses, so a PDF pinned to the top opens the way it opens anywhere else
+  // rather than going out to Quick Look.
+  const [viewing, setViewing] = useState(null);
+  const [reading, setReading] = useState(null);
+  /** A pinned file whose metadata is on its way, by id — so the row can say so. */
+  const [openingPin, setOpeningPin] = useState(null);
   // The dock's measured height. The list reserves it as top padding so that at
   // rest nothing has moved, and the dock travels over the list rather than
   // pushing it — which is what keeps content moving at 1x the scroll instead of
@@ -197,6 +230,88 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
    * instead of a page that threw the search away behind your back.
    */
   const open = useCallback((id) => { Keyboard.dismiss(); push(id); }, [push]);
+
+  // ── The pinned shelf ──────────────────────────────────────────────────────
+  // Drawn from the stored ids and their cached names, so it costs nothing to
+  // paint. A folder listed at this level is the one place a fresher name is
+  // free, so take it: a folder renamed on the desktop stops being captioned
+  // with the name it was pinned under.
+  const pins = usePinnedFiles();
+  // The account's copy, adopted on a phone that has none of its own — a fresh
+  // install, or a second device. It never overwrites this phone's list (see
+  // adoptServerPinnedFiles), so an unpin made seconds ago cannot come back
+  // while the pond's own write is still in flight.
+  useEffect(() => {
+    if (pinnedFilesKnown() || !api?.get) return undefined;
+    let alive = true;
+    api.get('/me')
+      .then((r) => { if (alive) adoptServerPinnedFiles(r?.user?.settings); })
+      .catch(() => { /* the shelf is this phone's until the pond answers */ });
+    return () => { alive = false; };
+  }, [api]);
+  useEffect(() => {
+    if (folders.length === 0) return;
+    const names = new Map(folders.map((f) => [String(f.id), f.name]));
+    void notePinnedNames('folders', names, api);
+  }, [folders, api]);
+
+  const unpin = useCallback(async (kind, ref) => {
+    impactHaptic('medium');
+    if (kind === 'folder') await unpinFolder(ref.id, api);
+    else await unpinFile(ref.id, api);
+    notifyHaptic('success');
+  }, [api]);
+
+  const pinFolderFromRoot = useCallback(async (folder) => {
+    setActionsFolder(null);
+    await toggleFolderPin({ id: folder.id, name: folder.name }, api);
+    notifyHaptic('success');
+  }, [api]);
+
+  /**
+   * Open a pinned file.
+   *
+   * A pin holds an id and a name, which is not enough to open anything — the
+   * viewers need the row (its rawUrl above all). `/media/:id/meta` is the one
+   * route that answers with the whole row, and it is asked for HERE, on the
+   * tap, rather than for every pin when the page paints.
+   *
+   * A 404 means the file has been deleted. The pin is NOT dropped behind your
+   * back — the same 404 is what a pond that has just gone away answers, and
+   * this list is shared with the desktop — so it offers instead.
+   */
+  const openPinnedFile = useCallback(async (ref) => {
+    if (openingPin) return;
+    Keyboard.dismiss();
+    setOpeningPin(ref.id);
+    let item = null;
+    try {
+      const r = await api.get(`/media/${encodeURIComponent(ref.id)}/meta`);
+      item = r?.media || null;
+    } catch (e) {
+      notifyHaptic('error');
+      const gone = /\b404\b|not found/i.test(messageOf(e));
+      Alert.alert(
+        gone ? `${ref.name || 'That file'} is no longer here` : 'Could not open that',
+        gone ? 'It may have been deleted. Take it off the shelf?' : messageOf(e),
+        gone
+          ? [{ text: 'Keep it', style: 'cancel' }, { text: 'Unpin', style: 'destructive', onPress: () => { void unpin('file', ref); } }]
+          : [{ text: 'OK' }],
+      );
+    } finally {
+      setOpeningPin(null);
+    }
+    if (!item) return;
+    if (!isDocument(item)) { onOpenMedia?.([item], item); return; }
+    if (isPdf(item) && canRenderPdf()) { setViewing(item); return; }
+    if (isDocx(item)) { setReading(item); return; }
+    try {
+      await openDocument(item, { getFullUrl });
+    } catch (e) {
+      notifyHaptic('error');
+      Alert.alert('Could not open', messageOf(e));
+    }
+  }, [api, openingPin, onOpenMedia, getFullUrl, unpin]);
 
   // Search hit → the crumb chain of the target folder (a document's folder,
   // or Unfiled), one page per crumb, so Back walks up naturally.
@@ -306,9 +421,59 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
     );
   };
 
+  /**
+   * One row of the shelf.
+   *
+   * A pinned FOLDER that also sits at this level is drawn with everything the
+   * root knows about it — its collage and its count — because that costs
+   * nothing; a deeper one is its name and its glyph, which is what a pin
+   * stores. A pinned FILE is always the latter: nothing at this level knows
+   * anything about a file.
+   *
+   * Long-press unpins, and the mark in the trailing slot is what teaches it:
+   * a pin you can only remove through a menu somewhere else is a pin that
+   * stays forever. For a folder the sheet behind a long press offers it in
+   * words too — see FolderActionsSheet.
+   */
+  const renderPinnedRow = (kind, ref, index) => {
+    const live = kind === 'folder' ? folders.find((f) => String(f.id) === ref.id) : null;
+    const name = live?.name || ref.name || (kind === 'folder' ? 'Folder' : 'File');
+    const busy = openingPin === ref.id;
+    return (
+      <View key={`pin-${kind}-${ref.id}`}>
+        {index > 0 && <View pointerEvents="none" style={insetRule(theme)} />}
+        <VaultResultRow
+          name={name}
+          meta={live ? folderMeta(live) : undefined}
+          theme={theme}
+          onPress={() => (kind === 'folder' ? open(ref.id) : openPinnedFile({ ...ref, name }))}
+          onLongPress={() => (kind === 'folder'
+            ? (impactHaptic('medium'), setActionsFolder({ id: ref.id, name }))
+            : unpin('file', { ...ref, name }))}
+          leadingStyle={styles.rowTile}
+          trailing={busy
+            ? <ActivityIndicator size="small" color={c.textSecondary} testID={`files-pinned-${ref.id}-opening`} />
+            : <Icon name="pin" size={15} color={c.accentInk} />}
+          accessibilityLabel={`Open ${name}. Pinned to the top of Files. Long-press to unpin.`}
+          testID={`files-pinned-${ref.id}`}
+          leading={live && (live.covers || []).length > 0
+            ? <RowCollage covers={live.covers} base={base} theme={theme} testID={`files-pinned-${ref.id}`} />
+            : (
+              <Icon
+                name={kind === 'folder' ? 'folder-outline' : documentIcon({ originalName: name })}
+                size={22}
+                color={c.textSecondary}
+              />
+            )}
+        />
+      </View>
+    );
+  };
+
   const renderRow = (f, index) => {
     const shared = sharedCount(f.id);
     const hasCovers = (f.covers || []).length > 0;
+    const pinned = hasPin(pins.folders, f.id);
     return (
       <View key={f.id}>
         {/* The app's one separator, between each folder and the next. An
@@ -322,27 +487,36 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
           meta={folderMeta(f)}
           theme={theme}
           onPress={() => open(f.id)}
-          onLongPress={() => { impactHaptic('medium'); push(f.id); }}
+          // A long press used to push the folder — the same thing a tap does,
+          // so the gesture was spare. It opens the folder's actions now,
+          // which is where pinning lives at this level.
+          onLongPress={() => { impactHaptic('medium'); setActionsFolder({ id: f.id, name: f.name }); }}
           leadingStyle={styles.rowTile}
           // Hard right, clear of the name — which now has the whole row to run
-          // in and no longer has to be cut to two words. It is its OWN target:
-          // tapping the row opens the folder, tapping the mark asks the
-          // question the mark raises — who exactly can see this?
-          trailing={shared > 0 ? (
-            <Pressable
-              onPressIn={tapHaptic}
-              onPress={() => setShareFolder({ id: f.id, name: f.name })}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityRole="button"
-              accessibilityLabel={`Sharing for ${f.name}: ${shared} ${shared === 1 ? 'person' : 'people'}. Open share settings.`}
-              testID={`files-share-${f.id}`}
-              style={({ pressed }) => [styles.shareMark, { opacity: pressed ? 0.6 : 1 }]}
-            >
-              <Icon name="account-multiple" size={13} color={c.accentInk} />
-              <Text style={[styles.shareCount, { color: c.accentInk }]} numberOfLines={1}>{shared}</Text>
-            </Pressable>
+          // in and no longer has to be cut to two words. The share mark is its
+          // OWN target: tapping the row opens the folder, tapping the mark
+          // asks the question the mark raises — who exactly can see this?
+          // The pin beside it is a state, not a door, so it is not pressable.
+          trailing={(pinned || shared > 0) ? (
+            <View style={styles.marks}>
+              {pinned && <Icon name="pin" size={13} color={c.accentInk} testID={`files-row-${f.id}-pinned`} />}
+              {shared > 0 && (
+                <Pressable
+                  onPressIn={tapHaptic}
+                  onPress={() => setShareFolder({ id: f.id, name: f.name })}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Sharing for ${f.name}: ${shared} ${shared === 1 ? 'person' : 'people'}. Open share settings.`}
+                  testID={`files-share-${f.id}`}
+                  style={({ pressed }) => [styles.shareMark, { opacity: pressed ? 0.6 : 1 }]}
+                >
+                  <Icon name="account-multiple" size={13} color={c.accentInk} />
+                  <Text style={[styles.shareCount, { color: c.accentInk }]} numberOfLines={1}>{shared}</Text>
+                </Pressable>
+              )}
+            </View>
           ) : null}
-          accessibilityLabel={`Open folder ${f.name}, ${folderMeta(f)}`}
+          accessibilityLabel={`Open folder ${f.name}, ${folderMeta(f)}${pinned ? '. Pinned to the top of Files.' : ''}`}
           testID={`files-row-${f.id}`}
           leading={hasCovers
             ? <RowCollage covers={f.covers} base={base} theme={theme} testID={`files-row-${f.id}`} />
@@ -403,10 +577,31 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
               </>
             ) : (
               <>
+                {/* PINNED — above everything, including Unfiled: the whole
+                    point of a pin is not having to look, and a shelf below
+                    the list you were trying to avoid reading is furniture.
+                    Absent entirely when nothing is pinned, which is every
+                    pond until somebody pins something.
+
+                    Folders first, then files: a folder is somewhere to go and
+                    a file is a thing to open, and one list whose rows mean two
+                    different things is harder to read than two short ones. */}
+                {(pins.folders.length > 0 || pins.files.length > 0) && (
+                  <>
+                    <Text style={[styles.sectionLabel, styles.firstLabel, { color: c.textMuted }]}>
+                      {`PINNED · ${pins.folders.length + pins.files.length}`}
+                    </Text>
+                    {pins.folders.map((ref, i) => renderPinnedRow('folder', ref, i))}
+                    {pins.files.map((ref, i) => renderPinnedRow('file', ref, pins.folders.length + i))}
+                  </>
+                )}
                 {/* Unfiled is the same ROW as the folders under it now, not a
                     tile in a grid — it is one of the things in this list and
                     reads as one. It has no cover and no creation date of its
                     own, so it takes the folder glyph and says only its count. */}
+                {(pins.folders.length > 0 || pins.files.length > 0) && (
+                  <Text style={[styles.sectionLabel, { color: c.textMuted }]}>YOUR FOLDERS</Text>
+                )}
                 <VaultResultRow
                   name="Unfiled"
                   meta={`${data?.unfiled?.count ?? 0} item${(data?.unfiled?.count ?? 0) === 1 ? '' : 's'}`}
@@ -490,6 +685,30 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
         />
       </Animated.View>
       </Animated.View>
+      {/* A folder's actions, from a long press on its row. Only the two this
+          page can do: rename, move and delete act on the page you are
+          standing on, and at the root that is not a folder. A row with no
+          handler is absent rather than drawn dead — see FolderActionsSheet. */}
+      {actionsFolder && (
+        <FolderActionsSheet
+          folder={actionsFolder}
+          theme={theme}
+          bottomInset={bottomInset}
+          pinned={hasPin(pins.folders, actionsFolder.id)}
+          onTogglePin={() => { void pinFolderFromRoot(actionsFolder); }}
+          onShare={() => { const f = actionsFolder; setActionsFolder(null); setShareFolder(f); }}
+          onClose={() => setActionsFolder(null)}
+        />
+      )}
+      {/* A pinned document, read in the app. The same two viewers the folder
+          page mounts, so a PDF at the top of this tab opens exactly as it does
+          inside its folder instead of going out to Quick Look. */}
+      {!!viewing && (
+        <PdfViewer visible item={viewing} onClose={() => setViewing(null)} getFullUrl={getFullUrl} theme={theme} />
+      )}
+      {!!reading && (
+        <DocxViewer visible item={reading} onClose={() => setReading(null)} getFullUrl={getFullUrl} theme={theme} />
+      )}
       {/* Who can see this folder — pond members and public links. The same
           sheet the folder page and a board use, so there is ONE place those
           settings live however you got to them. */}
@@ -523,6 +742,9 @@ const styles = StyleSheet.create({
   rowTile: { width: ROW_TILE, height: ROW_TILE, borderRadius: 12 },
   shareMark: { flexDirection: 'row', alignItems: 'center', gap: 1 },
   shareCount: { fontSize: 12, fontWeight: '700' },
+  // The row's marks, hard right: the pin (a state) and the share count (a
+  // door). One container so a folder that is both does not stack them.
+  marks: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // The lifting layer. Its negative bottom margin is static: it is always
   // `lift` taller than the page, so the rise is a transform with nothing
   // underneath it to re-lay out.
@@ -538,6 +760,9 @@ const styles = StyleSheet.create({
   // The heading over "Shared with you". FolderPage's own section label,
   // to the point — two lists on one page should be captioned the same way.
   sectionLabel: { fontSize: 10.5, letterSpacing: 0.9, fontWeight: '700', paddingTop: 22, paddingBottom: 8 },
+  // The first heading on the page sits under the search dock, which already
+  // carries its own bottom padding — the stock 22 above it is a second gap.
+  firstLabel: { paddingTop: 2 },
   unfiled: { alignItems: 'center', width: 88, paddingVertical: 6 },
   // Unfiled is a folder that happens to have no name, so it is the same shape
   // as the folders beside it — same 72, same corner, taken from FolderTile so

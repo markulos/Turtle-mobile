@@ -4,6 +4,13 @@
  * back chevron, breadcrumb (Files › … › Parent › Name), ⋯. Body: subfolder
  * discs, then documents as rows and media as a three-column thumb grid.
  * Long-press → select mode → Move · Tag · Delete, all optimistic.
+ *
+ * PINNING happens from three places here, because three different things are
+ * being pinned: a subfolder from its long-press sheet, one document from its
+ * peek, and any selection — photos and video included — from the select bar.
+ * The shelf they land on is the Files ROOT's (see FilesVault), and the list is
+ * the account's, so a pin made here is at the top of the desktop's Files tab
+ * too. See utils/pinnedFiles.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -33,6 +40,9 @@ import { getCapabilities } from '../../../../services/transcriptions';
 import { startVideoTranscription } from '../../../../services/videoTranscribeRun';
 import { isVideoItem } from '../../../../utils/videoTranscribe';
 import { SCROLL_INDICATOR } from '../../../../utils/scrollIndicator';
+import {
+  MAX_PINNED, hasPin, toggleFilePin, toggleFolderPin, usePinnedFiles,
+} from '../../../../utils/pinnedFiles';
 
 const GRID_COLS = 3;
 const GAP = 2;
@@ -201,6 +211,56 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
     ]);
   }, [deleteFolder, fail]);
 
+  // ── Pinning ───────────────────────────────────────────────────────────────
+  // The account's list, so this re-renders when the desktop changes it too.
+  const pins = usePinnedFiles();
+  const atCap = useCallback((kind) => {
+    notifyHaptic('warning');
+    Alert.alert(
+      `That is ${MAX_PINNED} pinned ${kind}`,
+      `Unpin one from the top of the Files tab to pin another.`,
+    );
+  }, []);
+
+  const pinFolder = useCallback(async (folder) => {
+    setSheet(null);
+    if (await toggleFolderPin({ id: folder.id, name: folder.name }, api)) notifyHaptic('success');
+    else atCap('folders');
+  }, [api, atCap]);
+
+  /** True only when EVERY file selected is already pinned — see pinSelected. */
+  const selectionPinned = selectedItems.length > 0
+    && selectedItems.every((i) => hasPin(pins.files, i.id));
+
+  /**
+   * Pin the selection, or unpin it — ONE decision for the whole set. A
+   * per-file toggle on a mixed selection would unpin half of it in the tap
+   * that was meant to pin the rest.
+   *
+   * The cap is reported once, however many were refused: five alerts in a row
+   * for one tap is worse than the thing it is warning about.
+   */
+  const pinSelected = useCallback(async () => {
+    const picked = selectedItems;
+    if (picked.length === 0) return;
+    let refused = 0;
+    for (const item of picked) {
+      const already = hasPin(pins.files, item.id);
+      // Unpinning: act on the ones that ARE pinned. Pinning: act on the ones
+      // that are not. Either way, half the set is already where it should be.
+      if (selectionPinned === already) {
+        const ok = await toggleFilePin(
+          { id: String(item.id), name: String(item.originalName || item.filename || '') },
+          api,
+        );
+        if (!ok) refused += 1;
+      }
+    }
+    clearSelection();
+    if (refused > 0) atCap('files');
+    else notifyHaptic('success');
+  }, [selectedItems, selectionPinned, pins.files, api, clearSelection, atCap]);
+
   const deleteSelected = useCallback(() => {
     const ids = Array.from(selected);
     Alert.alert(`Delete ${ids.length} item${ids.length === 1 ? '' : 's'}?`, 'This removes them from Turtle.', [
@@ -217,6 +277,7 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
           {data.folders.map((f) => (
             <FolderTile key={f.id} name={f.name} covers={f.covers} count={f.itemCount} base={base} theme={theme} pending={!!f.pending}
               sharedWith={sharedCount(f.id)}
+              pinned={hasPin(pins.folders, f.id)}
               onPress={() => onOpenFolder(f)} onLongPress={() => { impactHaptic('medium'); setSheet({ kind: 'actions', folder: f }); }} testID={`disc-${f.id}`} />
           ))}
         </View>
@@ -325,6 +386,7 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
               // in select mode it toggles, because that is the only thing a
               // long-press could sensibly mean there.
               <DocumentRow item={item} theme={theme} thumbUri={thumbOf(item)} selectMode={selectMode} selected={selected.has(item.id)} progress={progress[item.id] ?? null}
+                pinned={hasPin(pins.files, item.id)}
                 onPress={() => (selectMode ? toggle(item.id) : open(item))}
                 onLongPress={() => { impactHaptic('medium'); if (selectMode) toggle(item.id); else { setMenuOpen(false); setPeek(item); } }}
                 testID={`row-${item.id}`} />
@@ -340,10 +402,23 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
         {selectMode && (
           <View style={[styles.bar, { backgroundColor: c.surfaceElevated || c.surface, borderTopColor: c.border, paddingBottom: Math.max(insets.bottom, bottomInset) + 8 }]}>
             <Text style={[styles.barCount, { color: c.textPrimary }]} numberOfLines={1}>{selected.size} selected</Text>
-            <ActionButton haptic="light" accessibilityLabel="Move selection" onPress={() => setSheet({ kind: 'move-items' })} style={styles.barBtn}><Icon name="folder-move-outline" size={22} color={c.textPrimary} /><Text style={[styles.barLabel, { color: c.textPrimary }]}>Move</Text></ActionButton>
-            <ActionButton haptic="light" accessibilityLabel="Tag selection" onPress={() => onBulkTag(selectedItems)} style={styles.barBtn}><Icon name="tag-outline" size={22} color={c.textPrimary} /><Text style={[styles.barLabel, { color: c.textPrimary }]}>Tag</Text></ActionButton>
-            <ActionButton haptic="warning" accessibilityLabel="Delete selection" onPress={deleteSelected} style={styles.barBtn}><Icon name="trash-can-outline" size={22} color={danger} /><Text style={[styles.barLabel, { color: danger }]}>Delete</Text></ActionButton>
-            <ActionButton accessibilityLabel="Cancel selection" onPress={clearSelection} style={styles.barBtn}><Icon name="close" size={22} color={c.textSecondary} /><Text style={[styles.barLabel, { color: c.textSecondary }]}>Cancel</Text></ActionButton>
+            {/* The only way to pin a PHOTO or a video: the peek behind a
+                long-press is for documents, and here a long-press already
+                means select. One tap for the whole selection, which is also
+                how you pin a folder's worth of files at once. */}
+            <ActionButton
+              haptic="light"
+              accessibilityLabel={selectionPinned ? 'Unpin selection from Files' : 'Pin selection to Files'}
+              onPress={() => { void pinSelected(); }}
+              style={styles.barBtn}
+            >
+              <Icon name={selectionPinned ? 'pin-off-outline' : 'pin-outline'} size={22} color={c.textPrimary} />
+              <Text style={[styles.barLabel, { color: c.textPrimary }]} numberOfLines={1}>{selectionPinned ? 'Unpin' : 'Pin'}</Text>
+            </ActionButton>
+            <ActionButton haptic="light" accessibilityLabel="Move selection" onPress={() => setSheet({ kind: 'move-items' })} style={styles.barBtn}><Icon name="folder-move-outline" size={22} color={c.textPrimary} /><Text style={[styles.barLabel, { color: c.textPrimary }]} numberOfLines={1}>Move</Text></ActionButton>
+            <ActionButton haptic="light" accessibilityLabel="Tag selection" onPress={() => onBulkTag(selectedItems)} style={styles.barBtn}><Icon name="tag-outline" size={22} color={c.textPrimary} /><Text style={[styles.barLabel, { color: c.textPrimary }]} numberOfLines={1}>Tag</Text></ActionButton>
+            <ActionButton haptic="warning" accessibilityLabel="Delete selection" onPress={deleteSelected} style={styles.barBtn}><Icon name="trash-can-outline" size={22} color={danger} /><Text style={[styles.barLabel, { color: danger }]} numberOfLines={1}>Delete</Text></ActionButton>
+            <ActionButton accessibilityLabel="Cancel selection" onPress={clearSelection} style={styles.barBtn}><Icon name="close" size={22} color={c.textSecondary} /><Text style={[styles.barLabel, { color: c.textSecondary }]} numberOfLines={1}>Cancel</Text></ActionButton>
           </View>
         )}
         {sheet?.kind === 'new' && <FolderNameSheet title="New folder" doneLabel="Create" error={sheet.error} onSubmit={submitName} onClose={() => setSheet(null)} theme={theme} bottomInset={bottomInset} />}
@@ -354,6 +429,8 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
         {sheet?.kind === 'sort' && <FilesSortSheet sort={sort} order={order} query={query} onChange={({ sort: s, order: o, query: q }) => { setSort(s); setOrder(o); setQuery(q); }} onClose={() => setSheet(null)} theme={theme} bottomInset={bottomInset} />}
         {sheet?.kind === 'actions' && (
           <FolderActionsSheet folder={sheet.folder} theme={theme} bottomInset={bottomInset} onClose={() => setSheet(null)}
+            pinned={hasPin(pins.folders, sheet.folder.id)}
+            onTogglePin={() => { void pinFolder(sheet.folder); }}
             onShare={() => setSheet({ kind: 'share', folder: sheet.folder })}
             onRename={() => setSheet({ kind: 'rename', folder: sheet.folder })} onMove={() => setSheet({ kind: 'move-folder', folder: sheet.folder })} onDelete={() => askDelete(sheet.folder)} />
         )}
@@ -415,6 +492,19 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
           onOpen={() => { const it = peek; setPeek(null); open(it); }}
           onSelect={() => { const it = peek; setPeek(null); setSelected(new Set([it.id])); }}
           onShare={() => { const it = peek; setPeek(null); shareOut(it); }}
+          pinned={!!peek && hasPin(pins.files, peek.id)}
+          onTogglePin={() => {
+            const it = peek;
+            setPeek(null);
+            // One file, through the same path the select bar uses, so the cap
+            // and the haptic are decided in one place.
+            setSelected(new Set());
+            void (async () => {
+              if (await toggleFilePin({ id: String(it.id), name: String(it.originalName || it.filename || '') }, api)) {
+                notifyHaptic('success');
+              } else atCap('files');
+            })();
+          }}
           theme={theme}
         />
         {/* No bottomInset: the reader hides the dock, so it measures off the
@@ -465,6 +555,21 @@ const styles = StyleSheet.create({
   capNotice: { textAlign: 'center', paddingTop: 12, paddingHorizontal: 24, fontSize: 12 },
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', paddingTop: 8, paddingHorizontal: 12, borderTopWidth: StyleSheet.hairlineWidth, zIndex: 50, gap: 4 },
   barCount: { fontSize: 13, fontWeight: '700', flexShrink: 1, marginRight: 6 },
-  barBtn: { alignItems: 'center', justifyContent: 'center', minWidth: 56, minHeight: 44, flexShrink: 1 },
+  /**
+   * EVERY ACTION FLEXES, and none of them has a minimum width.
+   *
+   * It was `minWidth: 56, flexShrink: 1`, which reads as "shrink if you have
+   * to" and is not: a minimum is a hard floor that flexShrink cannot cross, so
+   * the row was as wide as its contents wanted and the screen had no say. Four
+   * keys fitted a 390pt phone with nothing to spare; the fifth (Pin) pushed
+   * Cancel off the right edge, and on a 375 it took Delete with it.
+   *
+   * `flex: 1` divides what is left of the row instead, which is the only
+   * arrangement that cannot overflow at any width — the same fix, and the same
+   * reasoning, as the Media tab's bulk bar (selectionBarFits.scan.test.js).
+   * `minHeight` stays: that is the 44pt touch target, and height is never
+   * what runs out.
+   */
+  barBtn: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44 },
   barLabel: { fontSize: 11, marginTop: 2, flexShrink: 1 },
 });

@@ -47,7 +47,7 @@ function Action({ icon, label, onPress, theme, primary }) {
   );
 }
 
-export default function DocumentPeek({ visible, item, thumbUri, onClose, onOpen, onSelect, onShare, theme }) {
+export default function DocumentPeek({ visible, item, thumbUri, onClose, onOpen, onSelect, onShare, onTogglePin, pinned, theme }) {
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -98,6 +98,17 @@ export default function DocumentPeek({ visible, item, thumbUri, onClose, onOpen,
                 Move / Tag / Delete, and in a folder somebody shared with you
                 none of the three is yours to do — so the caller passes no
                 handler and the key is not drawn, rather than drawn dead. */}
+            {/* Same rule as Select: a file somebody shared with you is not
+                yours to put on your own shelf, so the caller passes no
+                handler and the key is absent rather than drawn dead. */}
+            {!!onTogglePin && (
+              <Action
+                icon={pinned ? 'pin-off-outline' : 'pin-outline'}
+                label={pinned ? 'Unpin' : 'Pin'}
+                onPress={onTogglePin}
+                theme={theme}
+              />
+            )}
             {!!onSelect && (
               <Action icon="checkbox-multiple-marked-circle-outline" label="Select" onPress={onSelect} theme={theme} />
             )}

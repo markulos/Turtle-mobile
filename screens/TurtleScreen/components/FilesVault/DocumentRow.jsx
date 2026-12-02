@@ -16,7 +16,7 @@ const when = (ms) => {
   return Number.isNaN(d.getTime()) || !ms ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 };
 
-function DocumentRow({ item, thumbUri, selected = false, selectMode = false, onPress, onLongPress, progress = null, theme, testID }) {
+function DocumentRow({ item, thumbUri, selected = false, selectMode = false, onPress, onLongPress, progress = null, theme, testID, pinned = false }) {
   const c = theme.colors;
   const name = item.originalName || item.filename || 'Untitled';
   const meta = [formatSize(item.size), when(item.originalDate ?? item.uploadDate)].filter(Boolean).join(' · ');
@@ -27,7 +27,10 @@ function DocumentRow({ item, thumbUri, selected = false, selectMode = false, onP
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={selectMode ? `${selected ? 'Deselect' : 'Select'} ${name}` : `Open ${name}`}
+      accessibilityLabel={[
+        selectMode ? `${selected ? 'Deselect' : 'Select'} ${name}` : `Open ${name}`,
+        pinned ? 'Pinned to the top of Files.' : '',
+      ].filter(Boolean).join('. ')}
       accessibilityState={{ selected }}
       style={({ pressed }) => [styles.row, { borderBottomColor: c.border, opacity: pressed ? 0.6 : 1 }]}
       testID={testID}
@@ -41,6 +44,19 @@ function DocumentRow({ item, thumbUri, selected = false, selectMode = false, onP
         <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={2}>{name}</Text>
         {!!meta && <Text style={[styles.meta, { color: c.textMuted }]} numberOfLines={1}>{meta}</Text>}
       </View>
+      {/* A pin you cannot see from the folder is a pin you make twice. Accent,
+          because it is STATE — the same thing the folder tile's marks spend
+          it on. Decorative to a reader: the row's own label already says it. */}
+      {pinned && !selectMode && (
+        <Icon
+          name="pin"
+          size={15}
+          color={c.accentInk}
+          testID={testID ? `${testID}-pinned` : undefined}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+      )}
       {selectMode && (
         <Icon name={selected ? 'check-circle' : 'checkbox-blank-circle-outline'} size={22} color={selected ? c.primary : c.textMuted} testID={testID ? `${testID}-check` : undefined} />
       )}

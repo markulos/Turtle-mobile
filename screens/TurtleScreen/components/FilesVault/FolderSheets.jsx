@@ -237,26 +237,43 @@ export function FilesSortSheet({ sort, order, query, onChange, onClose, theme, b
   );
 }
 
-export function FolderActionsSheet({ folder, onShare, onRename, onMove, onDelete, onClose, theme, bottomInset = 0 }) {
+/**
+ * What you can do to one folder.
+ *
+ * EVERY ROW IS OPTIONAL, and a row with no handler is absent rather than
+ * drawn dead — the same rule DocumentPeek's Select follows. That is what lets
+ * the Files ROOT open this sheet too: rename, move and delete belong to the
+ * page you are standing on, which at the root is nothing, so it passes only
+ * the two that make sense there.
+ *
+ * `pinned` flips the pin row's wording. The sheet grows a detent when there
+ * are five rows rather than leaving the fifth half under the fold.
+ */
+export function FolderActionsSheet({ folder, pinned, onTogglePin, onShare, onRename, onMove, onDelete, onClose, theme, bottomInset = 0 }) {
   const c = theme.colors;
   const danger = c.accentError || '#e5484d';
-  const row = (icon, label, onPress, isDanger) => (
-    <Pressable onPressIn={() => impactHaptic('light')} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.action, { borderBottomColor: c.border, opacity: pressed ? 0.6 : 1 }]}>
+  const row = (icon, label, onPress, isDanger) => (!onPress ? null : (
+    <Pressable key={label} onPressIn={() => impactHaptic('light')} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} style={({ pressed }) => [styles.action, { borderBottomColor: c.border, opacity: pressed ? 0.6 : 1 }]}>
       <Icon name={icon} size={22} color={isDanger ? danger : c.textPrimary} />
       <Text style={[styles.actionText, { color: isDanger ? danger : c.textPrimary }]} numberOfLines={1}>{label}</Text>
     </Pressable>
-  );
+  ));
+  const rows = [
+    // FIRST, and above even Share: it is the cheapest thing on this sheet and
+    // the one you come back for. Everything below acts on the folder; this
+    // only decides whether you have to go looking for it again.
+    row(pinned ? 'pin-off-outline' : 'pin-outline', pinned ? 'Unpin from Files' : 'Pin to Files', onTogglePin),
+    row('share-variant-outline', 'Share folder…', onShare),
+    row('pencil-outline', 'Rename folder', onRename),
+    row('folder-move-outline', 'Move folder', onMove),
+    row('trash-can-outline', 'Delete folder', onDelete, true),
+  ].filter(Boolean);
   return (
     // 0.42, not 0.34: a fourth row at 0.34 sat half under the fold, which on
-    // this sheet reads as "there are three things you can do".
-    <ViewerSheet title={folder?.name || 'Folder'} onClose={onClose} theme={theme} bottomInset={bottomInset} collapsedRatio={0.42} testID="folder-actions-sheet">
-      {/* First, because it is the only one of these that involves anybody
-          else — and because the folders inside come with it, which the sheet
-          it opens says out loud. */}
-      {row('share-variant-outline', 'Share folder…', onShare)}
-      {row('pencil-outline', 'Rename folder', onRename)}
-      {row('folder-move-outline', 'Move folder', onMove)}
-      {row('trash-can-outline', 'Delete folder', onDelete, true)}
+    // this sheet reads as "there are three things you can do". A fifth row
+    // needs the same allowance again.
+    <ViewerSheet title={folder?.name || 'Folder'} onClose={onClose} theme={theme} bottomInset={bottomInset} collapsedRatio={rows.length > 4 ? 0.5 : 0.42} testID="folder-actions-sheet">
+      {rows}
     </ViewerSheet>
   );
 }
