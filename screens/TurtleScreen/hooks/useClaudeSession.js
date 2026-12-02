@@ -100,6 +100,48 @@ export function linesFor(evt) {
   return [];
 }
 
+/**
+ * ── WHAT A RE-ATTACH PUTS ON SCREEN BEFORE THE HISTORY ───────────────────
+ *
+ * Mark, 2026-12-02: "the live claude log does not display right" — with a
+ * screenshot of a full-height panel holding one grey line and nothing else.
+ *
+ * It was not a rendering fault and it was not the break card next to it. The
+ * pond's paged log is built from CLI STREAM EVENTS (claudeSessionManager's
+ * bufferEvent), so a session that is up but has not yet run a turn has
+ * genuinely zero lines in it — and re-attaching clears the transcript and
+ * adopts that empty page. Everything that said what you were looking at was
+ * client-side and got wiped with it: the boot banner, and the `session
+ * started · ⚡ ADMIN` line that `claude:status` pushes once, at the start,
+ * long before you came back to the page.
+ *
+ * The attach bundle already carries all of it — model, admin, permissionMode,
+ * startedAt — so the header is rebuilt here rather than fetched or mourned.
+ * And when the history really is empty, the log SAYS so: a panel that states
+ * the session has not run anything yet is a session, where a blank one is a
+ * bug every time you look at it.
+ *
+ * Pure and exported for the same reason `linesFor` is: it is the half worth
+ * testing, and the socket is not.
+ */
+export function attachLines(bundle, historyCount = 0) {
+  const b = bundle || {};
+  const model = typeof b.model === 'string' && b.model.trim() ? b.model.trim() : 'claude';
+  const access = b.admin ? '⚡ ADMIN — full access' : `${b.permissionMode || 'default'} mode`;
+  const started = Number(b.startedAt);
+  const when = Number.isFinite(started) && started > 0
+    ? new Date(started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    : null;
+  const out = [{
+    kind: 'meta',
+    text: `↩ re-attached · ${model} · ${access}${when ? ` · started ${when}` : ''}`,
+  }];
+  if (historyCount <= 0) {
+    out.push({ kind: 'meta', text: 'no output yet — this session has not run a turn' });
+  }
+  return out;
+}
+
 /** Does this event mean a turn STARTED (true), ENDED (false), or neither? */
 export function busyAfter(evt) {
   if (evt?.type === 'turtle_user' && evt.text?.trim()) return true;
@@ -312,24 +354,29 @@ export function useClaudeSession(serverIP, token) {
   }, []);
 
   /**
-   * The whole of a re-attach, in ONE state update.
+   * The whole of a re-attach, in ONE batch.
    *
-   * This is the catch-up you get on tapping Live: the server hands over its
-   * entire event buffer in a single message, and walking it event-by-event
+   * This is the catch-up an OLDER POND gives on tapping Live: it hands over
+   * its entire event buffer in a single message, and walking it event-by-event
    * through `handleEvent` meant one transcript copy per LINE. See `push`.
+   *
+   * Pure — it returns the lines rather than pushing them — because the caller
+   * has to know HOW MANY there were before it writes the header above them
+   * (see `attachLines`), and counting them twice is how the two could come to
+   * disagree about whether the log is empty.
    *
    * `busy` is deliberately not derived from the events here — the caller
    * applies the bundle's own flag straight after, which is the truth by the
    * time the last buffered event has been read.
    */
-  const replay = useCallback((events) => {
+  const replayLines = useCallback((events) => {
     const all = [];
     for (const evt of (Array.isArray(events) ? events : [])) {
       const lines = linesFor(evt);
       for (const line of lines) all.push(line);
     }
-    push(all);
-  }, [push]);
+    return all;
+  }, []);
 
   useEffect(() => {
     if (!serverIP) return undefined;
@@ -385,7 +432,6 @@ export function useClaudeSession(serverIP, token) {
       bannerShownRef.current = true; // don't paint the boot banner over real history
       setMode('session');            // reveal the console (parent mounts it on mode)
       setTranscript([]);
-      push({ kind: 'meta', text: '↩ re-attached to the running session' });
       /**
        * ── ONE SMALL PAGE, NOT THE WHOLE BUFFER ──────────────────────────
        *
@@ -397,13 +443,21 @@ export function useClaudeSession(serverIP, token) {
        * `b.events` is the old shape and is still honoured: a phone on this
        * bundle talking to a pond that predates the change must show its
        * history, not an empty log.
+       *
+       * The HEADER goes on first and is built from the bundle, not from the
+       * history — it is the only thing that still says what this session is
+       * once the transcript has been cleared. It needs the history's length,
+       * so the page is read before anything is pushed. See `attachLines`.
        */
-      if (b.log && Array.isArray(b.log.lines)) {
+      const paged = b.log && Array.isArray(b.log.lines);
+      const events = paged ? null : replayLines(b.events);
+      push(attachLines(b, paged ? b.log.lines.length : events.length));
+      if (paged) {
         adoptPage(b.log, { replace: true });
       } else {
         remote.current = { first: 0, hasMore: false };
         setLogHasMore(false);
-        replay(b.events);
+        push(events);
       }
       setBusy(!!b.busy);
     });
@@ -488,7 +542,7 @@ export function useClaudeSession(serverIP, token) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [serverIP, handleEvent, replay, adoptPage, push]);
+  }, [serverIP, handleEvent, replayLines, adoptPage, push]);
 
   // BATTERY: drop the Claude socket while the app is BACKGROUNDED and restore it
   // on return to the foreground. iOS suspends backgrounded JS anyway, so a live

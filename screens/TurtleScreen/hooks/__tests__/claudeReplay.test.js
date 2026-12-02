@@ -21,7 +21,7 @@
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
-import { busyAfter, linesFor } from '../useClaudeSession';
+import { attachLines, busyAfter, linesFor } from '../useClaudeSession';
 
 const assistant = (...content) => ({ type: 'assistant', message: { content } });
 
@@ -118,6 +118,65 @@ describe('what an event says about busy', () => {
     expect(busyAfter({ type: 'system', subtype: 'init' })).toBeNull();
     expect(busyAfter({ type: 'turtle_user', text: '  ' })).toBeNull();
     expect(busyAfter(null)).toBeNull();
+  });
+});
+
+/**
+ * ── WHAT A RE-ATTACH SAYS ──────────────────────────────────────────────
+ *
+ * Mark, 2026-12-02, with a screenshot of a full-height panel holding one grey
+ * line: "the live claude log does not display right".
+ *
+ * The pond's paged log is built from CLI stream events, so a session that is
+ * up but has not run a turn has zero lines in it — and the attach wipes the
+ * transcript before adopting that empty page, taking the boot banner and the
+ * one-off `session started` line with it. Everything that said what you were
+ * looking at came from the client and none of it survived.
+ */
+describe('the header a re-attach puts up', () => {
+  const bundle = {
+    running: true,
+    model: 'claude-opus-5[1m]',
+    admin: true,
+    permissionMode: 'bypassPermissions',
+    startedAt: new Date('2026-12-02T21:16:12Z').getTime(),
+  };
+
+  test('it names the model and the access, so the panel says what it is', () => {
+    const [head] = attachLines(bundle, 12);
+    expect(head.kind).toBe('meta');
+    expect(head.text).toContain('claude-opus-5[1m]');
+    expect(head.text).toContain('⚡ ADMIN — full access');
+    expect(head.text).toMatch(/started \d/);
+  });
+
+  test('a normal session names its permission mode instead', () => {
+    const [head] = attachLines({ ...bundle, admin: false, permissionMode: 'acceptEdits' }, 3);
+    expect(head.text).toContain('acceptEdits mode');
+    expect(head.text).not.toContain('ADMIN');
+  });
+
+  /** THE BUG, exactly: a running session with nothing in its log. One line
+   *  and a blank panel is indistinguishable from a broken one. */
+  test('an empty log SAYS it is empty rather than showing nothing', () => {
+    const lines = attachLines(bundle, 0);
+    expect(lines).toHaveLength(2);
+    expect(lines[1].text).toMatch(/no output yet/);
+  });
+
+  test('…and a log with history does not carry that note', () => {
+    expect(attachLines(bundle, 1)).toHaveLength(1);
+  });
+
+  /** The bundle is the pond's, and a field can always be missing — an older
+   *  pond, or a session that never reported one. None of them is a crash. */
+  test('a bundle with nothing in it still produces a usable header', () => {
+    const [head] = attachLines(null, 0);
+    expect(head.kind).toBe('meta');
+    expect(head.text).toContain('claude');
+    expect(head.text).toContain('default mode');
+    expect(head.text).not.toContain('started');
+    expect(attachLines({ startedAt: 0 }, 0)[0].text).not.toContain('started');
   });
 });
 

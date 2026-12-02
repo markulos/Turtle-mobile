@@ -326,8 +326,24 @@ describe('the catch-up asks for a page, not the firehose', () => {
   /** A pond that predates paging answers with `events`, and a phone that
    *  ignored them would show an empty log against it. */
   test('an older pond still replays, from events', () => {
-    expect(HOOK).toMatch(/if \(b\.log && Array\.isArray\(b\.log\.lines\)\)/);
-    expect(HOOK).toMatch(/replay\(b\.events\)/);
+    expect(HOOK).toMatch(/const paged = b\.log && Array\.isArray\(b\.log\.lines\);/);
+    expect(HOOK).toMatch(/replayLines\(b\.events\)/);
+  });
+
+  /**
+   * …and whichever shape answered, the HEADER goes up first.
+   *
+   * Mark, 2026-12-02: "the live claude log does not display right" — a
+   * running session that had not yet run a turn has zero lines on the pond,
+   * and the attach clears the transcript before adopting that empty page.
+   * Everything saying what you were looking at (the boot banner, the one-off
+   * `session started` line) went with it. `attachLines` rebuilds it from the
+   * bundle, which is the only thing that still knows.
+   */
+  test('a re-attach says what it attached to, before the history', () => {
+    expect(HOOK).toMatch(/push\(attachLines\(b, paged \? b\.log\.lines\.length : events\.length\)\);/);
+    // The old hardcoded line, which said nothing but that something happened.
+    expect(HOOK).not.toMatch(/re-attached to the running session/);
   });
 
   /** Server lines are keyed by their absolute index; live ones by a local
