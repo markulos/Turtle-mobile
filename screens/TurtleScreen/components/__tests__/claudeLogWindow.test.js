@@ -271,3 +271,81 @@ describe('the collapse is wired to both conditions', () => {
     expect(effect.slice(0, 500)).toMatch(/\[shown, transcript\.length, reachedBottom\]/);
   });
 });
+
+/**
+ * ── AND WHEN THE PHONE RUNS OUT, IT ASKS THE POND ────────────────────────
+ *
+ * Mark, 2026-12-02: "let it feed the server claude log one small log at a
+ * time so it is super lightweight on the mobile app".
+ *
+ * The window above decides how much of what the phone HOLDS is mounted. This
+ * is the layer under it: the phone no longer holds the session at all, it
+ * holds a page of it and a cursor. Widening comes first because those lines
+ * are already here; a fetch only happens once there is nothing left to widen
+ * into.
+ */
+describe('the two layers of "earlier"', () => {
+  const SRC = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8',
+  );
+
+  test('local lines are shown before anything is fetched', () => {
+    const fn = SRC.slice(SRC.indexOf('const showEarlier = useCallback('));
+    expect(fn.slice(0, 300)).toMatch(/if \(older > 0\) \{ setShown\(\(n\) => n \+ LOG_CHUNK\); return; \}/);
+    expect(fn.slice(0, 300)).toMatch(/onLoadEarlier\?\.\(\)/);
+  });
+
+  /** Either source counts: holding none locally while the pond holds more is
+   *  still "there is earlier output", and the control has to say so. */
+  test('the control appears for local OR remote history', () => {
+    expect(SRC).toMatch(/const canShowEarlier = older > 0 \|\| logHasMore;/);
+    expect(SRC).toMatch(/\{canShowEarlier && \(/);
+    expect(SRC).toMatch(/if \(!canShowEarlier \|\| growing\.current\) return;/);
+  });
+
+  test('the page the phone asks for is the chunk it mounts', () => {
+    const hook = require('fs').readFileSync(
+      require('path').join(__dirname, '..', '..', 'hooks', 'useClaudeSession.js'), 'utf8',
+    );
+    // Ask for less and scrolling back stutters through two requests a screen.
+    expect(hook).toMatch(/const LOG_PAGE = 80;/);
+    expect(LOG_CHUNK).toBe(80);
+  });
+});
+
+describe('the catch-up asks for a page, not the firehose', () => {
+  const HOOK = require('fs').readFileSync(
+    require('path').join(__dirname, '..', '..', 'hooks', 'useClaudeSession.js'), 'utf8',
+  );
+
+  test('attach and resume both ask for one', () => {
+    const asks = HOOK.match(/paged: true, limit: LOG_PAGE/g) || [];
+    expect(asks.length).toBeGreaterThanOrEqual(3); // two attaches + resume
+  });
+
+  /** A pond that predates paging answers with `events`, and a phone that
+   *  ignored them would show an empty log against it. */
+  test('an older pond still replays, from events', () => {
+    expect(HOOK).toMatch(/if \(b\.log && Array\.isArray\(b\.log\.lines\)\)/);
+    expect(HOOK).toMatch(/replay\(b\.events\)/);
+  });
+
+  /** Server lines are keyed by their absolute index; live ones by a local
+   *  counter. Two prefixes, so a fetched page can never collide with a line
+   *  this device mapped itself. */
+  test('server and local line ids cannot collide', () => {
+    expect(HOOK).toMatch(/id: `srv_\$\{l\.i\}`/);
+    expect(HOOK).toMatch(/id: `cl_\$\{idRef\.current\+\+\}`/);
+  });
+
+  test('history is PREPENDED — the newest line stays last', () => {
+    expect(HOOK).toMatch(/replace \? prev\.concat\(rows\) : rows\.concat\(prev\)/);
+  });
+
+  /** Two taps on "earlier" before the first answers would fetch the same
+   *  page twice and prepend it twice. */
+  test('only one page is in flight at a time', () => {
+    expect(HOOK).toMatch(/if \(!remote\.current\.hasMore \|\| loadingLog\.current\) return;/);
+    expect(HOOK).toMatch(/loadingLog\.current = true;/);
+  });
+});

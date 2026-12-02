@@ -376,7 +376,7 @@ export function transcriptShift(take, slack) {
   return shift > 0 ? shift : 0;
 }
 
-export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
+export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMore = false, onLoadEarlier, active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
   const { theme } = useTheme();
   /**
    * MEMOIZED ON THE THEME.
@@ -441,10 +441,23 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
     setLoad(`log:${Math.round(shownLines.length / 20) * 20}`);
     return () => setLoad(null);
   }, [visible, active, shownLines.length]);
+  /**
+   * Show more of the log.
+   *
+   * TWO LAYERS, and they are asked in order. The phone holds a window of the
+   * session, not the session: widening `shown` reveals lines it already has,
+   * and once those run out the next chunk is a REQUEST to the pond
+   * (`onLoadEarlier`) rather than something it was handed on arrival. That is
+   * what keeps a catch-up to one small page however long the session ran.
+   */
   const showEarlier = useCallback(() => {
     growing.current = true;
-    setShown((n) => n + LOG_CHUNK);
-  }, []);
+    if (older > 0) { setShown((n) => n + LOG_CHUNK); return; }
+    onLoadEarlier?.();
+  }, [older, onLoadEarlier]);
+
+  /** Is there anything left to show, here or on the pond? */
+  const canShowEarlier = older > 0 || logHasMore;
 
   /**
    * ── AND IT COLLAPSES AGAIN WHEN YOU ARE DONE READING ───────────────────
@@ -747,11 +760,11 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
             atBottomRef.current = tail;
             if (tail) setReachedBottom((n) => n + 1);
           }
-          if (older <= 0 || growing.current) return;
+          if (!canShowEarlier || growing.current) return;
           if (e.nativeEvent.contentOffset.y <= 24) showEarlier();
         }}
       >
-        {older > 0 && (
+        {canShowEarlier && (
           /* THE EARLIER OUTPUT, and a way to ask for it.
              Scrolling to the top loads the next chunk on its own, but a
              gesture nobody has been told about is half a feature — and
@@ -763,7 +776,9 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, active, l
             accessibilityRole="button"
             testID="claude-log-earlier"
           >
-            {`▲ ${older} earlier line${older === 1 ? '' : 's'} — tap or scroll up to load`}
+            {older > 0
+              ? `▲ ${older} earlier line${older === 1 ? '' : 's'} — tap or scroll up to load`
+              : '▲ Earlier output — tap or scroll up to fetch it'}
           </Text>
         )}
         {transcript.length === 0 ? (

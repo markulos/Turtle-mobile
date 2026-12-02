@@ -7,6 +7,16 @@ import { serverOrigin, getApiAuthToken } from '../../../context/ServerContext';
 // output back to this client. Single-user app → one shared session id.
 const DEFAULT_SESSION_ID = 'turtle-default';
 
+/**
+ * How many log lines to ask the pond for at a time.
+ *
+ * Matches ClaudeConsole's LOG_CHUNK, so one fetch fills exactly one widening
+ * of the console's window — ask for less and scrolling back stutters through
+ * two requests per screen; ask for more and the catch-up this exists to
+ * shrink grows again.
+ */
+const LOG_PAGE = 80;
+
 // A little ASCII flourish shown when a session boots, instead of a flat
 // "Starting Claude…". Built programmatically (repeat + center-pad) so the
 // box stays perfectly aligned regardless of hand-counting. Rendered in a
@@ -137,6 +147,15 @@ export function useClaudeSession(serverIP, token) {
   // Bumped when the rendered log should collapse back to its first chunk —
   // on leaving the chat. The console watches it; see `suspend`.
   const [logEpoch, setLogEpoch] = useState(0);
+  /**
+   * Is there more of this session's log on the pond than we have fetched?
+   * The console shows its "earlier lines" control off this once it has run
+   * out of locally-held lines to widen into.
+   */
+  const [logHasMore, setLogHasMore] = useState(false);
+  /** The oldest server index we hold, and whether anything sits before it. */
+  const remote = useRef({ first: 0, hasMore: false });
+  const loadingLog = useRef(false);
   // Pending Approve/Deny cards. The server emits `claude:permission` for each
   // gated tool call (incl. ExitPlanMode plan approvals) and blocks until we
   // answer. Each item: { requestId, toolName, summary, input, cwd, timeoutMs }.
@@ -177,7 +196,7 @@ export function useClaudeSession(serverIP, token) {
     // If the socket connected before the token was ready, re-attach now that
     // we can authenticate — otherwise a running session wouldn't be re-shown.
     if (token && socketRef.current?.connected) {
-      socketRef.current.emit('claude:attach', { token });
+      socketRef.current.emit('claude:attach', { token, paged: true, limit: LOG_PAGE });
     }
   }, [token]);
 
@@ -248,6 +267,51 @@ export function useClaudeSession(serverIP, token) {
   }, [push]);
 
   /**
+   * Take a page of lines the POND rendered.
+   *
+   * Server lines arrive already drawn — a kind and a short text — and carry
+   * their absolute index `i`, which is both the cursor and a stable key. They
+   * are prefixed `srv_` so they can never collide with the `cl_` ids this
+   * device mints for the live events it maps itself.
+   *
+   * `replace` is a catch-up (the newest page becomes the log); otherwise this
+   * is older history and goes on the FRONT.
+   */
+  const adoptPage = useCallback((page, { replace = false } = {}) => {
+    const rows = (page?.lines || []).map((l) => ({ id: `srv_${l.i}`, kind: l.kind, text: l.text }));
+    remote.current = {
+      first: typeof page?.first === 'number' ? page.first : remote.current.first,
+      hasMore: !!page?.hasMore,
+    };
+    setLogHasMore(!!page?.hasMore);
+    if (rows.length === 0) return;
+    setTranscript((prev) => {
+      const next = replace ? prev.concat(rows) : rows.concat(prev);
+      return next.length > MAX_LINES ? next.slice(next.length - MAX_LINES) : next;
+    });
+  }, []);
+
+  /**
+   * Ask the pond for the page BEFORE the oldest line we hold.
+   *
+   * This is the other half of "one small log at a time": the phone never has
+   * the whole session in memory, it has a window of it and a cursor, and
+   * reading further back is a request rather than something it was handed on
+   * arrival whether it wanted it or not.
+   */
+  const loadEarlierLog = useCallback(() => {
+    if (!remote.current.hasMore || loadingLog.current) return;
+    const socket = socketRef.current;
+    if (!socket?.connected) return;
+    loadingLog.current = true;
+    socket.emit('claude:log-page', {
+      token: tokenRef.current,
+      before: remote.current.first,
+      limit: LOG_PAGE,
+    });
+  }, []);
+
+  /**
    * The whole of a re-attach, in ONE state update.
    *
    * This is the catch-up you get on tapping Live: the server hands over its
@@ -292,7 +356,7 @@ export function useClaudeSession(serverIP, token) {
     // initial connect and every reconnect; the attach handler de-dupes replay.
     socket.on('connect', () => {
       if (!tokenRef.current) return;
-      socket.emit('claude:attach', { token: tokenRef.current });
+      socket.emit('claude:attach', { token: tokenRef.current, paged: true, limit: LOG_PAGE });
       // A reconnected socket is a fresh server-side socket with no paused flag,
       // so re-assert the pause or it would start re-streaming the firehose.
       if (!liveRef.current) socket.emit('claude:pause', { token: tokenRef.current });
@@ -322,8 +386,34 @@ export function useClaudeSession(serverIP, token) {
       setMode('session');            // reveal the console (parent mounts it on mode)
       setTranscript([]);
       push({ kind: 'meta', text: '↩ re-attached to the running session' });
-      replay(b.events);
+      /**
+       * ── ONE SMALL PAGE, NOT THE WHOLE BUFFER ──────────────────────────
+       *
+       * We ask for `paged`, so a catch-up is the newest ~80 RENDERED lines
+       * and a cursor — a few kilobytes — rather than up to 600 raw
+       * stream-json events carrying every tool input and result in full,
+       * which the phone then had to walk and throw most of away.
+       *
+       * `b.events` is the old shape and is still honoured: a phone on this
+       * bundle talking to a pond that predates the change must show its
+       * history, not an empty log.
+       */
+      if (b.log && Array.isArray(b.log.lines)) {
+        adoptPage(b.log, { replace: true });
+      } else {
+        remote.current = { first: 0, hasMore: false };
+        setLogHasMore(false);
+        replay(b.events);
+      }
       setBusy(!!b.busy);
+    });
+
+    // A page of older log, answering claude:log-page. Prepended, never
+    // appended: it is history, and the newest line must stay the last one.
+    socket.on('claude:log-page', (page) => {
+      loadingLog.current = false;
+      if (!page || !liveRef.current) return;
+      adoptPage(page);
     });
 
     // Live task-queue updates (enqueue/remove/clear/drain on the server).
@@ -398,7 +488,7 @@ export function useClaudeSession(serverIP, token) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [serverIP, handleEvent, replay, push]);
+  }, [serverIP, handleEvent, replay, adoptPage, push]);
 
   // BATTERY: drop the Claude socket while the app is BACKGROUNDED and restore it
   // on return to the foreground. iOS suspends backgrounded JS anyway, so a live
@@ -563,7 +653,7 @@ export function useClaudeSession(serverIP, token) {
     setLive(on);
     if (on) {
       attachedRef.current = false;
-      socketRef.current?.emit('claude:resume', { token: tokenRef.current });
+      socketRef.current?.emit('claude:resume', { token: tokenRef.current, paged: true, limit: LOG_PAGE });
     } else {
       socketRef.current?.emit('claude:pause', { token: tokenRef.current });
     }
@@ -614,9 +704,12 @@ export function useClaudeSession(serverIP, token) {
     setLive(false);
     attachedRef.current = false;   // so a later resume rebuilds from the buffer
     bannerShownRef.current = true;  // don't repaint the boot banner on resume
+    remote.current = { first: 0, hasMore: false };
+    loadingLog.current = false;
+    setLogHasMore(false);
     setTranscript([]);              // unload the rendered transcript (idempotent)
     socketRef.current?.emit('claude:pause', { token: tokenRef.current });
   }, []);
 
-  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcript, logEpoch, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
+  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcript, logEpoch, logHasMore, loadEarlierLog, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
 }
