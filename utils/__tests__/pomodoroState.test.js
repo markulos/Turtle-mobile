@@ -229,15 +229,31 @@ describe('focusCardFor — which block the Lock Screen card is about', () => {
 
   test('a task block becomes a card, carrying the task title', () => {
     expect(focusCardFor(null, task(), NOW)).toEqual({
-      status: 'active', mode: 'focus', endsAt: NOW + 120_000, label: 'Order the tiles',
+      status: 'active', mode: 'focus', startedAt: null, endsAt: NOW + 120_000, label: 'Order the tiles',
     });
   });
 
   test('the pond timer still becomes one, with no label', () => {
     expect(focusCardFor(pond(), null, NOW)).toEqual({
-      status: 'active', mode: 'focus', endsAt: NOW + 60_000, label: null,
+      status: 'active', mode: 'focus', startedAt: null, endsAt: NOW + 60_000, label: null,
     });
     expect(focusCardFor(pond({ mode: 'break' }), null, NOW).mode).toBe('break');
+  });
+
+  /**
+   * BOTH ENDS OF THE BLOCK, for the surfaces that draw a progress rail (the
+   * chat header's strip). The Lock Screen fills its own bar from `endsAt`
+   * alone, so this rode along unnoticed until something needed it.
+   *
+   * NULL rather than absent when the source has no stamp: the rail reads
+   * that as "no idea" and draws nothing, where a 0 would be a start time of
+   * 1970 and a rail that is always full.
+   */
+  test('the start stamp rides along, from whichever timer won', () => {
+    expect(focusCardFor(null, task({ startedAt: NOW - 30_000 }), NOW).startedAt).toBe(NOW - 30_000);
+    expect(focusCardFor(pond({ startedAt: NOW - 10_000 }), null, NOW).startedAt).toBe(NOW - 10_000);
+    expect(focusCardFor(pond(), null, NOW).startedAt).toBeNull();
+    expect(focusCardFor(pond({ startedAt: 'soon' }), null, NOW).startedAt).toBeNull();
   });
 
   test('the TASK wins when both are live — it knows what you are on', () => {

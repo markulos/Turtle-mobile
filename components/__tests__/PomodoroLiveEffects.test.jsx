@@ -10,9 +10,15 @@ import { render, waitFor } from '@testing-library/react-native';
 
 let mockView = null;
 const mockCelebrate = jest.fn();
-let mockFocusPush = null;
+// The TASK-linked block, already read. It used to be this component's own
+// state — push-applied and rehydrated from /pomodoros/active in here — and it
+// moved to the sync context on 2026-12-02 when the chat header started drawing
+// the same block: two readers applying one push separately is how a timer gets
+// two answers. So the driver is handed the answer now, and the reading itself
+// is pinned in context/__tests__/DownloadsContext.test.jsx.
+let mockFocusSession = null;
 jest.mock('../../context/DownloadsContext', () => ({
-  useSyncSignals: () => ({ pomodoroView: mockView, focusPush: mockFocusPush, focusVersion: 0 }),
+  useSyncSignals: () => ({ pomodoroView: mockView, focusSession: mockFocusSession }),
 }));
 jest.mock('../../context/CelebrationContext', () => ({
   useCelebration: () => ({ celebrate: mockCelebrate }),
@@ -23,12 +29,6 @@ jest.mock('../../context/CelebrationContext', () => ({
 jest.mock('../../context/ThemeContext', () => ({
   useTheme: () => ({ theme: { colors: { accent: '#F97316' } } }),
 }));
-// The task-linked block is read from the pond when a push cannot say, so the
-// driver now holds an api. ONE stable object: a mock that builds a fresh one
-// per render would re-run every effect that depends on it, forever.
-const mockActive = { pomodoro: null, serverNow: undefined };
-const mockApi = { get: jest.fn(async () => ({ success: true, ...mockActive })) };
-jest.mock('../../context/ServerContext', () => ({ useServer: () => ({ api: mockApi }) }));
 jest.mock('../../services/liveActivity', () => ({
   showRunning: jest.fn(),
   clear: jest.fn(),
@@ -47,8 +47,7 @@ const finished = (mode = 'focus', endedAt = NOW - 1000) => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockView = null;
-  mockFocusPush = null;
-  mockActive.pomodoro = null;
+  mockFocusSession = null;
 });
 
 const show = async (view, screen) => {
@@ -140,61 +139,41 @@ describe('a TASK-linked block', () => {
   // the live activity widget does not show?" Because it travels on the other
   // channel — socket `focus:changed` and GET /pomodoros/active — and this
   // driver only ever watched the pond's own timer.
+  //
+  // READING that channel is the context's job now (and is tested there). What
+  // is still this component's, and is what Mark's question was actually about,
+  // is that the block reaches the Lock Screen at all once it has been read.
   const session = (over = {}) => ({
-    id: 'tp-1', taskId: 't-42', taskTitle: 'Finish the tax folder',
-    startedAt: NOW - 60_000, durationMinutes: 25, status: 'in_progress', ...over,
+    id: 'tp-1', taskId: 't-42', taskTitle: 'Finish the tax folder', mode: 'focus',
+    startedAt: NOW - 60_000, endsAt: NOW + 14 * 60_000, durationMinutes: 25, ...over,
   });
 
   test('puts a card up, with the TASK on it', async () => {
-    mockFocusPush = { payload: { session: session(), serverNow: NOW }, receivedAt: NOW };
+    mockFocusSession = session();
     await render(<PomodoroLiveEffects />);
     await waitFor(() => expect(liveActivity.showRunning).toHaveBeenCalled());
     const [mode, endsAt, opts] = liveActivity.showRunning.mock.calls[0];
     expect(mode).toBe('focus');
-    // Within a second of start + duration: the stamps are moved onto THIS
-    // device's clock from the server's (alignedStamp), so the exact value
-    // carries however long the test took.
-    expect(Math.abs(endsAt - (NOW - 60_000 + 25 * 60_000))).toBeLessThan(1000);
+    expect(endsAt).toBe(NOW + 14 * 60_000);
     expect(opts.label).toBe('Finish the tax folder');
   });
 
-  test('is rehydrated from the pond when no push has arrived yet', async () => {
-    // The app launching into a block that started an hour ago: there is no
-    // push to hear, and /pomodoros/active is the pond's answer for exactly
-    // that case.
-    mockActive.pomodoro = { ...session(), endsAt: NOW + 10 * 60_000 };
-    mockActive.serverNow = NOW;
-    await render(<PomodoroLiveEffects />);
-    await waitFor(() => expect(mockApi.get).toHaveBeenCalledWith('/pomodoros/active'));
-    await waitFor(() => {
-      const last = liveActivity.showRunning.mock.calls.at(-1);
-      expect(last && last[2].label).toBe('Finish the tax folder');
-    });
-  });
-
-  test('a stopped block clears the card', async () => {
-    mockFocusPush = { payload: { session: null }, receivedAt: NOW };
+  test('nothing read means nothing on the Lock Screen', async () => {
     await render(<PomodoroLiveEffects />);
     await waitFor(() => expect(liveActivity.clear).toHaveBeenCalled());
     expect(liveActivity.showRunning).not.toHaveBeenCalled();
   });
 
   test('an already-elapsed block is not a card', async () => {
-    mockFocusPush = {
-      payload: { session: session({ startedAt: NOW - 60 * 60_000 }), serverNow: NOW },
-      receivedAt: NOW,
-    };
+    mockFocusSession = session({ startedAt: NOW - 60 * 60_000, endsAt: NOW - 1000 });
     await render(<PomodoroLiveEffects />);
     await waitFor(() => expect(liveActivity.clear).toHaveBeenCalled());
     expect(liveActivity.showRunning).not.toHaveBeenCalled();
   });
 
   test('the TASK wins over the pond timer, because it knows what you are on', async () => {
-    // The pond's view is there from the first render and the task session
-    // arrives an effect later, so the card is retargeted — what matters is
-    // where it SETTLES.
     mockView = running;
-    mockFocusPush = { payload: { session: session(), serverNow: NOW }, receivedAt: NOW };
+    mockFocusSession = session();
     await render(<PomodoroLiveEffects />);
     await waitFor(() => {
       const last = liveActivity.showRunning.mock.calls.at(-1);

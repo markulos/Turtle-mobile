@@ -20,8 +20,8 @@ const DEFAULT_DURATIONS = { focus: 25, break: 5 };
  *
  * One event channel: `pomodoro-state`, fired on every transition (start,
  * stop, complete) and on initial connect. We do NOT stream per-second
- * ticks; the visible countdown is computed locally by `TimerMessage` from
- * the absolute `endsAt` we set here once.
+ * ticks; the visible countdown is computed locally by the chat header's
+ * `FocusHeaderStrip` from the absolute `endsAt` we set here once.
  *
  * That channel is NOT listened to here any more. This hook lives inside
  * TurtleScreen and the bottom-tab navigator is LAZY, so until the user tapped
@@ -30,8 +30,8 @@ const DEFAULT_DURATIONS = { focus: 25, break: 5 };
  * moved to the app-level socket in `context/DownloadsContext`, which runs from
  * boot; this hook now READS that shared value, so the timer card and every
  * other surface are looking at the same bytes and cannot disagree. Its own
- * socket stays, for the start / stop / durations EMITS and for the connection
- * indicator.
+ * socket stays, for the start / durations EMITS and for the connection
+ * indicator. (Stopping is REST — see the note where `stop` used to be.)
  *
  * The iOS Live Activity and the completion confetti are not here either, for
  * the same reason: they moved to `components/PomodoroLiveEffects`, mounted at
@@ -45,7 +45,6 @@ const DEFAULT_DURATIONS = { focus: 25, break: 5 };
  *          | { status:'active', mode, startedAt, endsAt, totalDuration }
  *          | { status:'completed'|'stopped', mode, startedAt, endedAt, totalDuration },
  *     start: (mode, customMinutes?) => void,
- *     stop: () => void,
  *     dismiss: () => void,    // hides the ended card + persists so the server's
  *                             // replay of it stays dismissed across reloads
  *     durations: { focus, break },  // minutes
@@ -125,9 +124,12 @@ export function usePomodoroSocket(serverIP) {
     });
   }, []);
 
-  const stop = useCallback(() => {
-    socketRef.current?.emit('pomodoro-stop');
-  }, []);
+  // No `stop` here any more. It emitted `pomodoro-stop`, which only ever
+  // reached the pond's OWN timer — so once the header band started drawing
+  // task-linked blocks too (Mark, 2026-12-02: "any type of focus session")
+  // its Stop would have been dead on half of them. Stopping goes through
+  // `POST /pomodoro/stop` now, which cancels whichever timer is live and
+  // bridges back over this same socket. See TurtleScreen's handleStopTimer.
 
   // Hides the ended card everywhere at once — the card here, the island on the
   // lock screen — because both draw the same shared view.
@@ -140,7 +142,6 @@ export function usePomodoroSocket(serverIP) {
   return {
     state,
     start,
-    stop,
     dismiss,
     durations,
     updateDurations,

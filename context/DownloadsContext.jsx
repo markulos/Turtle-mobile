@@ -45,7 +45,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { io } from 'socket.io-client';
 import { useServer, serverOrigin } from './ServerContext';
 import { useAuth } from './AuthContext';
-import { endedIdentity, visibleTimer } from '../utils/pomodoroState';
+import { endedIdentity, visibleTimer, taskSessionFromPush } from '../utils/pomodoroState';
 
 // The ended card the user last dismissed, by its server stamps. Persisted,
 // because the server replays its last ended state to every socket on connect
@@ -85,6 +85,10 @@ const SyncContext = createContext({
   pomodoroView: null, dismissEndedTimer: () => {},
   // The last task-linked focus push ({ payload, receivedAt }) — see the listener.
   focusPush: null,
+  // …and that push READ: the task-linked block as this device knows it, or
+  // null. One copy, because two readers translating it separately is how the
+  // Lock Screen and the chat header would come to disagree about one timer.
+  focusSession: null,
 });
 export const useSyncSignals = () => useContext(SyncContext);
 
@@ -112,6 +116,19 @@ export function DownloadsProvider({ children }) {
   const [pomodoroDurations, setPomodoroDurations] = useState(null);
   // The last `focus:changed` push, raw: { payload, receivedAt }.
   const [focusPush, setFocusPush] = useState(null);
+  /**
+   * THE TASK-LINKED BLOCK, read once for the whole app.
+   *
+   * It used to be read inside components/PomodoroLiveEffects, which is the
+   * only place that needed it when the Lock Screen card was the only surface
+   * drawing it. The chat header draws it now too, and a second reader doing
+   * its OWN push-apply-and-rehydrate is exactly the shape that gave the pond's
+   * timer two separately-translated copies before (see the note on
+   * usePomodoroSocket) — plus a second `/pomodoros/active` on every change.
+   *
+   * So it lives beside `pomodoroView`: one socket, one read, one answer.
+   */
+  const [focusSession, setFocusSession] = useState(null);
   // Restored once from disk; a dismissal writes through. Until the read lands,
   // a replayed ended card may flash for a frame — the same race the hook had.
   const [dismissedEndedId, setDismissedEndedId] = useState(null);
@@ -350,9 +367,60 @@ export function DownloadsProvider({ children }) {
     AsyncStorage.setItem(POMODORO_DISMISSED_KEY, id).catch(() => {});
   }, []);
   const pomodoroView = useMemo(() => visibleTimer(pomodoroState, dismissedEndedId), [pomodoroState, dismissedEndedId]);
+
+  /**
+   * Apply the task-linked push, or go and ask when it cannot say.
+   *
+   * A push carries the whole block, so a start or a stop on any device lands
+   * here with no round trip. What a push cannot cover is arriving LATE — the
+   * app launching into a block that began an hour ago, or a reconnect that
+   * missed the event — and `/pomodoros/active` is the pond's answer for
+   * exactly that. Every bump of focusVersion (the payload-free ping, and the
+   * reconnect catch-up) sends us there too, so the read confirms rather than
+   * discovers.
+   */
+  useEffect(() => {
+    let cancelled = false;
+    const rehydrate = async () => {
+      try {
+        const res = await api.get('/pomodoros/active');
+        if (cancelled) return;
+        const p = res?.pomodoro;
+        const applied = taskSessionFromPush({
+          session: p ? { ...p, status: p.status || 'in_progress' } : null,
+          serverNow: res?.serverNow,
+        });
+        setFocusSession(applied.action === 'set' ? applied.session : null);
+      } catch {
+        // Offline, or a pond too old to answer. Keep what we had: a failed
+        // read is not evidence that the block stopped.
+      }
+    };
+    const fromPush = focusPush ? taskSessionFromPush(focusPush.payload) : { action: 'resync' };
+    if (fromPush.action === 'set') setFocusSession(fromPush.session);
+    else if (fromPush.action === 'clear') setFocusSession(null);
+    else rehydrate();
+    return () => { cancelled = true; };
+  }, [api, focusPush, focusVersion]);
+
+  /**
+   * …and let go of it ON TIME. Nothing is pushed at the instant a block's last
+   * second passes — the pond settles stale rows when something next reads them
+   * — so without this it would sit at 0:00 until the next event. While the app
+   * is awake, this is what takes it down the moment it is over.
+   */
+  useEffect(() => {
+    const endsAt = Number(focusSession?.endsAt);
+    if (!Number.isFinite(endsAt)) return undefined;
+    const left = endsAt - Date.now();
+    if (left <= 0) { setFocusSession(null); return undefined; }
+    const timer = setTimeout(() => setFocusSession(null), left);
+    return () => clearTimeout(timer);
+  }, [focusSession]);
+
   const syncValue = useMemo(
-    () => ({ tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush }),
-    [tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush],
+    () => ({ tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession }),
+    [tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession],
   );
   return (
     <DownloadsContext.Provider value={value}>

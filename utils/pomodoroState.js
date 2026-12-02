@@ -123,6 +123,12 @@ export function liveActivityAction(view) {
  * Returns the view `liveActivityAction` and the driver want, or null for
  * nothing live. `label` is the subtitle the card should carry (the task's
  * title) or null for the plain wording.
+ *
+ * `startedAt` rides along for the surfaces that draw a PROGRESS rail (the
+ * chat header's strip). The Lock Screen's own card does not use it — iOS
+ * fills its bar from `endsAt` alone — but a rail on this side needs both ends
+ * of the block, and deriving the start anywhere else would mean a second
+ * reading of which of the two timers won.
  */
 export function focusCardFor(pomodoroView, taskSession, now = Date.now()) {
   const taskEnd = Number(taskSession?.endsAt);
@@ -130,6 +136,7 @@ export function focusCardFor(pomodoroView, taskSession, now = Date.now()) {
     return {
       status: 'active',
       mode: taskSession.mode === 'break' ? 'break' : 'focus',
+      startedAt: Number.isFinite(Number(taskSession.startedAt)) ? Number(taskSession.startedAt) : null,
       endsAt: taskEnd,
       label: typeof taskSession.taskTitle === 'string' && taskSession.taskTitle.trim()
         ? taskSession.taskTitle.trim()
@@ -141,6 +148,7 @@ export function focusCardFor(pomodoroView, taskSession, now = Date.now()) {
     return {
       status: 'active',
       mode: pomodoroView.mode === 'break' ? 'break' : 'focus',
+      startedAt: Number.isFinite(Number(pomodoroView.startedAt)) ? Number(pomodoroView.startedAt) : null,
       endsAt: pondEnd,
       label: null,
     };

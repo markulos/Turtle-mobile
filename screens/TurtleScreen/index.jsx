@@ -74,11 +74,14 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { sendOrQueue } from '../../services/offlineQueue';
 import VaultOverlay from './components/VaultOverlay';
 import TimerMessage from './components/TimerMessage';
+import FocusHeaderStrip from './components/FocusHeaderStrip';
 import PomodoroSettings from './components/PomodoroSettings';
 import MediaGallery from './components/MediaGallery';
 import MediaLightbox from '../../components/MediaLightbox';
 import VaultImagePicker from './components/VaultImagePicker';
 import { usePomodoroSocket } from './hooks/usePomodoroSocket';
+import { useSyncSignals } from '../../context/DownloadsContext';
+import { focusCardFor } from '../../utils/pomodoroState';
 import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
 import { useTerminalSession } from './hooks/useTerminalSession';
@@ -554,19 +557,34 @@ export default function TurtleScreen() {
   const [galleryAutoUpload, setGalleryAutoUpload] = useState(false);
   
   // Server-as-source-of-truth pomodoro timer (mirrors web app). The hook
-  // returns the active/ended state and exposes start/stop helpers — the
-  // synthetic timer card below the chat list reads directly from `pomodoro.state`.
+  // returns the active/ended state and exposes start/durations helpers. Its
+  // state is read twice below: through `focusCardFor` for the header band,
+  // and on its own for the ended card above the composer.
   const pomodoro = usePomodoroSocket(serverIP);
 
-  // Collapse the running timer card to a thin "working" header (like the
-  // Claude queue tab). Only meaningful while a session is active; a brand
-  // new session (new startedAt) auto-expands so the user sees it start.
-  const [timerMinimized, setTimerMinimized] = useState(false);
-  const activeTimerStartedAt =
-    pomodoro.state && pomodoro.state.status === 'active' ? pomodoro.state.startedAt : null;
-  useEffect(() => {
-    if (activeTimerStartedAt) setTimerMinimized(false);
-  }, [activeTimerStartedAt]);
+  /**
+   * ── THE RUNNING BLOCK LIVES ON THE HEADER ────────────────────────────
+   *
+   * Mark, 2026-12-02: the countdown belongs in the chat header, full width,
+   * above the title, reading like a Live Activity — and for ANY kind of focus
+   * session, not just the one started from this tab.
+   *
+   * So the strip draws a `focusCardFor` card, the same rule the Lock Screen
+   * activity uses: the TASK-LINKED block if one is running, otherwise the
+   * pond's own pomodoro. `focusSession` is the shared read of the first (see
+   * DownloadsContext) — this screen must not go and fetch its own, or the
+   * header and the Lock Screen would be two readings of one timer.
+   *
+   * Only the ACTIVE block moves up here. The ENDED card keeps its place above
+   * the composer: it is a result with a Dismiss on it, not a countdown, and a
+   * band across the header is the wrong shape for something that is over.
+   */
+  const { focusSession } = useSyncSignals();
+  const focusCard = useMemo(
+    () => focusCardFor(pomodoro.state, focusSession),
+    [pomodoro.state, focusSession],
+  );
+  const endedTimer = pomodoro.state && pomodoro.state.status !== 'active' ? pomodoro.state : null;
 
   // ── Claude Code CLI session ──────────────────────────────────────────
   // `/claude` opens a persistent Claude session (Max/Pro subscription) on
@@ -1435,9 +1453,24 @@ export default function TurtleScreen() {
     pomodoro.start(mode, focus.minutesFor(mode));
   }, [pomodoro, focus]);
 
-  const handleStopTimer = useCallback(() => {
-    pomodoro.stop();
-  }, [pomodoro]);
+  /**
+   * Stop whatever block is running — from the header strip.
+   *
+   * REST, not the `pomodoro-stop` socket emit this used to send: that emit
+   * only ever reached the pond's OWN pomodoro, so once the strip started
+   * drawing task-linked blocks too (Mark: "any type of focus session") its
+   * Stop would have been a dead button on half of them. `/pomodoro/stop`
+   * cancels whichever timer is live, task-linked first — the same precedence
+   * the strip uses to decide what to draw — and bridges back over the socket,
+   * so the planner's ring and the Lock Screen card go at the same moment.
+   */
+  const handleStopTimer = useCallback(async () => {
+    try {
+      await api.post('/pomodoro/stop', {});
+    } catch {
+      // Offline. The pond still holds the block; the next read says so.
+    }
+  }, [api]);
 
   const handleCloseSettings = useCallback(() => {
     setShowSettings(false);
@@ -2387,7 +2420,10 @@ export default function TurtleScreen() {
   // ("Rendered fewer hooks than during the previous render") — a crash sitting
   // one tap away the entire time. Scanned for now, see
   // utils/__tests__/hooksAfterReturn.scan.test.js.
-  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}|${!!pomodoro.state}`;
+  // `focusCard` is the header band (it changes the MEASURED header height, so
+  // the list's top inset moves with it); `endedTimer` is the card above the
+  // composer. They used to be one flag because they were one card.
+  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}|${!!endedTimer}|${!!focusCard}`;
   const prevChatTopLayoutSig = useRef(chatTopLayoutSig);
   if (prevChatTopLayoutSig.current !== chatTopLayoutSig) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -2481,6 +2517,20 @@ export default function TurtleScreen() {
           style={styles.headerGloss}
         />
         <View pointerEvents="none" style={styles.headerEdge} />
+
+        {/* THE RUNNING FOCUS BLOCK — a full-bleed band above the title, where
+            a 280pt card used to float in the dock. Above everything else in
+            the header's column, so the countdown is the first thing on the
+            page and the title sits under it rather than beside it. Nothing
+            below it moves: the header's height is MEASURED (chatHeaderH), so
+            the chat's inset, the console's room and the history strip all
+            follow the band in and out on their own. */}
+        <FocusHeaderStrip
+          card={focusCard}
+          onStop={handleStopTimer}
+          theme={theme}
+          gutter={HEADER_GUTTER}
+        />
 
         {/* SELF-CHAT IDENTITY BAR.
             This header used to carry Friends, Conversations, Link-desktop and
@@ -3323,25 +3373,24 @@ export default function TurtleScreen() {
         }}
       >
 
-      {/* Synthetic pomodoro timer card — driven by server state, sits above
-          the input so it stays in view regardless of chat scroll. Wrapped in a
+      {/* The block that has just ENDED — completed or stopped — with its
+          Dismiss. A result, so it stays here above the composer where it
+          reads as the last thing that happened; the RUNNING countdown is a
+          band on the chat header now (FocusHeaderStrip). Wrapped in a
           measuring View (always mounted) so the Claude console knows how much
-          room this card eats from ABOVE it — 0 when no timer is running. */}
+          room this eats from ABOVE it — 0 when nothing has just ended. */}
       <View
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           setDockAboveConsole((prev) => (prev === h ? prev : h));
         }}
       >
-        {pomodoro.state && (
+        {endedTimer && (
           <View style={styles.timerCardSlot}>
             <TimerMessage
-              state={pomodoro.state}
-              onStop={handleStopTimer}
+              state={endedTimer}
               onDismiss={pomodoro.dismiss}
               theme={theme}
-              minimized={timerMinimized}
-              onToggleMinimize={() => setTimerMinimized((m) => !m)}
             />
           </View>
         )}

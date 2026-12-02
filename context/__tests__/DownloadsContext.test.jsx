@@ -10,15 +10,27 @@ let mockAuth;
 jest.mock('socket.io-client', () => ({
   io: (...args) => mockIo(...args),
 }));
+/**
+ * ONE STABLE `api`, built once outside the hook.
+ *
+ * The real one is `useMemo`'d on serverIP (ServerContext), and the provider
+ * has effects that depend on it — the task-linked focus read is one. A mock
+ * that returns a fresh object per render makes every one of those re-run on
+ * every render, which is an infinite loop that ends in an out-of-memory
+ * crash rather than a failed assertion.
+ */
+const mockApi = {
+  get: (...args) => mockApiGet(...args),
+  post: jest.fn(),
+  put: jest.fn(),
+  patch: jest.fn(),
+  delete: jest.fn(),
+};
 jest.mock('../ServerContext', () => ({
   useServer: () => ({
     serverIP: 'pond.example',
     isConnected: false,
-    api: {
-      get: (...args) => mockApiGet(...args),
-      post: jest.fn(),
-      delete: jest.fn(),
-    },
+    api: mockApi,
   }),
   serverOrigin: () => 'https://pond.example',
   getApiAuthToken: () => mockAuth?.token,
@@ -250,6 +262,125 @@ describe('DownloadsProvider pomodoro view', () => {
       </DownloadsProvider>
     );
     await waitFor(() => expect(latest).toBeNull());
+  });
+});
+
+/**
+ * ── THE TASK-LINKED BLOCK, READ ONCE ───────────────────────────────────
+ *
+ * This reading used to live inside components/PomodoroLiveEffects, which was
+ * the only surface that drew it. The chat header draws it too now
+ * (TurtleScreen's FocusHeaderStrip, 2026-12-02), and a second reader applying
+ * the same push on its own is exactly the shape that gave the pond's timer
+ * two separately-translated copies before — so it moved here, beside
+ * `pomodoroView`, and these moved with it.
+ *
+ * `focusSession` is the answer; `focusPush` above is the raw material.
+ */
+describe('DownloadsProvider task-linked focus block', () => {
+  let session;
+  function FocusProbe() {
+    session = useSyncSignals().focusSession;
+    return null;
+  }
+  const NOW = Date.now();
+  const pushed = (over = {}) => ({
+    id: 'tp-1', taskId: 't-42', taskTitle: 'Finish the tax folder',
+    startedAt: NOW - 60_000, durationMinutes: 25, status: 'in_progress', ...over,
+  });
+  const mount = () => render(
+    <DownloadsProvider>
+      <FocusProbe />
+    </DownloadsProvider>
+  );
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIo.mockReset();
+    mockIo.mockReturnValue(makeSocket());
+    mockStore.clear();
+    session = undefined;
+    mockApiGet.mockResolvedValue({ success: true, pomodoro: null });
+    mockAuth = {
+      isAuthenticated: true,
+      token: 'token-a',
+      authIdentity: 'sub:account-a',
+      authGeneration: 'generation-a',
+    };
+  });
+
+  test('a push is applied straight off — no round trip', async () => {
+    const socket = makeSocket();
+    mockIo.mockReturnValue(socket);
+    await mount();
+    await act(async () => {
+      socket.handler('focus:changed')({ session: pushed(), serverNow: NOW });
+    });
+    await waitFor(() => expect(session?.taskId).toBe('t-42'));
+    expect(session.taskTitle).toBe('Finish the tax folder');
+    // start + 25 min, on THIS device's clock (alignedStamp) — so within a
+    // second of the arithmetic however long the test took.
+    expect(Math.abs(session.endsAt - (NOW - 60_000 + 25 * 60_000))).toBeLessThan(1000);
+  });
+
+  /**
+   * The app launching into a block that began an hour ago: there is no push
+   * to hear, and `/pomodoros/active` is the pond's answer for exactly that.
+   */
+  test('with no push to apply, it asks the pond', async () => {
+    mockApiGet.mockImplementation(async (path) => (
+      path === '/pomodoros/active'
+        ? { success: true, pomodoro: { ...pushed(), endsAt: NOW + 10 * 60_000 }, serverNow: NOW }
+        : { success: true }
+    ));
+    await mount();
+    await waitFor(() => expect(mockApiGet).toHaveBeenCalledWith('/pomodoros/active'));
+    await waitFor(() => expect(session?.taskTitle).toBe('Finish the tax folder'));
+  });
+
+  test('a stop push clears it', async () => {
+    const socket = makeSocket();
+    mockIo.mockReturnValue(socket);
+    await mount();
+    await act(async () => { socket.handler('focus:changed')({ session: pushed(), serverNow: NOW }); });
+    await waitFor(() => expect(session).toBeTruthy());
+    await act(async () => { socket.handler('focus:changed')({ session: null }); });
+    await waitFor(() => expect(session).toBeNull());
+  });
+
+  test('a block that has already run out is never held', async () => {
+    const socket = makeSocket();
+    mockIo.mockReturnValue(socket);
+    await mount();
+    await act(async () => {
+      socket.handler('focus:changed')({ session: pushed({ startedAt: NOW - 60 * 60_000 }), serverNow: NOW });
+    });
+    await waitFor(() => expect(session).toBeNull());
+  });
+
+  /**
+   * Nothing is pushed at the instant a block's last second passes — the pond
+   * settles stale rows when something next reads them. While the app is
+   * awake, the provider's own timer is what takes it down on time.
+   */
+  test('it lets go of the block the moment it ends, with nothing pushed', async () => {
+    jest.useFakeTimers();
+    try {
+      const socket = makeSocket();
+      mockIo.mockReturnValue(socket);
+      await mount();
+      await act(async () => {
+        socket.handler('focus:changed')({
+          session: pushed({ startedAt: Date.now(), durationMinutes: 1 }),
+          serverNow: Date.now(),
+        });
+      });
+      await waitFor(() => expect(session).toBeTruthy());
+      await act(async () => { jest.advanceTimersByTime(61_000); });
+      await waitFor(() => expect(session).toBeNull());
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
