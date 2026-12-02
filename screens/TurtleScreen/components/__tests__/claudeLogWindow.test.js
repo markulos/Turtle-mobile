@@ -25,7 +25,8 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 import {
-  COMPACT_MAX_HEIGHT, IDLE_COLLAPSE_MS, LOG_CHUNK, LOG_STEP, isAtTail, logWindow,
+  COMPACT_MAX_HEIGHT, IDLE_COLLAPSE_MS, JUMP_PILL_AFTER, LOG_CHUNK, LOG_STEP, TAIL_SLACK,
+  distanceFromTail, isAtTail, logWindow, newSince,
 } from '../ClaudeConsole';
 
 const lines = (n) => Array.from({ length: n }, (_, i) => ({ id: `l${i}`, text: `line ${i}` }));
@@ -128,7 +129,12 @@ describe('leaving the chat collapses the scrollback', () => {
   const HOST = read('..', 'index.jsx');
 
   test('THE CONSOLE COLLAPSES ON THE EPOCH, not only on an empty log', () => {
-    expect(CONSOLE).toContain('useEffect(() => { setShown(LOG_CHUNK); }, [logEpoch]);');
+    const effect = CONSOLE.slice(CONSOLE.indexOf('// Leaving the chat ends the reading position'));
+    expect(effect.slice(0, 400)).toMatch(/\}, \[logEpoch\]\);/);
+    // …and leaving also ends the READING POSITION, so coming back follows
+    // the live tail again instead of restoring a pill and a stale count.
+    expect(effect.slice(0, 400)).toMatch(/seenIdRef\.current = null;/);
+    expect(effect.slice(0, 400)).toMatch(/setAtTail\(true\);/);
     // …and the old trigger is still there: a new session must not inherit
     // the last one's scrollback either.
     expect(CONSOLE).toContain('if (transcript.length === 0) setShown(LOG_CHUNK);');
@@ -270,7 +276,7 @@ describe('the collapse is wired to both conditions', () => {
    *  would never collapse. */
   test('the idle timer is re-armed by output and by reaching the tail', () => {
     const effect = SRC.slice(SRC.indexOf('if (shown <= LOG_CHUNK) return undefined;'));
-    expect(effect.slice(0, 500)).toMatch(/\[shown, transcript\.length, reachedBottom\]/);
+    expect(effect.slice(0, 500)).toMatch(/\[shown, transcript\.length, atTail\]/);
   });
 });
 
@@ -431,5 +437,133 @@ describe('the catch-up asks for a page, not the firehose', () => {
   test('only one page is in flight at a time', () => {
     expect(HOOK).toMatch(/if \(!remote\.current\.hasMore \|\| loadingLog\.current\) return;/);
     expect(HOOK).toMatch(/loadingLog\.current = true;/);
+  });
+});
+
+/**
+ * ── THE LOG FOLLOWS, OR IT HOLDS STILL ──────────────────────────────────
+ *
+ * Mark, 2026-12-02: "on loading more of the chat on scroll up dont make the
+ * chat scroll down to latest everytime, even if there are new realtime logs
+ * just have a button overlay appear saying scroll down to latest (show
+ * updates) but just remain on current scroll location and load more above
+ * (only scroll to latest on initial session open)".
+ *
+ * The scroll effect used to fire on every change of the transcript's LENGTH,
+ * which made reading back a fight: each line Claude wrote yanked you to the
+ * bottom, and so did the page of history you had just asked for, because a
+ * prepend changes the length too.
+ */
+describe('how far the view is from the newest line', () => {
+  const at = (y, view, content) => ({
+    contentOffset: { y }, layoutMeasurement: { height: view }, contentSize: { height: content },
+  });
+
+  test('zero at the end, and the distance above it', () => {
+    expect(distanceFromTail(at(900, 100, 1000))).toBe(0);
+    expect(distanceFromTail(at(600, 100, 1000))).toBe(300);
+  });
+
+  /** A log shorter than its box cannot scroll, so it is always at its tail —
+   *  without this a half-empty panel would sit there offering to take you
+   *  to a bottom you can already see. */
+  test('a log too short to scroll is always at its tail', () => {
+    expect(distanceFromTail(at(0, 500, 120))).toBe(0);
+    expect(isAtTail(at(0, 500, 120))).toBe(true);
+  });
+
+  test('a bounced offset past the end is not a negative distance', () => {
+    expect(distanceFromTail(at(1200, 100, 1000))).toBe(0);
+  });
+
+  test('junk is zero, not NaN — a missing field must not strand the follow', () => {
+    expect(distanceFromTail({})).toBe(0);
+    expect(isAtTail({})).toBe(true);
+  });
+
+  /**
+   * Two thresholds on purpose. The slack decides whether the log FOLLOWS and
+   * is generous, so a pixel of drift at the end of a fling cannot strand you
+   * off the live tail; the pill's is far bigger, because a control that
+   * blinks in and out over the text on every flick is worse than none.
+   */
+  test('the pill waits much longer than the follow does', () => {
+    expect(JUMP_PILL_AFTER).toBeGreaterThan(TAIL_SLACK * 3);
+    expect(isAtTail(at(1000 - 100 - TAIL_SLACK, 100, 1000))).toBe(true);
+    expect(isAtTail(at(1000 - 100 - TAIL_SLACK - 1, 100, 1000))).toBe(false);
+  });
+});
+
+describe('what arrived while you were reading', () => {
+  const log = (...ids) => ids.map((id) => ({ id, text: id }));
+
+  test('nothing, when the mark is the newest line', () => {
+    expect(newSince(log('a', 'b', 'c'), 'c')).toBe(0);
+  });
+
+  test('the count below the mark', () => {
+    expect(newSince(log('a', 'b', 'c', 'd'), 'b')).toBe(2);
+  });
+
+  /**
+   * THE REASON IT COUNTS FROM THE END. Loading history puts lines ABOVE the
+   * mark — which must not read as "12 new lines arrived", because the user
+   * asked for those and is looking straight at them.
+   */
+  test('history loaded ABOVE the mark is not news', () => {
+    expect(newSince(log('x', 'y', 'a', 'b', 'c'), 'c')).toBe(0);
+    expect(newSince(log('x', 'y', 'a', 'b', 'c', 'd'), 'c')).toBe(1);
+  });
+
+  /**
+   * null is "I cannot tell you", and the caller reads it as a FRESH LOAD and
+   * follows the tail. Three ways to get there, and all three are a session
+   * arriving rather than output accumulating: no mark yet (initial open), a
+   * transcript replaced wholesale (a re-attach), and a mark trimmed off the
+   * end of the cap by a burst longer than the whole window.
+   */
+  test('no mark, or a lost one, says so rather than guessing', () => {
+    expect(newSince(log('a', 'b'), null)).toBeNull();
+    expect(newSince(log('a', 'b'), undefined)).toBeNull();
+    expect(newSince([], 'a')).toBeNull();
+    expect(newSince(log('c', 'd'), 'a')).toBeNull();
+  });
+});
+
+describe('the follow rule is wired to the view, not to the length', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const SRC = fs.readFileSync(path.join(__dirname, '..', 'ClaudeConsole.jsx'), 'utf8');
+
+  /** The bug in one line: the old effect keyed off `transcript.length` with
+   *  no idea where the view was. */
+  test('a line arriving only scrolls when the view is already at the tail', () => {
+    const effect = SRC.slice(SRC.indexOf('const since = newSince(transcript, seenIdRef.current);'));
+    expect(effect.slice(0, 600)).toMatch(/if \(since !== null && !atBottomRef\.current\) \{/);
+    expect(effect.slice(0, 600)).toMatch(/setPending\(since\);/);
+  });
+
+  /** "only scroll to latest on initial session open" — which is exactly the
+   *  case where there is no mark yet. */
+  test('a fresh load still lands on the newest line', () => {
+    const effect = SRC.slice(SRC.indexOf('const since = newSince(transcript, seenIdRef.current);'));
+    expect(effect.slice(0, 600)).toMatch(/if \(since === null\) \{ atBottomRef\.current = true;/);
+  });
+
+  /** The other two things that used to move the view out from under you. */
+  test('neither the keyboard nor its inset moves a held log', () => {
+    expect(SRC).toMatch(/if \(atBottomRef\.current\) scrollRef\.current\?\.scrollToEnd\(\{ animated: true \}\);/);
+    expect(SRC).toMatch(/if \(topHidden && atBottomRef\.current\)/);
+  });
+
+  test('the pill is a real control, and it is the only way back', () => {
+    expect(SRC).toMatch(/testID="claude-log-jump"/);
+    expect(SRC).toMatch(/onPress=\{jumpToLatest\}/);
+    // It says what it is for in both states — a count when output arrived
+    // while you were reading, and plain "Latest" when you just scrolled up.
+    expect(SRC).toMatch(/new line\$\{pending === 1 \? '' : 's'\}/);
+    expect(SRC).toMatch(/'Latest'/);
+    // …and never at the tail, where there is nothing to go to.
+    expect(SRC).toMatch(/const showJump = !atTail && \(awayFar \|\| pending > 0\);/);
   });
 });

@@ -23,7 +23,7 @@ import Animated, {
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../../context/ThemeContext';
 import { inkOn } from '../../../utils/accentColor';
-import { impactHaptic, notifyHaptic } from '../../../utils/haptics';
+import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
 import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
 
@@ -302,14 +302,66 @@ export { LOG_CHUNK, LOG_STEP };
  */
 export const IDLE_COLLAPSE_MS = 2500;
 
+/**
+ * How close to the newest line still counts as being ON it.
+ *
+ * Generous on purpose: this decides whether the log FOLLOWS new output, and
+ * a sub-pixel drift at the end of a fling must not read as "the user has
+ * scrolled away" and strand them off the live tail.
+ */
+export const TAIL_SLACK = 24;
+
 /** Is the log at its newest line? The slack absorbs sub-pixel scroll ends. */
-export function isAtTail({ contentOffset, layoutMeasurement, contentSize }, slack = 24) {
+export function isAtTail({ contentOffset, layoutMeasurement, contentSize }, slack = TAIL_SLACK) {
+  return distanceFromTail({ contentOffset, layoutMeasurement, contentSize }) <= slack;
+}
+
+/** How far above the newest line the view is sitting, in points. Zero at the
+ *  tail, and zero for a log too short to scroll. */
+export function distanceFromTail({ contentOffset, layoutMeasurement, contentSize }) {
   const y = contentOffset?.y ?? 0;
   const view = layoutMeasurement?.height ?? 0;
   const content = contentSize?.height ?? 0;
   // A log shorter than its box has no scroll to do and is always at its tail.
-  if (content <= view) return true;
-  return y + view >= content - slack;
+  if (content <= view) return 0;
+  return Math.max(0, content - (y + view));
+}
+
+/**
+ * How far up you have to be before the jump-to-latest pill appears.
+ *
+ * Deliberately much bigger than `isAtTail`'s slack: that one decides whether
+ * the log FOLLOWS the newest line, and wants to be generous so a one-pixel
+ * drift does not strand you. This decides whether a control appears over the
+ * text, and a pill that blinks in and out on a flick is worse than no pill.
+ * Roughly a third of the compact panel.
+ */
+export const JUMP_PILL_AFTER = 96;
+
+/**
+ * ── HOW MUCH HAS ARRIVED SINCE YOU STOPPED LOOKING ──────────────────────
+ *
+ * Mark, 2026-12-02: "even if there are new realtime logs just have a button
+ * overlay appear saying scroll down to latest (show updates) but just remain
+ * on current scroll location".
+ *
+ * `seenId` is the last line the view was pinned to while it was following.
+ * Counting from the END is what makes this cheap AND what makes it immune to
+ * loading history: a page prepended ABOVE the mark does not change how many
+ * lines sit below it.
+ *
+ * `null` means "I cannot tell you" — there is no mark yet (a session just
+ * opened) or the mark has fallen off the window (the transcript was cleared
+ * by a re-attach, or trimmed by a burst longer than the whole cap). Every one
+ * of those is a FRESH LOAD, and the caller follows the tail rather than
+ * inventing a count; see the effect that uses it.
+ */
+export function newSince(lines, seenId) {
+  if (!seenId) return null;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (lines[i].id === seenId) return lines.length - 1 - i;
+  }
+  return null;
 }
 
 /**
@@ -415,7 +467,16 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
   useEffect(() => {
     if (transcript.length === 0) setShown(LOG_CHUNK);
   }, [transcript.length]);
-  useEffect(() => { setShown(LOG_CHUNK); }, [logEpoch]);
+  useEffect(() => {
+    setShown(LOG_CHUNK);
+    // Leaving the chat ends the reading position with it: come back and the
+    // log follows again, with no count carried over from last time.
+    atBottomRef.current = true;
+    seenIdRef.current = null;
+    setAtTail(true);
+    setAwayFar(false);
+    setPending(0);
+  }, [logEpoch]);
   /**
    * MEMOIZED. `logWindow` slices up to a thousand entries down to the window,
    * and this panel re-renders on every line that arrives — so unmemoized it
@@ -486,9 +547,52 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
    * at the tail you are looking at are precisely the ones that stay.
    */
   const atBottomRef = useRef(true);
-  // Bumped only when the log ARRIVES at the tail, so the timer below can be
-  // re-armed by scrolling without a state write on every scroll event.
-  const [reachedBottom, setReachedBottom] = useState(0);
+  /**
+   * ── THE LOG FOLLOWS, OR IT HOLDS STILL ─────────────────────────────────
+   *
+   * Mark, 2026-12-02: "on loading more of the chat on scroll up dont make
+   * the chat scroll down to latest everytime, even if there are new realtime
+   * logs ... but just remain on current scroll location and load more above
+   * (only scroll to latest on initial session open)".
+   *
+   * `atTail` is the whole rule: at the tail the view follows the newest line;
+   * off it, nothing may move the view — not a line arriving, not a page of
+   * history landing above, not the keyboard. What arrived instead goes on a
+   * pill, and you come back when you choose to.
+   *
+   * It is BOTH a ref and state on purpose. The ref is read inside scroll
+   * handlers and timers that must not re-render; the state is what the pill
+   * and the idle timer below are allowed to see. They are written together,
+   * once, on the TRANSITION — never per scroll frame.
+   */
+  const [atTail, setAtTail] = useState(true);
+  /**
+   * …and whether you are a GOOD WAY up, which is a different question. The
+   * pill waits for this so a flick that lands a few points off the tail does
+   * not flash a control over the text. Written on every scroll event, but
+   * it is a boolean that rarely changes and React bails out when it does not.
+   */
+  const [awayFar, setAwayFar] = useState(false);
+  /** How many lines have arrived since the view stopped following. */
+  const [pending, setPending] = useState(0);
+  /** The last line the view was pinned to while following. See `newSince`. */
+  const seenIdRef = useRef(null);
+  // The newest line's id, kept current for the handlers below without making
+  // them depend on the array.
+  const lastIdRef = useRef(null);
+  lastIdRef.current = transcript.length ? transcript[transcript.length - 1].id : null;
+
+  /** Follow again: mark the newest line as seen, drop the count, go there. */
+  const jumpToLatest = useCallback(() => {
+    atBottomRef.current = true;
+    seenIdRef.current = lastIdRef.current;
+    setAtTail(true);
+    setAwayFar(false);
+    setPending(0);
+    tapHaptic();
+    scrollRef.current?.scrollToEnd({ animated: true });
+  }, []);
+
   useEffect(() => {
     if (shown <= LOG_CHUNK) return undefined;
     const id = setTimeout(() => {
@@ -497,7 +601,7 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
       setShown(LOG_CHUNK);
     }, IDLE_COLLAPSE_MS);
     return () => clearTimeout(id);
-  }, [shown, transcript.length, reachedBottom]);
+  }, [shown, transcript.length, atTail]);
   // Whether the card is opened to its full-height view. The state itself lives
   // in TurtleScreen (passed down): the dock has to reserve a FIXED slot of the
   // matching size, and it can only do that if it knows which state we're in.
@@ -631,20 +735,56 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
   // The inset has just come on (the keyboard is up). Setting an inset must not
   // move the log, and on a log already at its end it does not — but say so,
   // rather than depend on it: the newest line is what has to be in view.
+  // Only while FOLLOWING: if you are reading history, the keyboard coming up
+  // is not a reason to lose your place.
   const topHidden = hiddenTop > 0;
   useEffect(() => {
-    if (topHidden) scrollRef.current?.scrollToEnd({ animated: false });
+    if (topHidden && atBottomRef.current) scrollRef.current?.scrollToEnd({ animated: false });
   }, [topHidden]);
 
-  // Keep the newest line in view as output streams in. Re-runs on
-  // expand too so opening the full view lands on the latest line. Skipped while
-  // the live view is paused (the transcript is frozen, so there's nothing new
-  // to chase — and the resume replay re-runs this once it catches up).
+  /**
+   * Keep the newest line in view as output streams in — BUT ONLY IF THE VIEW
+   * IS ALREADY THERE.
+   *
+   * This used to fire on every change of the transcript's length, full stop.
+   * So reading back through a session was a fight: every line Claude wrote
+   * yanked you to the bottom, and so did the page of history you had just
+   * asked for, because a prepend changes the length too.
+   *
+   * Three cases, and the middle one is the feature:
+   *
+   *   · NO MARK YET (`newSince` → null) — a session just opened, or a
+   *     re-attach replaced the whole transcript. A fresh load lands on the
+   *     newest line, which is Mark's "only scroll to latest on initial
+   *     session open".
+   *   · FOLLOWING (at the tail) — stay pinned to the newest line.
+   *   · HELD (scrolled up) — do not move. Count what arrived and let the
+   *     pill say so.
+   *
+   * Re-runs on `expand` too, so opening the full view lands on the latest
+   * line — under the same rule, so expanding while reading history keeps
+   * your place.
+   *
+   * Skipped while the live view is paused: the transcript is frozen, so
+   * there is nothing to chase, and the resume replay re-runs this once it
+   * has caught up.
+   */
   useEffect(() => {
-    if (!live) return;
+    if (!live) return undefined;
+    const since = newSince(transcript, seenIdRef.current);
+    if (since !== null && !atBottomRef.current) {
+      setPending(since);
+      return undefined;
+    }
+    // A fresh load starts following again whatever the last session left
+    // behind — otherwise coming back to a chat you had scrolled up in would
+    // land on the newest line AND show a pill offering to take you there.
+    if (since === null) { atBottomRef.current = true; setAtTail(true); setAwayFar(false); }
+    seenIdRef.current = lastIdRef.current;
+    setPending(0);
     const id = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 50);
     return () => clearTimeout(id);
-  }, [transcript.length, expanded, live]);
+  }, [transcript, expanded, live]);
 
   // The keyboard shrinks the panel, and a ScrollView keeps its contentOffset
   // when its frame shrinks — so without this the newest line would scroll out of
@@ -654,7 +794,9 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
     const shown = Keyboard.addListener('keyboardDidShow', (e) => {
       keyboardUpRef.current = e?.endCoordinates?.height || 0;
       noteTranscript();
-      scrollRef.current?.scrollToEnd({ animated: true });
+      // …and only if the log was following. Reaching for the composer while
+      // reading something further up must not throw that place away.
+      if (atBottomRef.current) scrollRef.current?.scrollToEnd({ animated: true });
     });
     const hidden = Keyboard.addListener('keyboardDidHide', () => {
       keyboardUpRef.current = 0;
@@ -666,6 +808,12 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
 
   const isLogin = mode === 'login';
   const paused = active && !isLogin && !live;
+  /**
+   * The pill shows when the log is HELD and there is a reason to offer the
+   * way back: either you are a good way up, or something arrived while you
+   * were reading. Never at the tail — there is nothing to go to.
+   */
+  const showJump = !atTail && (awayFar || pending > 0);
 
   return (
     // The LOG's box: transparent, because the surface under it is
@@ -756,15 +904,25 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
         maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
         scrollEventThrottle={64}
         onScroll={(e) => {
-          // Whether we are at the newest line decides whether the window may
-          // collapse — see IDLE_COLLAPSE_MS. A ref, because this runs on every
-          // scroll frame; the state below is written only on the TRANSITION
-          // into the tail, which is what re-arms the idle timer.
-          const tail = isAtTail(e.nativeEvent);
+          // Whether we are at the newest line decides TWO things: whether the
+          // window may collapse (see IDLE_COLLAPSE_MS) and whether the log
+          // follows new output at all. A ref, because this runs on every
+          // scroll frame; the state beside it is written only on the
+          // TRANSITION, which is what re-arms the idle timer and what the
+          // pill watches.
+          const away = distanceFromTail(e.nativeEvent);
+          const tail = away <= TAIL_SLACK;
           if (tail !== atBottomRef.current) {
             atBottomRef.current = tail;
-            if (tail) setReachedBottom((n) => n + 1);
+            // Arriving back at the newest line IS reading it: the count goes,
+            // and the mark moves up to meet it.
+            if (tail) { seenIdRef.current = lastIdRef.current; setPending(0); }
+            setAtTail(tail);
           }
+          // The pill waits until you are a good way up, so a flick near the
+          // bottom does not flash a control over the text — but anything that
+          // has ARRIVED is worth offering straight away.
+          setAwayFar(away > JUMP_PILL_AFTER);
           if (!canShowEarlier || growing.current) return;
           if (e.nativeEvent.contentOffset.y <= 24) showEarlier();
         }}
@@ -793,6 +951,47 @@ export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMor
         ))}
       </ScrollView>
       </Animated.View>
+
+      {/* ── BACK TO THE NEWEST LINE ──────────────────────────────────────
+          The log holds its place now, so this is the way forward again —
+          and the only thing that says output arrived while you were
+          reading. Over the log rather than above it: the panel has no
+          chrome to put a row in, and a band would cost the log a line's
+          worth of height for the whole session to show something that is
+          true for a few seconds of it.
+
+          box-none on the wrapper so the band it sits in does not swallow
+          taps meant for the text behind it. */}
+      {showJump && (
+        <Animated.View
+          pointerEvents="box-none"
+          entering={FadeIn.duration(160)}
+          exiting={FadeOut.duration(120)}
+          style={styles.jumpWrap}
+        >
+          <TouchableOpacity
+            onPress={jumpToLatest}
+            activeOpacity={0.85}
+            style={[styles.jumpPill, pending > 0 && styles.jumpPillNew]}
+            accessibilityRole="button"
+            accessibilityLabel={pending > 0
+              ? `Show ${pending} new log line${pending === 1 ? '' : 's'}`
+              : 'Scroll down to the latest output'}
+            testID="claude-log-jump"
+          >
+            <Icon
+              name="chevron-double-down"
+              size={15}
+              color={pending > 0 ? theme.colors.accentInk : theme.colors.textSecondary}
+            />
+            <Text style={[styles.jumpText, pending > 0 && styles.jumpTextNew]} numberOfLines={1}>
+              {pending > 0
+                ? `${pending > 99 ? '99+' : pending} new line${pending === 1 ? '' : 's'}`
+                : 'Latest'}
+            </Text>
+          </TouchableOpacity>
+        </Animated.View>
+      )}
       </View>
     </Animated.View>
   );
@@ -834,6 +1033,39 @@ const createStyles = (theme) => StyleSheet.create({
     borderColor: `${theme.colors.accentWarning}55`,
   },
   pausedText: { flex: 1, fontSize: 12, color: theme.colors.textSecondary, lineHeight: 16 },
+
+  // ── The jump-to-latest pill ───────────────────────────────────────────
+  // Centred over the foot of the log. The wrapper spans the width so the
+  // pill can centre itself without being measured, and takes no touches of
+  // its own (box-none at the render site) so the log behind it still scrolls
+  // and its text is still selectable either side of the pill.
+  jumpWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 10,
+    alignItems: 'center',
+  },
+  jumpPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 16,
+    backgroundColor: theme.colors.surfaceElevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...depth(theme, 'card'),
+  },
+  // Something ARRIVED while you were reading: the same pill in the accent,
+  // so "there is more" and "go back down" are one control and not two.
+  jumpPillNew: {
+    backgroundColor: `${theme.colors.accentInfo}22`,
+    borderColor: `${theme.colors.accentInfo}66`,
+  },
+  jumpText: { fontSize: 12, fontWeight: '700', color: theme.colors.textSecondary },
+  jumpTextNew: { color: theme.colors.accentInk },
   // What the panel has left for the log. Clips the box, which is taller than
   // it whenever the keyboard is up.
   bodySlot: { flex: 1, overflow: 'hidden' },
