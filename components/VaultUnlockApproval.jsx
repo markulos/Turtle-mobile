@@ -179,8 +179,6 @@ export default function VaultUnlockApproval() {
                   maxLength={2}
                   autoFocus
                   editable={!busy}
-                  placeholder="––"
-                  placeholderTextColor={theme.colors.textMuted}
                   selectionColor={theme.colors.textPrimary}
                   textContentType="none"
                   autoComplete="off"
