@@ -24,6 +24,8 @@ import { KeyboardSafeScreen } from '../components/KeyboardSafeView';
 import SidecarStatusCard from '../components/SidecarStatusCard';
 import ServerStatsPanel from '../components/ServerStatsPanel';
 import UpdatesPanel from '../components/UpdatesPanel';
+import SecurityAnalyticsPanel from '../components/SecurityAnalyticsPanel';
+import { useIsOwner } from '../utils/useIsOwner';
 import { resolveAvatarUrl } from '../utils/avatarUrl';
 import SmsDebugPanel from '../components/SmsDebugPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -115,6 +117,7 @@ const SETTING_TERMS = {
   sidecar: 'ai sidecar status inference understanding library inferences model',
   securityInfo: 'security info encryption privacy passwords plaintext server',
   pondInvites: 'invite invites pond members phone number join share link revoke owner people friends',
+  analytics: 'analytics security door log sign ins signins attempts suspicious activity intrusion break in brute force vault access who logged in devices addresses ip country refused blocked audit',
 };
 
 /** Terms only reachable in a dev build — excluded from the empty-state check
@@ -262,13 +265,34 @@ export default function SettingsScreen({ active = true }) {
       return matchesQuery(searchQuery, SETTING_TERMS[key]);
     });
   }, [searching, searchQuery]);
-  const SETTINGS_TABS = [
-    { key: 'general', label: 'General', icon: 'tune' },
-    { key: 'music', label: 'Music', icon: 'music-circle-outline' },
-    { key: 'calendar', label: 'Calendar', icon: 'calendar' },
-    { key: 'connection', label: 'Connection', icon: 'server-network' },
-    { key: 'security', label: 'Security', icon: 'shield-key' },
-  ];
+  /**
+   * ── THE TABS, AND THE ONE THAT IS NOT ALWAYS THERE ────────────────────
+   *
+   * Analytics carries the addresses and masked numbers of everyone who has
+   * knocked at this pond, so it is OWNER-ONLY and the rail drops it entirely
+   * for everyone else — the same contract the web app's rail has. Gated on
+   * the role, not on the panel coming back empty: a tab a member can open
+   * and find nothing in is worse than no tab.
+   *
+   * `useIsOwner` answers null until it knows, and the tab stays out until
+   * then: appearing a moment late shifts the rail under a moving thumb.
+   *
+   * Memoized because the pager's geometry below is derived from its LENGTH —
+   * a fresh array every render would re-run that interpolation on every
+   * keystroke in the search box.
+   */
+  const isOwner = useIsOwner();
+  const SETTINGS_TABS = useMemo(() => {
+    const tabs = [
+      { key: 'general', label: 'General', icon: 'tune' },
+      { key: 'music', label: 'Music', icon: 'music-circle-outline' },
+      { key: 'calendar', label: 'Calendar', icon: 'calendar' },
+      { key: 'connection', label: 'Connection', icon: 'server-network' },
+      { key: 'security', label: 'Security', icon: 'shield-key' },
+    ];
+    if (isOwner === true) tabs.push({ key: 'analytics', label: 'Analytics', icon: 'chart-box-outline' });
+    return tabs;
+  }, [isOwner]);
 
   // ── Swipeable tabs ──────────────────────────────────────────
   // Same mechanism as Notes / the photo vault: a horizontal paging ScrollView
@@ -1837,6 +1861,36 @@ export default function SettingsScreen({ active = true }) {
             {(searching
               ? matchesQuery(searchQuery, SETTING_TERMS.pondInvites)
               : tabKey === 'general') && <PondInvitesSection active={active} />}
+
+            {/* ── ANALYTICS ────────────────────────────────────────────
+                What the pond has RECORDED about who reached it, and the
+                report of anything that looks wrong. Owner-only: the tab
+                itself is absent for everyone else (see SETTINGS_TABS), and
+                the panel renders nothing on a 403 as the belt to that
+                braces.
+
+                `enabled` is what keeps it from fetching: the panel is
+                MOUNTED for every tab (the pager holds all the pages), so
+                without this, opening Settings to change an accent colour
+                would pull the whole door log every time. It loads when its
+                page is the one being looked at — or when a search matches
+                it, because a result you have to tap a tab to see is not a
+                result. */}
+            {(searching
+              ? matchesQuery(searchQuery, SETTING_TERMS.analytics)
+              : tabKey === 'analytics') && (
+              <SettingsSection title="Analytics" icon="chart-box-outline" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.analytics}>
+                  <ErrorBoundary label="Analytics" compact>
+                    <SecurityAnalyticsPanel
+                      enabled={searching
+                        ? matchesQuery(searchQuery, SETTING_TERMS.analytics)
+                        : (active && tabKey === 'analytics')}
+                    />
+                  </ErrorBoundary>
+                </SettingsItem>
+              </SettingsSection>
+            )}
 
             {/* Account Section */}
             {(searching || tabKey === 'general') && (
