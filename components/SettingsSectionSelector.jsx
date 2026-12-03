@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../context/ThemeContext';
-import { depth, insetRule, listGlyphInk } from '../utils/surfaceDepth';
+import { insetRule, listGlyphInk, ridgeRule } from '../utils/surfaceDepth';
 import { tapHaptic } from '../utils/haptics';
 
 /**
@@ -20,31 +20,42 @@ import { tapHaptic } from '../utils/haptics';
  * that unfolds out of it. It lives in its own file for a reason that is about
  * SPEED, not tidiness — see "why this is not in SettingsScreen" below.
  *
- * ── THE SHAPE IS THE ONE MARK PICKED ─────────────────────────────────────
+ * ── IT IS ONE CARD ───────────────────────────────────────────────────────
  *
- * Mark, 2026-12-03, with a screenshot of the version from two releases back:
- * "bring back the reveal to be like this and occlude the phone notch but keep
- * it smooth and optimized for performance while still having a smooth
- * transition".
+ * Mark, 2026-12-03: "unify the top and the bottom into one dropdown with the
+ * header title of the active tab with a darker ridge line in between and
+ * margin top and bottom".
  *
- * So the shape in that shot is what this draws: the search field on top, then
- * an INSET ROUNDED CARD for the control, and the list unfolding into a second
- * rounded card a hair below it — a dropdown that floats over the page, not a
- * grey strip welded to the title bar. The release before this one made both
- * halves full-bleed header chrome ("unify the dropdown with settings header"),
- * and this is him looking at that and asking for the card back.
+ * So the control and the list are not two cards with a gap any more. They are
+ * ONE inset rounded card, under the search field: its header row names the
+ * section you are on, and opening it grows the same card downwards. One fill,
+ * one outline, no seam — the control simply drops its bottom corners while it
+ * is open and the list carries the card's bottom edge.
  *
- * What does NOT come back with it is the Modal that shot was taken of. The
- * three things he asked to keep are all from the release in between and all
- * still here:
+ * What the gap between them used to do, the RIDGE does: a `ridgeRule` across
+ * the full width at the head of the list, in the STRONG weight, with equal
+ * air above and below it. Strong because inside one card there is no change
+ * of material to carry the divide — at the ordinary weight it reads as one
+ * more row separator rather than the seam between the header and the list.
+ * A ridge rather than a groove because that is what this line is: the lip of
+ * the list. (STYLE-RULES — a rule between two REGIONS runs the full width; a
+ * rule between two ITEMS starts where their text does, which is what the
+ * `insetRule` between the rows still does.)
+ *
+ * Before this it was two cards, which is the shape he asked for earlier the
+ * same day ("bring back the reveal to be like this", with a screenshot) after
+ * a release that had made both halves full-bleed header chrome. The card is
+ * the keeper; the seam between its halves is what moved.
+ *
+ * The three things he has asked to keep throughout, all still here:
  *
  *   · the reveal — the page opens to make room for the rows rather than the
  *     rows landing on top of it (his 2026-12-02 ask);
  *   · the frame budget — nothing lays out per frame, see below;
  *   · the dim, all the way up over the notch.
  *
- * The one thing from the shot deliberately NOT restored is the accent wash
- * behind the selected row. STYLE-RULES §8: a column of peers is a LIST —
+ * The one thing from that screenshot deliberately NOT restored is the accent
+ * wash behind the selected row. STYLE-RULES §8: a column of peers is a LIST —
  * insetRule between, no per-row panel — and the accent carries the selection
  * as ink and a tick instead. It is scan-enforced in listRows.scan.test.js.
  *
@@ -98,37 +109,21 @@ const CLOSE_MS = 150;
  *  settles. Frame-one velocity is what reads as smooth; duration never is. */
 const CURVE = Easing.bezier(0.32, 0.72, 0, 1);
 
-/** The control's height, and the inset both cards share with the search
- *  field above them. */
+/** The header row's height, and the inset the card shares with the search
+ *  field above it. */
 const BAR_H = 40;
 const GUTTER_X = 12;
 const RADIUS = 12;
 /**
- * The air between the control and the tray it opens.
+ * The air above and below the ridge — Mark's "margin top and bottom".
  *
- * Exported because the PAGE has to know it: the parent slides everything
- * below down by `menuHeight + TRAY_GAP` so the tray lands in the space that
- * opened rather than on top of the first card. One constant, two users — a
- * second copy of `6` in the screen is how the tray ends up overlapping by a
- * few points on some future day.
+ * 8 on both sides, which lands symmetrically rather than merely equally: the
+ * header's glyph already leaves 11pt under it inside its 40pt row, and the
+ * first list row leaves the same 11 above its own, so the ridge ends up with
+ * 19pt of clear space either side of it. The same 8 pads the bottom of the
+ * list, so the card is as open at its foot as it is at the seam.
  */
-export const TRAY_GAP = 6;
-/**
- * Slack at the BOTTOM of the clip, for the tray's shadow.
- *
- * The clip is `overflow: 'hidden'` and the tray is a floating card, so a clip
- * sized to the card exactly would cut the shadow off at the very edge it is
- * meant to soften — the card would look stamped into the page. The pad is
- * dead space: `box-none` means taps there fall through to the scrim and
- * close the menu, like any other tap off the list.
- *
- * Kept SMALL on purpose. The window sweeps down by `H = card + pad` while the
- * page opens by `card + TRAY_GAP`, so every point of pad is a point by which
- * the unveiling edge outruns the page and briefly laps the card beneath it.
- * At 14 it covers the shadow (radius 8, offset 2) and the lead peaks around
- * 5pt, which is under the threshold of anything you can see moving.
- */
-const SHADOW_PAD = 14;
+const RIDGE_AIR = 8;
 /** Row height and the leading glyph's box, which together place the inset
  *  rule between rows past the glyph column. */
 const ROW_H = 40;
@@ -164,6 +159,10 @@ export default function SettingsSectionSelector({
   const { theme } = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
   const [open, setOpen] = useState(false);
+  /** Whether the header and the list are currently ONE card — true from the
+   *  tap that opens until the close animation has finished, which is not the
+   *  same window as `open`. See setMenu. */
+  const [joined, setJoined] = useState(false);
   // The press handler below is memoised on `anim` alone, so it must not close
   // over `open`. The ref is the live value.
   const openRef = useRef(false);
@@ -195,6 +194,15 @@ export default function SettingsSectionSelector({
   }, []);
 
   const setMenu = useCallback((next) => {
+    // The card is one piece from the first frame of opening to the last frame
+    // of closing. `open` cannot carry that: it flips on the tap, so closing
+    // put the header's bottom edge and its two corners back while the list
+    // was still on screen underneath — a card that snaps into a control and
+    // then finishes closing. This stays true until the motion is actually
+    // over. `finished` is false when a close is interrupted by a reopen, and
+    // leaving it joined is the right answer there too.
+    if (next) setJoined(true);
+
     // Started HERE and not in an effect: an effect runs after the commit, so
     // the motion used to wait for a render before its first frame. Kicked off
     // on the same tick as the tap, the native driver has the animation before
@@ -205,7 +213,9 @@ export default function SettingsSectionSelector({
       duration: next ? OPEN_MS : CLOSE_MS,
       easing: CURVE,
       useNativeDriver: true,
-    }).start();
+    }).start(({ finished }) => {
+      if (!next && finished) setJoined(false);
+    });
     setOpen(next);
   }, [anim]);
 
@@ -228,7 +238,7 @@ export default function SettingsSectionSelector({
    * card is laid out at mount, inside the clip), but the interpolation should
    * be well-formed rather than rely on that.
    */
-  const clipH = menuHeight ? menuHeight + SHADOW_PAD : 0;
+  const clipH = menuHeight || 0;
   const travel = Math.max(clipH, 1);
 
   return (
@@ -253,10 +263,11 @@ export default function SettingsSectionSelector({
         />
       </Animated.View>
 
-      {/* THE CONTROL. An inset rounded card, the same gutter as the search
-          field above it, lifted over the scrim by its own zIndex. */}
+      {/* THE HEADER ROW of the card — the section you are on. Open, it drops
+          its bottom corners and its bottom edge, because the list below is
+          the same card continuing and two edges a row apart read as a seam. */}
       <TouchableOpacity
-        style={styles.tabSelect}
+        style={[styles.tabSelect, joined && styles.tabSelectOpen]}
         onLayout={onBarLayout}
         onPressIn={() => tapHaptic()}
         onPress={toggle}
@@ -299,24 +310,24 @@ export default function SettingsSectionSelector({
         </Animated.View>
       </TouchableOpacity>
 
-      {/* THE TRAY. Two views, and the pair of them is the whole motion:
+      {/* THE REST OF THE CARD. Two views, and the pair of them is the whole
+          motion:
 
-          · THE WINDOW — absolute, clipped, hung off the control's measured
-            bottom edge, and translated UP by its own height when closed. Its
-            bottom edge is therefore the line the unveil sweeps down. Being
-            absolute it occupies nothing, so opening it can never cost a
-            layout pass;
-          · THE CARD — translated DOWN by exactly the same amount, which
+          · THE WINDOW — absolute, clipped, hung off the header row's MEASURED
+            bottom edge (flush, no gap — it is one card), and translated UP by
+            its own height when closed. Its bottom edge is therefore the line
+            the unveil sweeps down. Being absolute it occupies nothing, so
+            opening it can never cost a layout pass;
+          · THE LIST — translated DOWN by exactly the same amount, which
             cancels the window's offset and leaves it parked at one screen
             position for the whole animation. Uncovered, not moved.
 
-          `box-none` rather than `auto`: the window runs the full width and is
-          taller than the card (SHADOW_PAD), and a transparent View still eats
-          touches. Only the card itself should take them; everything else goes
-          through to the scrim and closes the menu. */}
+          `box-none` because a transparent View still eats touches: only the
+          list itself should take them, and anything else goes through to the
+          scrim and closes the menu. */}
       <Animated.View
         style={[styles.tabMenuClip, {
-          top: anchorY + TRAY_GAP,
+          top: anchorY,
           height: clipH,
           // Up to full in the first third and then held. A card being
           // UNCOVERED should be solid as soon as there is any of it to see —
@@ -345,6 +356,14 @@ export default function SettingsSectionSelector({
               if (h > 0) onMeasureMenu?.(h);
             }}
           >
+            {/* THE SEAM. Full width, because it divides two REGIONS of the
+                card (the header and the list) rather than two items in it —
+                and a ridge rather than a groove because it is the lip of the
+                list, which is what a ridge means. STRONG, because both sides
+                are the same fill and the ordinary weight would read as just
+                another row separator. Its own element, never a border on the
+                card: the pair of hairlines IS the element. */}
+            <View style={[ridgeRule(theme, { strong: true }), styles.tabMenuSeam]} />
             {tabs.map((t, index) => {
               const on = !searching && index === activeIndex;
               return (
@@ -352,8 +371,8 @@ export default function SettingsSectionSelector({
                   {/* STYLE-RULES §8: between the rows as an ELEMENT, never a
                       border on the row — insetRule is two hairlines a point
                       apart, so as a border it draws across the top edge too.
-                      None before the first row, which is the card's own
-                      rounded edge. */}
+                      None before the first row, which the seam above already
+                      closes. */}
                   {index > 0 && <View style={[insetRule(theme), styles.tabMenuRule]} />}
                   <TouchableOpacity
                     style={styles.tabMenuRow}
@@ -387,60 +406,79 @@ export default function SettingsSectionSelector({
 
 const createStyles = (theme) => StyleSheet.create({
   /**
-   * The control: an inset rounded card under the search field, on the same
-   * 12pt gutter, which is the shape Mark asked for back.
+   * THE HEADER ROW, and the top of the one card: inset to the same 12pt
+   * gutter as the search field above it, square-cornered against nothing.
    *
    * The fill is OPAQUE and that is not cosmetic. The scrim passes behind this
    * zone, so a translucent control — this was `rgba(0,0,0,0.04)` once — lets
    * the dark through and dims along with the page it is supposed to be
    * standing out from. `inputBackground` is the opaque token that wash was
-   * imitating anyway, and it pairs the control with the search pill above it.
+   * imitating anyway, it pairs the card with the search pill above it, and
+   * the list below takes THE SAME ONE: one card means one fill.
    */
   tabSelect: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: GAP,
     marginHorizontal: GUTTER_X,
-    marginBottom: 8,
+    // Matches the search field's 10 above, so the dropdown sits in equal air.
+    marginBottom: 10,
     height: BAR_H,
     paddingHorizontal: GUTTER_X,
     borderRadius: RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: theme.colors.border,
     backgroundColor: theme.colors.inputBackground,
-    // Above the scrim, with the tray.
+    // Above the scrim, with the list.
     zIndex: 20,
     elevation: 20,
+  },
+  /** Open, the header is the TOP HALF of a taller card: no bottom corners and
+   *  no bottom edge, because the list carries both now and an outline across
+   *  the middle of one card is a seam. The ridge inside the list is what
+   *  divides them. */
+  tabSelectOpen: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
   },
   tabSelectLabel: { fontSize: 15, fontWeight: '700', color: theme.colors.textPrimary },
   tabSelectCount: { fontSize: 11, color: theme.colors.textTertiary, fontVariant: ['tabular-nums'] },
   /**
    * The window. Absolute, so the page's layout never hears about any of
-   * this: the tray takes no space, and opening it can never cost a layout
-   * pass. `top` comes in measured off the control; the height is the card
-   * plus the slack its shadow needs, and is also the distance the unveil
-   * travels in both directions.
+   * this: the list takes no space, and opening it can never cost a layout
+   * pass. `top` comes in measured off the header row — flush, no gap, it is
+   * one card — and the height is the list's own, which is also the distance
+   * the unveil travels in both directions.
+   *
+   * Inset here rather than on the list inside it, so the window's own edges
+   * are the card's edges. (It ran full width when the list was a separate
+   * floating card and needed its shadow let out sideways; one card casts no
+   * shadow onto itself.)
    */
   tabMenuClip: {
     position: 'absolute',
     overflow: 'hidden',
-    left: 0,
-    right: 0,
+    left: GUTTER_X,
+    right: GUTTER_X,
     zIndex: 20,
     elevation: 20,
   },
-  // The tray itself: a floating card, inset to the same gutter as the control
-  // above it. The clip runs full width so the card's shadow is not shaved off
-  // at the sides.
+  // THE BOTTOM HALF of the card: same fill, same outline, carrying the two
+  // corners the header gave up. No top edge — the header is directly above
+  // it and the seam inside is the line between them.
   tabMenu: {
-    marginHorizontal: GUTTER_X,
-    borderRadius: RADIUS,
-    paddingVertical: 4,
-    backgroundColor: theme.colors.surfaceElevated,
+    borderBottomLeftRadius: RADIUS,
+    borderBottomRightRadius: RADIUS,
+    paddingBottom: RIDGE_AIR,
+    backgroundColor: theme.colors.inputBackground,
     borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 0,
     borderColor: theme.colors.border,
-    ...depth(theme, 'card'),
   },
+  // Mark's "margin top and bottom": the air that keeps the seam off the
+  // header's text and off the first row.
+  tabMenuSeam: { marginTop: RIDGE_AIR, marginBottom: RIDGE_AIR },
   // The rule's inset — past the leading glyph, so it separates the labels
   // rather than cutting the icon column in half. The rule ITSELF is spread
   // in at the call site (`insetRule(theme)`), which is the spelling §8's

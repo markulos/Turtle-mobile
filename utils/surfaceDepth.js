@@ -160,6 +160,22 @@ export const RULE_HIGHLIGHT = 'rgba(255, 255, 255, 0.92)';
 export const RULE_SHADOW = 'rgba(0, 0, 0, 0.13)';
 
 /**
+ * The same shade, for a rule that has to divide two halves of ONE SURFACE.
+ *
+ * 0.13 is tuned for a line between a surface and the page behind it, where
+ * the change of material does half the work. Inside a single card — a header
+ * and the list under it, both on the same fill — there is no change of
+ * material, and at 0.13 the divide reads as one more row separator instead
+ * of the seam between two parts. Nearly double, so it is unmistakably the
+ * bigger line on the card.
+ *
+ * It is the SHADOW that doubles and never the highlight: the highlight is
+ * the light on an edge and has one value app-wide (see above). Two edges lit
+ * differently read as two different materials.
+ */
+export const RULE_SHADOW_STRONG = 'rgba(0, 0, 0, 0.24)';
+
+/**
  * The single hairline a dark page separates with.
  *
  * `borderNeutral` is the theme's own subtle white, handed over untinted by
@@ -267,11 +283,22 @@ export const listGlyphInk = (theme) => (
  * Off-white page only, same as the groove: a white highlight needs somewhere
  * lighter to go and on #FFFFFF there is nowhere. Dark mode takes the plain
  * hairline it always had.
+ *
+ * `{ strong: true }` deepens the shade for a ridge that divides two halves of
+ * ONE surface — a card's header from the list under it, where there is no
+ * change of material to help and the ordinary weight reads as just another
+ * row separator. See RULE_SHADOW_STRONG. Everything else is identical, which
+ * is the point of it being an option rather than a second function: it is the
+ * same edge, lit the same way, pressed a little harder.
  */
-export function ridgeRule(theme) {
+export function ridgeRule(theme, { strong = false } = {}) {
   const hairline = RULE_W;
   if (theme?.mode === 'dark') {
-    return { borderBottomWidth: hairline, borderBottomColor: darkHairline(theme) };
+    const plain = darkHairline(theme);
+    return {
+      borderBottomWidth: hairline,
+      borderBottomColor: strong ? (theme.colors.borderStrong || plain) : plain,
+    };
   }
   return {
     // The light on the crest.
@@ -279,7 +306,7 @@ export function ridgeRule(theme) {
     borderTopColor: RULE_HIGHLIGHT,
     // And what it casts on the far side.
     borderBottomWidth: hairline,
-    borderBottomColor: RULE_SHADOW,
+    borderBottomColor: strong ? RULE_SHADOW_STRONG : RULE_SHADOW,
   };
 }
 

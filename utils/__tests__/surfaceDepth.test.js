@@ -185,6 +185,38 @@ describe('ridgeRule', () => {
   test('a missing theme degrades rather than throwing', () => {
     expect(() => ridgeRule(undefined)).not.toThrow();
   });
+
+  /**
+   * `{ strong: true }` — for a ridge dividing two halves of ONE surface (the
+   * Settings dropdown's header from its list), where there is no change of
+   * material to help and the ordinary weight reads as a row separator.
+   */
+  describe('the strong weight', () => {
+    test('presses the SHADOW harder and leaves the light alone', () => {
+      const plain = ridgeRule(light);
+      const strong = ridgeRule(light, { strong: true });
+      // One edge, lit the same way: two highlights would be two materials.
+      expect(strong.borderTopColor).toBe(plain.borderTopColor);
+      expect(strong.borderBottomColor).not.toBe(plain.borderBottomColor);
+      // …and darker, not merely different.
+      const alpha = (c) => Number(c.match(/([\d.]+)\)$/)[1]);
+      expect(alpha(strong.borderBottomColor)).toBeGreaterThan(alpha(plain.borderBottomColor));
+    });
+
+    test('is still a ridge, not a line someone drew', () => {
+      expect(ridgeRule(light, { strong: true }).borderTopWidth).toBe(RULE_W);
+    });
+
+    test('dark mode reaches for borderStrong, and still degrades to the hairline', () => {
+      const withStrong = { mode: 'dark', colors: { border: 'x', borderStrong: 'rgba(255,255,255,0.09)' } };
+      expect(ridgeRule(withStrong, { strong: true }).borderBottomColor).toBe('rgba(255,255,255,0.09)');
+      expect(ridgeRule(dark, { strong: true }).borderBottomColor).toBe(dark.colors.border);
+    });
+
+    test('and the default is unchanged — every existing caller is untouched', () => {
+      expect(ridgeRule(light)).toEqual(ridgeRule(light, {}));
+    });
+  });
 });
 
 /**

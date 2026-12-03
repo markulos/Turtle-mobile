@@ -220,50 +220,83 @@ describe('the settings sections are a dropdown, not a rail', () => {
   });
 
   /**
-   * ── IT IS A DROPDOWN CARD, UNDER THE SEARCH FIELD ─────────────────────
+   * ── IT IS ONE CARD, UNDER THE SEARCH FIELD ────────────────────────────
    *
-   * The shape in Mark's screenshot, and the thing the release before it had
-   * taken away: search field first, then an INSET ROUNDED CARD for the
-   * control, then a second rounded card unfolding a few points below it.
-   * Source order IS render order here, so it is the thing to pin.
+   * Mark, 2026-12-03: "unify the top and the bottom into one dropdown with
+   * the header title of the active tab with a darker ridge line in between
+   * and margin top and bottom".
+   *
+   * Search field first, then ONE inset rounded card whose header row names
+   * the section. Source order IS render order here, so it is the thing to
+   * pin.
    */
-  test('the search field is above the selector, and both halves are inset cards', () => {
+  test('the search field is above the selector, and the selector is an inset card', () => {
     const searchAt = SETTINGS.indexOf('styles.searchWrap');
     const selectorAt = SETTINGS.indexOf('<SettingsSectionSelector');
     expect(searchAt).toBeGreaterThan(-1);
     expect(selectorAt).toBeGreaterThan(-1);
     expect(searchAt).toBeLessThan(selectorAt);
-    // Both cards on the same gutter as the field above them, and both round.
     expect(SELECTOR_CODE).toMatch(/tabSelect:[\s\S]{0,320}marginHorizontal: GUTTER_X/);
     expect(SELECTOR_CODE).toMatch(/tabSelect:[\s\S]{0,320}borderRadius: RADIUS/);
-    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,200}marginHorizontal: GUTTER_X/);
-    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,200}borderRadius: RADIUS/);
-    // The inset is on the CARD, never on the clip: the clip runs the full
-    // width so the card's shadow is not shaved off down both sides.
-    expect(SELECTOR_CODE.match(/tabMenuClip: \{[^}]*\}/)[0]).not.toMatch(/marginHorizontal/);
+    // The inset is on the WINDOW, so its edges are the card's edges — the
+    // list inside carries no margin of its own to disagree with.
+    expect(SELECTOR_CODE).toMatch(/tabMenuClip:[\s\S]{0,200}left: GUTTER_X/);
+    expect(SELECTOR_CODE.match(/tabMenu: \{[^}]*\}/)[0]).not.toMatch(/marginHorizontal/);
   });
 
   /**
-   * The tray floats clear of the control, and the page opens by the card AND
-   * that air — otherwise the first thing on the page sits tucked under the
-   * card's last row. ONE constant, exported and imported, because the bug is
-   * a second copy of `6` that somebody later changes in one place.
+   * ── ONE CARD, NOT TWO ─────────────────────────────────────────────────
+   *
+   * The two halves have to be indistinguishable as surfaces: the same fill,
+   * no outline across the middle, no air between them, and the header giving
+   * up the two corners the list now carries. Any one of those coming back
+   * turns it into a control with a menu under it again.
    */
-  test('the gap between control and tray is one number, shared with the page', () => {
-    expect(SELECTOR_CODE).toMatch(/export const TRAY_GAP/);
-    expect(SETTINGS_CODE).toMatch(/import SettingsSectionSelector, \{ TRAY_GAP \}/);
-    expect(SETTINGS_CODE).toMatch(/outputRange: \[0, tabMenuH \? tabMenuH \+ TRAY_GAP : 0\]/);
-    expect(SELECTOR_CODE).toMatch(/top: anchorY \+ TRAY_GAP/);
+  test('the header and the list are halves of one surface', () => {
+    // Same fill, named the same way in both.
+    expect(SELECTOR_CODE).toMatch(/tabSelect:[\s\S]{0,420}backgroundColor: theme\.colors\.inputBackground/);
+    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,260}backgroundColor: theme\.colors\.inputBackground/);
+    // Flush: the window hangs off the header's own bottom edge, nothing added.
+    expect(SELECTOR_CODE).toMatch(/top: anchorY,/);
+    expect(SELECTOR_CODE).not.toMatch(/TRAY_GAP/);
+    // …so the page opens by exactly the list's height.
+    expect(SETTINGS_CODE).toMatch(/outputRange: \[0, tabMenuH\]/);
+    // Open, the header drops its bottom edge and its bottom corners — and it
+    // keeps them off until the CLOSE has finished, not until the tap. On
+    // `open` the card snapped back into a control with the list still on
+    // screen under it.
+    expect(SELECTOR_CODE).toMatch(/joined && styles\.tabSelectOpen/);
+    expect(SELECTOR_CODE).toMatch(/if \(!next && finished\) setJoined\(false\)/);
+    expect(SELECTOR_CODE).toMatch(/tabSelectOpen:[\s\S]{0,200}borderBottomWidth: 0/);
+    // …and the list has no top edge to double it with.
+    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,320}borderTopWidth: 0/);
   });
 
   /**
-   * …and where the tray hangs from is MEASURED off the control, not added up
-   * from the search field's height and margins. Two hosts present this
+   * The seam: a RIDGE (the lip of a list, not a groove between surfaces),
+   * full width because it divides two regions of the card rather than two
+   * items in it, STRONG because both sides are the same fill and the
+   * ordinary weight reads as one more row separator — and with Mark's
+   * margin above and below it.
+   */
+  test('a strong ridge divides the two halves, with air each side', () => {
+    expect(SELECTOR_CODE).toMatch(/ridgeRule\(theme, \{ strong: true \}\), styles\.tabMenuSeam/);
+    expect(SELECTOR_CODE).toMatch(/tabMenuSeam: \{ marginTop: RIDGE_AIR, marginBottom: RIDGE_AIR \}/);
+    // Full width: no left inset on the seam, unlike the rule between rows.
+    expect(SELECTOR_CODE.match(/tabMenuSeam: \{[^}]*\}/)[0]).not.toMatch(/marginLeft/);
+    expect(SELECTOR_CODE).toMatch(/tabMenuRule: \{ marginLeft:/);
+    // And the strong weight is a token, not a hex pasted in here.
+    expect(SELECTOR_CODE).not.toMatch(/rgba\(0, ?0, ?0, ?0\.2/);
+  });
+
+  /**
+   * …and where the list hangs from is MEASURED off the header row, not added
+   * up from the search field's height and margins. Two hosts present this
    * screen, the field above is a pill that could reasonably change height,
-   * and an arithmetic constant that drifts by a few points shows as the tray
-   * overlapping the control or floating away from it.
+   * and an arithmetic constant that drifts by a few points shows as the two
+   * halves overlapping or coming apart — which on ONE card is a broken card.
    */
-  test('the tray hangs off the control’s measured edge, not a guess', () => {
+  test('the list hangs off the header’s measured edge, not a guess', () => {
     expect(SELECTOR_CODE).toMatch(/onLayout=\{onBarLayout\}/);
     expect(SELECTOR_CODE).toMatch(/const onBarLayout[\s\S]{0,240}y \+ height/);
   });

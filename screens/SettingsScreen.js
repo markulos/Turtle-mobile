@@ -47,7 +47,7 @@ import { useVaultUploadActions } from '../context/VaultUploadContext';
 import { useOfflineMedia } from '../context/OfflineMediaContext';
 import { getAutoUploadSettings, setAutoUploadEnabled, runAutoUpload } from '../services/cameraRollAutoUpload';
 import PondInvitesSection from '../components/PondInvitesSection';
-import SettingsSectionSelector, { TRAY_GAP } from '../components/SettingsSectionSelector';
+import SettingsSectionSelector from '../components/SettingsSectionSelector';
 import { INPUT_FIELD } from '../utils/inputField';
 import { BackSwipePager } from '../utils/backSwipeZone';
 import { NOTIFICATION_PREFS, nextPrefs, prefsFromSettings } from '../utils/notificationPrefs';
@@ -961,17 +961,16 @@ export default function SettingsScreen({ active = true }) {
           effect of animating the list's height, which is what made the
           reveal cost a full re-layout of the screen per frame.
 
-          `+ TRAY_GAP` because the tray floats a few points clear of the
-          control: the page has to open by the card AND the air above it, or
-          the first thing on the page ends up tucked under the card's last
-          row. Zero while the height is still unmeasured — shifting the page
-          by the gap alone would be a visible 6pt twitch on the first open. */}
+          Exactly the list's height, with nothing added: the list is the lower
+          half of the selector's card and sits flush under its header, so the
+          page opening by that number keeps the gutter under the card exactly
+          what it is when the card is shut. */}
       <Animated.View
         style={[styles.below, {
           transform: [{
             translateY: tabMenuAnim.interpolate({
               inputRange: [0, 1],
-              outputRange: [0, tabMenuH ? tabMenuH + TRAY_GAP : 0],
+              outputRange: [0, tabMenuH],
             }),
           }],
         }]}
