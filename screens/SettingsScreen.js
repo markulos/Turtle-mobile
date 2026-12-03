@@ -26,6 +26,7 @@ import { KeyboardSafeScreen } from '../components/KeyboardSafeView';
 import SidecarStatusCard from '../components/SidecarStatusCard';
 import ServerStatsPanel from '../components/ServerStatsPanel';
 import UpdatesPanel from '../components/UpdatesPanel';
+import { SshGatePanel } from '../components/SshGate';
 import { resolveAvatarUrl } from '../utils/avatarUrl';
 import SmsDebugPanel from '../components/SmsDebugPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -1769,6 +1770,7 @@ export default function SettingsScreen({ active = true }) {
               <SettingsItem terms={SETTING_TERMS.appUpdates}>
 
                 <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary>
+                <ErrorBoundary label="SSH door" compact><SshGatePanel /></ErrorBoundary>
 
               </SettingsItem>
 
