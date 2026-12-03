@@ -352,6 +352,62 @@ export const sortTasks = (a, b) => {
   return (b.createdAt || 0) - (a.createdAt || 0);
 };
 
+/**
+ * "HH:MM" → minutes since midnight, or null for a task with no time on it.
+ *
+ * Numeric rather than a string compare, which is what every other reader of
+ * `time` in this screen already does (parseHM). Every writer zero-pads to 24h
+ * — the pickers, the form, minutesToTimeString — so a string compare happens
+ * to work today, and would quietly invert the moment one unpadded "6:45"
+ * reached us from anywhere else: "6:45" sorts AFTER "18:00".
+ *
+ * Anything that is not a time of day is null — untimed, not "timed, at a
+ * strange hour". A garbage value belongs at the bottom of the list with the
+ * other tasks that have no hour, not between two that do.
+ */
+export const hhmmMinutes = (time) => {
+  if (typeof time !== 'string') return null;
+  const m = /^(\d{1,2})(?::(\d{2}))?/.exec(time.trim());
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = m[2] === undefined ? 0 : Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return h * 60 + min;
+};
+
+/**
+ * ── THE ORDER A DAY IS READ IN ──────────────────────────────────────────
+ *
+ * Earliest first, and everything untimed after everything timed.
+ *
+ * Mark, 2026-12-02: "the order (correct chronological order of tasks) under
+ * the daily todo board list is not properly followed inside the calendar view
+ * day cell list".
+ *
+ * It was not followed because the month cells did not SORT. `buildMonthCells`
+ * pushed each task onto its day as it walked the task list, so a cell's chips
+ * were in whatever order the tasks happened to arrive in, while the day sheet
+ * below sorted the very same tasks by time. One day, two orders, and the
+ * three chips a cell has room for were not even the first three of the day.
+ *
+ * So it is one comparator now, exported, and both call it. Equal times return
+ * 0 and lean on sort stability, which is safe precisely because both lists are
+ * built by walking the SAME filtered array — two tasks at 8 AM come out in the
+ * same order in the cell and in the list.
+ *
+ * NOT `sortTasks`: that one floats completed tasks to the bottom, which is
+ * right for a board and wrong for a day. A day is a timeline, and a thing you
+ * finished at nine still happened before the thing at ten.
+ */
+export const byDayTime = (a, b) => {
+  const at = hhmmMinutes(a && a.time);
+  const bt = hhmmMinutes(b && b.time);
+  if (at !== null && bt !== null) return at - bt;
+  if (at !== null) return -1;
+  if (bt !== null) return 1;
+  return 0;
+};
+
 export const getPriorityColor = (priority, theme) => {
   if (theme) {
     // Use theme colors for dark mode

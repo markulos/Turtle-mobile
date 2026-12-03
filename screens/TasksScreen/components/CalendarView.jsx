@@ -50,7 +50,7 @@ import {
   PANEL_BLUR, blurProps, frostBorderColor, panelFrost, panelSheen,
 } from '../../../utils/frostedChat';
 import { useTheme } from '../../../context/ThemeContext';
-import { formatDueDate, isOverdue, itemTypeOf, itemColorOf, itemIconOf, taskPassesFilters, matchesRecurrence, isOccurrenceCompleted, parseLocalYMD, boardLabel } from '../utils/taskHelpers';
+import { formatDueDate, isOverdue, itemTypeOf, itemColorOf, itemIconOf, taskPassesFilters, matchesRecurrence, isOccurrenceCompleted, parseLocalYMD, boardLabel, byDayTime } from '../utils/taskHelpers';
 import { monthLayout } from '../utils/monthLayout';
 import { topFadeStops } from '../utils/topFadeStops';
 import { pageColor } from '../../../utils/pageWash';
@@ -937,8 +937,6 @@ const EMPTY_DAY_TASKS = Object.freeze([]);
 // O(tasks + recurring × days): dated tasks, ticked occurrences and birthdays
 // are O(1) date-key pushes; only RECURRING tasks still walk the month's days
 // (through the same matchesRecurrence oracle, so semantics can't drift).
-// Cell task-order matches the old filter exactly: tasks are pushed in list
-// order, so each day's array is the original order.
 /**
  * The figures that share the board's line under the panel header: the SHAPE of
  * the day the list is showing, as an array of already-worded facts.
@@ -1051,6 +1049,24 @@ export const buildMonthCells = (filteredTasks, targetDate, hideCompletedOccurren
         // default case returns false for them too.
       }
     }
+  }
+
+  /**
+   * ── AND EACH DAY IS PUT IN THE ORDER IT IS READ IN ────────────────────
+   *
+   * The loop above pushes tasks onto their days as it walks the task list, so
+   * without this a cell's chips are in whatever order the tasks arrived in —
+   * while the day sheet underneath sorts the very same tasks by time. One
+   * day, two orders (Mark, 2026-12-02), and because a cell only has room for
+   * three chips they were not even the first three of the day.
+   *
+   * `byDayTime` is that one order, shared with `getDayTasks`. In place: these
+   * arrays were built here and nobody else holds them. Stable, and both lists
+   * are built by walking the same filtered array, so two tasks at the same
+   * time come out the same way in both.
+   */
+  for (let day = 1; day <= daysInMonth; day++) {
+    if (byDay[day] && byDay[day].length > 1) byDay[day].sort(byDayTime);
   }
 
   // Assemble the padded 42-cell page (leading/trailing empties) exactly as the
@@ -2873,12 +2889,10 @@ export const CalendarView = ({
       if (hit) return hit;
       const list = filteredTasks
         .filter(t => taskOccursOn(t, dateStr, true, showIncompleteOnly))
-        .sort((a, b) => {
-          if (a.time && b.time) return a.time.localeCompare(b.time);
-          if (a.time) return -1;
-          if (b.time) return 1;
-          return 0;
-        });
+        // The SAME comparator the month cells sort by (taskHelpers.byDayTime),
+        // which is the whole point of it being a named export: this used to be
+        // an inline sort here and no sort at all up there.
+        .sort(byDayTime);
       cache.set(dateStr, list);
       return list;
     };
