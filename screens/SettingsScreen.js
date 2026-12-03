@@ -13,8 +13,6 @@ import {
   AppState,
   ActivityIndicator,
   Animated,
-  Easing,
-  Pressable,
   useWindowDimensions,
 } from 'react-native';
 import { depth } from '../utils/surfaceDepth';
@@ -48,6 +46,7 @@ import { useVaultUploadActions } from '../context/VaultUploadContext';
 import { useOfflineMedia } from '../context/OfflineMediaContext';
 import { getAutoUploadSettings, setAutoUploadEnabled, runAutoUpload } from '../services/cameraRollAutoUpload';
 import PondInvitesSection from '../components/PondInvitesSection';
+import SettingsSectionSelector from '../components/SettingsSectionSelector';
 import { INPUT_FIELD } from '../utils/inputField';
 import { BackSwipePager } from '../utils/backSwipeZone';
 import { NOTIFICATION_PREFS, nextPrefs, prefsFromSettings } from '../utils/notificationPrefs';
@@ -59,6 +58,27 @@ const SALT_STORE = 'vault_salt';
 // spans every tab, so the four-page pager would otherwise have to show the same
 // results four times over.
 const SEARCH_PAGE = { key: '__search__', label: 'Results', icon: 'magnify' };
+
+/**
+ * ── THE TABS ────────────────────────────────────────────────────────────
+ *
+ * Analytics is NOT here. It lived as a sixth tab for about an hour, which is
+ * how long it took Mark to point out that six of these do not fit on a phone
+ * — the labels ran into each other. It is a card on the Profile now, beside
+ * the other owner-only doors, and this rail is a dropdown so adding a seventh
+ * could never do that again.
+ *
+ * At module scope, not inside the component: it is a constant, and rebuilt
+ * per render it was a fresh array identity on every one of them — which
+ * silently defeats the `useCallback`s below that list it in their deps.
+ */
+const SETTINGS_TABS = [
+  { key: 'general', label: 'General', icon: 'tune' },
+  { key: 'music', label: 'Music', icon: 'music-circle-outline' },
+  { key: 'calendar', label: 'Calendar', icon: 'calendar' },
+  { key: 'connection', label: 'Connection', icon: 'server-network' },
+  { key: 'security', label: 'Security', icon: 'shield-key' },
+];
 
 /**
  * Everything the Settings search can match, in one place.
@@ -264,23 +284,6 @@ export default function SettingsScreen({ active = true }) {
       return matchesQuery(searchQuery, SETTING_TERMS[key]);
     });
   }, [searching, searchQuery]);
-  /**
-   * ── THE TABS ──────────────────────────────────────────────────────────
-   *
-   * Analytics is NOT here. It lived as a sixth tab for about an hour, which
-   * is how long it took Mark to point out that six of these do not fit on a
-   * phone — the labels ran into each other. It is a card on the Profile now,
-   * beside the other owner-only doors, and this rail is a dropdown (below)
-   * so adding a seventh could never do that again.
-   */
-  const SETTINGS_TABS = [
-    { key: 'general', label: 'General', icon: 'tune' },
-    { key: 'music', label: 'Music', icon: 'music-circle-outline' },
-    { key: 'calendar', label: 'Calendar', icon: 'calendar' },
-    { key: 'connection', label: 'Connection', icon: 'server-network' },
-    { key: 'security', label: 'Security', icon: 'shield-key' },
-  ];
-
   // ── Swipeable pages, chosen from a dropdown ─────────────────
   // Same pager as Notes / the photo vault: a horizontal paging ScrollView.
   // What it no longer drives is a sliding pill — the segmented control it
@@ -292,54 +295,75 @@ export default function SettingsScreen({ active = true }) {
   const pagerRef = useRef(null);
   /** Which page is showing, as an index — what the dropdown button reads. */
   const activeIndex = Math.max(0, SETTINGS_TABS.findIndex((t) => t.key === activeTab));
-  const activeTabItem = SETTINGS_TABS[activeIndex] || SETTINGS_TABS[0];
   /**
-   * ── THE MENU IS A REVEAL, NOT A POPOVER ───────────────────────────────
+   * ── THE MENU IS A REVEAL, AND IT COSTS NOTHING TO RUN ─────────────────
    *
    * Mark, 2026-12-02: "make the dropdown be a reveal with an expanding of
    * the page reveal as it opens with a smooth translation and make the
-   * reveal have a dark backdrop".
+   * reveal have a dark backdrop". Then, 2026-12-03: "the reveal for settings
+   * dropdown is clunky and slow".
    *
-   * It was a Modal floating over the page, which read as a thing that had
-   * landed ON the settings rather than a part of them opening — and its
-   * backdrop was transparent, so the rows appeared to hover over the stats
-   * card with nothing between them.
+   * It was clunky because it animated a HEIGHT. A height cannot ride the
+   * native driver, so every frame was a JS-thread tick that re-ran layout
+   * over this whole screen — five pager pages of sections, all mounted — to
+   * move one list. And it was late because the open state lived here, so the
+   * tap re-rendered all of that before the first frame even started.
    *
-   * Now it lives IN the page: the list sits under the button and its height
-   * animates from nothing, so everything below slides down out of its way
-   * and back up again. The scrim darkens the rest while it is open.
+   * Both are gone. The open state lives in the selector component (which is
+   * a button and five rows), and only these two numbers stay up here:
    *
-   * `tabMenuH` is the list's natural height, measured once by its own
-   * onLayout — the wrapper is clipped to the animated height, which does
-   * not constrain what the child reports, so this is the real number and
-   * not an estimate that would leave a gap or a cut-off last row.
+   *   `tabMenuAnim` — 0 closed, 1 open. Owned here because the page below
+   *      rides it too, and because a value held here is never re-created by
+   *      the selector's own re-renders.
+   *   `tabMenuH` — the list's measured natural height. Measured, not
+   *      estimated: a guessed row height cuts the last row off or leaves a
+   *      gap, and both look like a fault. Set once, on first layout.
+   *
+   * Nothing below animates a layout property. The list slides behind an
+   * absolutely-positioned clip; the page slides down on a `translateY`. Both
+   * are on the native driver, so the reveal runs on the UI thread and holds
+   * its frame rate no matter what JS is doing.
    */
-  const [tabMenuOpen, setTabMenuOpen] = useState(false);
   const [tabMenuH, setTabMenuH] = useState(0);
   const tabMenuAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(tabMenuAnim, {
-      toValue: tabMenuOpen ? 1 : 0,
-      // Out is quicker than in: an opening list is something to read, a
-      // closing one is already behind you.
-      duration: tabMenuOpen ? 260 : 190,
-      // The app's panel curve — weighted ease-out, so it leaves at speed
-      // and settles rather than crawling off the mark. Frame-one velocity
-      // is what reads as smooth; duration alone never does.
-      easing: Easing.bezier(0.32, 0.72, 0, 1),
-      // A HEIGHT, so this one cannot be on the native driver. It is a
-      // settings menu, not a gesture — nothing is tracking a finger, and
-      // the one layout pass per frame is over in a quarter of a second.
-      useNativeDriver: false,
-    }).start();
-  }, [tabMenuOpen, tabMenuAnim]);
-  const openTabMenu = useCallback(() => setTabMenuOpen((v) => !v), []);
-  const closeTabMenu = useCallback(() => setTabMenuOpen(false), []);
+  const onMeasureMenu = useCallback((h) => {
+    setTabMenuH((prev) => (prev === h ? prev : h));
+  }, []);
+  /**
+   * How much window sits ABOVE this screen — the host's "Settings" title bar
+   * plus the status bar. Every host (ProfileScreen's pushed page,
+   * TurtleScreen's sheet) draws its own title and then this, so our `y`
+   * inside that host IS the height of everything over us.
+   *
+   * The scrim needs it: Mark, 2026-12-03, "on dropdown focus make the
+   * occluded view of the rest of the screen also apply to the top notch".
+   * Dimming `absoluteFill` of THIS screen stopped at a line under the title
+   * and left the notch and the header bright, which read as an overlay that
+   * had not finished drawing. Measured rather than reconstructed from
+   * `insets.top` + a guessed header height, because the two hosts' headers
+   * are different heights and a wrong guess shows as a bright band.
+   */
+  const [chromeTop, setChromeTop] = useState(0);
+  const onChromeLayout = useCallback((e) => {
+    const y = Math.round(e.nativeEvent.layout.y);
+    setChromeTop((prev) => (prev === y ? prev : y));
+  }, []);
   const goToPage = useCallback((index) => {
     pagerRef.current?.scrollTo({ x: index * screenW, animated: true });
     const t = SETTINGS_TABS[index];
     if (t) setActiveTab(t.key);
   }, [screenW]);
+  /**
+   * Picking a section out of the list. It also ENDS a search — while one is
+   * running the pager holds a single page of results, so "take me to
+   * Connection" can only mean "and stop searching". The control stays
+   * visible during a search (it is part of the header now; hiding it made
+   * the search field jump up into the title), and this is what it is for.
+   */
+  const onPickSection = useCallback((index) => {
+    setSearch('');
+    goToPage(index);
+  }, [goToPage]);
   const onPagerEnd = useCallback((e) => {
     // While searching the pager holds ONE page, so its offset is always 0 —
     // reading a tab out of that would silently reset the active tab to General
@@ -843,1202 +867,1129 @@ export default function SettingsScreen({ active = true }) {
     );
   };
 
-  const styles = createStyles(theme);
+  // Memoised on the theme, not rebuilt per render. It is ~150 style objects
+  // handed down as a PROP to every SettingsSection on the screen, so a fresh
+  // identity each render both allocated the lot and defeated any memoisation
+  // a child might ever grow. It only ever changes when the theme does.
+  const styles = useMemo(() => createStyles(theme), [theme]);
 
   return (
     // No top safe-area inset here: every host presents this screen below a
     // header strip that has already applied insets.top (TurtleScreen's
     // page-sheet Modal, ProfileScreen's push header). Applying it again here
     // double-padded the top and pushed the content way down the sheet.
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onChromeLayout}>
       {/* No header here. This screen is always pushed/presented by a host that
           already draws a "Settings" bar (ProfileScreen's chevron header,
           TurtleScreen's sheet header), so an in-page title rendered the word
           twice, stacked. The host owns the one title; this screen starts at
-          its content. */}
+          its content — and the section selector directly below is built to
+          continue that title bar rather than sit under it as a card.
 
-      {/* Search — spans every tab, because the whole point is finding a control
-          without already knowing which tab it lives under. While this has text
-          the pager collapses to one page of matching settings (SEARCH_PAGE) and
-          the segmented control hides, since tabs mean nothing in a result set. */}
-      <View style={styles.searchWrap}>
-        <Icon name="magnify" size={18} color={theme.colors.textTertiary} style={styles.searchIcon} />
-        <AppTextInput
-          style={styles.searchInput}
-          placeholder="Search settings"
-          placeholderTextColor={theme.colors.textPlaceholder}
-          value={search}
-          onChangeText={setSearch}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          accessibilityLabel="Search settings"
-        />
-        {searching && (
-          <TouchableOpacity
-            onPressIn={() => tapHaptic()}
-            onPress={() => setSearch('')}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityRole="button"
-            accessibilityLabel="Clear search"
-          >
-            <Icon name="close-circle" size={18} color={theme.colors.textTertiary} />
-          </TouchableOpacity>
-        )}
-      </View>
+          `onLayout` is how the selector's scrim learns how much window is
+          above us, so the dim reaches the notch. See `chromeTop`. */}
 
-      {/* ── WHICH PAGE, AS A DROPDOWN ───────────────────────────────────
-          Mark, 2026-12-02: "make the tabs for settings be under a dropdown
-          so they dont overlap the way they currently do".
+      {/* ── WHICH PAGE — the first thing under the host's title ────────────
+          Mark, 2026-12-03: "unify the dropdown with settings header (put
+          search bar under the dropdown)". So it is flush under the title on
+          the page's own colour, full-bleed, and the search field follows it.
 
-          It was a segmented control with one segment per tab, each holding
-          an icon AND a label at screen-width ÷ N. Five was already tight;
-          the sixth made "Calendar" and "Connection" run into each other and
-          the icons sit on the words.
+          It was a segmented control with one segment per tab, each holding an
+          icon AND a label at screen-width ÷ N. Five was already tight; a
+          sixth made "Calendar" and "Connection" run into each other. One row
+          of chrome whatever the count now, and every label at full length in
+          the list it opens.
 
-          A dropdown is the shape that does not have that failure mode: one
-          row of chrome whatever the count, and every label at full length
-          in the menu. The PAGER is untouched — swiping between pages still
-          works and still drives this button's label, so the gesture people
-          already have is not taken away to fix a layout bug. */}
-      {/* ── WHICH PAGE, AS A REVEAL ─────────────────────────────────────
-          It was a segmented control with one segment per tab, each holding
-          an icon AND a label at screen-width ÷ N. Five was already tight;
-          a sixth made "Calendar" and "Connection" run into each other and
-          the icons sit on the words. One row of chrome whatever the count
-          now, and every label at full length in the list below it.
+          Its open/closed state lives inside the component on purpose — held
+          here, every tap of the chevron re-rendered this entire screen before
+          the animation could start. The PAGER is untouched: swiping between
+          pages still works and still drives this control's label. */}
+      <SettingsSectionSelector
+        tabs={SETTINGS_TABS}
+        activeIndex={activeIndex}
+        onPick={onPickSection}
+        anim={tabMenuAnim}
+        menuHeight={tabMenuH}
+        onMeasureMenu={onMeasureMenu}
+        chromeTop={chromeTop}
+        searching={searching}
+      />
 
-          Then Mark, 2026-12-02: "make the dropdown be a reveal with an
-          expanding of the page reveal as it opens with a smooth translation
-          and make the reveal have a dark backdrop". So it is not a popover
-          floating over the page — the list is IN the page, under the
-          button, and the page opens to make room for it.
-
-          The button and the list share one zone with a zIndex ABOVE the
-          scrim, which is what keeps them lit while everything else dims.
-          The PAGER is untouched: swiping between pages still works and
-          still drives this button's label. */}
-      {!searching && (
-      <View style={styles.tabZone}>
-        <TouchableOpacity
-          style={[styles.tabSelect, tabMenuOpen && styles.tabSelectOpen]}
-          onPressIn={() => tapHaptic()}
-          onPress={openTabMenu}
-          activeOpacity={0.8}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: tabMenuOpen }}
-          accessibilityLabel={`Settings section: ${activeTabItem.label}. Tap to choose another.`}
-          testID="settings-tab-select"
-        >
-          <Icon name={activeTabItem.icon} size={16} color={theme.colors.accentInk} />
-          <Text style={styles.tabSelectLabel} numberOfLines={1}>{activeTabItem.label}</Text>
-          <View style={{ flex: 1 }} />
-          <Text style={styles.tabSelectCount}>{`${activeIndex + 1}/${SETTINGS_TABS.length}`}</Text>
-          {/* The chevron turns over as the list comes down, so the control
-              says which way it is going without a second affordance. */}
-          <Animated.View style={{
-            transform: [{
-              rotate: tabMenuAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
-            }],
-          }}
-          >
-            <Icon name="chevron-down" size={18} color={theme.colors.textTertiary} />
-          </Animated.View>
-        </TouchableOpacity>
-
-        {/* The reveal. Clipped to an animated height, so the rows slide out
-            from under the button and everything below slides down with
-            them. The inner View is what gets MEASURED: a fixed height on
-            the wrapper does not constrain what a child lays out at, so its
-            onLayout is the real number rather than a guess that would cut
-            the last row or leave a gap under it. */}
-        <Animated.View
-          style={[styles.tabMenuClip, {
-            height: tabMenuAnim.interpolate({ inputRange: [0, 1], outputRange: [0, tabMenuH] }),
-            opacity: tabMenuAnim,
-          }]}
-          pointerEvents={tabMenuOpen ? 'auto' : 'none'}
-        >
-          <View
-            style={styles.tabMenu}
-            onLayout={(e) => {
-              const h = Math.round(e.nativeEvent.layout.height);
-              if (h > 0) setTabMenuH((prev) => (prev === h ? prev : h));
-            }}
-          >
-            {SETTINGS_TABS.map((t, index) => {
-              const on = index === activeIndex;
-              return (
-                <TouchableOpacity
-                  key={t.key}
-                  style={[styles.tabMenuRow, on && styles.tabMenuRowOn]}
-                  onPressIn={() => tapHaptic()}
-                  onPress={() => { closeTabMenu(); goToPage(index); }}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: on }}
-                  testID={`settings-tab-${t.key}`}
-                >
-                  <Icon name={t.icon} size={17} color={on ? theme.colors.accentInk : theme.colors.textSecondary} />
-                  <Text style={[styles.tabMenuLabel, on && styles.tabMenuLabelOn]}>{t.label}</Text>
-                  <View style={{ flex: 1 }} />
-                  {on && <Icon name="check" size={16} color={theme.colors.accentInk} />}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        </Animated.View>
-      </View>
-      )}
-
-      {/* THE DARK BACKDROP. Over everything except the zone above, which is
-          what makes the open list read as the lit thing and the settings
-          behind it as waiting. Fades on the same value as the reveal, so
-          there is one motion and not two that nearly agree.
-
-          `pointerEvents` is the dismissal: while it is up, a tap anywhere
-          closes the list rather than hitting the control underneath. While
-          it is down it takes nothing, so the page behaves exactly as if it
-          were not there. */}
+      {/* EVERYTHING THE REVEAL PUSHES DOWN. One `translateY` off the same
+          value the list slides on, so the page opens to make room for the
+          rows and closes back up behind them — and does it on the native
+          driver, without a single layout pass. This used to be the side
+          effect of animating the list's height, which is what made the
+          reveal cost a full re-layout of the screen per frame. */}
       <Animated.View
-        pointerEvents={tabMenuOpen ? 'auto' : 'none'}
-        style={[styles.tabScrim, { opacity: tabMenuAnim }]}
+        style={[styles.below, {
+          transform: [{
+            translateY: tabMenuAnim.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, tabMenuH],
+            }),
+          }],
+        }]}
       >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={closeTabMenu}
-          accessibilityLabel="Close the section list"
-          testID="settings-tab-scrim"
-        />
-      </Animated.View>
 
-      {/* Swipeable pager — one page per tab. The scroll offset feeds pageScrollX
-          (native driver) which drives the pill above 1:1. Each page holds only
-          its own tab's sections (the others render null via the tabKey gates),
-          inside its own keyboard-aware vertical scroll. */}
-      <BackSwipePager
-        ref={pagerRef}
-        // It lives inside a page that CLOSES on a rightward drag from the left
-        // (Profile pushes Settings as an EdgeSwipePage), which is the same
-        // finger movement as paging back a tab. The page gets it: slide-closing
-        // Settings must not also leave you on a tab you never chose. In
-        // TurtleScreen's pageSheet host nothing above closes on a drag and the
-        // pager keeps every one of them — the zone comes from context, so
-        // neither host passes a prop. STYLE-RULES §3.
-        //
-        // One page while searching — there is nothing to swipe between, and a
-        // bounce on a single page reads as a broken gesture.
-        scrollEnabled={!searching}
-        showsHorizontalScrollIndicator={false}
-        scrollEventThrottle={16}
-        onScroll={Animated.event(
-          [{ nativeEvent: { contentOffset: { x: pageScrollX } } }],
-          { useNativeDriver: true },
-        )}
-        onMomentumScrollEnd={onPagerEnd}
-        style={{ flex: 1 }}
-      >
-        {(searching ? [SEARCH_PAGE] : SETTINGS_TABS).map((tabItem) => {
-          const tabKey = tabItem.key;
-          return (
-          <View key={tabKey} style={{ width: screenW }}>
-          <KeyboardSafeScreen>
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <View style={styles.inner}>
-            {/* Profile Section — avatar + alias used across the app */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Profile" icon="account-circle" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.profile}>
-              <View style={styles.profileRow}>
-                <TouchableOpacity onPressIn={() => tapHaptic()} onPress={handlePickAvatar} activeOpacity={0.8} disabled={uploadingAvatar}>
-                  <View style={[styles.avatarCircle, { backgroundColor: theme.colors.surfaceElevated, borderColor: theme.colors.border }]}>
-                    {avatarFullUrl ? (
-                      <Image
-                        source={{ uri: avatarFullUrl }}
-                        style={styles.avatarImage}
-                        contentFit="cover"
-                        cachePolicy="memory-disk"
-                        transition={150}
-                      />
-                    ) : (
-                      <Icon name="account" size={40} color={theme.colors.textTertiary} />
-                    )}
-                    {uploadingAvatar && (
-                      <View style={styles.avatarUploadOverlay}>
-                        <ActivityIndicator size="small" color="#fff" />
+        {/* Search — spans every tab, because the whole point is finding a control
+            without already knowing which tab it lives under. While this has text
+            the pager collapses to one page of matching settings (SEARCH_PAGE). */}
+        <View style={styles.searchWrap}>
+          <Icon name="magnify" size={18} color={theme.colors.textTertiary} style={styles.searchIcon} />
+          <AppTextInput
+            style={styles.searchInput}
+            placeholder="Search settings"
+            placeholderTextColor={theme.colors.textPlaceholder}
+            value={search}
+            onChangeText={setSearch}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            accessibilityLabel="Search settings"
+          />
+          {searching && (
+            <TouchableOpacity
+              onPressIn={() => tapHaptic()}
+              onPress={() => setSearch('')}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <Icon name="close-circle" size={18} color={theme.colors.textTertiary} />
+            </TouchableOpacity>
+          )}
+        </View>
+
+        {/* Swipeable pager — one page per tab. The scroll offset feeds pageScrollX
+            (native driver) which drives the pill above 1:1. Each page holds only
+            its own tab's sections (the others render null via the tabKey gates),
+            inside its own keyboard-aware vertical scroll. */}
+        <BackSwipePager
+          ref={pagerRef}
+          // It lives inside a page that CLOSES on a rightward drag from the left
+          // (Profile pushes Settings as an EdgeSwipePage), which is the same
+          // finger movement as paging back a tab. The page gets it: slide-closing
+          // Settings must not also leave you on a tab you never chose. In
+          // TurtleScreen's pageSheet host nothing above closes on a drag and the
+          // pager keeps every one of them — the zone comes from context, so
+          // neither host passes a prop. STYLE-RULES §3.
+          //
+          // One page while searching — there is nothing to swipe between, and a
+          // bounce on a single page reads as a broken gesture.
+          scrollEnabled={!searching}
+          showsHorizontalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { x: pageScrollX } } }],
+            { useNativeDriver: true },
+          )}
+          onMomentumScrollEnd={onPagerEnd}
+          style={{ flex: 1 }}
+        >
+          {(searching ? [SEARCH_PAGE] : SETTINGS_TABS).map((tabItem) => {
+            const tabKey = tabItem.key;
+            return (
+            <View key={tabKey} style={{ width: screenW }}>
+            <KeyboardSafeScreen>
+          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+            <View style={styles.inner}>
+              {/* Profile Section — avatar + alias used across the app */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Profile" icon="account-circle" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.profile}>
+                <View style={styles.profileRow}>
+                  <TouchableOpacity onPressIn={() => tapHaptic()} onPress={handlePickAvatar} activeOpacity={0.8} disabled={uploadingAvatar}>
+                    <View style={[styles.avatarCircle, { backgroundColor: theme.colors.surfaceElevated, borderColor: theme.colors.border }]}>
+                      {avatarFullUrl ? (
+                        <Image
+                          source={{ uri: avatarFullUrl }}
+                          style={styles.avatarImage}
+                          contentFit="cover"
+                          cachePolicy="memory-disk"
+                          transition={150}
+                        />
+                      ) : (
+                        <Icon name="account" size={40} color={theme.colors.textTertiary} />
+                      )}
+                      {uploadingAvatar && (
+                        <View style={styles.avatarUploadOverlay}>
+                          <ActivityIndicator size="small" color="#fff" />
+                        </View>
+                      )}
+                      <View style={[styles.avatarBadge, { backgroundColor: theme.colors.surfaceHighlight, borderColor: theme.colors.surface }]}>
+                        <Icon name="camera" size={14} color={theme.colors.textPrimary} />
                       </View>
-                    )}
-                    <View style={[styles.avatarBadge, { backgroundColor: theme.colors.surfaceHighlight, borderColor: theme.colors.surface }]}>
-                      <Icon name="camera" size={14} color={theme.colors.textPrimary} />
                     </View>
-                  </View>
-                </TouchableOpacity>
+                  </TouchableOpacity>
 
-                <View style={styles.profileNameCol}>
-                  <Text style={styles.label}>Display Name</Text>
-                  <View style={styles.inputContainer}>
-                    <Icon name="account-outline" size={18} color={theme.colors.textTertiary} style={styles.inputIcon} />
-                    <AppTextInput
-                      style={styles.input}
-                      placeholder="Your name or alias"
-                      placeholderTextColor={theme.colors.textPlaceholder}
-                      value={nameInput}
-                      onChangeText={setNameInput}
-                      maxLength={60}
-                      autoCapitalize="words"
-                      returnKeyType="done"
-                      onSubmitEditing={handleSaveName}
-                      blurOnSubmit={true}
-                    />
-                  </View>
-                  <Text style={styles.hint}>This name is shown across the app.</Text>
-                </View>
-              </View>
-
-              {/* Your points — same shape friends see on your card. Renders only
-                  when the server attaches stats (absent on an older build → hidden). */}
-              {profile?.stats && (
-                <View style={styles.profileStatsRow}>
-                  {[
-                    { key: 'points', label: 'Points', icon: 'star-four-points-outline', value: profile.stats.points },
-                    { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline', value: profile.stats.tasksCompleted },
-                    { key: 'pomodoros', label: 'Pomodoros', icon: 'timer-outline', value: profile.stats.pomodoros },
-                  ].map((s) => (
-                    <View key={s.key} style={styles.profileStatTile}>
-                      <Icon name={s.icon} size={16} color={theme.colors.accentInk} />
-                      <Text style={styles.profileStatValue}>
-                        {typeof s.value === 'number' ? s.value.toLocaleString() : '—'}
-                      </Text>
-                      <Text style={styles.profileStatLabel}>{s.label}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {nameInput.trim() !== (profile?.displayName || '') && (
-                <TouchableOpacity
-                  style={[styles.primaryButton, savingName && styles.buttonDisabled, { marginBottom: 0 }]}
-                  onPressIn={() => impactHaptic('medium')}
-                  onPress={handleSaveName}
-                  disabled={savingName}
-                >
-                  <Icon name="content-save" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                  <Text style={styles.primaryButtonText}>{savingName ? 'Saving...' : 'Save Name'}</Text>
-                </TouchableOpacity>
-              )}
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Appearance Section */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Appearance" icon="palette" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.darkMode}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Appearance</Text>
-                  <Text style={styles.settingDescription}>
-                    {themeMode === 'system'
-                      ? `Following your phone — ${isDark ? 'dark' : 'light'} right now. It switches when your phone does, including at sunset if that is how your phone is set.`
-                      : `Pinned to ${themeMode}. Choose Automatic to follow your phone instead.`}
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.modeRow}>
-                {THEME_MODES.map((mode) => {
-                  const selected = themeMode === mode;
-                  const label = mode === 'system' ? 'Automatic' : (mode === 'dark' ? 'Dark' : 'Light');
-                  const icon = mode === 'system'
-                    ? 'theme-light-dark'
-                    : (mode === 'dark' ? 'weather-night' : 'white-balance-sunny');
-                  return (
-                    <TouchableOpacity
-                      key={mode}
-                      testID={`theme-mode-${mode}`}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={label}
-                      onPress={() => { if (!selected) { tapHaptic(); setThemeMode(mode); } }}
-                      style={[
-                        styles.modeKey,
-                        {
-                          borderColor: selected ? theme.colors.accent : theme.colors.border,
-                          backgroundColor: selected ? theme.colors.accent : 'transparent',
-                        },
-                      ]}
-                    >
-                      <Icon
-                        name={icon}
-                        size={16}
-                        color={selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary}
+                  <View style={styles.profileNameCol}>
+                    <Text style={styles.label}>Display Name</Text>
+                    <View style={styles.inputContainer}>
+                      <Icon name="account-outline" size={18} color={theme.colors.textTertiary} style={styles.inputIcon} />
+                      <AppTextInput
+                        style={styles.input}
+                        placeholder="Your name or alias"
+                        placeholderTextColor={theme.colors.textPlaceholder}
+                        value={nameInput}
+                        onChangeText={setNameInput}
+                        maxLength={60}
+                        autoCapitalize="words"
+                        returnKeyType="done"
+                        onSubmitEditing={handleSaveName}
+                        blurOnSubmit={true}
                       />
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.modeKeyLabel,
-                          { color: selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              </SettingsItem>
-
-              {/* SURFACE GRAIN. The focus page's panels are the page's own
-                  colour, lifted by light alone (utils/neumorph), and a
-                  perfectly flat fill under soft shadows reads as plastic — so
-                  they carry a fine speckle. How much is a taste call on a real
-                  screen, and the gap between "a material" and "a broken image"
-                  is not large, so it is a setting rather than a constant.
-
-                  Four steps, not a slider: the same reasoning as the dock's
-                  glow row. A subtle effect cannot be set to a particular
-                  strength by dragging. */}
-              <SettingsItem terms={SETTING_TERMS.grain}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Surface grain</Text>
-                  <Text style={styles.settingDescription}>
-                    {grain === 0
-                      ? 'Off — the focus panels are a flat colour.'
-                      : 'A fine speckle on the focus panels, so they read as a material rather than as plastic.'}
-                  </Text>
+                    </View>
+                    <Text style={styles.hint}>This name is shown across the app.</Text>
+                  </View>
                 </View>
-              </View>
-              <View style={styles.modeRow}>
-                {GRAIN_LEVELS.map((g) => {
-                  const selected = Math.abs((Number.isFinite(grain) ? grain : 1) - g.value) < 0.01;
-                  return (
-                    <TouchableOpacity
-                      key={g.key}
-                      testID={`grain-${g.key}`}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={g.label}
-                      onPress={() => { if (!selected) { tapHaptic(); setGrain(g.value); } }}
-                      style={[
-                        styles.modeKey,
-                        {
-                          borderColor: selected ? theme.colors.accent : theme.colors.border,
-                          backgroundColor: selected ? theme.colors.accent : 'transparent',
-                        },
-                      ]}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          styles.modeKeyLabel,
-                          { color: selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary },
-                        ]}
-                      >
-                        {g.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              </SettingsItem>
 
-              {/* Highlight colour — the accent the whole app draws with: the
-                  sliding tab pill, links, active chips, affirmative actions.
-                  Chosen here rather than per-surface so one pick carries
-                  everywhere (see ThemeContext's accent handling). The label and
-                  its swatch row are ONE item so a search that matches the label
-                  still shows the control that goes with it. */}
-              <SettingsItem terms={SETTING_TERMS.accent}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Highlight colour</Text>
-                  <Text style={styles.settingDescription}>
-                    Used across the app for the active tab, links and highlights
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.accentRow}>
-                {ACCENTS.map((option) => {
-                  const selected = accent === option.key;
-                  return (
-                    <TouchableOpacity
-                      key={option.key}
-                      onPress={() => setAccent(option.key)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`${option.label} highlight colour`}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                      style={[
-                        styles.accentSwatch,
-                        {
-                          backgroundColor: option.color,
-                          // The ring, not a tick, carries selection: a check
-                          // mark on a saturated swatch is hard to read across
-                          // nine different hues.
-                          borderColor: selected ? theme.colors.textPrimary : 'transparent',
-                        },
-                      ]}
-                    />
-                  );
-                })}
-
-                {/* The user's own colour, last in the row. It wears the colour
-                    they mixed once they have one, and a spectrum until then —
-                    a swatch that is every colour is the one honest way to say
-                    "any colour", and the pencil says it is a thing you make
-                    rather than a tenth preset. A press always opens the sheet,
-                    including when it is already selected: tapping your own
-                    colour is how you go back and adjust it. */}
-                <TouchableOpacity
-                  onPress={() => setColorPickerOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: accent === CUSTOM_ACCENT }}
-                  accessibilityLabel={
-                    customAccent
-                      ? `Custom highlight colour ${customAccent}. Opens the colour picker`
-                      : 'Pick a custom highlight colour'
-                  }
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  style={[
-                    styles.accentSwatch,
-                    styles.accentCustom,
-                    {
-                      backgroundColor: customAccent || 'transparent',
-                      borderColor: accent === CUSTOM_ACCENT ? theme.colors.textPrimary : 'transparent',
-                    },
-                  ]}
-                >
-                  {!customAccent && (
-                    <LinearGradient
-                      colors={['#F97316', '#EC4899', '#8B5CF6', '#3B82F6', '#22C55E']}
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 1 }}
-                      style={StyleSheet.absoluteFill}
-                    />
-                  )}
-                  <Icon
-                    name="pencil"
-                    size={14}
-                    // Over the spectrum the glyph is always white; over their own
-                    // colour it has to flip, or a pale pink swatch carries a
-                    // white pencil nobody can see.
-                    color={customAccent ? inkOn(customAccent) : '#FFFFFF'}
-                  />
-                </TouchableOpacity>
-              </View>
-              </SettingsItem>
-
-              <SettingsItem terms={SETTING_TERMS.dockStyle}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Navbar style</Text>
-                  <Text style={styles.settingDescription}>
-                    What the bottom bar is made of, how it marks the tab you are on, and the
-                    colour of that tab's icon. Each option draws itself — the bar changes the
-                    moment you pick one.
-                  </Text>
-                </View>
-              </View>
-              <View style={styles.dockStyleBlock}>
-                <DockStylePicker />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-
-            )}
-
-            {/* Navigation Section — control what shows in the bottom navbar. */}
-            {/* Photos — auto-upload (background uploads Phase 5). */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Photos" icon="cloud-upload-outline" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.autoUpload}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Auto-upload new photos</Text>
-                  <Text style={styles.settingDescription}>
-                    {autoUpload.enabled
-                      ? `New camera photos and videos go to your vault on their own — while the app is open and in its background windows.${autoUpload.lastScanAt ? ` Last scan ${new Date(autoUpload.lastScanAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${autoUpload.lastCount ? `, ${autoUpload.lastCount} queued` : ''}.` : ''}`
-                      : 'Photos taken from now on upload to your vault by themselves. Older ones stay a Smart Sync choice.'}
-                  </Text>
-                </View>
-                <Switch
-                  value={!!autoUpload.enabled}
-                  onValueChange={toggleAutoUpload}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={autoUpload.enabled ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                  accessibilityLabel={autoUpload.enabled ? 'Auto-upload new photos, on' : 'Auto-upload new photos, off'}
-                />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {(searching || tabKey === 'music') && (
-            <SettingsSection title="Music" icon="music-circle-outline" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.musicBubble}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Floating player</Text>
-                  <Text style={styles.settingDescription}>
-                    {musicBubble
-                      ? 'Pull the player down and it becomes a ball you can throw around any screen — it bounces off the navbar and the message box, fades out of the way when you leave it, and taps back into the bar.'
-                      : 'Off — the player stays in Music. The bar can be opened and closed there, but it never leaves the tab.'}
-                  </Text>
-                </View>
-                <Switch
-                  value={!!musicBubble}
-                  onValueChange={setMusicBubble}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={musicBubble ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                  testID="setting-music-bubble"
-                  accessibilityLabel={musicBubble ? 'Floating player, on' : 'Floating player, off'}
-                />
-              </View>
-              </SettingsItem>
-
-              <SettingsItem terms={SETTING_TERMS.soundwave}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Soundwave art</Text>
-                  <Text style={styles.settingDescription}>
-                    {soundwave
-                      ? 'Spectrum bars over the cover while a track plays, the way an old MP3 player did. They follow the playing state, not the sound itself — nothing in the player hands out the audio to read.'
-                      : 'Off — the now-playing panel shows the cover alone.'}
-                  </Text>
-                </View>
-                <Switch
-                  value={!!soundwave}
-                  onValueChange={setSoundwave}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={soundwave ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                  testID="setting-soundwave"
-                  accessibilityLabel={soundwave ? 'Soundwave art, on' : 'Soundwave art, off'}
-                />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Navigation" icon="dock-bottom" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.hideVault}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Hide Vault button</Text>
-                  <Text style={styles.settingDescription}>
-                    Remove the Vault tab from the navbar. Open it with the /vault command in chat or terminal.
-                  </Text>
-                </View>
-                <Switch
-                  value={hideVaultButton}
-                  onValueChange={setHideVaultButton}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={hideVaultButton ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Storage Section — manual cache control. The app auto-trims the
-                cache on background, but this gives an instant manual wipe. */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Storage" icon="database-cog" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.cache}>
-              <Text style={[styles.hint, { marginTop: 0 }]}>
-                Cached photos make browsing instant but can build up over time. The app trims this
-                automatically when you leave it — clear it now to free space immediately.
-              </Text>
-
-              {/* Current cache footprint. Tappable to re-measure on demand. */}
-              <TouchableOpacity
-                style={styles.cacheSizeRow}
-                onPress={measureCache}
-                disabled={measuringCache}
-                activeOpacity={0.7}
-              >
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Cache size</Text>
-                  <Text style={styles.settingDescription}>Tap to refresh</Text>
-                </View>
-                {measuringCache || cacheBytes === null ? (
-                  <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-                ) : (
-                  <Text style={styles.cacheSizeValue}>{formatBytes(cacheBytes)}</Text>
+                {/* Your points — same shape friends see on your card. Renders only
+                    when the server attaches stats (absent on an older build → hidden). */}
+                {profile?.stats && (
+                  <View style={styles.profileStatsRow}>
+                    {[
+                      { key: 'points', label: 'Points', icon: 'star-four-points-outline', value: profile.stats.points },
+                      { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline', value: profile.stats.tasksCompleted },
+                      { key: 'pomodoros', label: 'Pomodoros', icon: 'timer-outline', value: profile.stats.pomodoros },
+                    ].map((s) => (
+                      <View key={s.key} style={styles.profileStatTile}>
+                        <Icon name={s.icon} size={16} color={theme.colors.accentInk} />
+                        <Text style={styles.profileStatValue}>
+                          {typeof s.value === 'number' ? s.value.toLocaleString() : '—'}
+                        </Text>
+                        <Text style={styles.profileStatLabel}>{s.label}</Text>
+                      </View>
+                    ))}
+                  </View>
                 )}
-              </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.secondaryButton, { marginBottom: 0 }, isClearingCache && styles.buttonDisabled]}
-                onPressIn={() => notifyHaptic('warning')}
-                onPress={handleClearCache}
-                disabled={isClearingCache}
-                activeOpacity={0.7}
-              >
-                {isClearingCache ? (
-                  <ActivityIndicator size="small" color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                ) : (
-                  <Icon name="broom" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                {nameInput.trim() !== (profile?.displayName || '') && (
+                  <TouchableOpacity
+                    style={[styles.primaryButton, savingName && styles.buttonDisabled, { marginBottom: 0 }]}
+                    onPressIn={() => impactHaptic('medium')}
+                    onPress={handleSaveName}
+                    disabled={savingName}
+                  >
+                    <Icon name="content-save" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                    <Text style={styles.primaryButtonText}>{savingName ? 'Saving...' : 'Save Name'}</Text>
+                  </TouchableOpacity>
                 )}
-                <Text style={styles.secondaryButtonText}>
-                  {isClearingCache ? 'Clearing...' : 'Clear photo cache'}
-                </Text>
-              </TouchableOpacity>
-              </SettingsItem>
+                </SettingsItem>
+              </SettingsSection>
+              )}
 
-              {/* Saved-offline pictures are the deliberate opposite of the
-                  cache above: nothing trims them, so this is the only place
-                  their weight is visible and the only way to get it back. */}
-              <SettingsItem terms={SETTING_TERMS.offline}>
-              <Text style={styles.hint}>
-                Pictures you saved for offline stay on this phone until you remove them — the cache
-                sweep above never touches them. Save one from the photo viewer's cloud button.
-              </Text>
-
-              <View style={styles.cacheSizeRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Saved for offline</Text>
-                  <Text style={styles.settingDescription}>
-                    {offlineCount === 1 ? '1 picture' : `${offlineCount} pictures`}
-                  </Text>
-                </View>
-                <Text style={styles.cacheSizeValue}>{formatBytes(offlineBytes)}</Text>
-              </View>
-
-              <TouchableOpacity
-                style={[styles.secondaryButton, { marginBottom: 0 }, !offlineCount && styles.buttonDisabled]}
-                onPressIn={() => notifyHaptic('warning')}
-                onPress={handleClearOffline}
-                disabled={!offlineCount}
-                activeOpacity={0.7}
-              >
-                <Icon name="cloud-off-outline" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                <Text style={styles.secondaryButtonText}>Remove offline pictures</Text>
-              </TouchableOpacity>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Shared links — the pond acting as a drive for people with no
-                account here. The one thing an owner actually wants to change
-                about that is how much a stranger may push into it. */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Shared links" icon="link-variant" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.shareUploads}>
-                <ErrorBoundary label="Share uploads">
-                  <ShareUploadLimitCard styles={styles} />
-                </ErrorBoundary>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Notifications Section — verify the reminder pipeline end-to-end. */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Notifications" icon="bell-ring" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.notifications}>
-              <Text style={[styles.hint, { marginTop: 0 }]}>
-                Task and event reminders are pushed to this phone (and texted too if you turn on
-                SMS for the item). Send a test to confirm they reach you.
-              </Text>
-
-              <TouchableOpacity
-                style={[styles.secondaryButton, { marginBottom: 0 }, (sendingTest || !isConnected) && styles.buttonDisabled]}
-                onPressIn={() => impactHaptic('medium')}
-                onPress={handleTestNotification}
-                disabled={sendingTest || !isConnected}
-                activeOpacity={0.7}
-              >
-                {sendingTest ? (
-                  <ActivityIndicator size="small" color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                ) : (
-                  <Icon name="bell-ring-outline" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                )}
-                <Text style={styles.secondaryButtonText}>
-                  {sendingTest ? 'Sending…' : 'Send test notification'}
-                </Text>
-              </TouchableOpacity>
-              </SettingsItem>
-
-              {/* WHAT you are told about. The pond gated every push on these
-                  keys long before anything could set them, so they were a
-                  preference with no switch — on by default and impossible to
-                  turn off. One row each, defaults ON (an unwritten key is a
-                  notification you still get); utils/notificationPrefs holds
-                  the list and the read-modify-write. */}
-              <SettingsItem terms={SETTING_TERMS.notifications}>
-              <Text style={[styles.hint, { marginTop: 14 }]}>
-                Turn off anything you would rather not be buzzed about. Reminders you set on a
-                single task still text you if you asked them to.
-              </Text>
-              {NOTIFICATION_PREFS.map((pref) => (
-                <View key={pref.key} style={styles.settingRow}>
+              {/* Appearance Section */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Appearance" icon="palette" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.darkMode}>
+                <View style={styles.settingRow}>
                   <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>{pref.label}</Text>
-                    <Text style={styles.settingDescription}>{pref.description}</Text>
+                    <Text style={styles.settingLabel}>Appearance</Text>
+                    <Text style={styles.settingDescription}>
+                      {themeMode === 'system'
+                        ? `Following your phone — ${isDark ? 'dark' : 'light'} right now. It switches when your phone does, including at sunset if that is how your phone is set.`
+                        : `Pinned to ${themeMode}. Choose Automatic to follow your phone instead.`}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.modeRow}>
+                  {THEME_MODES.map((mode) => {
+                    const selected = themeMode === mode;
+                    const label = mode === 'system' ? 'Automatic' : (mode === 'dark' ? 'Dark' : 'Light');
+                    const icon = mode === 'system'
+                      ? 'theme-light-dark'
+                      : (mode === 'dark' ? 'weather-night' : 'white-balance-sunny');
+                    return (
+                      <TouchableOpacity
+                        key={mode}
+                        testID={`theme-mode-${mode}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={label}
+                        onPress={() => { if (!selected) { tapHaptic(); setThemeMode(mode); } }}
+                        style={[
+                          styles.modeKey,
+                          {
+                            borderColor: selected ? theme.colors.accent : theme.colors.border,
+                            backgroundColor: selected ? theme.colors.accent : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Icon
+                          name={icon}
+                          size={16}
+                          color={selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.modeKeyLabel,
+                            { color: selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary },
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                </SettingsItem>
+
+                {/* SURFACE GRAIN. The focus page's panels are the page's own
+                    colour, lifted by light alone (utils/neumorph), and a
+                    perfectly flat fill under soft shadows reads as plastic — so
+                    they carry a fine speckle. How much is a taste call on a real
+                    screen, and the gap between "a material" and "a broken image"
+                    is not large, so it is a setting rather than a constant.
+
+                    Four steps, not a slider: the same reasoning as the dock's
+                    glow row. A subtle effect cannot be set to a particular
+                    strength by dragging. */}
+                <SettingsItem terms={SETTING_TERMS.grain}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Surface grain</Text>
+                    <Text style={styles.settingDescription}>
+                      {grain === 0
+                        ? 'Off — the focus panels are a flat colour.'
+                        : 'A fine speckle on the focus panels, so they read as a material rather than as plastic.'}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.modeRow}>
+                  {GRAIN_LEVELS.map((g) => {
+                    const selected = Math.abs((Number.isFinite(grain) ? grain : 1) - g.value) < 0.01;
+                    return (
+                      <TouchableOpacity
+                        key={g.key}
+                        testID={`grain-${g.key}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={g.label}
+                        onPress={() => { if (!selected) { tapHaptic(); setGrain(g.value); } }}
+                        style={[
+                          styles.modeKey,
+                          {
+                            borderColor: selected ? theme.colors.accent : theme.colors.border,
+                            backgroundColor: selected ? theme.colors.accent : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.modeKeyLabel,
+                            { color: selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary },
+                          ]}
+                        >
+                          {g.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                </SettingsItem>
+
+                {/* Highlight colour — the accent the whole app draws with: the
+                    sliding tab pill, links, active chips, affirmative actions.
+                    Chosen here rather than per-surface so one pick carries
+                    everywhere (see ThemeContext's accent handling). The label and
+                    its swatch row are ONE item so a search that matches the label
+                    still shows the control that goes with it. */}
+                <SettingsItem terms={SETTING_TERMS.accent}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Highlight colour</Text>
+                    <Text style={styles.settingDescription}>
+                      Used across the app for the active tab, links and highlights
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.accentRow}>
+                  {ACCENTS.map((option) => {
+                    const selected = accent === option.key;
+                    return (
+                      <TouchableOpacity
+                        key={option.key}
+                        onPress={() => setAccent(option.key)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={`${option.label} highlight colour`}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        style={[
+                          styles.accentSwatch,
+                          {
+                            backgroundColor: option.color,
+                            // The ring, not a tick, carries selection: a check
+                            // mark on a saturated swatch is hard to read across
+                            // nine different hues.
+                            borderColor: selected ? theme.colors.textPrimary : 'transparent',
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+
+                  {/* The user's own colour, last in the row. It wears the colour
+                      they mixed once they have one, and a spectrum until then —
+                      a swatch that is every colour is the one honest way to say
+                      "any colour", and the pencil says it is a thing you make
+                      rather than a tenth preset. A press always opens the sheet,
+                      including when it is already selected: tapping your own
+                      colour is how you go back and adjust it. */}
+                  <TouchableOpacity
+                    onPress={() => setColorPickerOpen(true)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: accent === CUSTOM_ACCENT }}
+                    accessibilityLabel={
+                      customAccent
+                        ? `Custom highlight colour ${customAccent}. Opens the colour picker`
+                        : 'Pick a custom highlight colour'
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={[
+                      styles.accentSwatch,
+                      styles.accentCustom,
+                      {
+                        backgroundColor: customAccent || 'transparent',
+                        borderColor: accent === CUSTOM_ACCENT ? theme.colors.textPrimary : 'transparent',
+                      },
+                    ]}
+                  >
+                    {!customAccent && (
+                      <LinearGradient
+                        colors={['#F97316', '#EC4899', '#8B5CF6', '#3B82F6', '#22C55E']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
+                    <Icon
+                      name="pencil"
+                      size={14}
+                      // Over the spectrum the glyph is always white; over their own
+                      // colour it has to flip, or a pale pink swatch carries a
+                      // white pencil nobody can see.
+                      color={customAccent ? inkOn(customAccent) : '#FFFFFF'}
+                    />
+                  </TouchableOpacity>
+                </View>
+                </SettingsItem>
+
+                <SettingsItem terms={SETTING_TERMS.dockStyle}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Navbar style</Text>
+                    <Text style={styles.settingDescription}>
+                      What the bottom bar is made of, how it marks the tab you are on, and the
+                      colour of that tab's icon. Each option draws itself — the bar changes the
+                      moment you pick one.
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.dockStyleBlock}>
+                  <DockStylePicker />
+                </View>
+                </SettingsItem>
+              </SettingsSection>
+
+              )}
+
+              {/* Navigation Section — control what shows in the bottom navbar. */}
+              {/* Photos — auto-upload (background uploads Phase 5). */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Photos" icon="cloud-upload-outline" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.autoUpload}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Auto-upload new photos</Text>
+                    <Text style={styles.settingDescription}>
+                      {autoUpload.enabled
+                        ? `New camera photos and videos go to your vault on their own — while the app is open and in its background windows.${autoUpload.lastScanAt ? ` Last scan ${new Date(autoUpload.lastScanAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${autoUpload.lastCount ? `, ${autoUpload.lastCount} queued` : ''}.` : ''}`
+                        : 'Photos taken from now on upload to your vault by themselves. Older ones stay a Smart Sync choice.'}
+                    </Text>
                   </View>
                   <Switch
-                    value={notifPrefs[pref.key] !== false}
-                    onValueChange={(next) => toggleNotifPref(pref.key, next)}
+                    value={!!autoUpload.enabled}
+                    onValueChange={toggleAutoUpload}
                     trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                    thumbColor={notifPrefs[pref.key] !== false ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                    testID={`notif-pref-${pref.key}`}
-                    accessibilityLabel={`${pref.label}, ${notifPrefs[pref.key] !== false ? 'on' : 'off'}`}
+                    thumbColor={autoUpload.enabled ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                    accessibilityLabel={autoUpload.enabled ? 'Auto-upload new photos, on' : 'Auto-upload new photos, off'}
                   />
                 </View>
-              ))}
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Debug — developer instruments. DEV BUILDS ONLY: in a release
-                build none of these tools exist, so a toggle here would be a
-                switch wired to nothing. Lives at the tail of General — real
-                settings first, instruments last. */}
-            {__DEV__ && (searching || tabKey === 'general') && (
-            <SettingsSection title="Debug" icon="bug-outline" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.gestureProbe}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Gesture probe</Text>
-                  <Text style={styles.settingDescription}>
-                    Corner pill that flags slow gestures and JS stalls. Off stops the probe entirely; findings already saved are kept.
-                  </Text>
-                </View>
-                <Switch
-                  value={gestureProbeOn}
-                  onValueChange={(v) => { setGestureProbeOn(v); setGestureProbeEnabled(v); }}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={gestureProbeOn ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Calendar — time format */}
-            {(searching || tabKey === 'calendar') && (
-            <SettingsSection title="Calendar" icon="calendar-clock" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.timeFormat}>
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>24-hour time</Text>
-                  <Text style={styles.settingDescription}>Show times as 14:30 instead of 2:30 PM</Text>
-                </View>
-                <Switch
-                  value={timeFormat === '24h'}
-                  onValueChange={(v) => setTimeFormat(v ? '24h' : '12h')}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={timeFormat === '24h' ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                />
-              </View>
-              </SettingsItem>
-              <SettingsItem terms={SETTING_TERMS.dayCellTasks}>
-              {/* Day-cell appearance — list task titles (iOS Calendar style) vs the
-                  compact project dots in each day of the month grid. */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>List tasks in day cells</Text>
-                  <Text style={styles.settingDescription}>Show a tiny list of task titles in each day instead of dots</Text>
-                </View>
-                <Switch
-                  value={showCalendarDayTasks}
-                  onValueChange={(v) => setShowCalendarDayTasks(v)}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={showCalendarDayTasks ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                />
-              </View>
-              </SettingsItem>
-              <SettingsItem terms={SETTING_TERMS.freeScroll}>
-              {/* Calendar scroll style — free-form continuous scrolling (iOS
-                  Calendar style) vs. the default paged one-month-per-swipe. */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Free-scroll calendar</Text>
-                  <Text style={styles.settingDescription}>Scroll months continuously like iOS Calendar instead of snapping one month per swipe</Text>
-                </View>
-                <Switch
-                  value={calendarFreeScroll}
-                  onValueChange={(v) => setCalendarFreeScroll(v)}
-                  trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                  thumbColor={calendarFreeScroll ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                />
-              </View>
-              </SettingsItem>
-              <SettingsItem terms={SETTING_TERMS.defaultParticipants}>
-              {/* Default participants — pond members auto-added to tasks you create */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Default participants</Text>
-                  <Text style={styles.settingDescription}>People always added to tasks you create</Text>
-                </View>
-              </View>
-              <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -6 }}>
-                <PeoplePicker
-                  selected={defaultParticipants}
-                  onChange={handleChangeDefaults}
-                  // No guests here: this is a standing default for every new
-                  // task, and a phone number that gets texted about all of them
-                  // is not a setting anybody means to make.
-                  allowGuests={false}
-                />
-              </View>
-              </SettingsItem>
-              <SettingsItem terms={SETTING_TERMS.calendarPartners}>
-
-              {/* Calendar partners — share your whole calendar with a partner (view-only),
-                  and see partners' calendars merged onto yours. Backed by /api/shares
-                  'all-tasks'; partner tasks render with owner badges (multiUser). */}
-              <View style={styles.settingRow}>
-                <View style={styles.settingInfo}>
-                  <Text style={styles.settingLabel}>Calendar partners</Text>
-                  <Text style={styles.settingDescription}>See a partner&rsquo;s tasks on your calendar, and share yours with them</Text>
-                </View>
-              </View>
-              <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -6 }}>
-                <CalendarPartners />
-              </View>
-              </SettingsItem>
-            </SettingsSection>
-            )}
-
-            {/* Server Connection Section */}
-            {(searching || tabKey === 'connection') && (
-            <SettingsSection title="Server Connection" icon="server-network" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.serverConnection}>
-              <View style={styles.statusContainer}>
-                <View style={[styles.statusDot, isConnected ? styles.connected : styles.disconnected]} />
-                <Text style={styles.statusText}>
-                  {loading ? 'Checking...' : (isConnected ? 'Connected' : 'Disconnected')}
-                </Text>
-                {/* Which pond ANSWERED — from /api/health's env field, never
-                    from what this phone has saved, so a phone pointed at the
-                    wrong pond wears the actual pond's colour. Prod shows
-                    nothing: absence of the pill IS the prod signal. */}
-                {pondEnv === 'dev' && (
-                  <View style={styles.pondDevPill}>
-                    <Text style={styles.pondDevPillText}>DEV POND</Text>
-                  </View>
-                )}
-              </View>
-
-              <Text style={styles.label}>Computer IP Address</Text>
-              <View style={styles.inputContainer}>
-                <Icon name="ip-network" size={18} color={theme.colors.textTertiary} style={styles.inputIcon} />
-                <AppTextInput
-                  style={styles.input}
-                  placeholder="192.168.1.100"
-                  placeholderTextColor={theme.colors.textPlaceholder}
-                  value={ipInput}
-                  onChangeText={setIpInput}
-                  keyboardType="decimal-pad"
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  onSubmitEditing={Keyboard.dismiss}
-                  blurOnSubmit={true}
-                />
-              </View>
-              
-              <Text style={styles.hint}>
-                Your phone and computer must be on the same WiFi network
-              </Text>
-
-              <TouchableOpacity style={styles.primaryButton} onPressIn={() => impactHaptic('medium')} onPress={handleSave}>
-                <Icon name="content-save" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                <Text style={styles.primaryButtonText}>Save & Connect</Text>
-              </TouchableOpacity>
-
-              {serverIP && (
-                <TouchableOpacity
-                  style={styles.secondaryButton}
-                  onPressIn={() => tapHaptic()}
-                  onPress={handleTest}
-                >
-                  <Icon name="connection" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
-                  <Text style={styles.secondaryButtonText}>Test Connection</Text>
-                </TouchableOpacity>
+                </SettingsItem>
+              </SettingsSection>
               )}
 
-              </SettingsItem>
-
-              {/* Which code this phone is running, and the one button that moves it
-
-                  forward. Sits directly under the connection because "what version am I
-
-                  on" and "which pond am I talking to" are the same question asked twice. */}
-
-              <SettingsItem terms={SETTING_TERMS.appUpdates}>
-
-                <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary>
-
-              </SettingsItem>
-
-
-              {/* Everything about the database this connection reaches —
-                  collapsed, and nothing is fetched until it's opened. */}
-              <SettingsItem terms={SETTING_TERMS.serverStats}>
-                {/* Each panel is guarded on its own. All three render numbers
-                    and shapes straight off a server response, and Settings is
-                    where someone goes to FIX a bad connection — a screen that
-                    blanks because a stats payload was malformed takes away the
-                    only control that could repair it. */}
-                <ErrorBoundary label="Database stats" compact><ServerStatsPanel /></ErrorBoundary>
-              </SettingsItem>
-
-              {/* Why a text did or didn't go out. Sits beside the database and
-                  telemetry panels for the same reason they sit together: all
-                  three are owner-only answers about how this pond is doing,
-                  and none of them fetch anything until opened. */}
-              <SettingsItem terms={SETTING_TERMS.smsDebug}>
-                <ErrorBoundary label="SMS debugger" compact><SmsDebugPanel /></ErrorBoundary>
-              </SettingsItem>
-
-              {/* …and what using it has actually FELT like, from the app's own
-                  passive telemetry. Sits next to the database panel because both
-                  answer "how is this pond doing", and both are owner-only
-                  disclosures that fetch nothing until opened. */}
-              <SettingsItem terms={SETTING_TERMS.perfFindings}>
-                <ErrorBoundary label="Performance findings" compact><PerfFindingsPanel /></ErrorBoundary>
-              </SettingsItem>
-
-              <SettingsItem terms={SETTING_TERMS.healMedia}>
-              {isConnected && (
-                <TouchableOpacity
-                  style={{
-                    flexDirection: 'row', 
-                    alignItems: 'center', 
-                    justifyContent: 'space-between',
-                    paddingVertical: 16,
-                    paddingHorizontal: 20,
-                    backgroundColor: theme.colors.surfaceElevated,
-                    borderRadius: 12,
-                    marginTop: 12,
-                  }}
-                  onPressIn={() => tapHaptic()}
-                  // Pressable WHILE healing on purpose: that press offers to
-                  // stop the pass. A 28k-row library used to have to be waited
-                  // out from the phone even though the server takes a stop.
-                  onPress={triggerMediaHeal}
-                  activeOpacity={0.7}
-                  accessibilityRole="button"
-                  accessibilityLabel={isHealing ? 'Stop the media heal' : 'Heal the media vault'}
-                >
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-                    <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(239, 68, 68, 0.1)', justifyContent: 'center', alignItems: 'center' }}>
-                      <Icon name="medical-bag" size={20} color={theme.colors.accentError} />
-                    </View>
-                    <View>
-                      <Text style={{ color: theme.colors.textPrimary, fontSize: 16, fontWeight: '600' }}>
-                        Heal Media Vault
-                      </Text>
-                      <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 2 }}>
-                        {isHealing
-                          ? (healProgress?.total
-                              ? `${healProgress.processed.toLocaleString()} / ${healProgress.total.toLocaleString()} — tap to stop`
-                              : 'Starting… tap to stop')
-                          : 'Rebuild thumbnails & previews · audit first'}
-                      </Text>
-                    </View>
+              {(searching || tabKey === 'music') && (
+              <SettingsSection title="Music" icon="music-circle-outline" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.musicBubble}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Floating player</Text>
+                    <Text style={styles.settingDescription}>
+                      {musicBubble
+                        ? 'Pull the player down and it becomes a ball you can throw around any screen — it bounces off the navbar and the message box, fades out of the way when you leave it, and taps back into the bar.'
+                        : 'Off — the player stays in Music. The bar can be opened and closed there, but it never leaves the tab.'}
+                    </Text>
                   </View>
-                  {isHealing ? (
-                    <ActivityIndicator size="small" color={theme.colors.accentError} />
+                  <Switch
+                    value={!!musicBubble}
+                    onValueChange={setMusicBubble}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={musicBubble ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                    testID="setting-music-bubble"
+                    accessibilityLabel={musicBubble ? 'Floating player, on' : 'Floating player, off'}
+                  />
+                </View>
+                </SettingsItem>
+
+                <SettingsItem terms={SETTING_TERMS.soundwave}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Soundwave art</Text>
+                    <Text style={styles.settingDescription}>
+                      {soundwave
+                        ? 'Spectrum bars over the cover while a track plays, the way an old MP3 player did. They follow the playing state, not the sound itself — nothing in the player hands out the audio to read.'
+                        : 'Off — the now-playing panel shows the cover alone.'}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={!!soundwave}
+                    onValueChange={setSoundwave}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={soundwave ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                    testID="setting-soundwave"
+                    accessibilityLabel={soundwave ? 'Soundwave art, on' : 'Soundwave art, off'}
+                  />
+                </View>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Navigation" icon="dock-bottom" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.hideVault}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Hide Vault button</Text>
+                    <Text style={styles.settingDescription}>
+                      Remove the Vault tab from the navbar. Open it with the /vault command in chat or terminal.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={hideVaultButton}
+                    onValueChange={setHideVaultButton}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={hideVaultButton ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  />
+                </View>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Storage Section — manual cache control. The app auto-trims the
+                  cache on background, but this gives an instant manual wipe. */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Storage" icon="database-cog" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.cache}>
+                <Text style={[styles.hint, { marginTop: 0 }]}>
+                  Cached photos make browsing instant but can build up over time. The app trims this
+                  automatically when you leave it — clear it now to free space immediately.
+                </Text>
+
+                {/* Current cache footprint. Tappable to re-measure on demand. */}
+                <TouchableOpacity
+                  style={styles.cacheSizeRow}
+                  onPress={measureCache}
+                  disabled={measuringCache}
+                  activeOpacity={0.7}
+                >
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Cache size</Text>
+                    <Text style={styles.settingDescription}>Tap to refresh</Text>
+                  </View>
+                  {measuringCache || cacheBytes === null ? (
+                    <ActivityIndicator size="small" color={theme.colors.textSecondary} />
                   ) : (
-                    <Icon name="chevron-right" size={24} color={theme.colors.textTertiary} />
+                    <Text style={styles.cacheSizeValue}>{formatBytes(cacheBytes)}</Text>
                   )}
                 </TouchableOpacity>
-              )}
-              </SettingsItem>
-            </SettingsSection>
 
-            )}
-
-            {/* AI Sidecar — live status, library progress & inference stats.
-                Its own card rather than a SettingsSection, so it carries its own
-                search terms instead of delegating to child items. */}
-            {(searching
-              ? matchesQuery(searchQuery, SETTING_TERMS.sidecar)
-              : tabKey === 'connection') && <SidecarStatusCard active={active} />}
-
-            {/* Transcription — send an audio to the pond's WhisperX worker and
-                keep the recordings it produced. Its own card for the same
-                reason the sidecar is one: it carries its own search terms, and
-                it removes itself entirely on a pond that has no such route. */}
-            {(searching
-              ? matchesQuery(searchQuery, SETTING_TERMS.transcription)
-              : tabKey === 'connection') && (
-              <ErrorBoundary label="Transcription" compact>
-                <TranscriptionPanel
-                  active={active}
-                  // Seeds the "main speaker" label, so a transcript says the
-                  // owner's name instead of "Primary" without anyone typing it.
-                  defaultSpeakerName={profile?.displayName || ''}
-                />
-              </ErrorBoundary>
-            )}
-
-            {/* Password Vault Section */}
-            {(searching || tabKey === 'security') && hasVault && (
-              <SettingsSection title="Password Vault" icon="shield-key" query={searchQuery} styles={styles} theme={theme}>
-                <SettingsItem terms={SETTING_TERMS.passwordVault}>
-                <View style={styles.vaultStatus}>
-                  <Icon name="check-circle" size={14} color={theme.colors.accentSuccess} />
-                  <Text style={styles.vaultStatusText}>Vault is set up and secure</Text>
-                </View>
-
-                <TouchableOpacity 
-                  style={styles.secondaryButton} 
-                  onPress={() => Alert.alert('Change Master Password', 'Open the Passwords tab and tap the key icon (top-right). It’s secured with Face ID / Touch ID, with your password as a fallback.')}
+                <TouchableOpacity
+                  style={[styles.secondaryButton, { marginBottom: 0 }, isClearingCache && styles.buttonDisabled]}
+                  onPressIn={() => notifyHaptic('warning')}
+                  onPress={handleClearCache}
+                  disabled={isClearingCache}
+                  activeOpacity={0.7}
                 >
-                  <Icon name="lock-reset" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  {isClearingCache ? (
+                    <ActivityIndicator size="small" color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  ) : (
+                    <Icon name="broom" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  )}
                   <Text style={styles.secondaryButtonText}>
-                    Change Master Password
+                    {isClearingCache ? 'Clearing...' : 'Clear photo cache'}
                   </Text>
                 </TouchableOpacity>
+                </SettingsItem>
 
-                {false && (
-                  <View style={styles.changePasswordForm}>
-                    <AppTextInput
-                      style={styles.passwordInput}
-                      placeholder="Current Master Password"
-                      placeholderTextColor={theme.colors.textPlaceholder}
-                      value={currentPassword}
-                      onChangeText={setCurrentPassword}
-                      secureTextEntry
-                      returnKeyType="next"
-                      blurOnSubmit={false}
-                    />
-                    <AppTextInput
-                      style={styles.passwordInput}
-                      placeholder="New Master Password (min 8 chars)"
-                      placeholderTextColor={theme.colors.textPlaceholder}
-                      value={newPassword}
-                      onChangeText={setNewPassword}
-                      secureTextEntry
-                      returnKeyType="next"
-                      blurOnSubmit={false}
-                    />
-                    <AppTextInput
-                      style={styles.passwordInput}
-                      placeholder="Confirm New Password"
-                      placeholderTextColor={theme.colors.textPlaceholder}
-                      value={confirmPassword}
-                      onChangeText={setConfirmPassword}
-                      secureTextEntry
-                      returnKeyType="done"
-                      onSubmitEditing={handleChangePassword}
-                      blurOnSubmit={true}
-                    />
-                    <TouchableOpacity 
-                      style={[styles.primaryButton, isChanging && styles.buttonDisabled]}
-                      onPressIn={() => impactHaptic('medium')}
-                      onPress={handleChangePassword}
-                      disabled={isChanging}
-                    >
-                      <Text style={styles.primaryButtonText}>
-                        {isChanging ? 'Changing...' : 'Update Password'}
-                      </Text>
-                    </TouchableOpacity>
+                {/* Saved-offline pictures are the deliberate opposite of the
+                    cache above: nothing trims them, so this is the only place
+                    their weight is visible and the only way to get it back. */}
+                <SettingsItem terms={SETTING_TERMS.offline}>
+                <Text style={styles.hint}>
+                  Pictures you saved for offline stay on this phone until you remove them — the cache
+                  sweep above never touches them. Save one from the photo viewer's cloud button.
+                </Text>
+
+                <View style={styles.cacheSizeRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Saved for offline</Text>
+                    <Text style={styles.settingDescription}>
+                      {offlineCount === 1 ? '1 picture' : `${offlineCount} pictures`}
+                    </Text>
                   </View>
+                  <Text style={styles.cacheSizeValue}>{formatBytes(offlineBytes)}</Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.secondaryButton, { marginBottom: 0 }, !offlineCount && styles.buttonDisabled]}
+                  onPressIn={() => notifyHaptic('warning')}
+                  onPress={handleClearOffline}
+                  disabled={!offlineCount}
+                  activeOpacity={0.7}
+                >
+                  <Icon name="cloud-off-outline" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  <Text style={styles.secondaryButtonText}>Remove offline pictures</Text>
+                </TouchableOpacity>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Shared links — the pond acting as a drive for people with no
+                  account here. The one thing an owner actually wants to change
+                  about that is how much a stranger may push into it. */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Shared links" icon="link-variant" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.shareUploads}>
+                  <ErrorBoundary label="Share uploads">
+                    <ShareUploadLimitCard styles={styles} />
+                  </ErrorBoundary>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Notifications Section — verify the reminder pipeline end-to-end. */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Notifications" icon="bell-ring" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.notifications}>
+                <Text style={[styles.hint, { marginTop: 0 }]}>
+                  Task and event reminders are pushed to this phone (and texted too if you turn on
+                  SMS for the item). Send a test to confirm they reach you.
+                </Text>
+
+                <TouchableOpacity
+                  style={[styles.secondaryButton, { marginBottom: 0 }, (sendingTest || !isConnected) && styles.buttonDisabled]}
+                  onPressIn={() => impactHaptic('medium')}
+                  onPress={handleTestNotification}
+                  disabled={sendingTest || !isConnected}
+                  activeOpacity={0.7}
+                >
+                  {sendingTest ? (
+                    <ActivityIndicator size="small" color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  ) : (
+                    <Icon name="bell-ring-outline" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  )}
+                  <Text style={styles.secondaryButtonText}>
+                    {sendingTest ? 'Sending…' : 'Send test notification'}
+                  </Text>
+                </TouchableOpacity>
+                </SettingsItem>
+
+                {/* WHAT you are told about. The pond gated every push on these
+                    keys long before anything could set them, so they were a
+                    preference with no switch — on by default and impossible to
+                    turn off. One row each, defaults ON (an unwritten key is a
+                    notification you still get); utils/notificationPrefs holds
+                    the list and the read-modify-write. */}
+                <SettingsItem terms={SETTING_TERMS.notifications}>
+                <Text style={[styles.hint, { marginTop: 14 }]}>
+                  Turn off anything you would rather not be buzzed about. Reminders you set on a
+                  single task still text you if you asked them to.
+                </Text>
+                {NOTIFICATION_PREFS.map((pref) => (
+                  <View key={pref.key} style={styles.settingRow}>
+                    <View style={styles.settingInfo}>
+                      <Text style={styles.settingLabel}>{pref.label}</Text>
+                      <Text style={styles.settingDescription}>{pref.description}</Text>
+                    </View>
+                    <Switch
+                      value={notifPrefs[pref.key] !== false}
+                      onValueChange={(next) => toggleNotifPref(pref.key, next)}
+                      trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                      thumbColor={notifPrefs[pref.key] !== false ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                      testID={`notif-pref-${pref.key}`}
+                      accessibilityLabel={`${pref.label}, ${notifPrefs[pref.key] !== false ? 'on' : 'off'}`}
+                    />
+                  </View>
+                ))}
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Debug — developer instruments. DEV BUILDS ONLY: in a release
+                  build none of these tools exist, so a toggle here would be a
+                  switch wired to nothing. Lives at the tail of General — real
+                  settings first, instruments last. */}
+              {__DEV__ && (searching || tabKey === 'general') && (
+              <SettingsSection title="Debug" icon="bug-outline" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.gestureProbe}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Gesture probe</Text>
+                    <Text style={styles.settingDescription}>
+                      Corner pill that flags slow gestures and JS stalls. Off stops the probe entirely; findings already saved are kept.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={gestureProbeOn}
+                    onValueChange={(v) => { setGestureProbeOn(v); setGestureProbeEnabled(v); }}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={gestureProbeOn ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  />
+                </View>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Calendar — time format */}
+              {(searching || tabKey === 'calendar') && (
+              <SettingsSection title="Calendar" icon="calendar-clock" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.timeFormat}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>24-hour time</Text>
+                    <Text style={styles.settingDescription}>Show times as 14:30 instead of 2:30 PM</Text>
+                  </View>
+                  <Switch
+                    value={timeFormat === '24h'}
+                    onValueChange={(v) => setTimeFormat(v ? '24h' : '12h')}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={timeFormat === '24h' ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  />
+                </View>
+                </SettingsItem>
+                <SettingsItem terms={SETTING_TERMS.dayCellTasks}>
+                {/* Day-cell appearance — list task titles (iOS Calendar style) vs the
+                    compact project dots in each day of the month grid. */}
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>List tasks in day cells</Text>
+                    <Text style={styles.settingDescription}>Show a tiny list of task titles in each day instead of dots</Text>
+                  </View>
+                  <Switch
+                    value={showCalendarDayTasks}
+                    onValueChange={(v) => setShowCalendarDayTasks(v)}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={showCalendarDayTasks ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  />
+                </View>
+                </SettingsItem>
+                <SettingsItem terms={SETTING_TERMS.freeScroll}>
+                {/* Calendar scroll style — free-form continuous scrolling (iOS
+                    Calendar style) vs. the default paged one-month-per-swipe. */}
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Free-scroll calendar</Text>
+                    <Text style={styles.settingDescription}>Scroll months continuously like iOS Calendar instead of snapping one month per swipe</Text>
+                  </View>
+                  <Switch
+                    value={calendarFreeScroll}
+                    onValueChange={(v) => setCalendarFreeScroll(v)}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={calendarFreeScroll ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                  />
+                </View>
+                </SettingsItem>
+                <SettingsItem terms={SETTING_TERMS.defaultParticipants}>
+                {/* Default participants — pond members auto-added to tasks you create */}
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Default participants</Text>
+                    <Text style={styles.settingDescription}>People always added to tasks you create</Text>
+                  </View>
+                </View>
+                <View style={{ paddingHorizontal: 16, paddingBottom: 14, marginTop: -6 }}>
+                  <PeoplePicker
+                    selected={defaultParticipants}
+                    onChange={handleChangeDefaults}
+                    // No guests here: this is a standing default for every new
+                    // task, and a phone number that gets texted about all of them
+                    // is not a setting anybody means to make.
+                    allowGuests={false}
+                  />
+                </View>
+                </SettingsItem>
+                <SettingsItem terms={SETTING_TERMS.calendarPartners}>
+
+                {/* Calendar partners — share your whole calendar with a partner (view-only),
+                    and see partners' calendars merged onto yours. Backed by /api/shares
+                    'all-tasks'; partner tasks render with owner badges (multiUser). */}
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Calendar partners</Text>
+                    <Text style={styles.settingDescription}>See a partner&rsquo;s tasks on your calendar, and share yours with them</Text>
+                  </View>
+                </View>
+                <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -6 }}>
+                  <CalendarPartners />
+                </View>
+                </SettingsItem>
+              </SettingsSection>
+              )}
+
+              {/* Server Connection Section */}
+              {(searching || tabKey === 'connection') && (
+              <SettingsSection title="Server Connection" icon="server-network" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.serverConnection}>
+                <View style={styles.statusContainer}>
+                  <View style={[styles.statusDot, isConnected ? styles.connected : styles.disconnected]} />
+                  <Text style={styles.statusText}>
+                    {loading ? 'Checking...' : (isConnected ? 'Connected' : 'Disconnected')}
+                  </Text>
+                  {/* Which pond ANSWERED — from /api/health's env field, never
+                      from what this phone has saved, so a phone pointed at the
+                      wrong pond wears the actual pond's colour. Prod shows
+                      nothing: absence of the pill IS the prod signal. */}
+                  {pondEnv === 'dev' && (
+                    <View style={styles.pondDevPill}>
+                      <Text style={styles.pondDevPillText}>DEV POND</Text>
+                    </View>
+                  )}
+                </View>
+
+                <Text style={styles.label}>Computer IP Address</Text>
+                <View style={styles.inputContainer}>
+                  <Icon name="ip-network" size={18} color={theme.colors.textTertiary} style={styles.inputIcon} />
+                  <AppTextInput
+                    style={styles.input}
+                    placeholder="192.168.1.100"
+                    placeholderTextColor={theme.colors.textPlaceholder}
+                    value={ipInput}
+                    onChangeText={setIpInput}
+                    keyboardType="decimal-pad"
+                    autoCapitalize="none"
+                    returnKeyType="done"
+                    onSubmitEditing={Keyboard.dismiss}
+                    blurOnSubmit={true}
+                  />
+                </View>
+                
+                <Text style={styles.hint}>
+                  Your phone and computer must be on the same WiFi network
+                </Text>
+
+                <TouchableOpacity style={styles.primaryButton} onPressIn={() => impactHaptic('medium')} onPress={handleSave}>
+                  <Icon name="content-save" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                  <Text style={styles.primaryButtonText}>Save & Connect</Text>
+                </TouchableOpacity>
+
+                {serverIP && (
+                  <TouchableOpacity
+                    style={styles.secondaryButton}
+                    onPressIn={() => tapHaptic()}
+                    onPress={handleTest}
+                  >
+                    <Icon name="connection" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                    <Text style={styles.secondaryButtonText}>Test Connection</Text>
+                  </TouchableOpacity>
                 )}
 
+                </SettingsItem>
+
+                {/* Which code this phone is running, and the one button that moves it
+
+                    forward. Sits directly under the connection because "what version am I
+
+                    on" and "which pond am I talking to" are the same question asked twice. */}
+
+                <SettingsItem terms={SETTING_TERMS.appUpdates}>
+
+                  <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary>
+
+                </SettingsItem>
+
+
+                {/* Everything about the database this connection reaches —
+                    collapsed, and nothing is fetched until it's opened. */}
+                <SettingsItem terms={SETTING_TERMS.serverStats}>
+                  {/* Each panel is guarded on its own. All three render numbers
+                      and shapes straight off a server response, and Settings is
+                      where someone goes to FIX a bad connection — a screen that
+                      blanks because a stats payload was malformed takes away the
+                      only control that could repair it. */}
+                  <ErrorBoundary label="Database stats" compact><ServerStatsPanel /></ErrorBoundary>
+                </SettingsItem>
+
+                {/* Why a text did or didn't go out. Sits beside the database and
+                    telemetry panels for the same reason they sit together: all
+                    three are owner-only answers about how this pond is doing,
+                    and none of them fetch anything until opened. */}
+                <SettingsItem terms={SETTING_TERMS.smsDebug}>
+                  <ErrorBoundary label="SMS debugger" compact><SmsDebugPanel /></ErrorBoundary>
+                </SettingsItem>
+
+                {/* …and what using it has actually FELT like, from the app's own
+                    passive telemetry. Sits next to the database panel because both
+                    answer "how is this pond doing", and both are owner-only
+                    disclosures that fetch nothing until opened. */}
+                <SettingsItem terms={SETTING_TERMS.perfFindings}>
+                  <ErrorBoundary label="Performance findings" compact><PerfFindingsPanel /></ErrorBoundary>
+                </SettingsItem>
+
+                <SettingsItem terms={SETTING_TERMS.healMedia}>
+                {isConnected && (
+                  <TouchableOpacity
+                    style={{
+                      flexDirection: 'row', 
+                      alignItems: 'center', 
+                      justifyContent: 'space-between',
+                      paddingVertical: 16,
+                      paddingHorizontal: 20,
+                      backgroundColor: theme.colors.surfaceElevated,
+                      borderRadius: 12,
+                      marginTop: 12,
+                    }}
+                    onPressIn={() => tapHaptic()}
+                    // Pressable WHILE healing on purpose: that press offers to
+                    // stop the pass. A 28k-row library used to have to be waited
+                    // out from the phone even though the server takes a stop.
+                    onPress={triggerMediaHeal}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={isHealing ? 'Stop the media heal' : 'Heal the media vault'}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+                      <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(239, 68, 68, 0.1)', justifyContent: 'center', alignItems: 'center' }}>
+                        <Icon name="medical-bag" size={20} color={theme.colors.accentError} />
+                      </View>
+                      <View>
+                        <Text style={{ color: theme.colors.textPrimary, fontSize: 16, fontWeight: '600' }}>
+                          Heal Media Vault
+                        </Text>
+                        <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 2 }}>
+                          {isHealing
+                            ? (healProgress?.total
+                                ? `${healProgress.processed.toLocaleString()} / ${healProgress.total.toLocaleString()} — tap to stop`
+                                : 'Starting… tap to stop')
+                            : 'Rebuild thumbnails & previews · audit first'}
+                        </Text>
+                      </View>
+                    </View>
+                    {isHealing ? (
+                      <ActivityIndicator size="small" color={theme.colors.accentError} />
+                    ) : (
+                      <Icon name="chevron-right" size={24} color={theme.colors.textTertiary} />
+                    )}
+                  </TouchableOpacity>
+                )}
+                </SettingsItem>
+              </SettingsSection>
+
+              )}
+
+              {/* AI Sidecar — live status, library progress & inference stats.
+                  Its own card rather than a SettingsSection, so it carries its own
+                  search terms instead of delegating to child items. */}
+              {(searching
+                ? matchesQuery(searchQuery, SETTING_TERMS.sidecar)
+                : tabKey === 'connection') && <SidecarStatusCard active={active} />}
+
+              {/* Transcription — send an audio to the pond's WhisperX worker and
+                  keep the recordings it produced. Its own card for the same
+                  reason the sidecar is one: it carries its own search terms, and
+                  it removes itself entirely on a pond that has no such route. */}
+              {(searching
+                ? matchesQuery(searchQuery, SETTING_TERMS.transcription)
+                : tabKey === 'connection') && (
+                <ErrorBoundary label="Transcription" compact>
+                  <TranscriptionPanel
+                    active={active}
+                    // Seeds the "main speaker" label, so a transcript says the
+                    // owner's name instead of "Primary" without anyone typing it.
+                    defaultSpeakerName={profile?.displayName || ''}
+                  />
+                </ErrorBoundary>
+              )}
+
+              {/* Password Vault Section */}
+              {(searching || tabKey === 'security') && hasVault && (
+                <SettingsSection title="Password Vault" icon="shield-key" query={searchQuery} styles={styles} theme={theme}>
+                  <SettingsItem terms={SETTING_TERMS.passwordVault}>
+                  <View style={styles.vaultStatus}>
+                    <Icon name="check-circle" size={14} color={theme.colors.accentSuccess} />
+                    <Text style={styles.vaultStatusText}>Vault is set up and secure</Text>
+                  </View>
+
+                  <TouchableOpacity 
+                    style={styles.secondaryButton} 
+                    onPress={() => Alert.alert('Change Master Password', 'Open the Passwords tab and tap the key icon (top-right). It’s secured with Face ID / Touch ID, with your password as a fallback.')}
+                  >
+                    <Icon name="lock-reset" size={16} color={theme.colors.textPrimary} style={styles.buttonIcon} />
+                    <Text style={styles.secondaryButtonText}>
+                      Change Master Password
+                    </Text>
+                  </TouchableOpacity>
+
+                  {false && (
+                    <View style={styles.changePasswordForm}>
+                      <AppTextInput
+                        style={styles.passwordInput}
+                        placeholder="Current Master Password"
+                        placeholderTextColor={theme.colors.textPlaceholder}
+                        value={currentPassword}
+                        onChangeText={setCurrentPassword}
+                        secureTextEntry
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                      <AppTextInput
+                        style={styles.passwordInput}
+                        placeholder="New Master Password (min 8 chars)"
+                        placeholderTextColor={theme.colors.textPlaceholder}
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        secureTextEntry
+                        returnKeyType="next"
+                        blurOnSubmit={false}
+                      />
+                      <AppTextInput
+                        style={styles.passwordInput}
+                        placeholder="Confirm New Password"
+                        placeholderTextColor={theme.colors.textPlaceholder}
+                        value={confirmPassword}
+                        onChangeText={setConfirmPassword}
+                        secureTextEntry
+                        returnKeyType="done"
+                        onSubmitEditing={handleChangePassword}
+                        blurOnSubmit={true}
+                      />
+                      <TouchableOpacity 
+                        style={[styles.primaryButton, isChanging && styles.buttonDisabled]}
+                        onPressIn={() => impactHaptic('medium')}
+                        onPress={handleChangePassword}
+                        disabled={isChanging}
+                      >
+                        <Text style={styles.primaryButtonText}>
+                          {isChanging ? 'Changing...' : 'Update Password'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  <TouchableOpacity
+                    style={styles.dangerButton}
+                    onPressIn={() => notifyHaptic('warning')}
+                    onPress={handleResetVault}
+                  >
+                    <Icon name="delete-forever" size={16} color={theme.colors.accentError} style={styles.buttonIcon} />
+                    <Text style={styles.dangerButtonText}>Reset Password Vault</Text>
+                  </TouchableOpacity>
+                  </SettingsItem>
+                </SettingsSection>
+              )}
+
+              {(searching || tabKey === 'security') && !hasVault && (
+                <SettingsSection title="Password Vault" icon="shield-off" query={searchQuery} styles={styles} theme={theme}>
+                  <SettingsItem terms={SETTING_TERMS.noVault}>
+                  <View style={styles.vaultStatus}>
+                    <Icon name="alert-circle" size={14} color={theme.colors.accentError} />
+                    <Text style={[styles.vaultStatusText, { color: theme.colors.accentError }]}>No vault set up</Text>
+                  </View>
+                  <Text style={styles.hint}>
+                    Go to the Passwords tab to set up your encrypted password vault.
+                  </Text>
+                  </SettingsItem>
+                </SettingsSection>
+              )}
+
+              {/* Pond members — owner-only invite desk. Renders its own card (and
+                  hides itself entirely for non-owners), so like the sidecar card
+                  it carries its own search terms rather than delegating to items. */}
+              {(searching
+                ? matchesQuery(searchQuery, SETTING_TERMS.pondInvites)
+                : tabKey === 'general') && <PondInvitesSection active={active} />}
+
+              {/* Account Section */}
+              {(searching || tabKey === 'general') && (
+              <SettingsSection title="Account" icon="account-circle" query={searchQuery} styles={styles} theme={theme}>
+                <SettingsItem terms={SETTING_TERMS.account}>
                 <TouchableOpacity
                   style={styles.dangerButton}
                   onPressIn={() => notifyHaptic('warning')}
-                  onPress={handleResetVault}
+                  onPress={() => {
+                    Alert.alert(
+                      'Sign Out',
+                      'Are you sure you want to sign out?',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { 
+                          text: 'Sign Out', 
+                          style: 'destructive',
+                          onPress: async () => {
+                            await logout();
+                          }
+                        },
+                      ]
+                    );
+                  }}
                 >
-                  <Icon name="delete-forever" size={16} color={theme.colors.accentError} style={styles.buttonIcon} />
-                  <Text style={styles.dangerButtonText}>Reset Password Vault</Text>
+                  <Icon name="logout" size={16} color={theme.colors.accentError} style={styles.buttonIcon} />
+                  <Text style={styles.dangerButtonText}>Sign Out</Text>
                 </TouchableOpacity>
                 </SettingsItem>
               </SettingsSection>
-            )}
 
-            {(searching || tabKey === 'security') && !hasVault && (
-              <SettingsSection title="Password Vault" icon="shield-off" query={searchQuery} styles={styles} theme={theme}>
-                <SettingsItem terms={SETTING_TERMS.noVault}>
-                <View style={styles.vaultStatus}>
-                  <Icon name="alert-circle" size={14} color={theme.colors.accentError} />
-                  <Text style={[styles.vaultStatusText, { color: theme.colors.accentError }]}>No vault set up</Text>
+              )}
+
+              {/* Info Section */}
+              {(searching
+                ? matchesQuery(searchQuery, SETTING_TERMS.securityInfo)
+                : tabKey === 'security') && (
+              <View style={styles.infoBox}>
+                <Icon name="information" size={18} color={theme.colors.textPrimary} style={styles.infoIcon} />
+                <View style={styles.infoContent}>
+                  <Text style={styles.infoTitle}>Security Info</Text>
+                  <Text style={styles.infoText}>
+                    Passwords are encrypted on your device before syncing. The server never sees your plaintext passwords.
+                  </Text>
                 </View>
-                <Text style={styles.hint}>
-                  Go to the Passwords tab to set up your encrypted password vault.
-                </Text>
-                </SettingsItem>
-              </SettingsSection>
-            )}
-
-            {/* Pond members — owner-only invite desk. Renders its own card (and
-                hides itself entirely for non-owners), so like the sidecar card
-                it carries its own search terms rather than delegating to items. */}
-            {(searching
-              ? matchesQuery(searchQuery, SETTING_TERMS.pondInvites)
-              : tabKey === 'general') && <PondInvitesSection active={active} />}
-
-            {/* Account Section */}
-            {(searching || tabKey === 'general') && (
-            <SettingsSection title="Account" icon="account-circle" query={searchQuery} styles={styles} theme={theme}>
-              <SettingsItem terms={SETTING_TERMS.account}>
-              <TouchableOpacity
-                style={styles.dangerButton}
-                onPressIn={() => notifyHaptic('warning')}
-                onPress={() => {
-                  Alert.alert(
-                    'Sign Out',
-                    'Are you sure you want to sign out?',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      { 
-                        text: 'Sign Out', 
-                        style: 'destructive',
-                        onPress: async () => {
-                          await logout();
-                        }
-                      },
-                    ]
-                  );
-                }}
-              >
-                <Icon name="logout" size={16} color={theme.colors.accentError} style={styles.buttonIcon} />
-                <Text style={styles.dangerButtonText}>Sign Out</Text>
-              </TouchableOpacity>
-              </SettingsItem>
-            </SettingsSection>
-
-            )}
-
-            {/* Info Section */}
-            {(searching
-              ? matchesQuery(searchQuery, SETTING_TERMS.securityInfo)
-              : tabKey === 'security') && (
-            <View style={styles.infoBox}>
-              <Icon name="information" size={18} color={theme.colors.textPrimary} style={styles.infoIcon} />
-              <View style={styles.infoContent}>
-                <Text style={styles.infoTitle}>Security Info</Text>
-                <Text style={styles.infoText}>
-                  Passwords are encrypted on your device before syncing. The server never sees your plaintext passwords.
-                </Text>
               </View>
+
+              )}
+
+              {searching && !anyMatch && (
+                <View style={styles.noResults}>
+                  <Icon name="magnify-close" size={30} color={theme.colors.textTertiary} />
+                  <Text style={styles.noResultsTitle}>Nothing matches “{searchQuery}”</Text>
+                  <Text style={styles.noResultsHint}>
+                    Try a shorter word, or describe what the setting does.
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.bottomPadding} />
             </View>
+          </TouchableWithoutFeedback>
+        </KeyboardSafeScreen>
+            </View>
+            );
+          })}
+        </BackSwipePager>
 
-            )}
-
-            {searching && !anyMatch && (
-              <View style={styles.noResults}>
-                <Icon name="magnify-close" size={30} color={theme.colors.textTertiary} />
-                <Text style={styles.noResultsTitle}>Nothing matches “{searchQuery}”</Text>
-                <Text style={styles.noResultsHint}>
-                  Try a shorter word, or describe what the setting does.
-                </Text>
-              </View>
-            )}
-
-            <View style={styles.bottomPadding} />
-          </View>
-        </TouchableWithoutFeedback>
-      </KeyboardSafeScreen>
-          </View>
-          );
-        })}
-      </BackSwipePager>
+      </Animated.View>
 
       {/* Mounted LAST, at the screen root: a sheet raised from inside the pager
           would be clipped by it. It opens on the LIVE accent — whatever colour
@@ -2059,14 +2010,18 @@ const createStyles = (theme) => StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
+  // Everything the reveal pushes down: the search field and the pager. It is
+  // one transformed layer rather than two so the whole page moves as a piece,
+  // and `flex: 1` so the pager still fills the screen — a transform does not
+  // change what anything is laid out at, which is the entire point of it.
+  below: { flex: 1 },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginHorizontal: 12,
-    // With the in-page title gone this is the first thing under the host's
-    // header bar, so it needs a real gutter above it — it used to inherit its
-    // top spacing from the title block that sat on top of it.
+    // The section selector above is header chrome that ends in a hairline, so
+    // this is the first thing on the page proper and owns the gutter under it.
     marginTop: 12,
     marginBottom: 10,
     paddingHorizontal: 14,
@@ -2105,93 +2060,6 @@ const createStyles = (theme) => StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
   },
-  // `header`/`headerTitle` used to live here and drew a second "Settings"
-  // title under the host's own header. The host (ProfileScreen / TurtleScreen)
-  // now carries the single title and the hairline beneath it.
-  // Segmented control track — a faint rounded bar holding the 4 tab segments
-  // with the sliding pill behind them. Mirrors the Notes/vault switcher.
-  // ── The section dropdown ──────────────────────────────────────────────
-  // One row of chrome whatever the tab count is, which is the whole reason
-  // it replaced the segmented control: that one divided the width by N and
-  // ran its own labels together at five, let alone six.
-  tabSelect: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginHorizontal: 12,
-    // No top margin: the search field above already carries a 10 below it, and
-    // stacking both put a 24pt hole between the field and the tabs.
-    marginTop: 0,
-    marginBottom: 8,
-    height: 40,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-  },
-  // The button and its list, lifted above the scrim together — that is the
-  // whole trick of a reveal reading as "this opened" rather than "something
-  // landed on top": one zone stays lit and everything else dims.
-  tabZone: { zIndex: 20 },
-  tabSelectLabel: { fontSize: 13, fontWeight: '700', color: theme.colors.textPrimary },
-  // "2/5" — the pager is still swipeable, so this says there is more either
-  // side without drawing five dots nobody can aim at.
-  tabSelectCount: { fontSize: 11, color: theme.colors.textTertiary, fontVariant: ['tabular-nums'] },
-  /**
-   * Open: the button loses its bottom curve so it and the list below read
-   * as one piece of chrome that has unfolded, not two stacked cards.
-   *
-   * And it goes OPAQUE, which is not cosmetic. Its resting fill is a wash —
-   * `rgba(0,0,0,0.04)` — and the scrim is behind the whole zone, so a
-   * translucent button lets the dark through and dims along with the page
-   * it is supposed to be standing out from. Caught in a render of the three
-   * states before this shipped: the list was lit and its own control was
-   * grey. It takes the list's surface, which is what makes the two one
-   * object.
-   */
-  tabSelectOpen: {
-    marginBottom: 0,
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
-    borderBottomWidth: 0,
-    backgroundColor: theme.colors.surfaceElevated,
-  },
-  // The clip. Its HEIGHT is what animates; the list inside keeps its own
-  // natural size and is simply hidden above the fold until there is room.
-  tabMenuClip: {
-    overflow: 'hidden',
-    marginHorizontal: 12,
-    marginBottom: 8,
-  },
-  tabMenu: {
-    borderTopLeftRadius: 0,
-    borderTopRightRadius: 0,
-    borderBottomLeftRadius: 12,
-    borderBottomRightRadius: 12,
-    paddingVertical: 4,
-    backgroundColor: theme.colors.surfaceElevated,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderTopWidth: 0,
-    borderColor: theme.colors.border,
-    ...depth(theme, 'card'),
-  },
-  // Dark, and over everything the zone above does not cover.
-  tabScrim: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 10,
-    backgroundColor: theme.mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.38)',
-  },
-  tabMenuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
-  tabMenuRowOn: { backgroundColor: `${theme.colors.accentInfo}14` },
-  tabMenuLabel: { fontSize: 14, color: theme.colors.textSecondary },
-  tabMenuLabelOn: { color: theme.colors.accentInk, fontWeight: '700' },
   inner: {
     padding: 16,
   },

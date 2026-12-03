@@ -56,6 +56,12 @@ const LISTS = [
     what: 'the Profile page’s options',
   },
   { file: 'screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', row: 'canvasRow', what: 'New album / Canvases' },
+  // The Settings section tray — the five pages the dropdown in the header
+  // unfolds to. A column of peers if ever there was one, and it arrived
+  // (2026-12-03) as a stack of filled rows: the selected one wore an accent
+  // wash and the rest wore nothing, which is a selection list drawn as
+  // cards. The accent is STATE here — the label and the tick, not a panel.
+  { file: 'components/SettingsSectionSelector.jsx', row: 'tabMenuRow', what: 'the Settings section tray' },
   // The notes timeline. It was de-carded before §8 was written down and
   // was never pinned; it gained a READING PANEL on 2026-11-19 — one light,
   // grained surface under the whole list — and the distinction §8 turns on
