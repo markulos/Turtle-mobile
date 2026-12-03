@@ -27,6 +27,7 @@ import Reanimated, {
   withSpring,
   withRepeat,
   withTiming,
+  cancelAnimation,
   Easing,
   runOnJS,
   interpolate,
@@ -2463,6 +2464,10 @@ export const CalendarView = ({
       -1,
       true,
     );
+    // A forever-repeat does not end with the component that started it: left
+    // alone it keeps driving both carets' styles on the UI thread after the
+    // calendar is gone. Stopped here, on the way out.
+    return () => cancelAnimation(hintSV);
   }, [hintSV]);
   const hintTopStyle = useAnimatedStyle(() => ({
     opacity: 0.12 + hintSV.value * 0.20,

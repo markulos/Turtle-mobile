@@ -14,7 +14,7 @@
  * Note: mobile theme has no accentPrimary — upcoming uses accentInfo.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, AppState } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../../context/ThemeContext';
 import { insetCardPalette } from '../utils/cardPalette';
@@ -23,8 +23,27 @@ import { getTaskTimer, timerLabel } from '../utils/taskHelpers';
 // ── Shared 1s ticker ──────────────────────────────────────────────────
 const tickSubs = new Set();
 let tickTimer = null;
+// The ticker rests while the app is not in front. Every tab stays mounted, so
+// the badges hold their subscription for the whole session, and a 1s interval
+// recomputing all of them behind a locked phone is work nobody sees. Coming
+// back recomputes once straight away, so no label waits a second to be right.
+let appStateSub = null;
+const tickAll = () => tickSubs.forEach((f) => f());
+const appResting = (state) => state === 'background' || state === 'inactive';
+function onAppStateChange(state) {
+  if (appResting(state)) {
+    if (tickTimer) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+  } else if (!tickTimer && tickSubs.size > 0) {
+    tickAll();
+    tickTimer = setInterval(tickAll, 1000);
+  }
+}
 function ensureTicker() {
-  if (!tickTimer) tickTimer = setInterval(() => tickSubs.forEach((f) => f()), 1000);
+  if (!appStateSub) appStateSub = AppState.addEventListener('change', onAppStateChange);
+  if (!tickTimer && !appResting(AppState.currentState)) tickTimer = setInterval(tickAll, 1000);
 }
 function subscribe(cb) {
   tickSubs.add(cb);
@@ -34,6 +53,11 @@ function subscribe(cb) {
     if (tickSubs.size === 0 && tickTimer) {
       clearInterval(tickTimer);
       tickTimer = null;
+    }
+    // The listener goes with the last badge, like the interval it governs.
+    if (tickSubs.size === 0 && appStateSub) {
+      appStateSub.remove();
+      appStateSub = null;
     }
   };
 }

@@ -11,6 +11,7 @@ import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import Animated, {
+  cancelAnimation,
   Easing,
   useAnimatedStyle,
   useSharedValue,
@@ -41,6 +42,9 @@ function Dot({ color, delay }) {
         false,
       ),
     );
+    // The bubble comes and goes with every reply, and a forever-repeat outlives
+    // the dot that started it unless it is stopped — same as TabSkeleton.
+    return () => cancelAnimation(v);
   }, [v, delay]);
   const style = useAnimatedStyle(() => ({
     opacity: 0.35 + v.value * 0.65,
@@ -61,6 +65,8 @@ export default function TypingIndicator({ theme, testID = 'typing-indicator' }) 
       -1,
       false,
     );
+    // Stopped with the bubble, for the same reason as the dots above.
+    return () => cancelAnimation(bob);
   }, [bob]);
   const bobStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -bob.value * 2 }, { rotate: `${(bob.value - 0.5) * 8}deg` }],
