@@ -10,49 +10,74 @@ import {
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../context/ThemeContext';
-import { insetRule, listGlyphInk } from '../utils/surfaceDepth';
+import { depth, insetRule, listGlyphInk } from '../utils/surfaceDepth';
 import { tapHaptic } from '../utils/haptics';
 
 /**
  * ── THE SETTINGS SECTION SELECTOR ─────────────────────────────────────────
  *
- * The one row of chrome that says which page of Settings you are on, and the
- * list that unfolds out of it. It lives in its own file for a reason that is
- * about SPEED, not tidiness — see "why this is not in SettingsScreen" below.
+ * The one control that says which page of Settings you are on, and the list
+ * that unfolds out of it. It lives in its own file for a reason that is about
+ * SPEED, not tidiness — see "why this is not in SettingsScreen" below.
  *
- * Mark, 2026-12-03: "the reveal for settings dropdown is clunky and slow see
- * what is slowing down this animation and unify the dropdown with settings
- * header (put search bar under the dropdown) and optimize it and on dropdown
- * focus make the occluded view of the rest of the screen also apply to the
- * top notch".
+ * ── THE SHAPE IS THE ONE MARK PICKED ─────────────────────────────────────
  *
- * ── WHAT WAS SLOW, EXACTLY ───────────────────────────────────────────────
+ * Mark, 2026-12-03, with a screenshot of the version from two releases back:
+ * "bring back the reveal to be like this and occlude the phone notch but keep
+ * it smooth and optimized for performance while still having a smooth
+ * transition".
  *
- * Three separate costs, stacked, each of which looks defensible alone:
+ * So the shape in that shot is what this draws: the search field on top, then
+ * an INSET ROUNDED CARD for the control, and the list unfolding into a second
+ * rounded card a hair below it — a dropdown that floats over the page, not a
+ * grey strip welded to the title bar. The release before this one made both
+ * halves full-bleed header chrome ("unify the dropdown with settings header"),
+ * and this is him looking at that and asking for the card back.
  *
- *   1. THE REVEAL ANIMATED A `height`. A height cannot ride the native
- *      driver, so every one of those frames was a JS-thread tick that
- *      crossed the bridge and re-ran Yoga over the WHOLE Settings tree —
- *      and that tree is five pager pages of sections, all mounted. 60 full
- *      layout passes a second to move one list 230pt. That is the clunk.
- *   2. IT STARTED AFTER A RE-RENDER OF THE WHOLE SCREEN. `tabMenuOpen` was
- *      state on SettingsScreen, and the animation was kicked off by an
- *      effect, so the order was: tap → re-render ~2,600 lines of settings →
- *      commit → *then* begin moving. That is the late start; the motion was
- *      not slow so much as it had not begun yet.
- *   3. THE STYLESHEET WAS REBUILT EVERY RENDER. `createStyles(theme)` ran
- *      inline, so each of those re-renders also allocated ~150 style objects
- *      and invalidated every child that takes `styles` as a prop.
+ * What does NOT come back with it is the Modal that shot was taken of. The
+ * three things he asked to keep are all from the release in between and all
+ * still here:
  *
- * ── WHAT IT DOES NOW ─────────────────────────────────────────────────────
+ *   · the reveal — the page opens to make room for the rows rather than the
+ *     rows landing on top of it (his 2026-12-02 ask);
+ *   · the frame budget — nothing lays out per frame, see below;
+ *   · the dim, all the way up over the notch.
  *
- * Nothing lays out per frame. The list sits in an ABSOLUTE clip of its own
- * measured height — so it takes no space in the page and never changes the
- * page's layout — and slides in behind that clip on a `translateY`. The page
- * below is moved out of its way by its own `translateY` (the parent owns
- * that, driven off the same value). Transforms and opacity are all the
- * native driver takes, so the whole reveal runs on the UI thread and does
- * not care what JS is doing.
+ * The one thing from the shot deliberately NOT restored is the accent wash
+ * behind the selected row. STYLE-RULES §8: a column of peers is a LIST —
+ * insetRule between, no per-row panel — and the accent carries the selection
+ * as ink and a tick instead. It is scan-enforced in listRows.scan.test.js.
+ *
+ * ── IT UNVEILS, AND IT COSTS NOTHING TO RUN ──────────────────────────────
+ *
+ * The first version of this animated the tray's `height`, which looked
+ * exactly right and cost the earth: a height cannot ride the native driver,
+ * so every frame was a JS-thread tick that crossed the bridge and re-ran Yoga
+ * over the WHOLE Settings tree — five pager pages of sections, all mounted.
+ * 60 full layout passes a second to move one list 210pt. That was the clunk.
+ *
+ * The version that replaced it ran on the UI thread but changed what the eye
+ * sees: one clip of fixed size with the card sliding down THROUGH it, so the
+ * list arrives bottom-row-first and reads as a drawer being pushed, not a
+ * list being uncovered. "Bring back the reveal" is that difference.
+ *
+ * So: a true unveil, out of two transforms that cancel.
+ *
+ *   · the CLIP is translated up by `(1 - p) · H` — its bottom edge is the
+ *     growing window, sweeping down from the control to the card's full
+ *     height;
+ *   · the CARD inside is translated DOWN by the same amount, which parks it
+ *     at exactly the same screen position for every value of p.
+ *
+ * The card never moves; the window over it grows. That is what animating the
+ * height did, pixel for pixel, with no layout pass at all — transforms and
+ * opacity are what the native driver takes, so the whole thing runs on the UI
+ * thread and does not care what JS is doing. Rewriting this as one translate
+ * is the obvious simplification and it is the thing that was wrong.
+ *
+ * The page below is moved out of the way by its own `translateY` (the parent
+ * owns that, driven off the same value), which is what makes the page look
+ * like it is opening to make room.
  *
  * ── WHY THIS IS NOT IN SettingsScreen ────────────────────────────────────
  *
@@ -61,47 +86,53 @@ import { tapHaptic } from '../utils/haptics';
  * chevron. Held here it re-renders a button and five rows. The parent passes
  * `anim` in (it owns the value, because it also needs it to move the page)
  * and never re-renders when this opens at all.
- *
- * ── AND IT IS PART OF THE HEADER NOW ─────────────────────────────────────
- *
- * Full-bleed, flush under the host's title bar, on the page's own colour and
- * closed off by a hairline: the title and the selector read as one strip of
- * chrome rather than a card floating under a header. The search field moved
- * BELOW it, which is also the honest order — you pick a section, and then you
- * search. The list that unfolds is full-bleed for the same reason, so it
- * reads as the header strip growing rather than a menu landing on the page.
- *
- * The rows are a list, not a stack of cards: `insetRule` between them,
- * `listGlyphInk` on the glyphs, and the accent spent only on the one that is
- * selected. STYLE-RULES §8.
  */
 
 /** Out is quicker than in: an opening list is something to read, a closing
- *  one is already behind you. Both are shorter than they were — the old pair
- *  (260/190) were picked to cover a janky height animation, and a motion that
- *  actually hits every frame does not need the extra time to look smooth. */
+ *  one is already behind you. Both are shorter than the original pair
+ *  (260/190) — those were picked to cover a janky height animation, and a
+ *  motion that actually hits every frame does not need the extra time. */
 const OPEN_MS = 210;
 const CLOSE_MS = 150;
 /** The app's panel curve — weighted ease-out, so it leaves at speed and
  *  settles. Frame-one velocity is what reads as smooth; duration never is. */
 const CURVE = Easing.bezier(0.32, 0.72, 0, 1);
+
+/** The control's height, and the inset both cards share with the search
+ *  field above them. */
+const BAR_H = 40;
+const GUTTER_X = 12;
+const RADIUS = 12;
 /**
- * The control's height, named because the tray is positioned off it.
+ * The air between the control and the tray it opens.
  *
- * The tray hangs from `BAR_H` inside the SCREEN rather than from `top: '100%'`
- * inside a wrapper around the control. That is a touch-handling decision, not
- * a layout one: a child drawn outside its parent's bounds is only hit-tested
- * there because Fabric happens to widen the parent's hit rect by Yoga's
- * overflow inset, and a menu whose rows draw but do not take taps is the kind
- * of failure that ships green. Anchored to a full-screen ancestor the tray is
- * inside its parent's bounds and the question never arises.
+ * Exported because the PAGE has to know it: the parent slides everything
+ * below down by `menuHeight + TRAY_GAP` so the tray lands in the space that
+ * opened rather than on top of the first card. One constant, two users — a
+ * second copy of `6` in the screen is how the tray ends up overlapping by a
+ * few points on some future day.
  */
-const BAR_H = 46;
+export const TRAY_GAP = 6;
+/**
+ * Slack at the BOTTOM of the clip, for the tray's shadow.
+ *
+ * The clip is `overflow: 'hidden'` and the tray is a floating card, so a clip
+ * sized to the card exactly would cut the shadow off at the very edge it is
+ * meant to soften — the card would look stamped into the page. The pad is
+ * dead space: `box-none` means taps there fall through to the scrim and
+ * close the menu, like any other tap off the list.
+ *
+ * Kept SMALL on purpose. The window sweeps down by `H = card + pad` while the
+ * page opens by `card + TRAY_GAP`, so every point of pad is a point by which
+ * the unveiling edge outruns the page and briefly laps the card beneath it.
+ * At 14 it covers the shadow (radius 8, offset 2) and the lead peaks around
+ * 5pt, which is under the threshold of anything you can see moving.
+ */
+const SHADOW_PAD = 14;
 /** Row height and the leading glyph's box, which together place the inset
  *  rule between rows past the glyph column. */
-const ROW_H = 48;
+const ROW_H = 40;
 const GLYPH = 18;
-const GUTTER = 16;
 const GAP = 10;
 
 export default function SettingsSectionSelector({
@@ -126,9 +157,8 @@ export default function SettingsSectionSelector({
    */
   chromeTop = 0,
   /** While a search is running there is no section to be on — the pager holds
-   *  one page of results. The control stays (it is part of the header now;
-   *  vanishing it made the search field jump up into the title), reads
-   *  "Results", and picking a section is how you leave the search. */
+   *  one page of results. The control stays, reads "Results", and picking a
+   *  section is how you leave the search. */
   searching = false,
 }) {
   const { theme } = useTheme();
@@ -138,6 +168,31 @@ export default function SettingsSectionSelector({
   // over `open`. The ref is the live value.
   const openRef = useRef(false);
   openRef.current = open;
+
+  /**
+   * Where the tray hangs from, in the SCREEN's coordinates.
+   *
+   * The tray is a sibling of the control rather than a child of it, which is
+   * a touch-handling decision and not a layout one: a child drawn outside its
+   * parent's bounds (`top: '100%'` on a 40pt wrapper) is only hit-tested
+   * there because Fabric happens to widen the parent's hit rect by Yoga's
+   * overflow inset, and a menu whose rows draw but do not take taps is the
+   * kind of failure that ships green. As a sibling it is inside its parent's
+   * bounds and the question never arises.
+   *
+   * Being a sibling, it needs the control's bottom edge as a number. MEASURED
+   * from the control's own `onLayout`, not added up from the search field's
+   * height and margins: this screen is presented by two different hosts, the
+   * field above is a pill whose height could reasonably change, and an
+   * arithmetic constant that drifts by 4pt shows up as the tray overlapping
+   * the control or floating away from it. It fires once, at mount.
+   */
+  const [anchorY, setAnchorY] = useState(0);
+  const onBarLayout = useCallback((e) => {
+    const { y, height } = e.nativeEvent.layout;
+    const bottom = Math.round(y + height);
+    setAnchorY((prev) => (prev === bottom ? prev : bottom));
+  }, []);
 
   const setMenu = useCallback((next) => {
     // Started HERE and not in an effect: an effect runs after the commit, so
@@ -162,11 +217,19 @@ export default function SettingsSectionSelector({
   }, [setMenu, onPick]);
 
   const active = tabs[activeIndex] || tabs[0];
-  // A height of 0 would make the slide a no-op on the very first open, before
-  // onLayout has reported. It always has by then (the list is laid out at
-  // mount, inside the clip), but 1 keeps the interpolation well-formed either
-  // way rather than relying on that.
-  const travel = Math.max(menuHeight || 0, 1);
+  /**
+   * The window's full height, and the distance both halves of the unveil
+   * travel. ONE number for both, and that is the invariant the motion rests
+   * on: the clip goes up by it and the card comes down by it, so the card
+   * sits still on screen while the window over it grows.
+   *
+   * 1 rather than 0 before the list has reported its height — a travel of 0
+   * would make the first open a no-op. It has always measured by then (the
+   * card is laid out at mount, inside the clip), but the interpolation should
+   * be well-formed rather than rely on that.
+   */
+  const clipH = menuHeight ? menuHeight + SHADOW_PAD : 0;
+  const travel = Math.max(clipH, 1);
 
   return (
     <>
@@ -190,11 +253,11 @@ export default function SettingsSectionSelector({
         />
       </Animated.View>
 
-      {/* THE CONTROL. A sibling of the tray rather than its wrapper: both are
-          lifted over the scrim by their own zIndex, and the tray is anchored
-          to the screen instead of hanging out of a box around this. */}
+      {/* THE CONTROL. An inset rounded card, the same gutter as the search
+          field above it, lifted over the scrim by its own zIndex. */}
       <TouchableOpacity
-        style={[styles.tabSelect, open && styles.tabSelectOpen]}
+        style={styles.tabSelect}
+        onLayout={onBarLayout}
         onPressIn={() => tapHaptic()}
         onPress={toggle}
         activeOpacity={0.7}
@@ -236,18 +299,42 @@ export default function SettingsSectionSelector({
         </Animated.View>
       </TouchableOpacity>
 
-      {/* THE TRAY, behind a clip of its measured height. It is absolute, so
-          it occupies nothing and opening it can never cost a layout pass —
-          the rows just slide down out from behind the control. */}
+      {/* THE TRAY. Two views, and the pair of them is the whole motion:
+
+          · THE WINDOW — absolute, clipped, hung off the control's measured
+            bottom edge, and translated UP by its own height when closed. Its
+            bottom edge is therefore the line the unveil sweeps down. Being
+            absolute it occupies nothing, so opening it can never cost a
+            layout pass;
+          · THE CARD — translated DOWN by exactly the same amount, which
+            cancels the window's offset and leaves it parked at one screen
+            position for the whole animation. Uncovered, not moved.
+
+          `box-none` rather than `auto`: the window runs the full width and is
+          taller than the card (SHADOW_PAD), and a transparent View still eats
+          touches. Only the card itself should take them; everything else goes
+          through to the scrim and closes the menu. */}
       <Animated.View
-        style={[styles.tabMenuClip, { height: menuHeight }]}
-        pointerEvents={open ? 'auto' : 'none'}
+        style={[styles.tabMenuClip, {
+          top: anchorY + TRAY_GAP,
+          height: clipH,
+          // Up to full in the first third and then held. A card being
+          // UNCOVERED should be solid as soon as there is any of it to see —
+          // ramping opacity across the whole sweep (which is what the height
+          // version did) leaves the first rows washed out over the dimmed
+          // page and reads as a fade rather than a reveal. The short ramp is
+          // only there to take the hard edge off frame one.
+          opacity: anim.interpolate({ inputRange: [0, 0.35, 1], outputRange: [0, 1, 1] }),
+          transform: [{
+            translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [-travel, 0] }),
+          }],
+        }]}
+        pointerEvents={open ? 'box-none' : 'none'}
       >
         <Animated.View
           style={{
-            opacity: anim,
             transform: [{
-              translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [-travel, 0] }),
+              translateY: anim.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }),
             }],
           }}
         >
@@ -265,8 +352,8 @@ export default function SettingsSectionSelector({
                   {/* STYLE-RULES §8: between the rows as an ELEMENT, never a
                       border on the row — insetRule is two hairlines a point
                       apart, so as a border it draws across the top edge too.
-                      None before the first row, where it would only double
-                      the hairline the control above already closes with. */}
+                      None before the first row, which is the card's own
+                      rounded edge. */}
                   {index > 0 && <View style={[insetRule(theme), styles.tabMenuRule]} />}
                   <TouchableOpacity
                     style={styles.tabMenuRow}
@@ -300,74 +387,70 @@ export default function SettingsSectionSelector({
 
 const createStyles = (theme) => StyleSheet.create({
   /**
-   * Part of the header, which is the whole point of it being full-bleed and
-   * square: edge to edge on the page's own colour, flush under the host's
-   * title bar, closed off by a hairline. A card with side margins under a
-   * full-width header reads as a thing sitting on the page; this reads as the
-   * page's chrome.
+   * The control: an inset rounded card under the search field, on the same
+   * 12pt gutter, which is the shape Mark asked for back.
+   *
+   * The fill is OPAQUE and that is not cosmetic. The scrim passes behind this
+   * zone, so a translucent control — this was `rgba(0,0,0,0.04)` once — lets
+   * the dark through and dims along with the page it is supposed to be
+   * standing out from. `inputBackground` is the opaque token that wash was
+   * imitating anyway, and it pairs the control with the search pill above it.
    */
   tabSelect: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: GAP,
+    marginHorizontal: GUTTER_X,
+    marginBottom: 8,
     height: BAR_H,
-    paddingHorizontal: GUTTER,
-    backgroundColor: theme.colors.background,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
-    // Above the scrim, with the tray. In flow, so it takes its 46 at the top
-    // of the screen and everything else starts beneath it.
+    paddingHorizontal: GUTTER_X,
+    borderRadius: RADIUS,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.inputBackground,
+    // Above the scrim, with the tray.
     zIndex: 20,
     elevation: 20,
-  },
-  /**
-   * Open: the hairline goes, because the list below now carries the strip's
-   * bottom edge and two lines a row apart read as a seam rather than one
-   * piece of chrome that has unfolded.
-   *
-   * The fill does NOT change — and that is deliberate. It is already OPAQUE
-   * (`colors.background`, not a translucent wash), which it has to be: the
-   * scrim passes behind this zone, so a see-through control would let the
-   * dark through and dim along with the page it is supposed to be standing
-   * out from. An earlier version of this control was a 4%-black wash and did
-   * exactly that.
-   */
-  tabSelectOpen: {
-    borderBottomWidth: 0,
   },
   tabSelectLabel: { fontSize: 15, fontWeight: '700', color: theme.colors.textPrimary },
   tabSelectCount: { fontSize: 11, color: theme.colors.textTertiary, fontVariant: ['tabular-nums'] },
-  // Absolute, so the page's layout never hears about any of this: the tray
-  // takes no space, and opening it can never cost a layout pass. Hung off
-  // BAR_H inside the SCREEN rather than off the control, so it stays within
-  // its parent's bounds and is hit-tested without relying on overflow.
+  /**
+   * The window. Absolute, so the page's layout never hears about any of
+   * this: the tray takes no space, and opening it can never cost a layout
+   * pass. `top` comes in measured off the control; the height is the card
+   * plus the slack its shadow needs, and is also the distance the unveil
+   * travels in both directions.
+   */
   tabMenuClip: {
     position: 'absolute',
-    top: BAR_H,
+    overflow: 'hidden',
     left: 0,
     right: 0,
-    overflow: 'hidden',
     zIndex: 20,
     elevation: 20,
   },
-  // No shadow: the clip is sized to this exactly, so a shadow would be cut
-  // off at the same edge it is meant to soften. The scrim behind everything
-  // else is what lifts the tray off the page, and it does it better.
+  // The tray itself: a floating card, inset to the same gutter as the control
+  // above it. The clip runs full width so the card's shadow is not shaved off
+  // at the sides.
   tabMenu: {
+    marginHorizontal: GUTTER_X,
+    borderRadius: RADIUS,
+    paddingVertical: 4,
     backgroundColor: theme.colors.surfaceElevated,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: theme.colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...depth(theme, 'card'),
   },
   // The rule's inset — past the leading glyph, so it separates the labels
   // rather than cutting the icon column in half. The rule ITSELF is spread
   // in at the call site (`insetRule(theme)`), which is the spelling §8's
   // scan looks for.
-  tabMenuRule: { marginLeft: GUTTER + GLYPH + GAP },
+  tabMenuRule: { marginLeft: GUTTER_X + GLYPH + GAP },
   tabMenuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: GAP,
-    paddingHorizontal: GUTTER,
+    paddingHorizontal: GUTTER_X,
     height: ROW_H,
   },
   tabMenuLabel: { fontSize: 15, color: theme.colors.textSecondary },

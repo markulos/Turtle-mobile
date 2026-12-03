@@ -13,6 +13,14 @@
  * focus make the occluded view of the rest of the screen also apply to the
  * top notch".
  *
+ * And later the same day, with a screenshot of the card dropdown from two
+ * releases back: "bring back the reveal to be like this and occlude the phone
+ * notch but keep it smooth and optimized for performance while still having a
+ * smooth transition". So the unification is OFF again — the control is an
+ * inset card with the search field above it, which is what the shot shows —
+ * and the three things named as keepers (the dim over the notch, the frame
+ * budget, the transition) are the ones every other test in this file pins.
+ *
  * All of it is layout and frame-budget facts that no unit test would notice
  * and no snapshot would explain, so they are asserted against the source —
  * the same way the other scans in this app pin a rule rather than a
@@ -116,6 +124,29 @@ describe('the settings sections are a dropdown, not a rail', () => {
   });
 
   /**
+   * ── AND IT UNVEILS, RATHER THAN SLIDING ───────────────────────────────
+   *
+   * Mark, 2026-12-03: "bring back the reveal". The height animation he first
+   * approved UNCOVERED the list — the rows stood still and a window over
+   * them grew. The transform rewrite that replaced it slid the card down
+   * through a fixed window instead, which arrives bottom-row-first and reads
+   * as a drawer being shoved rather than a list being revealed.
+   *
+   * The unveil is two transforms that cancel: the window goes UP by its own
+   * height, the card inside comes DOWN by the same number, so the card is
+   * parked at one screen position for every frame while the window's bottom
+   * edge sweeps. Collapsing it to one translate is the obvious tidy-up and
+   * it is exactly the regression, so both halves are pinned here — and they
+   * must use the SAME number, or the card drifts as it opens.
+   */
+  test('the list is uncovered, not slid — two transforms that cancel', () => {
+    expect(SELECTOR_CODE).toMatch(/outputRange: \[-travel, 0\]/);
+    expect(SELECTOR_CODE).toMatch(/outputRange: \[travel, 0\]/);
+    // One number, derived from the measured height, feeding both.
+    expect(SELECTOR_CODE).toMatch(/const travel = Math\.max\(clipH, 1\)/);
+  });
+
+  /**
    * The other half of "slow": the motion used to be kicked off by an effect,
    * which runs after the commit. So a tap re-rendered ~2,600 lines of
    * settings BEFORE the first frame. Started in the handler, the native
@@ -184,30 +215,57 @@ describe('the settings sections are a dropdown, not a rail', () => {
     expect(SELECTOR).toMatch(/tabScrim:[\s\S]{0,240}zIndex: 10/);
     // And it is OPAQUE. A translucent wash over a scrim dims along with the
     // page it is meant to stand out from — which this control did, once.
-    expect(SELECTOR).toMatch(/tabSelect:[\s\S]{0,320}backgroundColor: theme\.colors\.background/);
+    expect(SELECTOR).toMatch(/tabSelect:[\s\S]{0,480}backgroundColor: theme\.colors\.inputBackground/);
     expect(SELECTOR_CODE).not.toMatch(/tabSelect:[\s\S]{0,320}rgba\(0,0,0,0\.04\)/);
   });
 
   /**
-   * ── IT IS PART OF THE HEADER ──────────────────────────────────────────
+   * ── IT IS A DROPDOWN CARD, UNDER THE SEARCH FIELD ─────────────────────
    *
-   * Mark, 2026-12-03: "unify the dropdown with settings header (put search
-   * bar under the dropdown)". So the selector is the first thing under the
-   * host's title — full-bleed, no side margins, no radius — and the search
-   * field comes after it. Source order IS render order here, so it is the
-   * thing to pin.
+   * The shape in Mark's screenshot, and the thing the release before it had
+   * taken away: search field first, then an INSET ROUNDED CARD for the
+   * control, then a second rounded card unfolding a few points below it.
+   * Source order IS render order here, so it is the thing to pin.
    */
-  test('the selector is above the search field, and full-bleed', () => {
-    const selectorAt = SETTINGS.indexOf('<SettingsSectionSelector');
+  test('the search field is above the selector, and both halves are inset cards', () => {
     const searchAt = SETTINGS.indexOf('styles.searchWrap');
-    expect(selectorAt).toBeGreaterThan(-1);
+    const selectorAt = SETTINGS.indexOf('<SettingsSectionSelector');
     expect(searchAt).toBeGreaterThan(-1);
-    expect(selectorAt).toBeLessThan(searchAt);
-    // Edge to edge, continuing the title bar rather than sitting under it
-    // as a card: no horizontal margin and no corner radius on either half.
-    expect(SELECTOR_CODE).not.toMatch(/tabSelect:[\s\S]{0,320}(marginHorizontal|borderRadius)/);
-    expect(SELECTOR_CODE).not.toMatch(/tabMenuClip:[\s\S]{0,200}marginHorizontal/);
-    expect(SELECTOR_CODE).not.toMatch(/tabMenu:[\s\S]{0,320}borderRadius/);
+    expect(selectorAt).toBeGreaterThan(-1);
+    expect(searchAt).toBeLessThan(selectorAt);
+    // Both cards on the same gutter as the field above them, and both round.
+    expect(SELECTOR_CODE).toMatch(/tabSelect:[\s\S]{0,320}marginHorizontal: GUTTER_X/);
+    expect(SELECTOR_CODE).toMatch(/tabSelect:[\s\S]{0,320}borderRadius: RADIUS/);
+    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,200}marginHorizontal: GUTTER_X/);
+    expect(SELECTOR_CODE).toMatch(/tabMenu:[\s\S]{0,200}borderRadius: RADIUS/);
+    // The inset is on the CARD, never on the clip: the clip runs the full
+    // width so the card's shadow is not shaved off down both sides.
+    expect(SELECTOR_CODE.match(/tabMenuClip: \{[^}]*\}/)[0]).not.toMatch(/marginHorizontal/);
+  });
+
+  /**
+   * The tray floats clear of the control, and the page opens by the card AND
+   * that air — otherwise the first thing on the page sits tucked under the
+   * card's last row. ONE constant, exported and imported, because the bug is
+   * a second copy of `6` that somebody later changes in one place.
+   */
+  test('the gap between control and tray is one number, shared with the page', () => {
+    expect(SELECTOR_CODE).toMatch(/export const TRAY_GAP/);
+    expect(SETTINGS_CODE).toMatch(/import SettingsSectionSelector, \{ TRAY_GAP \}/);
+    expect(SETTINGS_CODE).toMatch(/outputRange: \[0, tabMenuH \? tabMenuH \+ TRAY_GAP : 0\]/);
+    expect(SELECTOR_CODE).toMatch(/top: anchorY \+ TRAY_GAP/);
+  });
+
+  /**
+   * …and where the tray hangs from is MEASURED off the control, not added up
+   * from the search field's height and margins. Two hosts present this
+   * screen, the field above is a pill that could reasonably change height,
+   * and an arithmetic constant that drifts by a few points shows as the tray
+   * overlapping the control or floating away from it.
+   */
+  test('the tray hangs off the control’s measured edge, not a guess', () => {
+    expect(SELECTOR_CODE).toMatch(/onLayout=\{onBarLayout\}/);
+    expect(SELECTOR_CODE).toMatch(/const onBarLayout[\s\S]{0,240}y \+ height/);
   });
 
   /**

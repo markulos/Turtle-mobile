@@ -47,7 +47,7 @@ import { useVaultUploadActions } from '../context/VaultUploadContext';
 import { useOfflineMedia } from '../context/OfflineMediaContext';
 import { getAutoUploadSettings, setAutoUploadEnabled, runAutoUpload } from '../services/cameraRollAutoUpload';
 import PondInvitesSection from '../components/PondInvitesSection';
-import SettingsSectionSelector from '../components/SettingsSectionSelector';
+import SettingsSectionSelector, { TRAY_GAP } from '../components/SettingsSectionSelector';
 import { INPUT_FIELD } from '../utils/inputField';
 import { BackSwipePager } from '../utils/backSwipeZone';
 import { NOTIFICATION_PREFS, nextPrefs, prefsFromSettings } from '../utils/notificationPrefs';
@@ -302,7 +302,12 @@ export default function SettingsScreen({ active = true }) {
    * Mark, 2026-12-02: "make the dropdown be a reveal with an expanding of
    * the page reveal as it opens with a smooth translation and make the
    * reveal have a dark backdrop". Then, 2026-12-03: "the reveal for settings
-   * dropdown is clunky and slow".
+   * dropdown is clunky and slow". And then, with a screenshot of the card
+   * dropdown from two releases back: "bring back the reveal to be like this
+   * and occlude the phone notch but keep it smooth and optimized for
+   * performance while still having a smooth transition" — so the SHAPE went
+   * back to an inset card under the search field (see the selector), and
+   * everything described below, which is what makes it cheap, stayed.
    *
    * It was clunky because it animated a HEIGHT. A height cannot ride the
    * native driver, so every frame was a JS-thread tick that re-ran layout
@@ -320,10 +325,12 @@ export default function SettingsScreen({ active = true }) {
    *      estimated: a guessed row height cuts the last row off or leaves a
    *      gap, and both look like a fault. Set once, on first layout.
    *
-   * Nothing below animates a layout property. The list slides behind an
-   * absolutely-positioned clip; the page slides down on a `translateY`. Both
-   * are on the native driver, so the reveal runs on the UI thread and holds
-   * its frame rate no matter what JS is doing.
+   * Nothing below animates a layout property. The list is UNCOVERED by an
+   * absolutely-positioned window (two transforms that cancel, so the card
+   * holds still while the window over it grows — see the selector); the page
+   * slides down on a `translateY`. All of it is on the native driver, so the
+   * reveal runs on the UI thread and holds its frame rate no matter what JS
+   * is doing.
    */
   const [tabMenuH, setTabMenuH] = useState(0);
   const tabMenuAnim = useRef(new Animated.Value(0)).current;
@@ -884,17 +891,48 @@ export default function SettingsScreen({ active = true }) {
           already draws a "Settings" bar (ProfileScreen's chevron header,
           TurtleScreen's sheet header), so an in-page title rendered the word
           twice, stacked. The host owns the one title; this screen starts at
-          its content — and the section selector directly below is built to
-          continue that title bar rather than sit under it as a card.
+          its content.
 
           `onLayout` is how the selector's scrim learns how much window is
           above us, so the dim reaches the notch. See `chromeTop`. */}
 
-      {/* ── WHICH PAGE — the first thing under the host's title ────────────
-          Mark, 2026-12-03: "unify the dropdown with settings header (put
-          search bar under the dropdown)". So it is flush under the title on
-          the page's own colour, full-bleed, and the search field follows it.
+      {/* Search — spans every tab, because the whole point is finding a control
+          without already knowing which tab it lives under. While this has text
+          the pager collapses to one page of matching settings (SEARCH_PAGE).
 
+          It sits ABOVE the section control, which is where Mark's screenshot
+          of 2026-12-03 has it ("bring back the reveal to be like this"). The
+          release before that one put it underneath, as half of making the
+          control part of the title bar; the control is a card again, so the
+          field goes back on top of it. It is outside the pushed block below
+          because it is above the tray — nothing up here has to move. */}
+      <View style={styles.searchWrap}>
+        <Icon name="magnify" size={18} color={theme.colors.textTertiary} style={styles.searchIcon} />
+        <AppTextInput
+          style={styles.searchInput}
+          placeholder="Search settings"
+          placeholderTextColor={theme.colors.textPlaceholder}
+          value={search}
+          onChangeText={setSearch}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel="Search settings"
+        />
+        {searching && (
+          <TouchableOpacity
+            onPressIn={() => tapHaptic()}
+            onPress={() => setSearch('')}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+          >
+            <Icon name="close-circle" size={18} color={theme.colors.textTertiary} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* ── WHICH PAGE ────────────────────────────────────────────────────
           It was a segmented control with one segment per tab, each holding an
           icon AND a label at screen-width ÷ N. Five was already tight; a
           sixth made "Calendar" and "Connection" run into each other. One row
@@ -921,46 +959,23 @@ export default function SettingsScreen({ active = true }) {
           rows and closes back up behind them — and does it on the native
           driver, without a single layout pass. This used to be the side
           effect of animating the list's height, which is what made the
-          reveal cost a full re-layout of the screen per frame. */}
+          reveal cost a full re-layout of the screen per frame.
+
+          `+ TRAY_GAP` because the tray floats a few points clear of the
+          control: the page has to open by the card AND the air above it, or
+          the first thing on the page ends up tucked under the card's last
+          row. Zero while the height is still unmeasured — shifting the page
+          by the gap alone would be a visible 6pt twitch on the first open. */}
       <Animated.View
         style={[styles.below, {
           transform: [{
             translateY: tabMenuAnim.interpolate({
               inputRange: [0, 1],
-              outputRange: [0, tabMenuH],
+              outputRange: [0, tabMenuH ? tabMenuH + TRAY_GAP : 0],
             }),
           }],
         }]}
       >
-
-        {/* Search — spans every tab, because the whole point is finding a control
-            without already knowing which tab it lives under. While this has text
-            the pager collapses to one page of matching settings (SEARCH_PAGE). */}
-        <View style={styles.searchWrap}>
-          <Icon name="magnify" size={18} color={theme.colors.textTertiary} style={styles.searchIcon} />
-          <AppTextInput
-            style={styles.searchInput}
-            placeholder="Search settings"
-            placeholderTextColor={theme.colors.textPlaceholder}
-            value={search}
-            onChangeText={setSearch}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            accessibilityLabel="Search settings"
-          />
-          {searching && (
-            <TouchableOpacity
-              onPressIn={() => tapHaptic()}
-              onPress={() => setSearch('')}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              accessibilityRole="button"
-              accessibilityLabel="Clear search"
-            >
-              <Icon name="close-circle" size={18} color={theme.colors.textTertiary} />
-            </TouchableOpacity>
-          )}
-        </View>
 
         {/* Swipeable pager — one page per tab. The scroll offset feeds pageScrollX
             (native driver) which drives the pill above 1:1. Each page holds only
@@ -2022,8 +2037,8 @@ const createStyles = (theme) => StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     marginHorizontal: 12,
-    // The section selector above is header chrome that ends in a hairline, so
-    // this is the first thing on the page proper and owns the gutter under it.
+    // The first thing under the host's title bar, so it owns the gutter above
+    // it as well as the one between it and the section control below.
     marginTop: 12,
     marginBottom: 10,
     paddingHorizontal: 14,
