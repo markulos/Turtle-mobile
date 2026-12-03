@@ -13,7 +13,7 @@ import {
   AppState,
   ActivityIndicator,
   Animated,
-  Modal,
+  Easing,
   Pressable,
   useWindowDimensions,
 } from 'react-native';
@@ -294,19 +294,47 @@ export default function SettingsScreen({ active = true }) {
   const activeIndex = Math.max(0, SETTINGS_TABS.findIndex((t) => t.key === activeTab));
   const activeTabItem = SETTINGS_TABS[activeIndex] || SETTINGS_TABS[0];
   /**
-   * The menu is anchored to the button, which means measuring it — a menu
-   * that opens somewhere other than where you tapped is a menu you have to
-   * go and find. `null` is closed; the measurement IS the open state, so
-   * there is no frame where it is open without a position.
+   * ── THE MENU IS A REVEAL, NOT A POPOVER ───────────────────────────────
+   *
+   * Mark, 2026-12-02: "make the dropdown be a reveal with an expanding of
+   * the page reveal as it opens with a smooth translation and make the
+   * reveal have a dark backdrop".
+   *
+   * It was a Modal floating over the page, which read as a thing that had
+   * landed ON the settings rather than a part of them opening — and its
+   * backdrop was transparent, so the rows appeared to hover over the stats
+   * card with nothing between them.
+   *
+   * Now it lives IN the page: the list sits under the button and its height
+   * animates from nothing, so everything below slides down out of its way
+   * and back up again. The scrim darkens the rest while it is open.
+   *
+   * `tabMenuH` is the list's natural height, measured once by its own
+   * onLayout — the wrapper is clipped to the animated height, which does
+   * not constrain what the child reports, so this is the real number and
+   * not an estimate that would leave a gap or a cut-off last row.
    */
-  const tabBtnRef = useRef(null);
-  const [tabMenuAt, setTabMenuAt] = useState(null);
-  const openTabMenu = useCallback(() => {
-    const node = tabBtnRef.current;
-    if (!node?.measureInWindow) { setTabMenuAt({ x: 12, y: 96, w: screenW - 24, h: 0 }); return; }
-    node.measureInWindow((x, y, w, h) => setTabMenuAt({ x, y, w, h }));
-  }, [screenW]);
-  const closeTabMenu = useCallback(() => setTabMenuAt(null), []);
+  const [tabMenuOpen, setTabMenuOpen] = useState(false);
+  const [tabMenuH, setTabMenuH] = useState(0);
+  const tabMenuAnim = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(tabMenuAnim, {
+      toValue: tabMenuOpen ? 1 : 0,
+      // Out is quicker than in: an opening list is something to read, a
+      // closing one is already behind you.
+      duration: tabMenuOpen ? 260 : 190,
+      // The app's panel curve — weighted ease-out, so it leaves at speed
+      // and settles rather than crawling off the mark. Frame-one velocity
+      // is what reads as smooth; duration alone never does.
+      easing: Easing.bezier(0.32, 0.72, 0, 1),
+      // A HEIGHT, so this one cannot be on the native driver. It is a
+      // settings menu, not a gesture — nothing is tracking a finger, and
+      // the one layout pass per frame is over in a quarter of a second.
+      useNativeDriver: false,
+    }).start();
+  }, [tabMenuOpen, tabMenuAnim]);
+  const openTabMenu = useCallback(() => setTabMenuOpen((v) => !v), []);
+  const closeTabMenu = useCallback(() => setTabMenuOpen(false), []);
   const goToPage = useCallback((index) => {
     pagerRef.current?.scrollTo({ x: index * screenW, animated: true });
     const t = SETTINGS_TABS[index];
@@ -873,41 +901,71 @@ export default function SettingsScreen({ active = true }) {
           in the menu. The PAGER is untouched — swiping between pages still
           works and still drives this button's label, so the gesture people
           already have is not taken away to fix a layout bug. */}
-      {!searching && (
-      <TouchableOpacity
-        ref={tabBtnRef}
-        style={styles.tabSelect}
-        onPressIn={() => tapHaptic()}
-        onPress={openTabMenu}
-        activeOpacity={0.8}
-        accessibilityRole="button"
-        accessibilityLabel={`Settings section: ${activeTabItem.label}. Tap to choose another.`}
-        testID="settings-tab-select"
-      >
-        <Icon name={activeTabItem.icon} size={16} color={theme.colors.accentInk} />
-        <Text style={styles.tabSelectLabel} numberOfLines={1}>{activeTabItem.label}</Text>
-        <View style={{ flex: 1 }} />
-        <Text style={styles.tabSelectCount}>{`${activeIndex + 1}/${SETTINGS_TABS.length}`}</Text>
-        <Icon name="chevron-down" size={18} color={theme.colors.textTertiary} />
-      </TouchableOpacity>
-      )}
+      {/* ── WHICH PAGE, AS A REVEAL ─────────────────────────────────────
+          It was a segmented control with one segment per tab, each holding
+          an icon AND a label at screen-width ÷ N. Five was already tight;
+          a sixth made "Calendar" and "Connection" run into each other and
+          the icons sit on the words. One row of chrome whatever the count
+          now, and every label at full length in the list below it.
 
-      {/* The menu itself. A Modal, like every other menu in the app, because
-          an absolutely-positioned one inside this screen is at the mercy of
-          whatever is clipping above it — and because a backdrop that catches
-          a tap anywhere is the only dismissal people try first. Anchored to
-          the button it came from (measured on open) rather than floated in
-          the middle: a menu that appears somewhere else is a menu you have
-          to re-find. */}
-      <Modal
-        visible={!!tabMenuAt}
-        transparent
-        animationType="fade"
-        onRequestClose={closeTabMenu}
-      >
-        <Pressable style={StyleSheet.absoluteFill} onPress={closeTabMenu} accessibilityLabel="Close section menu" />
-        {!!tabMenuAt && (
-          <View style={[styles.tabMenu, { top: tabMenuAt.y + tabMenuAt.h + 6, left: tabMenuAt.x, width: tabMenuAt.w }]}>
+          Then Mark, 2026-12-02: "make the dropdown be a reveal with an
+          expanding of the page reveal as it opens with a smooth translation
+          and make the reveal have a dark backdrop". So it is not a popover
+          floating over the page — the list is IN the page, under the
+          button, and the page opens to make room for it.
+
+          The button and the list share one zone with a zIndex ABOVE the
+          scrim, which is what keeps them lit while everything else dims.
+          The PAGER is untouched: swiping between pages still works and
+          still drives this button's label. */}
+      {!searching && (
+      <View style={styles.tabZone}>
+        <TouchableOpacity
+          style={[styles.tabSelect, tabMenuOpen && styles.tabSelectOpen]}
+          onPressIn={() => tapHaptic()}
+          onPress={openTabMenu}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: tabMenuOpen }}
+          accessibilityLabel={`Settings section: ${activeTabItem.label}. Tap to choose another.`}
+          testID="settings-tab-select"
+        >
+          <Icon name={activeTabItem.icon} size={16} color={theme.colors.accentInk} />
+          <Text style={styles.tabSelectLabel} numberOfLines={1}>{activeTabItem.label}</Text>
+          <View style={{ flex: 1 }} />
+          <Text style={styles.tabSelectCount}>{`${activeIndex + 1}/${SETTINGS_TABS.length}`}</Text>
+          {/* The chevron turns over as the list comes down, so the control
+              says which way it is going without a second affordance. */}
+          <Animated.View style={{
+            transform: [{
+              rotate: tabMenuAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] }),
+            }],
+          }}
+          >
+            <Icon name="chevron-down" size={18} color={theme.colors.textTertiary} />
+          </Animated.View>
+        </TouchableOpacity>
+
+        {/* The reveal. Clipped to an animated height, so the rows slide out
+            from under the button and everything below slides down with
+            them. The inner View is what gets MEASURED: a fixed height on
+            the wrapper does not constrain what a child lays out at, so its
+            onLayout is the real number rather than a guess that would cut
+            the last row or leave a gap under it. */}
+        <Animated.View
+          style={[styles.tabMenuClip, {
+            height: tabMenuAnim.interpolate({ inputRange: [0, 1], outputRange: [0, tabMenuH] }),
+            opacity: tabMenuAnim,
+          }]}
+          pointerEvents={tabMenuOpen ? 'auto' : 'none'}
+        >
+          <View
+            style={styles.tabMenu}
+            onLayout={(e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0) setTabMenuH((prev) => (prev === h ? prev : h));
+            }}
+          >
             {SETTINGS_TABS.map((t, index) => {
               const on = index === activeIndex;
               return (
@@ -929,8 +987,30 @@ export default function SettingsScreen({ active = true }) {
               );
             })}
           </View>
-        )}
-      </Modal>
+        </Animated.View>
+      </View>
+      )}
+
+      {/* THE DARK BACKDROP. Over everything except the zone above, which is
+          what makes the open list read as the lit thing and the settings
+          behind it as waiting. Fades on the same value as the reveal, so
+          there is one motion and not two that nearly agree.
+
+          `pointerEvents` is the dismissal: while it is up, a tap anywhere
+          closes the list rather than hitting the control underneath. While
+          it is down it takes nothing, so the page behaves exactly as if it
+          were not there. */}
+      <Animated.View
+        pointerEvents={tabMenuOpen ? 'auto' : 'none'}
+        style={[styles.tabScrim, { opacity: tabMenuAnim }]}
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={closeTabMenu}
+          accessibilityLabel="Close the section list"
+          testID="settings-tab-scrim"
+        />
+      </Animated.View>
 
       {/* Swipeable pager — one page per tab. The scroll offset feeds pageScrollX
           (native driver) which drives the pill above 1:1. Each page holds only
@@ -2050,18 +2130,57 @@ const createStyles = (theme) => StyleSheet.create({
     borderColor: theme.colors.border,
     backgroundColor: theme.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
   },
+  // The button and its list, lifted above the scrim together — that is the
+  // whole trick of a reveal reading as "this opened" rather than "something
+  // landed on top": one zone stays lit and everything else dims.
+  tabZone: { zIndex: 20 },
   tabSelectLabel: { fontSize: 13, fontWeight: '700', color: theme.colors.textPrimary },
   // "2/5" — the pager is still swipeable, so this says there is more either
   // side without drawing five dots nobody can aim at.
   tabSelectCount: { fontSize: 11, color: theme.colors.textTertiary, fontVariant: ['tabular-nums'] },
+  /**
+   * Open: the button loses its bottom curve so it and the list below read
+   * as one piece of chrome that has unfolded, not two stacked cards.
+   *
+   * And it goes OPAQUE, which is not cosmetic. Its resting fill is a wash —
+   * `rgba(0,0,0,0.04)` — and the scrim is behind the whole zone, so a
+   * translucent button lets the dark through and dims along with the page
+   * it is supposed to be standing out from. Caught in a render of the three
+   * states before this shipped: the list was lit and its own control was
+   * grey. It takes the list's surface, which is what makes the two one
+   * object.
+   */
+  tabSelectOpen: {
+    marginBottom: 0,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    borderBottomWidth: 0,
+    backgroundColor: theme.colors.surfaceElevated,
+  },
+  // The clip. Its HEIGHT is what animates; the list inside keeps its own
+  // natural size and is simply hidden above the fold until there is room.
+  tabMenuClip: {
+    overflow: 'hidden',
+    marginHorizontal: 12,
+    marginBottom: 8,
+  },
   tabMenu: {
-    position: 'absolute',
-    borderRadius: 12,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderBottomLeftRadius: 12,
+    borderBottomRightRadius: 12,
     paddingVertical: 4,
     backgroundColor: theme.colors.surfaceElevated,
     borderWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 0,
     borderColor: theme.colors.border,
     ...depth(theme, 'card'),
+  },
+  // Dark, and over everything the zone above does not cover.
+  tabScrim: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 10,
+    backgroundColor: theme.mode === 'dark' ? 'rgba(0,0,0,0.55)' : 'rgba(0,0,0,0.38)',
   },
   tabMenuRow: {
     flexDirection: 'row',
