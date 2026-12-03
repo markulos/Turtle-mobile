@@ -445,7 +445,12 @@ describe('the stat tiles open what is behind the number', () => {
 
   test('an empty bucket says so rather than showing an empty page', async () => {
     const user = userEvent.setup();
-    await render(<OverviewPage {...baseProps({ tasks: [task({ id: 'c', dueDate: '2026-12-01' })] })} />);
+    // The one task here must NOT be late, or the bucket is not empty and the
+    // test is asserting the wrong thing. It used to say '2026-12-01', which
+    // was comfortably in the future when it was written and went into the
+    // past on 2026-12-02 — taking the suite with it. A date that has to stay
+    // ahead of the clock is written as one, the same as the 'soon' fixture.
+    await render(<OverviewPage {...baseProps({ tasks: [task({ id: 'c', dueDate: '2099-01-01' })] })} />);
     await pressTile(user, 'overview-tile-late');
     expect(screen.getByText(/Nothing late/)).toBeTruthy();
   });
