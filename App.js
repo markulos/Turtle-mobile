@@ -86,6 +86,7 @@ import { AnimalGlyph } from './components/AnimalAvatar';
 import { useMyAvatarAnimal } from './utils/avatarChoice';
 import ProfileScreen from './screens/ProfileScreen';
 import VaultUnlockApproval from './components/VaultUnlockApproval';
+import SshKnockApproval from './components/SshGate';
 import GestureProbeOverlay from './components/GestureProbeOverlay';
 import gestureProbe from './utils/gestureProbe';
 import { setScope as setPerfScope } from './services/perfTelemetry';
@@ -947,6 +948,7 @@ export default function App() {
                         {/* Cross-device biometric vault unlock: surfaces an approval
                             sheet when the web vault requests an unlock push. */}
                         <ErrorBoundary label="vault unlock" fallback={null}><VaultUnlockApproval /></ErrorBoundary>
+                        <ErrorBoundary label="ssh knock" fallback={null}><SshKnockApproval /></ErrorBoundary>
                         {/* Interactive pomodoro end notifications (Start break /
                             Start focus buttons). Renders nothing. */}
                         <ErrorBoundary label="pomodoro notifications" fallback={null}><PomodoroNotifications /></ErrorBoundary>
