@@ -13,6 +13,8 @@ import {
   AppState,
   ActivityIndicator,
   Animated,
+  Modal,
+  Pressable,
   useWindowDimensions,
 } from 'react-native';
 import { depth } from '../utils/surfaceDepth';
@@ -24,8 +26,6 @@ import { KeyboardSafeScreen } from '../components/KeyboardSafeView';
 import SidecarStatusCard from '../components/SidecarStatusCard';
 import ServerStatsPanel from '../components/ServerStatsPanel';
 import UpdatesPanel from '../components/UpdatesPanel';
-import SecurityAnalyticsPanel from '../components/SecurityAnalyticsPanel';
-import { useIsOwner } from '../utils/useIsOwner';
 import { resolveAvatarUrl } from '../utils/avatarUrl';
 import SmsDebugPanel from '../components/SmsDebugPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
@@ -117,7 +117,6 @@ const SETTING_TERMS = {
   sidecar: 'ai sidecar status inference understanding library inferences model',
   securityInfo: 'security info encryption privacy passwords plaintext server',
   pondInvites: 'invite invites pond members phone number join share link revoke owner people friends',
-  analytics: 'analytics security door log sign ins signins attempts suspicious activity intrusion break in brute force vault access who logged in devices addresses ip country refused blocked audit',
 };
 
 /** Terms only reachable in a dev build — excluded from the empty-state check
@@ -266,49 +265,48 @@ export default function SettingsScreen({ active = true }) {
     });
   }, [searching, searchQuery]);
   /**
-   * ── THE TABS, AND THE ONE THAT IS NOT ALWAYS THERE ────────────────────
+   * ── THE TABS ──────────────────────────────────────────────────────────
    *
-   * Analytics carries the addresses and masked numbers of everyone who has
-   * knocked at this pond, so it is OWNER-ONLY and the rail drops it entirely
-   * for everyone else — the same contract the web app's rail has. Gated on
-   * the role, not on the panel coming back empty: a tab a member can open
-   * and find nothing in is worse than no tab.
-   *
-   * `useIsOwner` answers null until it knows, and the tab stays out until
-   * then: appearing a moment late shifts the rail under a moving thumb.
-   *
-   * Memoized because the pager's geometry below is derived from its LENGTH —
-   * a fresh array every render would re-run that interpolation on every
-   * keystroke in the search box.
+   * Analytics is NOT here. It lived as a sixth tab for about an hour, which
+   * is how long it took Mark to point out that six of these do not fit on a
+   * phone — the labels ran into each other. It is a card on the Profile now,
+   * beside the other owner-only doors, and this rail is a dropdown (below)
+   * so adding a seventh could never do that again.
    */
-  const isOwner = useIsOwner();
-  const SETTINGS_TABS = useMemo(() => {
-    const tabs = [
-      { key: 'general', label: 'General', icon: 'tune' },
-      { key: 'music', label: 'Music', icon: 'music-circle-outline' },
-      { key: 'calendar', label: 'Calendar', icon: 'calendar' },
-      { key: 'connection', label: 'Connection', icon: 'server-network' },
-      { key: 'security', label: 'Security', icon: 'shield-key' },
-    ];
-    if (isOwner === true) tabs.push({ key: 'analytics', label: 'Analytics', icon: 'chart-box-outline' });
-    return tabs;
-  }, [isOwner]);
+  const SETTINGS_TABS = [
+    { key: 'general', label: 'General', icon: 'tune' },
+    { key: 'music', label: 'Music', icon: 'music-circle-outline' },
+    { key: 'calendar', label: 'Calendar', icon: 'calendar' },
+    { key: 'connection', label: 'Connection', icon: 'server-network' },
+    { key: 'security', label: 'Security', icon: 'shield-key' },
+  ];
 
-  // ── Swipeable tabs ──────────────────────────────────────────
-  // Same mechanism as Notes / the photo vault: a horizontal paging ScrollView
-  // whose scroll offset (pageScrollX) drives BOTH the pages and the pill
-  // indicator 1:1, so swiping and the pill slide stay perfectly in sync.
+  // ── Swipeable pages, chosen from a dropdown ─────────────────
+  // Same pager as Notes / the photo vault: a horizontal paging ScrollView.
+  // What it no longer drives is a sliding pill — the segmented control it
+  // belonged to could not fit its own labels (see SETTINGS_TABS) and is a
+  // dropdown now. The pager stayed: swiping is a gesture people already
+  // have, and a layout bug is no reason to take it away.
   const { width: screenW } = useWindowDimensions();
   const pageScrollX = useRef(new Animated.Value(0)).current;
   const pagerRef = useRef(null);
-  const TAB_TRACK_INSET = 12; // marginHorizontal on the pill track
-  const segW = (screenW - TAB_TRACK_INSET * 2) / SETTINGS_TABS.length;
-  // Pill translation: 1:1 with the page offset, mapped onto segment widths.
-  const tabIndicatorX = pageScrollX.interpolate({
-    inputRange: SETTINGS_TABS.map((_, i) => i * screenW),
-    outputRange: SETTINGS_TABS.map((_, i) => i * segW),
-    extrapolate: 'clamp',
-  });
+  /** Which page is showing, as an index — what the dropdown button reads. */
+  const activeIndex = Math.max(0, SETTINGS_TABS.findIndex((t) => t.key === activeTab));
+  const activeTabItem = SETTINGS_TABS[activeIndex] || SETTINGS_TABS[0];
+  /**
+   * The menu is anchored to the button, which means measuring it — a menu
+   * that opens somewhere other than where you tapped is a menu you have to
+   * go and find. `null` is closed; the measurement IS the open state, so
+   * there is no frame where it is open without a position.
+   */
+  const tabBtnRef = useRef(null);
+  const [tabMenuAt, setTabMenuAt] = useState(null);
+  const openTabMenu = useCallback(() => {
+    const node = tabBtnRef.current;
+    if (!node?.measureInWindow) { setTabMenuAt({ x: 12, y: 96, w: screenW - 24, h: 0 }); return; }
+    node.measureInWindow((x, y, w, h) => setTabMenuAt({ x, y, w, h }));
+  }, [screenW]);
+  const closeTabMenu = useCallback(() => setTabMenuAt(null), []);
   const goToPage = useCallback((index) => {
     pagerRef.current?.scrollTo({ x: index * screenW, animated: true });
     const t = SETTINGS_TABS[index];
@@ -861,45 +859,78 @@ export default function SettingsScreen({ active = true }) {
         )}
       </View>
 
-      {/* Swipeable segmented control — the pill slides 1:1 with the pager, and
-          each label/icon crossfades from muted to primary as its page arrives.
-          Tapping a segment animates the pager to that page. */}
+      {/* ── WHICH PAGE, AS A DROPDOWN ───────────────────────────────────
+          Mark, 2026-12-02: "make the tabs for settings be under a dropdown
+          so they dont overlap the way they currently do".
+
+          It was a segmented control with one segment per tab, each holding
+          an icon AND a label at screen-width ÷ N. Five was already tight;
+          the sixth made "Calendar" and "Connection" run into each other and
+          the icons sit on the words.
+
+          A dropdown is the shape that does not have that failure mode: one
+          row of chrome whatever the count, and every label at full length
+          in the menu. The PAGER is untouched — swiping between pages still
+          works and still drives this button's label, so the gesture people
+          already have is not taken away to fix a layout bug. */}
       {!searching && (
-      <View style={styles.tabTrack}>
-        <Animated.View
-          style={[styles.tabPill, { width: segW - 4, transform: [{ translateX: tabIndicatorX }] }]}
-        />
-        {SETTINGS_TABS.map((t, index) => {
-          const inputRange = [(index - 1) * screenW, index * screenW, (index + 1) * screenW];
-          const activeOp = pageScrollX.interpolate({ inputRange, outputRange: [0, 1, 0], extrapolate: 'clamp' });
-          const inactiveOp = pageScrollX.interpolate({ inputRange, outputRange: [1, 0, 1], extrapolate: 'clamp' });
-          return (
-            <TouchableOpacity
-              key={t.key}
-              style={styles.tabSeg}
-              onPressIn={() => tapHaptic()}
-              onPress={() => goToPage(index)}
-              activeOpacity={0.8}
-            >
-              {/* Inactive (muted) layer */}
-              <Animated.View style={[styles.tabSegContent, { opacity: inactiveOp }]}>
-                <Icon name={t.icon} size={16} color={theme.colors.textTertiary} />
-                <Text style={[styles.tabLabel, { color: theme.colors.textTertiary }]} numberOfLines={1}>
-                  {t.label}
-                </Text>
-              </Animated.View>
-              {/* Active (primary) layer — stacked on top, fades in for this page */}
-              <Animated.View style={[styles.tabSegContent, { opacity: activeOp }]}>
-                <Icon name={t.icon} size={16} color={theme.colors.textPrimary} />
-                <Text style={[styles.tabLabel, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-                  {t.label}
-                </Text>
-              </Animated.View>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      <TouchableOpacity
+        ref={tabBtnRef}
+        style={styles.tabSelect}
+        onPressIn={() => tapHaptic()}
+        onPress={openTabMenu}
+        activeOpacity={0.8}
+        accessibilityRole="button"
+        accessibilityLabel={`Settings section: ${activeTabItem.label}. Tap to choose another.`}
+        testID="settings-tab-select"
+      >
+        <Icon name={activeTabItem.icon} size={16} color={theme.colors.accentInk} />
+        <Text style={styles.tabSelectLabel} numberOfLines={1}>{activeTabItem.label}</Text>
+        <View style={{ flex: 1 }} />
+        <Text style={styles.tabSelectCount}>{`${activeIndex + 1}/${SETTINGS_TABS.length}`}</Text>
+        <Icon name="chevron-down" size={18} color={theme.colors.textTertiary} />
+      </TouchableOpacity>
       )}
+
+      {/* The menu itself. A Modal, like every other menu in the app, because
+          an absolutely-positioned one inside this screen is at the mercy of
+          whatever is clipping above it — and because a backdrop that catches
+          a tap anywhere is the only dismissal people try first. Anchored to
+          the button it came from (measured on open) rather than floated in
+          the middle: a menu that appears somewhere else is a menu you have
+          to re-find. */}
+      <Modal
+        visible={!!tabMenuAt}
+        transparent
+        animationType="fade"
+        onRequestClose={closeTabMenu}
+      >
+        <Pressable style={StyleSheet.absoluteFill} onPress={closeTabMenu} accessibilityLabel="Close section menu" />
+        {!!tabMenuAt && (
+          <View style={[styles.tabMenu, { top: tabMenuAt.y + tabMenuAt.h + 6, left: tabMenuAt.x, width: tabMenuAt.w }]}>
+            {SETTINGS_TABS.map((t, index) => {
+              const on = index === activeIndex;
+              return (
+                <TouchableOpacity
+                  key={t.key}
+                  style={[styles.tabMenuRow, on && styles.tabMenuRowOn]}
+                  onPressIn={() => tapHaptic()}
+                  onPress={() => { closeTabMenu(); goToPage(index); }}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  testID={`settings-tab-${t.key}`}
+                >
+                  <Icon name={t.icon} size={17} color={on ? theme.colors.accentInk : theme.colors.textSecondary} />
+                  <Text style={[styles.tabMenuLabel, on && styles.tabMenuLabelOn]}>{t.label}</Text>
+                  <View style={{ flex: 1 }} />
+                  {on && <Icon name="check" size={16} color={theme.colors.accentInk} />}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+      </Modal>
 
       {/* Swipeable pager — one page per tab. The scroll offset feeds pageScrollX
           (native driver) which drives the pill above 1:1. Each page holds only
@@ -1862,36 +1893,6 @@ export default function SettingsScreen({ active = true }) {
               ? matchesQuery(searchQuery, SETTING_TERMS.pondInvites)
               : tabKey === 'general') && <PondInvitesSection active={active} />}
 
-            {/* ── ANALYTICS ────────────────────────────────────────────
-                What the pond has RECORDED about who reached it, and the
-                report of anything that looks wrong. Owner-only: the tab
-                itself is absent for everyone else (see SETTINGS_TABS), and
-                the panel renders nothing on a 403 as the belt to that
-                braces.
-
-                `enabled` is what keeps it from fetching: the panel is
-                MOUNTED for every tab (the pager holds all the pages), so
-                without this, opening Settings to change an accent colour
-                would pull the whole door log every time. It loads when its
-                page is the one being looked at — or when a search matches
-                it, because a result you have to tap a tab to see is not a
-                result. */}
-            {(searching
-              ? matchesQuery(searchQuery, SETTING_TERMS.analytics)
-              : tabKey === 'analytics') && (
-              <SettingsSection title="Analytics" icon="chart-box-outline" query={searchQuery} styles={styles} theme={theme}>
-                <SettingsItem terms={SETTING_TERMS.analytics}>
-                  <ErrorBoundary label="Analytics" compact>
-                    <SecurityAnalyticsPanel
-                      enabled={searching
-                        ? matchesQuery(searchQuery, SETTING_TERMS.analytics)
-                        : (active && tabKey === 'analytics')}
-                    />
-                  </ErrorBoundary>
-                </SettingsItem>
-              </SettingsSection>
-            )}
-
             {/* Account Section */}
             {(searching || tabKey === 'general') && (
             <SettingsSection title="Account" icon="account-circle" query={searchQuery} styles={styles} theme={theme}>
@@ -2029,56 +2030,49 @@ const createStyles = (theme) => StyleSheet.create({
   // now carries the single title and the hairline beneath it.
   // Segmented control track — a faint rounded bar holding the 4 tab segments
   // with the sliding pill behind them. Mirrors the Notes/vault switcher.
-  tabTrack: {
+  // ── The section dropdown ──────────────────────────────────────────────
+  // One row of chrome whatever the tab count is, which is the whole reason
+  // it replaced the segmented control: that one divided the width by N and
+  // ran its own labels together at five, let alone six.
+  tabSelect: {
     flexDirection: 'row',
-    position: 'relative',
+    alignItems: 'center',
+    gap: 8,
     marginHorizontal: 12,
     // No top margin: the search field above already carries a 10 below it, and
     // stacking both put a 24pt hole between the field and the tabs.
     marginTop: 0,
     marginBottom: 8,
     height: 40,
+    paddingHorizontal: 12,
     borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
     backgroundColor: theme.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
   },
-  // The sliding pill — an elevated rounded rectangle that translateX-tracks the
-  // pager offset. Inset 3px top/bottom + 2px start so it floats inside the track.
-  tabPill: {
+  tabSelectLabel: { fontSize: 13, fontWeight: '700', color: theme.colors.textPrimary },
+  // "2/5" — the pager is still swipeable, so this says there is more either
+  // side without drawing five dots nobody can aim at.
+  tabSelectCount: { fontSize: 11, color: theme.colors.textTertiary, fontVariant: ['tabular-nums'] },
+  tabMenu: {
     position: 'absolute',
-    top: 3,
-    bottom: 3,
-    left: 2,
-    borderRadius: 9,
+    borderRadius: 12,
+    paddingVertical: 4,
     backgroundColor: theme.colors.surfaceElevated,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 2,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.colors.border,
+    ...depth(theme, 'card'),
   },
-  // One tab segment — full track height, holds the two crossfading label layers.
-  tabSeg: {
-    flex: 1,
-    height: '100%',
-    zIndex: 1,
-  },
-  // Both label layers (muted + primary) use this: absolutely fill the segment
-  // and centre their icon+label, so they stack pixel-perfectly for the crossfade.
-  tabSegContent: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
+  tabMenuRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
   },
-  tabLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  tabMenuRowOn: { backgroundColor: `${theme.colors.accentInfo}14` },
+  tabMenuLabel: { fontSize: 14, color: theme.colors.textSecondary },
+  tabMenuLabelOn: { color: theme.colors.accentInk, fontWeight: '700' },
   inner: {
     padding: 16,
   },

@@ -28,6 +28,8 @@ import { tapHaptic } from '../../utils/haptics';
 import { resolveAvatarUrl } from '../../utils/avatarUrl';
 import useUpdateHeadline from '../../utils/useUpdateHeadline';
 import UpdatesPanel from '../../components/UpdatesPanel';
+import SecurityAnalyticsPanel from '../../components/SecurityAnalyticsPanel';
+import { useIsOwner } from '../../utils/useIsOwner';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import { Image } from 'expo-image';
 import EdgeSwipePage from '../TurtleScreen/components/EdgeSwipePage';
@@ -217,6 +219,21 @@ export default function ProfileScreen() {
   const [linkOpen, setLinkOpen] = useState(false);
   const [turtle3dOpen, setTurtle3dOpen] = useState(false);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  /**
+   * ANALYTICS IS THE OWNER'S DOOR, and it is here rather than in Settings.
+   *
+   * It shipped as a sixth Settings tab and lasted about an hour: six tabs do
+   * not fit across a phone, and Mark asked for it over here instead. It also
+   * belongs here on its own merits — this column is already the list of
+   * PLACES YOU GO (messages, the vault, the terminal), while Settings is
+   * things you CHANGE, and a door was always the odd one out in there.
+   *
+   * `useIsOwner` answers null until it knows, and the card stays out until
+   * then: it carries the addresses and masked numbers of everyone who has
+   * knocked at this pond.
+   */
+  const isOwner = useIsOwner();
+  const [analyticsOpen, setAnalyticsOpen] = useState(false);
   // "Is there a new version, and what does it change?" — answered on the card
   // itself, before it is tapped. Metadata only; nothing downloads until the
   // panel's own button. Re-asked whenever the updates page is opened or closed
@@ -508,6 +525,14 @@ export default function ProfileScreen() {
       // A dot, not a number: there is one update or there is not.
       dot: attention.update !== 'none',
       onPress: () => { tapHaptic(); setUpdatesOpen(true); } },
+    // Owner-only, and absent entirely otherwise rather than present and
+    // empty — the endpoint behind it 403s a member, and a door that opens
+    // onto a refusal is worse than no door.
+    ...(isOwner === true ? [{
+      key: 'analytics', icon: 'chart-box-outline', label: 'Analytics',
+      sub: 'Who reached this pond, and anything odd',
+      onPress: () => { tapHaptic(); setAnalyticsOpen(true); },
+    }] : []),
     { key: 'settings', icon: 'cog', label: 'Settings',
       sub: 'Appearance, server, account', onPress: () => { tapHaptic(); setSettingsOpen(true); } },
   ];
@@ -887,6 +912,40 @@ export default function ProfileScreen() {
             {/* Same guard Settings gives it: a native-module throw in here
                 must not take the profile down with it. */}
             {updatesOpen ? <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary> : null}
+          </ScrollView>
+        </View>
+      </EdgeSwipePage>
+
+      {/* Analytics — what the pond has RECORDED about who reached it, and the
+          report of anything that looks wrong. Owner-only; the card above is
+          absent for anyone else and the panel renders nothing on a 403.
+
+          Pushed from here the same way Updates is, and for the same reason:
+          it is a place you GO, not a setting you change. `analyticsOpen`
+          gates the fetch, so the door log is pulled when the page opens and
+          never because somebody scrolled past the card. */}
+      <EdgeSwipePage overlay visible={analyticsOpen} onClose={() => setAnalyticsOpen(false)}>
+        <View style={styles.page}>
+          <View style={[styles.pushHeader, styles.pushHeaderCentered, { paddingTop: insets.top + 6 }]}>
+            <TouchableOpacity
+              onPress={() => setAnalyticsOpen(false)}
+              hitSlop={HIT}
+              accessibilityLabel="Close analytics"
+              style={styles.pushHeaderSlot}
+            >
+              <Icon name="chevron-left" size={28} color={c.textPrimary} />
+            </TouchableOpacity>
+            <Text style={[styles.pushTitle, styles.pushTitleCentered]}>Analytics</Text>
+            <View style={styles.pushHeaderSlot} />
+          </View>
+          <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ padding: 16, paddingBottom: dockOccupied(insets.bottom) + 24 }}>
+            {/* Same guard the other pushed panels get: a throw in here must
+                not take the profile down with it. */}
+            {analyticsOpen ? (
+              <ErrorBoundary label="Analytics" compact>
+                <SecurityAnalyticsPanel enabled={analyticsOpen} />
+              </ErrorBoundary>
+            ) : null}
           </ScrollView>
         </View>
       </EdgeSwipePage>
