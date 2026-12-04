@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { LOGIN_CAP } from '../utils/loginApproval';
 
 // EAS project id — needed for Expo push tokens. Read from the app config with a
 // hard fallback so a stripped config can't break registration.
@@ -161,7 +162,12 @@ async function doRegisterForVaultPush(getBaseUrl, baseFromCaller) {
     const res = await fetch(`${base}/devices/push-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token, platform: Platform.OS }),
+      // `caps` is this build telling the pond what it can be asked to show.
+      // The pond will not ring a phone for a web sign-in unless one of the
+      // account's devices claims LOGIN_CAP — a push to an app without the
+      // approval card leaves the browser waiting on an answer that cannot
+      // come. An older app sends none and is left exactly as it was.
+      body: JSON.stringify({ token, platform: Platform.OS, caps: [LOGIN_CAP] }),
     });
     // Recorded only on success: a rejected registration must be retried on the
     // next trigger, not remembered as done.

@@ -86,6 +86,7 @@ import { AnimalGlyph } from './components/AnimalAvatar';
 import { useMyAvatarAnimal } from './utils/avatarChoice';
 import ProfileScreen from './screens/ProfileScreen';
 import VaultUnlockApproval from './components/VaultUnlockApproval';
+import LoginApproval from './components/LoginApproval';
 import SshKnockApproval from './components/SshGate';
 import GestureProbeOverlay from './components/GestureProbeOverlay';
 import gestureProbe from './utils/gestureProbe';
@@ -948,6 +949,11 @@ export default function App() {
                         {/* Cross-device biometric vault unlock: surfaces an approval
                             sheet when the web vault requests an unlock push. */}
                         <ErrorBoundary label="vault unlock" fallback={null}><VaultUnlockApproval /></ErrorBoundary>
+                        {/* Signing a browser in from here, instead of the pond
+                            paying for a text. Root-mounted for the same reason
+                            as the two beside it: a sign-in request has nothing
+                            to do with whichever tab is open. */}
+                        <ErrorBoundary label="login approval" fallback={null}><LoginApproval /></ErrorBoundary>
                         <ErrorBoundary label="ssh knock" fallback={null}><SshKnockApproval /></ErrorBoundary>
                         {/* Interactive pomodoro end notifications (Start break /
                             Start focus buttons). Renders nothing. */}

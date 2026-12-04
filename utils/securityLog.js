@@ -34,8 +34,14 @@ export const RANGES = [
   { label: '90 days', ms: 90 * 24 * 60 * 60 * 1000 },
 ];
 
-/** Kinds that mean somebody got through the front door. Mirrors authWatch. */
-export const SIGNIN_KINDS = ['password', 'otp-verify'];
+/**
+ * Kinds that mean somebody got through the front door. Mirrors authWatch.
+ *
+ * `login-push-approve` is a sign-in like the other two: a browser approved
+ * from a phone holds a seven-day session. Left out, the derived list below
+ * would quietly under-count every sign-in that did not cost a text.
+ */
+export const SIGNIN_KINDS = ['password', 'otp-verify', 'login-push-approve'];
 
 export const isVaultKind = (kind) => typeof kind === 'string' && kind.startsWith('vault-');
 
