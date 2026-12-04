@@ -2,11 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Animated,
   Easing,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import AppTextInput from '../../../components/AppTextInput';
@@ -16,7 +18,7 @@ import Reanimated, {
 import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
-import { useSheetDismiss } from '../../../utils/useSheetDismiss';
+import { COMMIT_DY, COMMIT_VY, DRAG_SLOP, useSheetDismiss } from '../../../utils/useSheetDismiss';
 import { usePondAccess } from '../../../utils/usePondAccess';
 import AnimalAvatar from '../../../components/AnimalAvatar';
 import { resolveAvatarUrl } from '../../../utils/avatarUrl';
@@ -28,6 +30,11 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 // Sheet-presentation curve — the same weighted ease-out the vault's other
 // bottom-anchored surfaces use, so this card enters like the rest of the app.
 const SHEET_EASING = Easing.bezier(0.32, 0.72, 0, 1);
+/**
+ * How tall a list page's window is at the card's resting height — about four
+ * rows. It grows with the pull (see listMaxH); this is where it starts.
+ */
+const LIST_WINDOW = 260;
 const OPEN_MS = 260;
 const CLOSE_MS = 200;
 
@@ -115,11 +122,111 @@ export default function TrackActionsSheet({
   // 0 = fully off-screen (below the edge), 1 = resting open. Drives both the
   // card's slide and the scrim's fade so they can never disagree.
   const anim = useRef(new Animated.Value(0)).current;
+  // The card's RESTING height — its natural content height, measured.
+  //
+  // It drives the slide distance (the card starts exactly its own height
+  // below the edge) and it is the floor the resize below grows from. State
+  // and not just a ref because the transform is built at render: a ref would
+  // update silently and leave the interpolation stale. Seeded high enough
+  // that the pre-layout first frame is fully off-screen — a low seed lets the
+  // card peek above the edge before it has been measured.
+  const [cardRestH, setCardRestH] = useState(600);
+
   // Live drag offset, in points below the resting position. Kept separate from
   // `anim` so a drag doesn't fight the open/close timing. Owned by the shared
   // sheet-dismiss hook, which grabs the pull from anywhere on the card and
   // stands down while the playlist list below is scrolled.
-  const { panHandlers, dragY: drag, scrollProps } = useSheetDismiss(onClose, visible);
+  const { panHandlers, dragY: drag, scrollProps, noDragProps } = useSheetDismiss(onClose, visible);
+  // The responder is built once; a captured `onClose` would be the first
+  // one forever. (useSheetDismiss keeps its own ref for the same reason.)
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  /**
+   * ── PULL THE HANDLE UP TO MAKE THE CARD TALLER ────────────────────────
+   *
+   * Mark, 2026-12-04: "let the panel … be drag pullable to adjust height up".
+   *
+   * The card is content-height at rest, which is right for the five-row
+   * actions page and far too short for the lists behind it — the playlists
+   * page shows about four of yours through a 260pt window. So the handle
+   * grows it, to a second stop near the top of the screen, and the lists
+   * take the room.
+   *
+   * ── Why the handle only, and not the whole card ───────────────────────
+   *
+   * The card already owns a vertical drag: pull it down from anywhere and it
+   * closes (utils/useSheetDismiss, the app's rule for every sheet). One drag
+   * cannot have two owners — a pull that might close the sheet or might
+   * resize it, depending on which way you moved first, is a gesture nobody
+   * can aim. So the two are split by WHERE the finger lands: the grab handle
+   * resizes, the body still closes, and `noDragProps` is the hook's own way
+   * of saying "this zone is not yours" for the length of one touch.
+   *
+   * Pulled DOWN from the handle it shrinks back, and from the resting height
+   * a further pull closes it — so the handle never becomes a dead end you
+   * have to let go of and re-grab somewhere else to dismiss from.
+   */
+  const { height: winH } = useWindowDimensions();
+  /** The taller stop: near the top of the screen, never past it. */
+  const tallH = Math.max(320, Math.round(winH * 0.86));
+  /** Points of growth available, from the card's own resting height. */
+  const growMax = Math.max(0, tallH - cardRestH);
+  const grow = useRef(new Animated.Value(0)).current;
+  // Read inside the responder, which is built once: a captured state value
+  // would be the one from the render that built it, forever.
+  const growRef = useRef(0);
+  const growMaxRef = useRef(growMax);
+  growMaxRef.current = growMax;
+  /** Settled at the tall stop? The inner lists read it to take the room. */
+  const [grown, setGrown] = useState(false);
+  const grownRef = useRef(false);
+
+  const settleGrow = useCallback((to) => {
+    grownRef.current = to > 0;
+    setGrown(to > 0);
+    Animated.spring(grow, {
+      toValue: to,
+      useNativeDriver: false, // a HEIGHT; there is no native driver for layout
+      damping: 22,
+      stiffness: 240,
+      mass: 0.7,
+    }).start();
+    growRef.current = to;
+  }, [grow]);
+
+  // Every (re)open starts at the resting height: a card that remembered being
+  // tall would open over the whole screen for a menu of five rows.
+  useEffect(() => {
+    if (!visible) return;
+    grow.setValue(0);
+    growRef.current = 0;
+    grownRef.current = false;
+    setGrown(false);
+  }, [visible, grow]);
+
+  const resizePan = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > DRAG_SLOP,
+    onPanResponderMove: (_e, g) => {
+      const from = grownRef.current ? growMaxRef.current : 0;
+      // Up is negative dy. Clamped at the tall stop rather than rubber-banded:
+      // there is nothing above it to hint at.
+      const next = Math.min(growMaxRef.current, Math.max(0, from - g.dy));
+      growRef.current = next;
+      grow.setValue(next);
+    },
+    onPanResponderRelease: (_e, g) => {
+      const from = grownRef.current ? growMaxRef.current : 0;
+      // Pulled down from the resting height: that is a dismissal, the same
+      // one the body's drag performs, so the handle is never a dead end.
+      if (from === 0 && (g.dy > COMMIT_DY || g.vy > COMMIT_VY)) { onCloseRef.current?.(); return; }
+      // A flick decides; otherwise the nearer stop wins.
+      if (g.vy < -COMMIT_VY) { settleGrow(growMaxRef.current); return; }
+      if (g.vy > COMMIT_VY) { settleGrow(0); return; }
+      settleGrow(growRef.current > growMaxRef.current / 2 ? growMaxRef.current : 0);
+    },
+    onPanResponderTerminate: () => settleGrow(grownRef.current ? growMaxRef.current : 0),
+  }), [grow, settleGrow]);
 
   // Keyboard lift for the playlist search field — the SAME technique as the
   // Turtle chat composer: one useAnimatedKeyboard shared value driving a
@@ -140,13 +247,18 @@ export default function TrackActionsSheet({
     'worklet';
     return { transform: [{ translateY: -Math.max(keyboard.height.value - bottomInset, 0) }] };
   });
-  // Measured card height, driving BOTH the slide distance and the drag-dismiss
-  // threshold. State (not just a ref) because the transform is built at render:
-  // a ref would update silently and leave the interpolation stale. Seeded high
-  // enough that the pre-layout first frame is always fully off-screen — a low
-  // seed would let the card peek above the edge before it was measured.
-  const [cardH, setCardH] = useState(600);
   const [page, setPage] = useState('actions');
+  /**
+   * Which pages have something worth lengthening.
+   *
+   * The two list pages take the room the pull buys straight into the list;
+   * the others (five rows of actions, one rename field) have nothing to put
+   * in it and get a spacer instead, so the card still grows under the finger.
+   */
+  const hasList = page === 'playlists' || page === 'pond';
+  /** The window that list looks through, growing 1:1 with the pull. */
+  const listMaxH = useMemo(() => Animated.add(grow, LIST_WINDOW), [grow]);
+
   const [playlistQuery, setPlaylistQuery] = useState('');
   // What the playlist page shows for what has been typed: the playlists that
   // match, and the name to offer for creation when none of them IS what was
@@ -200,7 +312,9 @@ export default function TrackActionsSheet({
   }, [visible]);
 
   const translateY = Animated.add(
-    anim.interpolate({ inputRange: [0, 1], outputRange: [cardH, 0] }),
+    // From its own full height below the edge. The GROWN height is not used:
+    // the card always opens at rest, so the slide is always this distance.
+    anim.interpolate({ inputRange: [0, 1], outputRange: [cardRestH, 0] }),
     drag,
   );
 
@@ -268,7 +382,12 @@ export default function TrackActionsSheet({
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h <= 0) return;
-          setCardH((prev) => (prev === h ? prev : h));
+          // Only while the card is AT REST. Measured mid-grow this would
+          // read back the height the drag just gave it, make that the new
+          // resting height, and the card would ratchet taller on every pull
+          // — and open from further and further below the edge.
+          if (growRef.current !== 0) return;
+          setCardRestH((prev) => (prev === h ? prev : h));
         }}
         style={[
           styles.card,
@@ -280,9 +399,35 @@ export default function TrackActionsSheet({
           },
         ]}
       >
-        <View style={styles.grabArea}>
+        {/* THE HANDLE, and the only thing on this card that resizes it. Its
+            touches are kept from the card-wide pull-to-close for the length
+            of one gesture (`noDragProps`), so the two drags never argue
+            about who is being asked. The hit area is the full width and
+            32pt tall — a 4pt bar is to look at, not to aim for. */}
+        <View
+          {...noDragProps}
+          {...resizePan.panHandlers}
+          style={styles.grabArea}
+          accessibilityRole="adjustable"
+          accessibilityLabel={grown ? 'Drag down to shrink the options card' : 'Drag up to make the options card taller'}
+          testID="track-actions-grab"
+        >
           <View style={[styles.grabber, { backgroundColor: c.border }]} />
         </View>
+
+        {/* The room the pull buys, ON THE PAGES WITH NOTHING TO FILL IT.
+            A spacer rather than a height on the card's own node: that node
+            is driven by the native-driver open/close transform, and RN
+            refuses to run a JS-driven prop on a node it has moved to the
+            native side. Growing a sibling grows the card, which is
+            bottom-pinned, so the top edge is what moves and the rows stay
+            where your thumb left them.
+
+            The two LIST pages take the room into the list itself instead
+            (`listMaxH`) — which is the point of making this card taller, and
+            a gap above a list you still can't see four rows of would be the
+            gesture doing nothing useful at all. */}
+        {hasList ? null : <Animated.View style={{ height: grow }} pointerEvents="none" />}
 
         {page === 'actions' ? (
           <>
@@ -559,8 +704,8 @@ export default function TrackActionsSheet({
               </TouchableOpacity>
             ) : null}
 
-            <ScrollView
-              style={styles.playlistScroll}
+            <Animated.ScrollView
+              style={[styles.playlistScroll, { maxHeight: listMaxH }]}
               keyboardShouldPersistTaps="handled"
               {...SCROLL_INDICATOR}
               {...scrollProps}
@@ -616,7 +761,7 @@ export default function TrackActionsSheet({
                   )}
                 </>
               )}
-            </ScrollView>
+            </Animated.ScrollView>
           </>
         ) : (
           <>
@@ -701,8 +846,8 @@ export default function TrackActionsSheet({
 
             {/* Bounded so a long playlist list can't grow the card past the
                 screen — it scrolls inside the card instead. */}
-            <ScrollView
-              style={styles.playlistScroll}
+            <Animated.ScrollView
+              style={[styles.playlistScroll, { maxHeight: listMaxH }]}
               keyboardShouldPersistTaps="handled"
               {...SCROLL_INDICATOR}
               {...scrollProps}
@@ -754,7 +899,7 @@ export default function TrackActionsSheet({
                   No playlists yet — type a name above to make the first one.
                 </Text>
               ) : null}
-            </ScrollView>
+            </Animated.ScrollView>
           </>
         )}
       </Animated.View>
@@ -875,7 +1020,10 @@ const styles = StyleSheet.create({
     height: 34,
   },
   createText: { fontSize: 14, fontWeight: '700' },
-  playlistScroll: { maxHeight: 260 },
+  // The height is supplied inline (LIST_WINDOW, plus whatever the pull
+  // has bought) — a fixed one here would win over nothing and confuse the
+  // next reader into thinking the window is fixed.
+  playlistScroll: {},
   empty: { fontSize: 13, paddingHorizontal: 18, paddingVertical: 18, lineHeight: 18 },
   pondNote: { fontSize: 12.5, paddingHorizontal: 18, paddingBottom: 12, lineHeight: 17 },
   pondError: { fontSize: 12.5, paddingHorizontal: 18, paddingBottom: 10 },

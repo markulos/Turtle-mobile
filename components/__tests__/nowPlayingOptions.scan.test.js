@@ -86,13 +86,29 @@ describe('the menu appears OVER the player', () => {
    */
   test('there is an app-level portal host, and it is the last thing in the tree', () => {
     expect(APP_CODE).toMatch(/<AppPortalProvider>/);
-    expect(APP_CODE).toMatch(/<AppPortalHost \/>/);
-    const host = APP_CODE.indexOf('<AppPortalHost />');
+    expect(APP_CODE).toMatch(/<AppPortalHost /);
+    const host = APP_CODE.indexOf('<AppPortalHost ');
     const player = APP_CODE.indexOf('<NowPlayingBar />');
     const ball = APP_CODE.indexOf('<MusicBall />');
     expect(player).toBeGreaterThan(-1);
     expect(host).toBeGreaterThan(player);
     expect(host).toBeGreaterThan(ball);
+  });
+
+  /**
+   * AND ABOVE IT BY NUMBER, which tree order does not give you.
+   *
+   * This is the bug the first build shipped: the menu was mounted in the
+   * right place and still drew underneath the card, because the player
+   * raises its own root to zIndex 500 while it is open and a z-index beats
+   * tree order among siblings. Mark, 2026-12-04: "the panel appears under
+   * the music player full screen widget".
+   */
+  test('…and out-ranks the player, which raises itself while it is open', () => {
+    const hostZ = Number(/<AppPortalHost style=\{\{ zIndex: (\d+)/.exec(APP_CODE)[1]);
+    const cardZ = Number(/over: \{ zIndex: (\d+)/.exec(CARD)[1]);
+    expect(cardZ).toBeGreaterThan(0);
+    expect(hostZ).toBeGreaterThan(cardZ);
   });
 
   test('the host is inside the providers the sheet reads', () => {
@@ -151,5 +167,79 @@ describe('the two portal scopes stay apart', () => {
     expect(PORTAL).toMatch(/const AppPortalContext = createContext\(null\)/);
     expect(PORTAL).toMatch(/export const ScreenPortal = makePortal\(PortalContext\)/);
     expect(PORTAL).toMatch(/export const AppPortal = makePortal\(AppPortalContext\)/);
+  });
+});
+
+/**
+ * ── AND THE PANEL CAN BE PULLED TALLER ──────────────────────────────────
+ *
+ * Mark, 2026-12-04: "let the panel … be drag pullable to adjust height up".
+ *
+ * The card is content-height at rest, which is right for five rows of
+ * actions and far too short for the lists behind it. The handle grows it.
+ */
+describe('the options card resizes', () => {
+  const SHEET = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'screens', 'TurtleScreen', 'components', 'TrackActionsSheet.jsx'),
+    'utf8',
+  );
+  const SHEET_CODE = code(SHEET);
+
+  test('the handle is what resizes it', () => {
+    expect(SHEET_CODE).toMatch(/testID="track-actions-grab"/);
+    expect(SHEET_CODE).toMatch(/\{\.\.\.resizePan\.panHandlers\}/);
+  });
+
+  /**
+   * ONE DRAG, ONE OWNER. The card already closes on a pull from anywhere
+   * (useSheetDismiss, the app's rule for every sheet). A pull that might
+   * close OR resize depending on which way you moved first is a gesture
+   * nobody can aim — so the handle takes itself out of the close drag for
+   * the length of one touch, using the hook's own escape hatch.
+   */
+  test('…and it takes itself out of the close drag while it does', () => {
+    expect(SHEET_CODE).toMatch(/\{\.\.\.noDragProps\}[\s\S]{0,80}\{\.\.\.resizePan\.panHandlers\}/);
+  });
+
+  /** Pulled down from the resting height it still closes, so the handle is
+   *  never a dead end you have to let go of to dismiss from. */
+  test('pulling the handle down from rest still closes the card', () => {
+    expect(SHEET_CODE).toMatch(/if \(from === 0 && \(g\.dy > COMMIT_DY \|\| g\.vy > COMMIT_VY\)\) \{ onCloseRef\.current\?\.\(\); return; \}/);
+  });
+
+  /**
+   * The resting height is MEASURED, and measuring it mid-grow is the bug
+   * that would make the card ratchet taller on every pull — and then open
+   * from further and further below the edge, since the slide distance is
+   * the same number.
+   */
+  test('the resting height is not re-measured while it is grown', () => {
+    expect(SHEET_CODE).toMatch(/if \(growRef\.current !== 0\) return;/);
+    expect(SHEET_CODE).toMatch(/outputRange: \[cardRestH, 0\]/);
+  });
+
+  /** Every open starts at rest: a card that remembered being tall would
+   *  open over the whole screen for a menu of five rows. */
+  test('it opens at the resting height every time', () => {
+    expect(SHEET_CODE).toMatch(/grow\.setValue\(0\)/);
+  });
+
+  /**
+   * Where the room GOES. A gap above a list you still cannot see four rows
+   * of is the gesture doing nothing useful, so the two list pages take it
+   * into the list and only the others get a spacer.
+   */
+  test('the list pages spend the room on the list, the others on a spacer', () => {
+    expect(SHEET_CODE).toMatch(/const hasList = page === 'playlists' \|\| page === 'pond'/);
+    expect(SHEET_CODE).toMatch(/maxHeight: listMaxH/);
+    expect(SHEET_CODE).toMatch(/hasList \? null : <Animated\.View style=\{\{ height: grow \}\}/);
+  });
+
+  /** A height is a layout prop: there is no native driver for it, and a
+   *  JS-driven prop on a node RN has moved to the native side throws. */
+  test('the growth is a sibling’s height, never the card’s own', () => {
+    expect(SHEET_CODE).toMatch(/useNativeDriver: false/);
+    // The card's node keeps the native-driven open/close transform.
+    expect(SHEET_CODE).toMatch(/transform: \[\{ translateY \}\]/);
   });
 });

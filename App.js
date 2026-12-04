@@ -993,8 +993,17 @@ export default function App() {
                         <GestureProbeOverlay />
                         {/* LAST, because paint order is tree order and "over
                             everything" — the expanded music player included —
-                            is the whole point. */}
-                        <AppPortalHost />
+                            is the whole point.
+
+                            AND ABOVE IT BY NUMBER. Tree order alone is not
+                            enough here: the player raises its own root to
+                            `zIndex: 500` while it is open (NowPlayingCard's
+                            `over`), and a z-index beats tree order among
+                            siblings. Hosted at the default 0 the menu was
+                            mounted in the right place and still drew
+                            underneath the card — which is exactly what it
+                            did on the first build of this. */}
+                        <AppPortalHost style={{ zIndex: 1000, elevation: 1000 }} />
                        </CelebrationProvider>
                       </ChromeProvider>
                       </OpenTargetProvider>
