@@ -147,6 +147,8 @@ import {
 } from '../../../utils/photoVaultBoards';
 import { sendOrQueue } from '../../../services/offlineQueue';
 import { buildSlots, patchSlots, patchCost } from '../../../utils/virtualSlots';
+import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
+import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
 // Create an animated version of FlashList to match our existing architecture.
@@ -2596,7 +2598,15 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       if (filtersRef.current !== filtersAtRequest) return;
       if (r?.success) {
         setGlobalUploadsTotal(r.pagination?.total || r.total || r.items?.length || 0);
-        setUploadItems(r.items || []);
+        // FOLDED IN, not swapped in. Most of these refetches are prompted by
+        // a `media:updated` for a row that is not even in this window, and
+        // the answer is the list already on screen under new object
+        // identities. Replacing the array with it rebuilt every slot for
+        // nothing; `reconcileRows` hands back the SAME array when nothing
+        // changed (React then drops the update) and keeps the untouched rows'
+        // objects when something did. Content and order are still the
+        // server's — see utils/softReload.
+        setUploadItems((prev) => reconcileRows(prev, r.items || []));
         setUploadOffset(win);
         setHasMoreUploads(r.pagination?.hasMore || false);
       }
@@ -2669,18 +2679,82 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const mediaVersionFirst = useRef(true);
   const mediaRefreshTimer = useRef(null);
   const pendingMediaRefresh = useRef(false);
+  // PACED, and only while this tab is the one on screen.
+  //
+  // The timer below used to be a bare 600 ms debounce restarted by every
+  // event: a backfill sending `media:updated` once a second refetched the
+  // whole loaded window once a second, and one sending them faster than
+  // 600 ms apart never refetched at all until it finished. And because tabs
+  // stay mounted, all of it ran with the Photos tab behind another one.
+  //   · softReloadDelay keeps the 600 ms for a lone event (your own upload
+  //     still appears at once) and allows one refetch per 4 s in a stream.
+  //   · Off screen, the event is only remembered; arriving back settles it.
+  const lastSoftReloadAt = useRef(0);
+  const softReloadPendingSince = useRef(0);
+  const softReloadRef = useRef(softReloadGallery);
+  softReloadRef.current = softReloadGallery;
+  const activeTabForReload = useRef(activeTab);
+  activeTabForReload.current = activeTab;
+  const focusReloadTimer = useRef(null);
+  const runSoftReload = useCallback(() => {
+    softReloadPendingSince.current = 0;
+    lastSoftReloadAt.current = Date.now();
+    softReloadRef.current();
+  }, []);
+  const screenFocused = useScreenFocusRef({
+    onFocus: () => {
+      if (!pendingMediaRefresh.current || activeTabForReload.current !== 'uploads') return;
+      if (focusReloadTimer.current) clearTimeout(focusReloadTimer.current);
+      // After the page has turned: the refetch lands a state update, and the
+      // tab change is the one moment the JS thread is already spoken for.
+      focusReloadTimer.current = setTimeout(() => {
+        focusReloadTimer.current = null;
+        if (!pendingMediaRefresh.current) return;
+        pendingMediaRefresh.current = false;
+        runSoftReload();
+      }, 450);
+    },
+    onBlur: () => {
+      if (focusReloadTimer.current) {
+        clearTimeout(focusReloadTimer.current);
+        focusReloadTimer.current = null;
+      }
+      // A refetch that was about to run is owed instead.
+      if (mediaRefreshTimer.current) {
+        clearTimeout(mediaRefreshTimer.current);
+        mediaRefreshTimer.current = null;
+        pendingMediaRefresh.current = true;
+      }
+    },
+  });
+  useEffect(() => () => {
+    if (focusReloadTimer.current) clearTimeout(focusReloadTimer.current);
+  }, []);
   useEffect(() => {
     if (mediaVersionFirst.current) { mediaVersionFirst.current = false; return; }
-    if (activeTab !== 'uploads') { pendingMediaRefresh.current = true; return undefined; }
+    if (activeTab !== 'uploads' || !screenFocused.current) {
+      pendingMediaRefresh.current = true;
+      return undefined;
+    }
     if (mediaRefreshTimer.current) clearTimeout(mediaRefreshTimer.current);
-    mediaRefreshTimer.current = setTimeout(() => { softReloadGallery(); }, 600);
+    const now = Date.now();
+    if (!softReloadPendingSince.current) softReloadPendingSince.current = now;
+    const wait = softReloadDelay({
+      now,
+      lastReloadAt: lastSoftReloadAt.current,
+      pendingSince: softReloadPendingSince.current,
+    });
+    mediaRefreshTimer.current = setTimeout(() => {
+      mediaRefreshTimer.current = null;
+      runSoftReload();
+    }, wait);
     return () => { if (mediaRefreshTimer.current) clearTimeout(mediaRefreshTimer.current); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaVersion]);
   useEffect(() => {
-    if (activeTab === 'uploads' && pendingMediaRefresh.current) {
+    if (activeTab === 'uploads' && pendingMediaRefresh.current && screenFocused.current) {
       pendingMediaRefresh.current = false;
-      softReloadGallery();
+      runSoftReload();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);

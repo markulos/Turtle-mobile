@@ -21,6 +21,7 @@ import {
   AppState,
 } from 'react-native';
 import { depth } from '../../../utils/surfaceDepth';
+import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import Reanimated, {
   useSharedValue,
   useAnimatedStyle,
@@ -2458,17 +2459,30 @@ export const CalendarView = ({
   // A single shared value loops 0→1→0; the two chevrons read it with
   // opposite translateY so they breathe outward from the grid edges.
   const hintSV = useSharedValue(0);
-  useEffect(() => {
+  const startHint = useCallback(() => {
+    // From rest every time: a repeat started mid-way would breathe between
+    // wherever it was stopped and 1, not between 0 and 1.
+    hintSV.value = 0;
     hintSV.value = withRepeat(
       withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }),
       -1,
       true,
     );
+  }, [hintSV]);
+  // …and only while the Tasks tab is the one on screen. Tabs stay mounted, so
+  // "until the calendar is gone" was "for the life of the app": two carets
+  // animated on every frame behind whichever tab you were actually on.
+  const hintScreenFocused = useScreenFocusRef({
+    onFocus: startHint,
+    onBlur: () => cancelAnimation(hintSV),
+  });
+  useEffect(() => {
+    if (hintScreenFocused.current) startHint();
     // A forever-repeat does not end with the component that started it: left
     // alone it keeps driving both carets' styles on the UI thread after the
     // calendar is gone. Stopped here, on the way out.
     return () => cancelAnimation(hintSV);
-  }, [hintSV]);
+  }, [hintSV, hintScreenFocused, startHint]);
   const hintTopStyle = useAnimatedStyle(() => ({
     opacity: 0.12 + hintSV.value * 0.20,
     transform: [{ translateY: hintSV.value * -4 }],
