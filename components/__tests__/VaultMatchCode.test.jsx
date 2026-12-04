@@ -4,21 +4,22 @@ import path from 'path';
 import { StyleSheet } from 'react-native';
 import { act, render, fireEvent } from '@testing-library/react-native';
 
-import VaultMatchCode, { DASH_REST } from '../VaultMatchCode';
+import VaultMatchCode, { STAR_REST } from '../VaultMatchCode';
 
 /**
- * ── THE TWO-DIGIT NUMBER, AS TWO DASHES ─────────────────────────────────
+ * ── THE TWO-DIGIT NUMBER, AS TWO ASTERISKS ──────────────────────────────
  *
  * Mark, 2026-12-03: "fix the style of inputting the two digit confirm prompt
  * in mobile to not have a input box edge, backdrop and just show two dashes
  * that blink one at a time as user inputs but allows for a few retries in
- * case user typos".
+ * case user typos". Then, looking at it: "instead of two dashes can you
+ * make it two asteriks ** ?"
  *
  * Three things to hold, each quietly easy to undo:
  *
  *   · NO BOX. The next person to touch this reaches for a bordered field,
  *     because that is what a text input looks like everywhere else;
- *   · ONE blink, on the slot waiting for the next key — two blinking dashes
+ *   · ONE blink, on the slot waiting for the next key — two blinking marks
  *     is a pulse rather than a cursor, and a blink on a slot already filled
  *     is a fault;
  *   · the input is still THERE. It is invisible, and the tempting
@@ -73,51 +74,51 @@ describe('the number has no field around it', () => {
   it('draws no edge and no backdrop, anywhere in the control', async () => {
     const { toJSON } = await show({ code: '9' });
     // The whole control, walked: an outline or a fill on ANY of it is the
-    // box coming back, wherever somebody decides to put it. The only radius
-    // allowed is the dash's own 2, which rounds a 3pt bar's ends.
+    // box coming back, wherever somebody decides to put it. Nothing in the
+    // control is allowed a radius at all now that the mark is a glyph.
     for (const s of allStyles(toJSON())) {
       expect(s.borderWidth).toBeUndefined();
       expect(s.borderTopWidth).toBeUndefined();
       expect(s.borderBottomWidth).toBeUndefined();
-      expect(s.borderRadius === undefined || s.borderRadius === 2).toBe(true);
+      expect(s.borderRadius).toBeUndefined();
     }
   });
 
-  it('is two slots: a dash for each digit not yet typed', async () => {
+  it('is two slots: an asterisk for each digit not yet typed', async () => {
     const { getByTestId, queryByTestId } = await show({ code: '' });
-    expect(getByTestId('vault-match-dash-0')).toBeTruthy();
-    expect(getByTestId('vault-match-dash-1')).toBeTruthy();
+    expect(getByTestId('vault-match-star-0')).toBeTruthy();
+    expect(getByTestId('vault-match-star-1')).toBeTruthy();
     expect(queryByTestId('vault-match-digit-0')).toBeNull();
   });
 
-  it('a typed digit replaces its own dash and leaves the other one', async () => {
+  it('a typed digit replaces its own asterisk and leaves the other one', async () => {
     const { getByTestId, queryByTestId } = await show({ code: '9' });
     expect(getByTestId('vault-match-digit-0').props.children).toBe('9');
-    expect(queryByTestId('vault-match-dash-0')).toBeNull();
-    expect(getByTestId('vault-match-dash-1')).toBeTruthy();
+    expect(queryByTestId('vault-match-star-0')).toBeNull();
+    expect(getByTestId('vault-match-star-1')).toBeTruthy();
   });
 });
 
-describe('one dash is the live one, and it is the one waiting', () => {
+describe('one mark is the live one, and it is the one waiting', () => {
   // At rest the blinking slot sits at full opacity and the other at
-  // DASH_REST. That contrast is the assertion: it says which slot the eye is
+  // STAR_REST. That contrast is the assertion: it says which slot the eye is
   // sent to, and it survives any retuning of the timing — which is the part
   // that should stay free to be tuned.
-  it('the first dash, with nothing typed', async () => {
+  it('the first asterisk, with nothing typed', async () => {
     const { getByTestId } = await show({ code: '' });
-    expect(styleOf(getByTestId('vault-match-dash-0')).opacity).toBe(1);
-    expect(styleOf(getByTestId('vault-match-dash-1')).opacity).toBe(DASH_REST);
+    expect(styleOf(getByTestId('vault-match-star-0')).opacity).toBe(1);
+    expect(styleOf(getByTestId('vault-match-star-1')).opacity).toBe(STAR_REST);
   });
 
   it('the second, once the first digit is in', async () => {
     const { getByTestId } = await show({ code: '9' });
-    expect(styleOf(getByTestId('vault-match-dash-1')).opacity).toBe(1);
+    expect(styleOf(getByTestId('vault-match-star-1')).opacity).toBe(1);
   });
 
   it('neither, while the approval is on its way', async () => {
     const { getByTestId } = await show({ code: '', busy: true });
-    expect(styleOf(getByTestId('vault-match-dash-0')).opacity).toBe(DASH_REST);
-    expect(styleOf(getByTestId('vault-match-dash-1')).opacity).toBe(DASH_REST);
+    expect(styleOf(getByTestId('vault-match-star-0')).opacity).toBe(STAR_REST);
+    expect(styleOf(getByTestId('vault-match-star-1')).opacity).toBe(STAR_REST);
   });
 
   /**
@@ -132,7 +133,7 @@ describe('one dash is the live one, and it is the one waiting', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'VaultMatchCode.jsx'), 'utf8');
     expect(src.match(/new Animated\.Value\(/g)).toHaveLength(1);
     expect(src).toMatch(/Animated\.loop\(/);
-    expect(src).toMatch(/opacity: i === filled && !busy \? blink : DASH_REST/);
+    expect(src).toMatch(/opacity: i === filled && !busy \? blink : STAR_REST/);
     // Stopped when there is nothing left to wait for, and on unmount.
     expect(src).toMatch(/if \(filled >= 2 \|\| busy\) return undefined/);
     expect(src).toMatch(/return \(\) => loop\.stop\(\)/);
@@ -147,7 +148,7 @@ describe('the input is invisible, not absent', () => {
     expect(input.props.autoFocus).toBe(true);
     expect(input.props.editable).toBe(true);
     // Two digits at most, from a number pad, and no caret of its own — the
-    // blinking dash IS the caret.
+    // blinking asterisk IS the caret.
     expect(input.props.maxLength).toBe(2);
     expect(input.props.keyboardType).toBe('number-pad');
     expect(input.props.caretHidden).toBe(true);
@@ -176,9 +177,9 @@ describe('the input is invisible, not absent', () => {
 });
 
 describe('a refused number', () => {
-  it('colours the dashes, since there is no longer a border to colour', async () => {
+  it('colours the asterisks, since there is no longer a border to colour', async () => {
     const { getByTestId } = await show({ code: '', note: 'That is not the number on the browser. 2 more tries.' });
-    expect(styleOf(getByTestId('vault-match-dash-0')).backgroundColor).toBe(theme.colors.accentWarning);
+    expect(styleOf(getByTestId('vault-match-star-0')).color).toBe(theme.colors.accentWarning);
     expect(getByTestId('vault-match-note')).toBeTruthy();
   });
 
@@ -193,6 +194,6 @@ describe('a refused number', () => {
   it('rests quietly when there is nothing to say', async () => {
     const { queryByTestId, getByTestId } = await show({ code: '' });
     expect(queryByTestId('vault-match-note')).toBeNull();
-    expect(styleOf(getByTestId('vault-match-dash-0')).backgroundColor).toBe(theme.colors.textMuted);
+    expect(styleOf(getByTestId('vault-match-star-0')).color).toBe(theme.colors.textMuted);
   });
 });
