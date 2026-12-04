@@ -373,6 +373,11 @@ export default function ClaudeTurtleBuddy({
   // ── breathing, and blinking ───────────────────────────────────────────
   useEffect(() => {
     if (still) { breath.setValue(0); lid.setValue(1); return undefined; }
+    // Down behind the ledge he is not drawn, and he is down most of the time:
+    // a breath every 1.9 s and a blink timer for a figure nobody can see is
+    // the same heat the nodding loop above already declines to make. Nothing
+    // is reset here — he keeps whatever he was mid-way through while he sinks.
+    if (!shown) return undefined;
     let alive = true;
     let timer = null;
     let running = null;
@@ -406,7 +411,7 @@ export default function ClaudeTurtleBuddy({
       breathing.stop();
       if (running) running.stop();
     };
-  }, [still, breath, lid]);
+  }, [still, shown, breath, lid]);
 
   // ── the pose: hand to mouth, head toward it ───────────────────────────
   useEffect(() => {
@@ -445,6 +450,8 @@ export default function ClaudeTurtleBuddy({
       nod.setValue(0); tap.setValue(0); drum.setValue(0);
       return undefined;
     }
+    // …and no glances or drumming from behind the ledge either.
+    if (!shown) return undefined;
     let alive = true;
     let timer = null;
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -499,7 +506,7 @@ export default function ClaudeTurtleBuddy({
       if (timer) clearTimeout(timer);
       if (running) running.stop();
     };
-  }, [posing, reading, still, unit, gazeX, gazeY, nod, tap, drum]);
+  }, [posing, reading, still, shown, unit, gazeX, gazeY, nod, tap, drum]);
 
   // ── a poke ────────────────────────────────────────────────────────────
   const onPoke = useCallback(() => {

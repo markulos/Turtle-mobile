@@ -109,7 +109,12 @@ jest.mock('@react-navigation/native', () => ({
   // The focus chat head jumps to the Tasks tab when it is tapped.
   useNavigation: () => ({ navigate: jest.fn() }),
 }));
-jest.mock('../../../../context/MusicPlayerContext', () => ({ useMusicPlayer: () => mockMusicPlayer }));
+jest.mock('../../../../context/MusicPlayerContext', () => ({
+  useMusicPlayer: () => mockMusicPlayer,
+  useMusicProgress: () => ({
+    position: mockMusicPlayer.position, duration: mockMusicPlayer.duration,
+  }),
+}));
 jest.mock('../../../../context/ServerContext', () => ({
   useServer: () => ({
     api: mockApi,

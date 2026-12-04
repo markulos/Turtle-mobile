@@ -300,11 +300,7 @@ let lastBeat = Date.now();
 // (p99 319 s while p50 was 221 ms) have no way in.
 let appActive = AppState.currentState == null || AppState.currentState === 'active';
 if (!IS_TEST) {
-  AppState.addEventListener('change', (s) => {
-    appActive = s === 'active';
-    lastBeat = Date.now();
-  });
-  setInterval(() => {
+  const beat = () => {
     const now = Date.now();
     const overshoot = now - lastBeat - HEARTBEAT_MS;
     lastBeat = now;
@@ -317,7 +313,24 @@ if (!IS_TEST) {
     // …tagged with the screen. A stall with no "where" is a number you
     // can only watch; with one it is a place to go and look.
     if (stallGate.accept(overshoot, STALL_OVERSHOOT_MS)) record('js_stall', overshoot, stallMeta());
-  }, HEARTBEAT_MS);
+  };
+  // The heartbeat measures the JS thread while the app is in FRONT, and it
+  // already recorded nothing otherwise — but it still woke the thread twice a
+  // second to find that out, for as long as background audio kept JS alive.
+  // So the clock itself stops when the app leaves and starts when it returns.
+  // The cold-start sample is the exception: it is owed once, so the first
+  // interval runs whatever the state.
+  let heartbeat = setInterval(beat, HEARTBEAT_MS);
+  AppState.addEventListener('change', (s) => {
+    appActive = s === 'active';
+    lastBeat = Date.now();
+    if (appActive && !heartbeat) {
+      heartbeat = setInterval(beat, HEARTBEAT_MS);
+    } else if (!appActive && heartbeat && coldStartSent) {
+      clearInterval(heartbeat);
+      heartbeat = null;
+    }
+  });
 }
 
 // ── flush ───────────────────────────────────────────────────────────────────

@@ -36,7 +36,7 @@
 import React, { useCallback, useMemo } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import NowPlayingCard from '../screens/TurtleScreen/components/NowPlayingCard';
-import { useMusicPlayer } from '../context/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
 import { useTheme } from '../context/ThemeContext';
 import { dockOccupied } from './tabBarLayout';
@@ -50,9 +50,12 @@ function NowPlayingBar() {
   const ball = useMusicBall();
   const {
     activeTrack, isPlaying, preparing, preparingPct, preparingStalled,
-    interrupted, resumeInterrupted, position, duration, ready,
+    interrupted, resumeInterrupted, ready,
     togglePlayback, previous, next, seekTo,
   } = useMusicPlayer();
+  // The bar is the one place that draws the playhead itself, so it is the one
+  // place that follows it.
+  const { position, duration } = useMusicProgress();
   const { theme, soundwave, grain, musicBubble } = useTheme();
   const insets = useSafeAreaInsets();
 

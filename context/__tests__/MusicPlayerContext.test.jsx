@@ -4,7 +4,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 import React from 'react';
 import { AppState, Button, Text, View } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { MusicPlayerProvider, useMusicPlayer } from '../MusicPlayerContext';
+import { MusicPlayerProvider, useMusicPlayer, useMusicProgress } from '../MusicPlayerContext';
 import { musicPlayerService } from '../../services/musicPlayerService';
 import { RESOLVE_CEILING, preparingPercent } from '../../services/preparingProgress';
 
@@ -20,6 +20,8 @@ let mockPlaying = false;
 /** Drives `preparing` — see the hook of the same name in the provider. */
 let mockPlaybackState = 'ready';
 let mockProgress = { position: 12, duration: 180, buffered: 12 };
+/** How many times the provider has crossed to the native player to ask. */
+let mockProgressReads = 0;
 let mockMediaVersion = 0;
 let mockAuth = {
   isAuthenticated: true,
@@ -57,7 +59,12 @@ jest.mock('@rntp/player', () => ({
   useActiveMediaItem: () => mockActiveTrack,
   useIsPlaying: () => mockPlaying,
   usePlaybackState: () => mockPlaybackState,
-  useProgress: () => mockProgress,
+  // The provider reads the playhead itself now (see MusicProgressBridge);
+  // the library's polling hook is no longer part of the contract.
+  getProgress: () => {
+    mockProgressReads += 1;
+    return mockProgress;
+  },
 }));
 /**
  * The interruption channel, in the test's hands.
@@ -96,8 +103,17 @@ jest.mock('../../services/musicPlayerService', () => ({
   },
 }));
 
+/** Renders of a component that reads the PLAYER and not the playhead. */
+let playerOnlyRenders = 0;
+function PlayerOnly() {
+  useMusicPlayer();
+  playerOnlyRenders += 1;
+  return null;
+}
+
 function Probe({ visible = true }) {
   const music = useMusicPlayer();
+  const progress = useMusicProgress();
   if (!visible) return null;
   return (
     <View>
@@ -109,7 +125,7 @@ function Probe({ visible = true }) {
       <Text testID="library-error">{music.libraryError || ''}</Text>
       <Text testID="loading">{String(music.loading)}</Text>
       <Text testID="ready">{String(music.ready)}</Text>
-      <Text testID="position">{music.position}</Text>
+      <Text testID="position">{progress.position}</Text>
       <Text testID="preparing">{String(music.preparing)}</Text>
       <Text testID="preparing-pct">{String(music.preparingPct)}</Text>
       <Text testID="preparing-stalled">{String(music.preparingStalled)}</Text>
@@ -139,6 +155,8 @@ describe('MusicPlayerProvider', () => {
     mockPlaying = false;
     mockPlaybackState = 'ready';
     mockProgress = { position: 12, duration: 180, buffered: 12 };
+    mockProgressReads = 0;
+    playerOnlyRenders = 0;
     mockMediaVersion = 0;
     mockInterruptionListeners.length = 0;
     mockResumeNow.mockClear();
@@ -147,10 +165,14 @@ describe('MusicPlayerProvider', () => {
       authIdentity: 'sub:account-a',
       authGeneration: 'generation-a',
     };
-    mockAppStateHandler = null;
+    // Two things listen now — the provider (retry a failed setup) and the
+    // playhead reader (stop while nobody is looking) — so a change of state
+    // goes to every one of them, as it does on a phone.
+    const appStateHandlers = [];
+    mockAppStateHandler = (state) => appStateHandlers.forEach((handler) => handler(state));
     jest.clearAllMocks();
     jest.spyOn(AppState, 'addEventListener').mockImplementation((event, handler) => {
-      if (event === 'change') mockAppStateHandler = handler;
+      if (event === 'change') appStateHandlers.push(handler);
       return { remove: jest.fn() };
     });
     musicPlayerService.ensureReady.mockResolvedValue(undefined);
@@ -896,6 +918,104 @@ describe('MusicPlayerProvider', () => {
       expect(mockInterruptionListeners).toHaveLength(1);
       await act(async () => { view.unmount(); });
       expect(mockInterruptionListeners).toHaveLength(0);
+    });
+  });
+
+  /**
+   * The playhead used to be read twice a second for the life of the app —
+   * paused, nothing loaded, phone locked — and every reading re-rendered
+   * every reader of the player. These pin the three halves of the fix: it is
+   * read only while it can move and be seen; the moves that happen outside
+   * those times still land; and a reader of the PLAYER is left alone.
+   */
+  describe('the playhead', () => {
+    const mount = () => render(
+      <MusicPlayerProvider>
+        <Probe />
+        <PlayerOnly />
+      </MusicPlayerProvider>
+    );
+    const wait = (ms) => act(async () => {
+      await new Promise((resolve) => { setTimeout(resolve, ms); });
+    });
+    const position = (view) => view.getByTestId('position').props.children;
+
+    test('is not read on a timer while nothing is playing', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = false;
+      const view = await mount();
+      await waitFor(() => expect(view.getByTestId('ready').props.children).toBe('true'));
+      expect(position(view)).toBe(12);
+      const before = mockProgressReads;
+      await wait(1300);
+      expect(mockProgressReads).toBe(before);
+    });
+
+    test('is read while audio plays, and the bar follows it', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = true;
+      const view = await mount();
+      const before = mockProgressReads;
+      mockProgress = { position: 13, duration: 180, buffered: 20 };
+      await wait(1300);
+      expect(mockProgressReads).toBeGreaterThanOrEqual(before + 2);
+      expect(position(view)).toBe(13);
+    });
+
+    test('stops while the app is away, and catches up when it comes back', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = true;
+      const view = await mount();
+      await act(async () => { mockAppStateHandler('background'); });
+      const before = mockProgressReads;
+      mockProgress = { position: 95, duration: 180, buffered: 110 };
+      await wait(1300);
+      expect(mockProgressReads).toBe(before);
+      expect(position(view)).toBe(12);
+
+      await act(async () => { mockAppStateHandler('active'); });
+      await waitFor(() => expect(position(view)).toBe(95));
+    });
+
+    test('a seek while paused still moves the bar', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = false;
+      const view = await mount();
+      await waitFor(() => expect(view.getByTestId('ready').props.children).toBe('true'));
+      mockProgress = { position: 60, duration: 180, buffered: 60 };
+      await act(async () => { fireEvent.press(view.getByText('seek')); });
+      await waitFor(() => expect(position(view)).toBe(60));
+    });
+
+    test('a different track is read once, without waiting for play', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = false;
+      const view = await mount();
+      mockActiveTrack = { mediaId: 'two' };
+      mockProgress = { position: 0, duration: 240, buffered: 0 };
+      await view.rerender(
+        <MusicPlayerProvider>
+          <Probe />
+          <PlayerOnly />
+        </MusicPlayerProvider>
+      );
+      await waitFor(() => expect(position(view)).toBe(0));
+    });
+
+    test('does not re-render something that only reads the player', async () => {
+      mockActiveTrack = { mediaId: 'one' };
+      mockPlaying = true;
+      const view = await mount();
+      await waitFor(() => expect(view.getByTestId('ready').props.children).toBe('true'));
+      await waitFor(() => expect(view.getByTestId('loading').props.children).toBe('false'));
+      const before = playerOnlyRenders;
+      for (let second = 20; second < 23; second += 1) {
+        mockProgress = { position: second, duration: 180, buffered: second + 5 };
+        // eslint-disable-next-line no-await-in-loop
+        await wait(600);
+      }
+      expect(position(view)).toBeGreaterThanOrEqual(20);
+      expect(playerOnlyRenders).toBe(before);
     });
   });
 });

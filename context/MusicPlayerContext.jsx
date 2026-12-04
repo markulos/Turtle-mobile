@@ -9,10 +9,10 @@ import React, {
 } from 'react';
 import {
   PlaybackState,
+  getProgress,
   useActiveMediaItem,
   useIsPlaying,
   usePlaybackState,
-  useProgress,
 } from '@rntp/player';
 import { AppState } from 'react-native';
 import { useAuth } from './AuthContext';
@@ -28,6 +28,108 @@ import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
 const MusicPlayerContext = createContext(null);
+
+/**
+ * ── WHERE THE PLAYHEAD IS, KEPT APART FROM EVERYTHING ELSE ──────────────
+ *
+ * Position and duration used to be two fields of the player context. They
+ * change twice a second while audio plays, and a context has no way to tell
+ * a reader which field it cares about — so every `useMusicPlayer()` caller
+ * re-rendered twice a second: the 3,500-line music page (mounted even when
+ * its tab is off screen) and the photo viewer, which only wanted `pause`.
+ *
+ * So the playhead has a context of its own, and only the things that draw
+ * it subscribe: the bar, the ball's wash, and the follow-along line.
+ */
+const MusicProgressContext = createContext(null);
+
+/** How often the playhead is read while there is something moving to read. */
+const PROGRESS_TICK_MS = 500;
+const NO_PROGRESS = Object.freeze({ position: 0, duration: 0, buffered: 0 });
+
+/** One reading of the native player. No item loaded is zeros, not a throw. */
+function readProgress() {
+  try {
+    const p = getProgress();
+    return {
+      position: Number(p?.position) || 0,
+      duration: Number(p?.duration) || 0,
+      buffered: Number(p?.buffered) || 0,
+    };
+  } catch {
+    return NO_PROGRESS;
+  }
+}
+
+// Anything that is not plainly "gone" counts as in front: an unknown state
+// must not be the reason the bar shows 0:00.
+const isForeground = (state) => state !== 'background' && state !== 'inactive';
+
+/**
+ * Reads the playhead — but only while it can be moving and someone can see it.
+ *
+ * The library's own `useProgress` is a bare `setInterval`: it crosses to the
+ * native player twice a second for as long as it is mounted, which here is
+ * the life of the app. Paused, nothing loaded, phone locked with a podcast
+ * on — it never stopped, and each reading set state.
+ *
+ * This reads on a timer only while `live` (audio is playing or being
+ * fetched) AND the app is in front. Otherwise it reads ONCE when something
+ * that could have moved the playhead happens: a different track, a change of
+ * playback state, the app coming back, or a seek (through `nudgeRef`, since a
+ * seek while paused changes neither of the first two).
+ *
+ * A component of its own, under the provider, so a reading re-renders this
+ * and its subscribers rather than the provider and everything it computes.
+ */
+function MusicProgressBridge({
+  live, trackKey, stateKey, bufferedAheadRef, nudgeRef, children,
+}) {
+  const [progress, setProgress] = useState(readProgress);
+  const [foreground, setForeground] = useState(() => isForeground(AppState.currentState));
+
+  const read = useCallback(() => {
+    const next = readProgress();
+    setProgress((last) => (
+      last.position === next.position
+      && last.duration === next.duration
+      && last.buffered === next.buffered ? last : next
+    ));
+  }, []);
+
+  useEffect(() => {
+    nudgeRef.current = read;
+    return () => { if (nudgeRef.current === read) nudgeRef.current = null; };
+  }, [nudgeRef, read]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      setForeground(isForeground(state));
+    });
+    return () => subscription?.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!foreground) return undefined;
+    read();
+    if (!live) return undefined;
+    const id = setInterval(read, PROGRESS_TICK_MS);
+    return () => clearInterval(id);
+  }, [foreground, live, trackKey, stateKey, read]);
+
+  // `buffered` is an absolute position, so the amount IN HAND is the part of
+  // it ahead of where we are — which is also the right quantity when this is a
+  // stall in the middle of a track rather than a start.
+  bufferedAheadRef.current = Math.max(0, progress.buffered - progress.position);
+
+  const value = useMemo(
+    () => ({ position: progress.position, duration: progress.duration }),
+    [progress.position, progress.duration],
+  );
+  return (
+    <MusicProgressContext.Provider value={value}>{children}</MusicProgressContext.Provider>
+  );
+}
 
 /** How often the "finding the audio" percentage is recomputed. */
 const PREPARING_TICK_MS = 150;
@@ -75,7 +177,6 @@ export function MusicPlayerProvider({ children }) {
   const activeTrack = useActiveMediaItem();
   const isPlaying = useIsPlaying();
   const playbackState = usePlaybackState();
-  const { position, duration, buffered } = useProgress(0.5);
 
   /**
    * Asked for, nothing audible yet.
@@ -129,12 +230,16 @@ export function MusicPlayerProvider({ children }) {
   useEffect(() => onPlaybackInterrupted(setInterrupted), []);
   const preparingSinceRef = useRef(0);
   const preparingKey = preparing ? String(activeTrack?.mediaId ?? activeTrack?.id ?? '') : '';
-  // `buffered` is an absolute position, so the amount IN HAND is the part of
-  // it ahead of where we are — which is also the right quantity when this is a
-  // stall in the middle of a track rather than a start.
-  const bufferedAheadSec = Math.max(0, (Number(buffered) || 0) - (Number(position) || 0));
-  const bufferedAheadRef = useRef(bufferedAheadSec);
-  bufferedAheadRef.current = bufferedAheadSec;
+  // Seconds of audio in hand, ahead of the playhead. Kept current by
+  // MusicProgressBridge, which is the only thing that reads the playhead.
+  const bufferedAheadRef = useRef(0);
+  /** The bridge's "read the playhead now", for the moves it cannot see. */
+  const progressNudgeRef = useRef(null);
+  const nudgeProgress = useCallback(() => {
+    progressNudgeRef.current?.();
+    // A seek is acknowledged before the player has moved; ask once more.
+    setTimeout(() => progressNudgeRef.current?.(), 350);
+  }, []);
 
   useEffect(() => {
     if (!preparingKey) {
@@ -149,7 +254,7 @@ export function MusicPlayerProvider({ children }) {
     // invite: tapping again must look like a fresh start, or the words that
     // asked for the tap are still on screen after it.
     setPreparingStalledNow(false);
-    // Faster than useProgress's half-second poll: the estimated half is a
+    // Faster than the playhead's half-second poll: the estimated half is a
     // local clock, and at 500ms it visibly steps rather than moves.
     const tick = setInterval(() => {
       const elapsedMs = Date.now() - preparingSinceRef.current;
@@ -465,19 +570,31 @@ export function MusicPlayerProvider({ children }) {
     [runCommand]
   );
 
+  // Each of these can move the playhead without changing the track or the
+  // playback state (back to 0:00 of the same song; a seek while paused), so
+  // each asks for a fresh reading afterwards.
   const previous = useCallback(
-    () => runCommand(() => musicPlayerService.previous()),
-    [runCommand]
+    () => runCommand(async () => {
+      await musicPlayerService.previous();
+      nudgeProgress();
+    }),
+    [nudgeProgress, runCommand]
   );
 
   const next = useCallback(
-    () => runCommand(() => musicPlayerService.next()),
-    [runCommand]
+    () => runCommand(async () => {
+      await musicPlayerService.next();
+      nudgeProgress();
+    }),
+    [nudgeProgress, runCommand]
   );
 
   const seekTo = useCallback(
-    (seconds) => runCommand(() => musicPlayerService.seekTo(seconds)),
-    [runCommand]
+    (seconds) => runCommand(async () => {
+      await musicPlayerService.seekTo(seconds);
+      nudgeProgress();
+    }),
+    [nudgeProgress, runCommand]
   );
 
   /**
@@ -517,8 +634,6 @@ export function MusicPlayerProvider({ children }) {
       preparingStalled: preparingStalledNow,
       interrupted,
       resumeInterrupted,
-      position,
-      duration,
       refreshLibrary,
       retrySetup,
       playMedia,
@@ -545,8 +660,6 @@ export function MusicPlayerProvider({ children }) {
       preparingStalledNow,
       interrupted,
       resumeInterrupted,
-      position,
-      duration,
       refreshLibrary,
       retrySetup,
       playMedia,
@@ -562,7 +675,15 @@ export function MusicPlayerProvider({ children }) {
 
   return (
     <MusicPlayerContext.Provider value={value}>
-      {children}
+      <MusicProgressBridge
+        live={isPlaying || preparing}
+        trackKey={String(activeTrack?.mediaId ?? activeTrack?.id ?? '')}
+        stateKey={String(playbackState ?? '')}
+        bufferedAheadRef={bufferedAheadRef}
+        nudgeRef={progressNudgeRef}
+      >
+        {children}
+      </MusicProgressBridge>
     </MusicPlayerContext.Provider>
   );
 }
@@ -570,5 +691,16 @@ export function MusicPlayerProvider({ children }) {
 export function useMusicPlayer() {
   const value = useContext(MusicPlayerContext);
   if (!value) throw new Error('useMusicPlayer must be used inside MusicPlayerProvider');
+  return value;
+}
+
+/**
+ * `{ position, duration }` in seconds. Changes twice a second while audio
+ * plays, so call it from the SMALLEST component that draws the playhead —
+ * never from a screen.
+ */
+export function useMusicProgress() {
+  const value = useContext(MusicProgressContext);
+  if (!value) throw new Error('useMusicProgress must be used inside MusicPlayerProvider');
   return value;
 }

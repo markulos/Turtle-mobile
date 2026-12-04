@@ -33,7 +33,7 @@ import FloatingBubble, { boundsFor } from './FloatingBubble';
 import SoundBars from './SoundBars';
 import PlayerGlass from './PlayerGlass';
 import { washStep } from '../screens/TurtleScreen/components/MoodWash';
-import { useMusicPlayer } from '../context/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
 import { useOpenTarget } from '../context/OpenTargetContext';
 import { useTheme } from '../context/ThemeContext';
@@ -58,9 +58,29 @@ const BALL_EDGE = 'rgba(255,255,255,0.14)';
  */
 export const BALL_HOME_TAB = 'Photos';
 
+/**
+ * The ball's glass, following the playhead.
+ *
+ * Its own component because the playhead moves twice a second and the wash
+ * is the ONLY thing on the ball that cares: reading it here re-renders one
+ * tinted layer, where reading it in the ball re-rendered the gesture, the
+ * bounds and the bars with it.
+ */
+function BallGlass({ theme, trackKey, grain }) {
+  const { position, duration } = useMusicProgress();
+  return (
+    <PlayerGlass
+      theme={theme}
+      trackKey={trackKey}
+      wash={washStep(position, duration)}
+      grain={grain}
+    />
+  );
+}
+
 function MusicBall() {
   const ball = useMusicBall();
-  const { activeTrack, isPlaying, preparing, position, duration } = useMusicPlayer();
+  const { activeTrack, isPlaying, preparing } = useMusicPlayer();
   // DESTRUCTURED. `useTheme()` hands back the whole context — the colour
   // object is one field of it — so passing the context itself to
   // `panelFrostDim` reads `.mode` off the wrong object and silently takes
@@ -187,14 +207,12 @@ function MusicBall() {
             came out of. No BlurView here: a blur under a layer that
             MOVES is recomputed every frame, and this one moves whenever
             it is thrown. */}
-        <PlayerGlass
-          theme={theme}
-          trackKey={title}
-          wash={washStep(position, duration)}
-          grain={grain ?? 1}
-        />
+        <BallGlass theme={theme} trackKey={title} grain={grain ?? 1} />
         <SoundBars
-          playing={isPlaying && !preparing}
+          // …and only while the ball is the thing on screen. While the bar is
+          // up the ball is drawn at nothing behind it, and four looping bars
+          // there are four animations for a shape nobody can see.
+          playing={showing && isPlaying && !preparing}
           colour="#FFFFFF"
           width={22}
           height={17}

@@ -135,6 +135,11 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('../../../../context/MusicPlayerContext', () => ({
   useMusicPlayer: () => mockMusicPlayer,
+  // The playhead has a context of its own (so the page does not re-render
+  // with it); the mock keeps both readings on the one object.
+  useMusicProgress: () => ({
+    position: mockMusicPlayer.position, duration: mockMusicPlayer.duration,
+  }),
 }));
 // Only the hook: the real module opens a socket, and the vault wants one
 // field off it (the live focus block, for the second chat head).

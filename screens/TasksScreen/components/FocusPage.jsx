@@ -768,7 +768,13 @@ function FocusPage({
   // the same two modes wearing the same two colours wherever they are shown.
   const breakAccent = theme.colors.accentSuccess || '#4ECDC4';
   const now = nowMs ?? Date.now();
-  const stats = useMemo(() => focusStats(sessions, now, boardOfTask), [sessions, now, boardOfTask]);
+  // Keyed on the DAY, not the millisecond. focusStats reads the clock only to
+  // know which day is today, but `now` is a new number on every render — and
+  // this page renders once a second while a block runs — so the memo never
+  // held and the whole log was re-totalled every second of every session.
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stats = useMemo(() => focusStats(sessions, now, boardOfTask), [sessions, today, boardOfTask]);
 
   const running = !!active && active.endsAt > now;
   // The visible countdown, ticked locally from the absolute end stamp — the

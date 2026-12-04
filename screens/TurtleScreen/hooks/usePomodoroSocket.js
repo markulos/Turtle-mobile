@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { AppState } from 'react-native';
 import { io } from 'socket.io-client';
 import { serverOrigin, getApiAuthToken } from '../../../context/ServerContext';
 import { getExpoPushTokenSafe } from '../../../services/vaultPush';
@@ -87,12 +88,23 @@ export function usePomodoroSocket(serverIP) {
     socket.on('connect', () => setIsSocketConnected(true));
     socket.on('disconnect', () => setIsSocketConnected(false));
 
+    // BATTERY: the same rule as the app-level socket (DownloadsContext) — a
+    // connection held open in the background is a ping every 25 s for nobody,
+    // for as long as background audio keeps the app alive. This one only ever
+    // SENDS (start / stop), and socket.io queues a send made before the
+    // reconnect lands, so nothing is lost by letting go.
+    const appState = AppState.addEventListener('change', (s) => {
+      if (s === 'background') socket.disconnect();
+      else if (s === 'active' && !socket.connected) socket.connect();
+    });
+
     // No pomodoro-state / pomodoro-durations listeners here: the app-level
     // socket owns those (see the note on this hook). Two listeners on the same
     // two events is how the card and the rest of the app came to hold two
     // separately-translated copies of one timer.
 
     return () => {
+      appState?.remove();
       socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;

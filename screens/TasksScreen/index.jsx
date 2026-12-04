@@ -301,19 +301,38 @@ function PastSkeleton({ theme, rows = 4 }) {
 // hold 100+ mounted placeholders at once — a per-cell Animated.loop multiplied
 // that into a hundred concurrent animations; a single native-driver loop that
 // every cell's opacity consumes costs the same as one, and the synchronized
-// pulse reads better anyway. Lazily started, never stopped (one idle native
-// animation for the app's lifetime is free).
-let sharedPulse = null;
-function getSharedPulse() {
-  if (!sharedPulse) {
-    sharedPulse = new Animated.Value(0.45);
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(sharedPulse, { toValue: 1, duration: 620, useNativeDriver: true }),
-        Animated.timing(sharedPulse, { toValue: 0.45, duration: 620, useNativeDriver: true }),
-      ]),
-    ).start();
-  }
+// pulse reads better anyway.
+//
+// Counted, and stopped with the last placeholder. It used to be "lazily
+// started, never stopped", on the reasoning that one idle native animation is
+// free — but a LOOP of a SEQUENCE is not a native loop: React Native restarts
+// it from JS at the end of every pass, so this woke the JS thread every 620 ms
+// for the rest of the session, on every tab, after the first placeholder was
+// ever drawn. Same shape as TaskCardSkeleton's pulse.
+const sharedPulse = new Animated.Value(0.45);
+let sharedPulseLoop = null;
+let sharedPulseUsers = 0;
+function useSharedPulse() {
+  useEffect(() => {
+    sharedPulseUsers += 1;
+    if (!sharedPulseLoop) {
+      sharedPulseLoop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(sharedPulse, { toValue: 1, duration: 620, useNativeDriver: true }),
+          Animated.timing(sharedPulse, { toValue: 0.45, duration: 620, useNativeDriver: true }),
+        ]),
+      );
+      sharedPulseLoop.start();
+    }
+    return () => {
+      sharedPulseUsers = Math.max(0, sharedPulseUsers - 1);
+      if (sharedPulseUsers === 0 && sharedPulseLoop) {
+        sharedPulseLoop.stop();
+        sharedPulseLoop = null;
+        sharedPulse.setValue(0.45);
+      }
+    };
+  }, []);
   return sharedPulse;
 }
 
@@ -325,7 +344,7 @@ function getSharedPulse() {
 // one only in lockstep with the other. Soft pulse on the card reads as
 // "loading"; module-level so it isn't rebuilt each render.
 function PastPlaceholderRow({ theme }) {
-  const pulse = getSharedPulse();
+  const pulse = useSharedPulse();
   const block = theme.colors.border;
   // A slot whose row hasn't loaded has no board yet either — the PLAIN card,
   // so the swap to a real row changes tone only when that row turns out to

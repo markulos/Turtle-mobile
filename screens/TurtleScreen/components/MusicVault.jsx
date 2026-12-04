@@ -12,7 +12,7 @@ import { useSharedValue } from 'react-native-reanimated';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useDownloads } from '../../../context/DownloadsContext';
-import { useMusicPlayer } from '../../../context/MusicPlayerContext';
+import { useMusicPlayer, useMusicProgress } from '../../../context/MusicPlayerContext';
 import { useServer } from '../../../context/ServerContext';
 import { useOpenTarget } from '../../../context/OpenTargetContext';
 import { titleOf, sourceOf, resolveMediaUrl } from '../../../services/musicTrackMapper';
@@ -308,8 +308,6 @@ export default function MusicVault({
     // providers that predate the field.
     interrupted = null,
     resumeInterrupted,
-    position,
-    duration,
     playMedia,
     playRows,
     renameInQueue,
@@ -1633,10 +1631,13 @@ export default function MusicVault({
   }, [nowRow?.id, api]);
 
   // The line being spoken, for the one-line caption on the transport bar.
-  const caption = useMemo(
-    () => (transcript ? captionAt(transcript, position) : ''),
-    [transcript, position],
-  );
+  //
+  // Worked out by <LiveCaption/> at the foot of this file, which is the thing
+  // that follows the playhead. This page hears about it only when the LINE
+  // changes — every few seconds — where reading the playhead here re-rendered
+  // all of it twice a second for as long as anything played.
+  const [caption, setCaption] = useState('');
+  useEffect(() => { if (!transcript) setCaption(''); }, [transcript]);
   const hasFollowAlong = !!nowRow && (transcriptLoading || !!transcript || !!transcriptError);
 
   // ── GLYPHS YOU CAN ACTUALLY SEE ────────────────────────────────────────
@@ -3470,9 +3471,8 @@ export default function MusicVault({
               <Icon name={isPlaying ? 'pause-circle' : 'play-circle'} size={32} color={glyphInk.onPage} />
             </TouchableOpacity>
           </View>
-          <FollowAlongTranscript
+          <FollowAlongLive
             turns={transcript}
-            position={position}
             onSeek={seekTo}
             loading={transcriptLoading}
             error={transcriptError}
@@ -3514,8 +3514,34 @@ export default function MusicVault({
           navbar and the walls; two bodies is a different simulation and
           this one is an experiment. */}
       <FocusBubble bottomInset={Math.max(insets.bottom, bottomInset)} topInset={insets.top} />
+      {transcript ? <LiveCaption transcript={transcript} onChange={setCaption} /> : null}
     </View>
   );
+}
+
+/**
+ * Which line of the transcript is being spoken — and nothing on screen.
+ *
+ * Mounted only while there is a transcript to follow. It reads the playhead
+ * (twice a second) so the page above does not have to, and reports upward
+ * only when the answer is a different line; React drops a `setState` with
+ * the same string, so most readings end here.
+ */
+function LiveCaption({ transcript, onChange }) {
+  const { position } = useMusicProgress();
+  const line = useMemo(
+    () => (transcript ? captionAt(transcript, position) : ''),
+    [transcript, position],
+  );
+  useEffect(() => { onChange(line); }, [line, onChange]);
+  return null;
+}
+
+/** The follow-along page's transcript, fed the playhead from here rather than
+ *  through the page that hosts it — for the same reason as LiveCaption. */
+function FollowAlongLive(props) {
+  const { position } = useMusicProgress();
+  return <FollowAlongTranscript {...props} position={position} />;
 }
 
 /**

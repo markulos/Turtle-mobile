@@ -87,6 +87,7 @@ const mockPlayer = {
 };
 jest.mock('../../context/MusicPlayerContext', () => ({
   useMusicPlayer: () => mockPlayer,
+  useMusicProgress: () => ({ position: mockPlayer.position, duration: mockPlayer.duration }),
 }));
 
 /** A handle on the context from inside the provider, for driving it. */
