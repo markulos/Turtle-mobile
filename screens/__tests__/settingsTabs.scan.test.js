@@ -385,3 +385,70 @@ describe('the SSH door is a setting of its own', () => {
     expect(SETTINGS_CODE).not.toMatch(/<UpdatesPanel \/><\/ErrorBoundary>\s*<ErrorBoundary label="SSH door"/);
   });
 });
+
+/**
+ * ── APPEARANCE IS A PAGE, NOT A CARD ON GENERAL ─────────────────────────
+ *
+ * Mark, 2026-12-04: "make the appearance be its own drop-down tab split it
+ * out of general".
+ *
+ * It was General's second section, under the Profile card — so the four
+ * settings people open this screen to change (light/dark, the accent, the
+ * grain, the navbar) were a scroll past somebody's display name. Putting it
+ * back on General is the regression, and it is a one-word one: the gate in
+ * front of the section reads `tabKey === 'appearance'` and nothing else
+ * marks it, so these assertions are what notice.
+ *
+ * `SETTINGS_CODE` (prose stripped) throughout, so a comment that mentions
+ * General cannot stand in for the gate.
+ */
+describe('Appearance is a tab of its own', () => {
+  /** Where a section's page is decided: the gate immediately in front of it. */
+  const gateBefore = (title) => {
+    const at = SETTINGS_CODE.indexOf(`<SettingsSection title="${title}"`);
+    expect(at).toBeGreaterThan(-1);
+    return SETTINGS_CODE.slice(Math.max(0, at - 140), at);
+  };
+
+  test('the dropdown has a row for it', () => {
+    expect(SETTINGS_CODE).toMatch(/\{ key: 'appearance', label: 'Appearance', icon: 'palette' \}/);
+    // Second, beside General — the page that gets opened most.
+    const general = SETTINGS_CODE.indexOf("key: 'general', label: 'General'");
+    const appearance = SETTINGS_CODE.indexOf("key: 'appearance'");
+    const music = SETTINGS_CODE.indexOf("key: 'music', label: 'Music'");
+    expect(general).toBeLessThan(appearance);
+    expect(appearance).toBeLessThan(music);
+  });
+
+  test('the section renders on that page and no other', () => {
+    expect(gateBefore('Appearance')).toMatch(/tabKey === 'appearance'/);
+    expect(gateBefore('Appearance')).not.toMatch(/tabKey === 'general'/);
+    // One gate, one page: a second mention would render it twice.
+    expect(SETTINGS_CODE.match(/tabKey === 'appearance'/g)).toHaveLength(1);
+  });
+
+  test('everything that decides what the app looks like went with it', () => {
+    // The whole section moved, not just the theme switch: the accent picker,
+    // the grain and the navbar's own style are the rest of "appearance", and
+    // leaving any of them on General is the split half-done.
+    const from = SETTINGS_CODE.indexOf('<SettingsSection title="Appearance"');
+    const to = SETTINGS_CODE.indexOf('<SettingsSection', from + 1);
+    const page = SETTINGS_CODE.slice(from, to);
+    for (const term of ['darkMode', 'accent', 'grain', 'dockStyle']) {
+      expect(page).toMatch(new RegExp(`SETTING_TERMS\\.${term}\\}`));
+    }
+  });
+
+  test('General keeps the rest', () => {
+    // The sections that were never Appearance's are untouched — in
+    // particular Profile, which is what used to sit above it.
+    expect(gateBefore('Profile')).toMatch(/tabKey === 'general'/);
+    expect(gateBefore('Photos')).toMatch(/tabKey === 'general'/);
+    // Which buttons the navbar carries is still General's; what it is made
+    // of is Appearance's. The two are easy to merge by mistake.
+    expect(gateBefore('Navigation')).toMatch(/tabKey === 'general'/);
+    // And the cache measure still fires on the page Storage is actually on.
+    expect(gateBefore('Storage')).toMatch(/tabKey === 'general'/);
+    expect(SETTINGS_CODE).toMatch(/activeTab === 'general' && cacheBytes === null/);
+  });
+});

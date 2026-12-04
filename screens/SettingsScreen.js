@@ -69,12 +69,25 @@ const SEARCH_PAGE = { key: '__search__', label: 'Results', icon: 'magnify' };
  * the other owner-only doors, and this rail is a dropdown so adding a seventh
  * could never do that again.
  *
+ * Appearance IS here, and that is what the dropdown bought. Mark, 2026-12-04:
+ * "make the appearance be its own drop-down tab split it out of general".
+ * It was the second section of General — under the Profile card, above
+ * Photos — so the four things people actually come to Settings to change
+ * (light/dark, the accent, the grain, the navbar) were a scroll past
+ * somebody's display name. As a page of its own it is the whole screen, and
+ * General is what is left over rather than everything at once. A sixth row
+ * in a list costs nothing; a sixth slice of the screen width is what broke
+ * the old rail.
+ *
  * At module scope, not inside the component: it is a constant, and rebuilt
  * per render it was a fresh array identity on every one of them — which
  * silently defeats the `useCallback`s below that list it in their deps.
  */
 const SETTINGS_TABS = [
   { key: 'general', label: 'General', icon: 'tune' },
+  // Second, next to General: it is the page that gets opened most, and the
+  // palette glyph is the one the Appearance section already carried.
+  { key: 'appearance', label: 'Appearance', icon: 'palette' },
   { key: 'music', label: 'Music', icon: 'music-circle-outline' },
   { key: 'calendar', label: 'Calendar', icon: 'calendar' },
   { key: 'connection', label: 'Connection', icon: 'server-network' },
@@ -317,7 +330,7 @@ export default function SettingsScreen({ active = true }) {
    * tap re-rendered all of that before the first frame even started.
    *
    * Both are gone. The open state lives in the selector component (which is
-   * a button and five rows), and only these two numbers stay up here:
+   * a button and one row per tab), and only these two numbers stay up here:
    *
    *   `tabMenuAnim` — 0 closed, 1 open. Owned here because the page below
    *      rides it too, and because a value held here is never re-created by
@@ -1095,8 +1108,11 @@ export default function SettingsScreen({ active = true }) {
               </SettingsSection>
               )}
 
-              {/* Appearance Section */}
-              {(searching || tabKey === 'general') && (
+              {/* Appearance — its own page since 2026-12-04, no longer the
+                  second card on General. Theme mode, the accent, the grain
+                  and the navbar's style: everything that decides what the
+                  app looks like, and nothing that does not. */}
+              {(searching || tabKey === 'appearance') && (
               <SettingsSection title="Appearance" icon="palette" query={searchQuery} styles={styles} theme={theme}>
                 <SettingsItem terms={SETTING_TERMS.darkMode}>
                 <View style={styles.settingRow}>
@@ -1309,10 +1325,8 @@ export default function SettingsScreen({ active = true }) {
                 </View>
                 </SettingsItem>
               </SettingsSection>
-
               )}
 
-              {/* Navigation Section — control what shows in the bottom navbar. */}
               {/* Photos — auto-upload (background uploads Phase 5). */}
               {(searching || tabKey === 'general') && (
               <SettingsSection title="Photos" icon="cloud-upload-outline" query={searchQuery} styles={styles} theme={theme}>
@@ -1384,6 +1398,9 @@ export default function SettingsScreen({ active = true }) {
               </SettingsSection>
               )}
 
+              {/* Navigation — WHICH buttons the bottom navbar carries. What it
+                  is made of is Appearance's "Navbar style"; this is the one
+                  that changes the tabs themselves, so it stays on General. */}
               {(searching || tabKey === 'general') && (
               <SettingsSection title="Navigation" icon="dock-bottom" query={searchQuery} styles={styles} theme={theme}>
                 <SettingsItem terms={SETTING_TERMS.hideVault}>

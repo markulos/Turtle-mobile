@@ -94,7 +94,7 @@ import { tapHaptic } from '../utils/haptics';
  *
  * `open` is state, and state re-renders the component that holds it. Held up
  * there it re-rendered the entire settings screen on every tap of the
- * chevron. Held here it re-renders a button and five rows. The parent passes
+ * chevron. Held here it re-renders a button and its rows. The parent passes
  * `anim` in (it owns the value, because it also needs it to move the page)
  * and never re-renders when this opens at all.
  */
