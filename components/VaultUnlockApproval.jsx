@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Modal, ActivityIndicator, AppState, StyleSheet, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, Modal, ActivityIndicator, AppState, StyleSheet, Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -11,6 +11,7 @@ import { sealTo } from '../screens/PasswordsScreen/utils/bioRelay';
 import { registerForVaultPush } from '../services/vaultPush';
 import { impactHaptic, notifyHaptic } from '../utils/haptics';
 import { cleanMatchCode, canApprove, approveExtra, afterRefusal, cardWords } from '../utils/vaultMatch';
+import VaultMatchCode from './VaultMatchCode';
 
 // Must match the key useVault.js writes the biometric master password under.
 const BIO_PW_KEY = 'turtleVaultMasterPwBio';
@@ -167,29 +168,13 @@ export default function VaultUnlockApproval() {
           </Text>
 
           {needsCode ? (
-            <View style={styles.codeWrap}>
-              {/* A fixed-height box around an auto-height input: a fixed-height
-                  TextInput parks its glyphs low on iOS (docs/STYLE-RULES.md). */}
-              <View style={[styles.codeBox, { borderColor: codeNote ? theme.colors.accentWarning : theme.colors.border, backgroundColor: theme.colors.background }]}>
-                <TextInput
-                  style={[styles.codeInput, { color: theme.colors.textPrimary }]}
-                  value={code}
-                  onChangeText={(t) => { setCode(cleanMatchCode(t)); if (codeNote) setCodeNote(''); }}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  autoFocus
-                  editable={!busy}
-                  selectionColor={theme.colors.textPrimary}
-                  textContentType="none"
-                  autoComplete="off"
-                  accessibilityLabel="The two-digit number shown on the browser"
-                  testID="vault-match-input"
-                />
-              </View>
-              {codeNote ? (
-                <Text style={[styles.codeNote, { color: theme.colors.accentWarning }]} testID="vault-match-note">{codeNote}</Text>
-              ) : null}
-            </View>
+            <VaultMatchCode
+              code={code}
+              onChange={(t) => { setCode(cleanMatchCode(t)); if (codeNote) setCodeNote(''); }}
+              note={codeNote}
+              busy={busy}
+              theme={theme}
+            />
           ) : null}
 
           <View style={[styles.metaBox, { borderColor: theme.colors.border }]}>
@@ -265,13 +250,6 @@ const styles = StyleSheet.create({
   },
   // Top-aligned while typing: the number pad takes the lower half of the screen.
   backdropTyping: { justifyContent: 'flex-start', paddingTop: 64 },
-  codeWrap: { alignItems: 'center', marginTop: 14 },
-  codeBox: { width: 132, height: 64, borderRadius: 14, borderWidth: 1, justifyContent: 'center' },
-  codeInput: {
-    fontSize: 34, fontWeight: '700', letterSpacing: 10, textAlign: 'center',
-    paddingVertical: 0, includeFontPadding: false, fontVariant: ['tabular-nums'],
-  },
-  codeNote: { fontSize: 12, textAlign: 'center', marginTop: 8, lineHeight: 17 },
   caution: { fontSize: 12, fontWeight: '600', textAlign: 'center', marginTop: 12, lineHeight: 17 },
   title: { fontSize: 19, fontWeight: '800', textAlign: 'center', marginTop: 10 },
   sub: { fontSize: 13, textAlign: 'center', marginTop: 6, lineHeight: 18 },
