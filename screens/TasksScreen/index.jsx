@@ -4360,7 +4360,22 @@ export default function TasksScreen() {
             // on today (see stampFocusSlot).
             onResumeBlock={resumeFocusBlock}
             focusTask={focusTask}
-            onPickTask={() => { setFocusPickQuery(''); setFocusPickOpen(true); }}
+            /**
+             * The picker opens with the task you are already on TYPED INTO
+             * the field, not merely hinted behind it.
+             *
+             * Mark, 2026-12-04: "don't put the text of the task as
+             * placeholder but as typed text to edit". It was a placeholder
+             * for one release and that is the wrong half of the idea: a hint
+             * you cannot put a cursor in is something to read, and what this
+             * field is for is changing what it says. Seeded, the current
+             * task is already the top row, backspacing narrows from it, and
+             * clearing gets the "up next" list back.
+             *
+             * Seeded at OPEN and nowhere else — re-seeding on render would
+             * overwrite whatever was being typed.
+             */
+            onPickTask={() => { setFocusPickQuery(focusTask?.title || ''); setFocusPickOpen(true); }}
             onClearTask={() => setFocusTaskId(null)}
             // A thought parked mid-block lands exactly where one typed on the
             // Inbox tab lands — one capture destination, not two.
