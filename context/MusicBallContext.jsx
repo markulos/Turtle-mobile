@@ -181,6 +181,32 @@ export function MusicBallProvider({ children }) {
   const pressCaption = useCallback(() => { captionRef.current?.(); }, []);
 
   /**
+   * …and the second one: the ⋯ on the expanded player.
+   *
+   * Mark, 2026-12-04: "for music in mobile in full screen have a three dot
+   * button for options for the active track and let the options be overlayed
+   * over the fullscreen music widget".
+   *
+   * Same ref trick, same reason, and one more besides: whether there are any
+   * options AT ALL is a fact about the vault, not about the player. The vault
+   * registers this while it is mounted and knows the track; everywhere else
+   * the slot is empty, `hasOptions` is false, and the card simply does not
+   * draw the key rather than drawing one that does nothing.
+   *
+   * `hasOptions` is state and not another ref because the CARD has to
+   * re-render when it changes — it is the difference between a key and no
+   * key. It moves twice in a session (the vault mounting and unmounting),
+   * which is not a frequency worth another mechanism.
+   */
+  const optionsRef = useRef(null);
+  const [hasOptions, setHasOptions] = useState(false);
+  const setOptionsHandler = useCallback((fn) => {
+    optionsRef.current = fn || null;
+    setHasOptions(!!fn);
+  }, []);
+  const openOptions = useCallback(() => { optionsRef.current?.(); }, []);
+
+  /**
    * The one thing that flows back the other way: whether the panel is
    * open. The vault mirrors it for its host. Low-frequency — twice per
    * gesture — so plain state is right.
@@ -278,6 +304,9 @@ export function MusicBallProvider({ children }) {
     publishNowPlaying,
     setCaptionHandler,
     pressCaption,
+    setOptionsHandler,
+    openOptions,
+    hasOptions,
     expanded,
     setExpanded,
     morph,
@@ -296,6 +325,7 @@ export function MusicBallProvider({ children }) {
     balled, morphing, morph, publishBarRect, publishSolid, rectVersion, solidsVersion,
     landX, sunk, sink,
     publishNowPlaying, setCaptionHandler, pressCaption, expanded, nowVersion,
+    setOptionsHandler, openOptions, hasOptions,
   ]);
 
   return (

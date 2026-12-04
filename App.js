@@ -63,6 +63,7 @@ import { MusicPlayerProvider } from './context/MusicPlayerContext';
 import { MusicBallProvider } from './context/MusicBallContext';
 import MusicBall from './components/MusicBall';
 import NowPlayingBar from './components/NowPlayingBar';
+import { AppPortalHost, AppPortalProvider } from './components/ScreenPortal';
 import { ClaudeQueueProvider } from './context/ClaudeQueueContext';
 import { CommandBusProvider } from './context/CommandBusContext';
 import { OpenTargetProvider } from './context/OpenTargetContext';
@@ -870,6 +871,13 @@ export default function App() {
                   <DownloadsProvider>
                   <MusicPlayerProvider>
                   <MusicBallProvider>
+                  {/* The app's own portal host (components/ScreenPortal). A
+                      screen's host is the last child of that SCREEN, which is
+                      still under the navigator — and the music player is
+                      mounted after it, so nothing inside a screen can appear
+                      over the expanded player. The track's ⋯ options have to,
+                      so they are hosted out here. */}
+                  <AppPortalProvider>
                   <VaultProvider>
                     <ClaudeQueueProvider>
                       <CommandBusProvider>
@@ -983,12 +991,17 @@ export default function App() {
                             app answered late or not at all, and turns each one
                             into a to-do carrying a ready-to-send fix prompt. */}
                         <GestureProbeOverlay />
+                        {/* LAST, because paint order is tree order and "over
+                            everything" — the expanded music player included —
+                            is the whole point. */}
+                        <AppPortalHost />
                        </CelebrationProvider>
                       </ChromeProvider>
                       </OpenTargetProvider>
                       </CommandBusProvider>
                     </ClaudeQueueProvider>
                   </VaultProvider>
+                  </AppPortalProvider>
                   </MusicBallProvider>
                   </MusicPlayerProvider>
                   </DownloadsProvider>

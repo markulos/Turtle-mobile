@@ -132,10 +132,17 @@ describe('the card is drawn above everything it sits beside', () => {
     expect(VAULT).toMatch(/const actionsSheet = \(/);
     expect(VAULT).toMatch(/const sheetLayer = playlistsOpen \? 'playlists'/);
     for (const layer of ['playlists', 'recordings', 'downloads', 'shared', 'root']) {
-      expect(VAULT).toMatch(new RegExp(`\\{sheetLayer === '${layer}' && actionsSheet\\}`));
+      expect(VAULT).toMatch(new RegExp(`sheetLayer === '${layer}' && actionsSheet\\}`));
     }
     // Exactly once each — a second copy of the element is a second sheet.
-    expect(VAULT.match(/&& actionsSheet\}/g)).toHaveLength(5);
+    // SIX now, not five: the sixth is the app-level portal, for the one
+    // surface no page of this screen can cover — the expanded player, which
+    // is mounted outside the navigator. See
+    // components/__tests__/nowPlayingOptions.scan.test.js.
+    expect(VAULT.match(/actionsSheet\}/g)).toHaveLength(6);
+    // …and the five in-page ones stand down while that one is up, so there
+    // is never a second sheet carrying a second set of internal state.
+    expect(VAULT.match(/\{!nowPlayingOpen && sheetLayer === '\w+' && actionsSheet\}/g)).toHaveLength(5);
   });
 
   test('NO LIST STANDS ITS PAGE DOWN TO SHOW THE MENU any more', () => {

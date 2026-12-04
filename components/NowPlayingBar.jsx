@@ -172,6 +172,14 @@ function NowPlayingBar() {
       ready={ready}
       caption={vault?.caption || null}
       onPressCaption={pressCaption}
+      /**
+       * The ⋯ on the open card. Registered by the vault while it is mounted
+       * (it is the half that knows the playlists, the sharing and the rest),
+       * so away from the Media tab there is nobody to ask and the card draws
+       * no key rather than a key that does nothing. Same seam, same reason,
+       * as the caption handler above.
+       */
+      onOptions={ball?.hasOptions ? ball.openOptions : undefined}
       bpm={vault?.bpm ?? null}
       colors={colors}
       theme={theme}

@@ -19,6 +19,7 @@ import { WASH_STEP_S, washStep } from '../MoodWash';
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'MoodWash.jsx'), 'utf8');
 const GALLERY = fs.readFileSync(path.join(__dirname, '..', 'MediaGallery.jsx'), 'utf8');
 const VAULT = fs.readFileSync(path.join(__dirname, '..', 'MusicVault.jsx'), 'utf8');
+const APP = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'App.js'), 'utf8');
 
 describe('washStep', () => {
   test('quantises progress, so the wash re-renders rarely', () => {
@@ -108,9 +109,22 @@ describe('the card paints over the header', () => {
     expect(after).not.toMatch(/<[A-Z]/);
   });
 
-  test('…and the vault sends the card up to it', () => {
-    expect(VAULT).toContain('useScreenPortal');
-    expect(VAULT).toContain("<ScreenPortal id=\"now-playing\">");
+  /**
+   * …and the card no longer needs sending anywhere: it LEFT THE SCREEN.
+   *
+   * Mark, 2026-11-27, Option B — the panel is mounted at the app root so it
+   * can paint over the navbar on every tab, which puts it over this screen's
+   * header for free. The vault's own portal of it became a helper nobody
+   * called, and sat there for a fortnight reading as the mechanism.
+   *
+   * What the portal does NOW is the opposite direction: the track's ⋯ menu
+   * goes UP to the app root to cover that card. See
+   * components/__tests__/nowPlayingOptions.scan.test.js.
+   */
+  test('…and the vault no longer portals the card, because the card is not its to draw', () => {
+    expect(VAULT).not.toContain('<ScreenPortal id="now-playing">');
+    expect(VAULT).not.toContain('function portalled');
+    expect(APP).toContain('<NowPlayingBar />');
   });
 
   test('THE OLD LIFT IS GONE, not merely unused', () => {

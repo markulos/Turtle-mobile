@@ -899,6 +899,12 @@ export default function NowPlayingCard({
    * arrives over the header; false waits for the settle, so nothing paints
    * back over a card that is still moving.
    */
+  /**
+   * () => void — open the track's ⋯ options. Absent (and then there is no
+   * key at all) wherever nothing can answer it: the options belong to the
+   * music library, and away from the Media tab there is nobody to ask.
+   */
+  onOptions,
   onExpandedChange,
   /** (points: number) => void — how much the collapsed card occupies. */
   onBandHeight,
@@ -1541,6 +1547,23 @@ export default function NowPlayingCard({
   const ballKeyStyle = useAnimatedStyle(() => ({
     opacity: canBall.value ? (1 - held(sheet.value)) * (1 - tuckedOf(sheet.value)) : 0,
   }));
+
+  /**
+   * The ⋯ key: only on the OPEN CARD, and the exact mirror of the ball key
+   * above — one of them belongs to each state.
+   *
+   * Mark, 2026-12-04: "for music in mobile in full screen have a three dot
+   * button for options for the active track". On the BAR there is no room
+   * for it (the band is a name and three transport keys across a strip, and
+   * a fourth target beside them is how you mean to press pause and open a
+   * menu), and the library row for the same track already has its own ⋯.
+   *
+   * ABSOLUTE, so it costs no height. Every difference between the card's two
+   * states has to be a transform or an opacity — the measured heights are
+   * the distance the spring animates against, and a key that added a point
+   * to the header would change the travel underneath the spring.
+   */
+  const optionsKeyStyle = useAnimatedStyle(() => ({ opacity: held(sheet.value) }));
 
   /**
    * The caption is the one thing with no mark of its own.
@@ -2266,6 +2289,34 @@ export default function NowPlayingCard({
                     </Text>
                   )}
                 </Pressable>
+
+                {/* ⋯ — everything you can do to the track that is playing.
+                    A sibling of the title block and absolutely placed on its
+                    right, so it adds no height to the measured header (see
+                    optionsKeyStyle). It only takes touches once the card has
+                    SETTLED open: while it is a bar this whole row is the
+                    open/close tap, and an invisible button in the middle of
+                    it would eat a third of that target. */}
+                {onOptions ? (
+                  <Reanimated.View
+                    style={[styles.optionsKey, optionsKeyStyle]}
+                    pointerEvents={resting === FULL ? 'box-none' : 'none'}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      // NOT "Options for <title>" — that is word for word what the
+                      // library row's own ⋯ announces, and both are on screen
+                      // at once with the player open over the list.
+                      accessibilityLabel={`Options for the playing track, ${title}`}
+                      testID="now-playing-options"
+                      hitSlop={12}
+                      onPress={() => { tapHaptic(); onOptions(); }}
+                      style={({ pressed }) => [styles.optionsHit, { opacity: pressed ? 0.6 : 1 }]}
+                    >
+                      <Icon name="dots-horizontal" size={22} color={INK.quiet} />
+                    </Pressable>
+                  </Reanimated.View>
+                ) : null}
               </Reanimated.View>
 
 
@@ -2617,6 +2668,14 @@ const styles = StyleSheet.create({
    * make it a third of something smaller.
    */
   titles: { alignSelf: 'stretch', alignItems: 'center', gap: 0 },
+  /**
+   * The ⋯, pinned to the header's right edge and centred on it.
+   *
+   * ABSOLUTE so the header's measured height does not move — see
+   * optionsKeyStyle for why that matters more here than it looks.
+   */
+  optionsKey: { position: 'absolute', right: 6, top: 0, bottom: 0, justifyContent: 'center' },
+  optionsHit: { paddingHorizontal: 10, paddingVertical: 8 },
   /**
    * …and the TYPE is the middle third of the screen — 130pt on a 390pt
    * phone. Mark, 2026-11-26.

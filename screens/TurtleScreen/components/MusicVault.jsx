@@ -36,7 +36,7 @@ import { useMusicBall } from '../../../context/MusicBallContext';
  */
 const FOCUS_BUBBLE_FOCUS = '#2A2320';
 const FOCUS_BUBBLE_BREAK = '#1F3A2E';
-import { ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
+import { AppPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
 import TimelineScrubber from './TimelineScrubber';
@@ -75,21 +75,6 @@ import { mixHex, readableOn } from '../../../utils/accentColor';
 import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
-
-/**
- * Up to the screen's own root, when there is one.
- *
- * The card has to paint over the vault's header, and paint order in RN is
- * tree order — a card two levels inside the pager cannot, however it is
- * z-indexed. `ScreenPortal` moves its OUTPUT to a host mounted last at the
- * gallery's root while leaving its state, gesture and props exactly where
- * they are. Without a host (a chat's vault overlay, a test) it renders in
- * place, which is where it has always been and is still right there.
- */
-function portalled(portal, node) {
-  if (!portal) return node;
-  return <ScreenPortal id="now-playing">{node}</ScreenPortal>;
-}
 
 /**
  * Is this media row audio?
@@ -478,10 +463,6 @@ export default function MusicVault({
     return () => { alive = false; };
   }, [nowTrack?.id, api]);
 
-  // Absent when this vault is somewhere with no host of its own — a chat's
-  // vault overlay, a test. The card then renders where it stands, which is
-  // what it did before the portal and is still correct there.
-  const portal = useScreenPortal();
   /**
    * The cover, at the size the panel wants it.
    *
@@ -564,6 +545,7 @@ export default function MusicVault({
   musicBubbleRef.current = musicBubble;
 
   const publishNowPlaying = musicSeam?.publishNowPlaying;
+  const setOptionsHandler = musicSeam?.setOptionsHandler;
   const setCaptionHandler = musicSeam?.setCaptionHandler;
 
   const nowArtwork = useMemo(() => {
@@ -2551,6 +2533,20 @@ export default function MusicVault({
    * itself can be inside one (the chat's vault overlay), and on iOS a second
    * sibling Modal over an open one silently never appears.
    */
+  /**
+   * ── WHERE IT IS MOUNTED, AND WHY THAT MOVES ──────────────────────────
+   *
+   * Normally in the page, under whichever of its overlays is up (see
+   * `sheetLayer`). But when the PLAYER is open it has to appear over THAT,
+   * and the player is mounted at the app root so it can paint over the dock
+   * — which nothing inside a screen can reach. So in that one state the
+   * sheet's output goes up to the app's portal host instead, leaving its
+   * state, its pages and its handlers exactly where they are.
+   *
+   * One home at a time, never both: two mounts would be two sheets with two
+   * sets of internal state, and the one you were typing a new playlist name
+   * into would be whichever React happened to put second.
+   */
   const actionsSheet = (
         <TrackActionsSheet
           visible={!!sheetTrack}
@@ -2701,6 +2697,32 @@ export default function MusicVault({
     setCaptionHandler(() => setFollowOpen(true));
     return () => setCaptionHandler(null);
   }, [setCaptionHandler]);
+
+  /**
+   * ── THE ⋯ ON THE OPEN PLAYER ─────────────────────────────────────────
+   *
+   * Mark, 2026-12-04: "for music in mobile in full screen have a three dot
+   * button for options for the active track and let the options be overlayed
+   * over the fullscreen music widget".
+   *
+   * The card is mounted at the APP root so it can paint over the dock, and
+   * this page is a screen under the navigator — so the key lives out there
+   * and the menu behind it lives in here, where the playlists, the sharing,
+   * the renaming and the deleting already are. The seam is the one the
+   * caption handler already uses: the vault registers a function while it is
+   * mounted, and away from this tab there is nothing registered and the card
+   * draws no key at all.
+   *
+   * The SHEET then has to appear over the card, which nothing inside a
+   * screen can do — see the AppPortal it is mounted through below.
+   */
+  const activeId = activeTrack?.mediaId;
+  useEffect(() => {
+    if (!setOptionsHandler) return undefined;
+    if (!activeId) { setOptionsHandler(null); return undefined; }
+    setOptionsHandler(() => openSheet(activeId));
+    return () => setOptionsHandler(null);
+  }, [setOptionsHandler, activeId, openSheet]);
   return (
     <View style={{ flex: 1, backgroundColor: c.background }}>
     {/* The lifting layer. Permanently `lift` taller than the page (the negative
@@ -2962,7 +2984,7 @@ export default function MusicVault({
           />
         </View>
       {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
-      {sheetLayer === 'shared' && actionsSheet}
+      {!nowPlayingOpen && sheetLayer === 'shared' && actionsSheet}
       </EdgeSwipePage>
 
       {/* ── Voice recordings, pushed over the library ───────────────────────
@@ -3043,7 +3065,7 @@ export default function MusicVault({
           />
         </View>
       {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
-      {sheetLayer === 'downloads' && actionsSheet}
+      {!nowPlayingOpen && sheetLayer === 'downloads' && actionsSheet}
       </EdgeSwipePage>
 
       {/* Voice recordings. Two views of ONE folder, switched by the tabs
@@ -3168,7 +3190,7 @@ export default function MusicVault({
           </EdgeSwipePage>
         </View>
       {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
-      {sheetLayer === 'recordings' && actionsSheet}
+      {!nowPlayingOpen && sheetLayer === 'recordings' && actionsSheet}
       </EdgeSwipePage>
 
       {/* Playlists, pushed over the library. Level 1 lists the playlists; level
@@ -3403,7 +3425,7 @@ export default function MusicVault({
             onChanged={refreshPlaylistAccess}
           />
       {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
-      {sheetLayer === 'playlists' && actionsSheet}
+      {!nowPlayingOpen && sheetLayer === 'playlists' && actionsSheet}
       </EdgeSwipePage>
 
       {/* ── Transcribe, pushed over the library ─────────────────────────────
@@ -3483,7 +3505,12 @@ export default function MusicVault({
         </View>
       </EdgeSwipePage>
 
-      {sheetLayer === 'root' && actionsSheet}
+      {!nowPlayingOpen && sheetLayer === 'root' && actionsSheet}
+
+      {/* …and over the OPEN PLAYER, which is out at the app root. Renders
+          nothing here: the element goes up to <AppPortalHost /> in App.js,
+          which is the last thing in the whole tree. */}
+      {nowPlayingOpen ? <AppPortal id="music-track-options">{actionsSheet}</AppPortal> : null}
 
       {/* THE CARD IS NOT DRAWN HERE ANY MORE.
 
