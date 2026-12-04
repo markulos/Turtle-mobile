@@ -126,6 +126,7 @@ const SETTING_TERMS = {
   defaultParticipants: 'default participants people tasks assign involved pond members',
   calendarPartners: 'calendar partners share sharing partner view only merged tasks',
   serverConnection: 'server connection ip address computer host wifi network connect test pond offline',
+  sshDoor: 'ssh door remote access terminal shell firewall port 22 open close lock machine computer login keys face id security knock',
   appUpdates: 'app version update updates ota over the air check for updates new version restart reload release channel runtime build number what version am i on up to date development build',
   serverStats: 'database size storage stats analytics disk space sqlite tables rows backups more info usage free space vacuum wal file types extensions jpeg heic mp4 video photos breakdown',
   smsDebug: 'sms text message texting telnyx otp code login verification debugger test send provider carrier mobile only delivery failed not sending',
@@ -1724,6 +1725,16 @@ export default function SettingsScreen({ active = true }) {
 
                 </SettingsItem>
 
+                {/* The machine's SSH door. Its OWN row, ABOVE the updates card: it
+                    first shipped as the last thing inside that card, under the owner's
+                    whole release log, with no words of its own to search by — and the
+                    owner, told where it was, still could not find it (2026-12-04).
+                    The panel draws nothing for anyone but the owner of a pond that
+                    manages its door, so for everyone else this row is simply absent. */}
+                <SettingsItem terms={SETTING_TERMS.sshDoor}>
+                  <ErrorBoundary label="SSH door" compact><SshGatePanel /></ErrorBoundary>
+                </SettingsItem>
+
                 {/* Which code this phone is running, and the one button that moves it
 
                     forward. Sits directly under the connection because "what version am I
@@ -1733,7 +1744,6 @@ export default function SettingsScreen({ active = true }) {
                 <SettingsItem terms={SETTING_TERMS.appUpdates}>
 
                   <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary>
-                  <ErrorBoundary label="SSH door" compact><SshGatePanel /></ErrorBoundary>
 
                 </SettingsItem>
 

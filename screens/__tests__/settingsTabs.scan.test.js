@@ -361,3 +361,27 @@ describe('Analytics is a door on the Profile, not a Settings tab', () => {
     expect(PROFILE).toMatch(/<SecurityAnalyticsPanel enabled=\{analyticsOpen\} \/>/);
   });
 });
+
+/**
+ * ── THE SSH DOOR CAN BE FOUND ───────────────────────────────────────────
+ *
+ * Mark, 2026-12-04: "I also tried to look for it under updates and cant find
+ * it... where is ssh door close/open tap ?" It was the last child of the
+ * updates row — below the owner's release log, and reachable by no search
+ * word of its own, so typing "ssh" answered "Nothing matches".
+ */
+describe('the SSH door is a setting of its own', () => {
+  test('it has its own search words', () => {
+    expect(SETTINGS_CODE).toMatch(/sshDoor: '[^']*\bssh\b[^']*\bdoor\b/);
+    expect(SETTINGS_CODE).toMatch(/<SettingsItem terms=\{SETTING_TERMS\.sshDoor\}>\s*<ErrorBoundary label="SSH door" compact><SshGatePanel \/><\/ErrorBoundary>\s*<\/SettingsItem>/);
+  });
+
+  test('it sits above the updates card, not inside it', () => {
+    const door = SETTINGS_CODE.indexOf('SETTING_TERMS.sshDoor}');
+    const updates = SETTINGS_CODE.indexOf('SETTING_TERMS.appUpdates}');
+    expect(door).toBeGreaterThan(-1);
+    expect(door).toBeLessThan(updates);
+    expect(SETTINGS_CODE.match(/<SshGatePanel/g)).toHaveLength(1);
+    expect(SETTINGS_CODE).not.toMatch(/<UpdatesPanel \/><\/ErrorBoundary>\s*<ErrorBoundary label="SSH door"/);
+  });
+});
