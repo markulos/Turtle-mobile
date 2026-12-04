@@ -19,10 +19,10 @@
  * All of it on the native driver (transforms and opacity only), so a running
  * block costs nothing on the JS thread and the page stays scrollable.
  *
- * IT READS LIKE THE CHAT'S TIMER CARD, deliberately and to the digit: the same
- * ceiling-rounded MM:SS, the same bar filling left to right, the same
- * `ends ~H:MM` under it (TimerMessage). One timer in two places that count
- * differently is two timers as far as anyone using them is concerned.
+ * IT COUNTS LIKE THE CHAT HEADER'S BAND, deliberately and to the digit: the
+ * same ceiling-rounded MM:SS (FocusHeaderStrip.remainingLabel), the same bar
+ * filling left to right. One timer in two places that count differently is
+ * two timers as far as anyone using them is concerned.
  *
  * It replaces a RING, which was the wrong instrument twice over. The sweep was
  * drawn from two rotated half-discs — fiddly, and silently broken for the half
@@ -764,8 +764,9 @@ function FocusPage({
   // Conditioned to be READ — this is drawn as glyphs and figures on the
   // light page, not as a fill (STYLE-RULES §10).
   const accent = theme.colors.accentInk || theme.colors.accentInfo || theme.colors.textPrimary;
-  // The break's own colour, and the chat timer card's exactly (TimerMessage):
-  // the same two modes wearing the same two colours wherever they are shown.
+  // The break's own colour, and the chat header band's exactly
+  // (FocusHeaderStrip.BREAK_COLOR): the same two modes wearing the same two
+  // colours wherever they are shown.
   const breakAccent = theme.colors.accentSuccess || '#4ECDC4';
   const now = nowMs ?? Date.now();
   // Keyed on the DAY, not the millisecond. focusStats reads the clock only to

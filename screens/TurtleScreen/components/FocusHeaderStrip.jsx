@@ -33,15 +33,15 @@ import { notifyHaptic } from '../../../utils/haptics';
  * and the Lock Screen can never disagree about which one is live.
  */
 
-// The two modes' colours, and TimerMessage's exactly: one block wears one
-// colour wherever it is drawn — this band, the ended card below the chat, the
-// planner's ring and the Lock Screen.
+// The two modes' colours. One block wears one colour wherever it is drawn —
+// this band, the line a finished block leaves in the chat (FocusLogMessage),
+// the planner's deck and the Lock Screen.
 export const FOCUS_COLOR = '#FF6B6B';
 export const BREAK_COLOR = '#4ECDC4';
 
 /** mm:ss left, floored at zero. Ceil + pad, the same as every other countdown
- *  in the app (TimerMessage, the planner's ring) — so two surfaces showing one
- *  block never sit a second apart. */
+ *  in the app (the planner's deck) — so two surfaces showing one block never
+ *  sit a second apart. */
 export function remainingLabel(endsAt, now) {
   const secs = Math.max(0, Math.ceil((Number(endsAt) - now) / 1000));
   return `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`;

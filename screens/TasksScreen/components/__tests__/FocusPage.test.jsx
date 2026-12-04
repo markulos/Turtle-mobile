@@ -474,7 +474,7 @@ describe('the bar', () => {
 
 /**
  * One timer in two places that count differently is two timers as far as anyone
- * using them is concerned. TimerMessage ceils and pads; so does this.
+ * using them is concerned. FocusHeaderStrip ceils and pads; so does this.
  */
 describe('it counts the way the chat card counts', () => {
   test('MM:SS, zero-padded, so the reading never shuffles sideways', async () => {

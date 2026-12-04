@@ -37,7 +37,8 @@ import { advanceDueDate, minDate, maxDate, localTodayStr, lastCompletedDate, isT
 // What starting a focus session writes onto the task it is for — a slot on
 // today at the minute the block began, and only where there was no time yet.
 import { startPatch } from './utils/focusStart';
-import { togglePin } from './utils/focusList';
+import { recentFocusTasks, togglePin } from './utils/focusList';
+import { LAST_FOCUS_TASK } from '../../utils/focusLog';
 import { loadPins, savePins } from '../../services/focusPins';
 import { completionChange } from './utils/completionChange';
 import { tapHaptic, impactHaptic, selectionHaptic, markGesture } from '../../utils/haptics';
@@ -2898,6 +2899,58 @@ export default function TasksScreen() {
     navigation.setParams({ compose: undefined, composeType: undefined, composeDate: undefined });
     openCreateForm(route.params.composeType || 'task', route.params.composeDate || null);
   }, [route.params?.compose, route.params?.composeType, route.params?.composeDate, navigation, openCreateForm]);
+
+  /**
+   * ── ARRIVING FROM THE CHAT'S FINISHED-BLOCK LINE ──────────────────────
+   *
+   * Mark, 2026-12-04: the message a finished block leaves in the chat has
+   * "buttons that bring you to the planner focus tab to give options to
+   * continue a new focus session or break (by default have the last focus
+   * session task)".
+   *
+   * So this opens the Focus page and sets up WHAT the next block would be
+   * for. It does not start one: the page's own Start and Break keys are
+   * where a block begins, and a chat button that silently began a
+   * twenty-five minute block would be a tap nobody could take back.
+   *
+   * `focusTaskId: 'last'` is a question, not an answer — the chat has no task
+   * list and the pond's own pomodoro carries no task at all, so the resolving
+   * happens HERE against the focus log and the live tasks (see utils/focusLog).
+   * A break asks for no task: breaks are never task-linked, and clearing the
+   * selection for one would lose the task you were working on before it.
+   *
+   * Params are cleared as they are consumed, for the same reason the compose
+   * ones are: React Navigation keeps them until they are replaced, so a
+   * second press of the same chat key would otherwise be a no-op.
+   */
+  const wantLastFocusTaskRef = useRef(false);
+  useEffect(() => {
+    if (!route.params?.focusView) return;
+    const wanted = route.params.focusTaskId;
+    navigation.setParams({ focusView: undefined, focusTaskId: undefined });
+    goToView('focus');
+    if (wanted === LAST_FOCUS_TASK) wantLastFocusTaskRef.current = true;
+    else if (wanted) setFocusTaskId(wanted);
+  }, [route.params?.focusView, route.params?.focusTaskId, navigation, goToView]);
+
+  /**
+   * …and resolve "the last focus session's task" once there is a log to
+   * resolve it against.
+   *
+   * Separate from the effect above because the two do not happen at the same
+   * moment: on a cold start the chat's key can land here before `pomoLog` has
+   * arrived, and answering out of an empty log would silently mean "no task"
+   * — the one outcome the request was about avoiding.
+   */
+  useEffect(() => {
+    if (!wantLastFocusTaskRef.current || !pomoLog.length) return;
+    wantLastFocusTaskRef.current = false;
+    // The same rule the deck's recent list follows, so the task offered here
+    // and the first row of that list are never different answers: the newest
+    // block with a task, skipping anything finished or since deleted.
+    const last = recentFocusTasks(pomoLog, taskOfId, { limit: 1 })[0] || null;
+    if (last) setFocusTaskId(last.id);
+  }, [pomoLog, taskOfId]);
 
   const openDetail = (task) => {
     setSelectedTask(task);

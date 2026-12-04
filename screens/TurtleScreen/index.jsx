@@ -73,7 +73,7 @@ import { useOpenTarget } from '../../context/OpenTargetContext';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { sendOrQueue } from '../../services/offlineQueue';
 import VaultOverlay from './components/VaultOverlay';
-import TimerMessage from './components/TimerMessage';
+import FocusLogMessage from './components/FocusLogMessage';
 import FocusHeaderStrip from './components/FocusHeaderStrip';
 import PomodoroSettings from './components/PomodoroSettings';
 import MediaGallery from './components/MediaGallery';
@@ -82,6 +82,7 @@ import VaultImagePicker from './components/VaultImagePicker';
 import { usePomodoroSocket } from './hooks/usePomodoroSocket';
 import { useSyncSignals } from '../../context/DownloadsContext';
 import { focusCardFor } from '../../utils/pomodoroState';
+import { endedIdentity, focusLogLine, focusNavParams, isFreshEnd } from '../../utils/focusLog';
 import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
 import { useTerminalSession } from './hooks/useTerminalSession';
@@ -197,6 +198,12 @@ const IDENTITY_INSET = 4;
 // off it — the title, the seam under it — sat a few points higher than it
 // does outside a session.
 const HEADER_ROW_MIN_HEIGHT = 44;
+/**
+ * A local message's id. Module scope because three different places in this
+ * screen need one — two of them had their own identical copy, and the third
+ * (the line a finished focus block leaves) found neither of them in scope.
+ */
+const generateId = () => (Date.now() + Math.random()).toString();
 const SWIFT_PULL_MIN_DY = 48;
 const SWIFT_PULL_MIN_SPEED = 1.2;
 // (The chat header's blur bands + fade-out scrim are gone: the header is OPAQUE
@@ -392,7 +399,8 @@ export default function TurtleScreen() {
   // dead space between the header and whatever sits under it — which is why the
   // gap above the Claude console read wider than the one below it.
   const [chatHeaderH, setChatHeaderH] = useState(0);
-  const [dockAboveConsole, setDockAboveConsole] = useState(0);   // pomodoro card
+  // Nothing is stacked above the console any more: the one thing that ever was
+  // (the finished-block card) is a chat message now. See the dock below.
   const [dockBelowConsole, setDockBelowConsole] = useState(120); // banners + composer
   // True while the keyboard is mid-show/hide. The dock's onLayout normally fires
   // a LayoutAnimation when its height changes (Claude console expand/collapse),
@@ -575,16 +583,67 @@ export default function TurtleScreen() {
    * DownloadsContext) — this screen must not go and fetch its own, or the
    * header and the Lock Screen would be two readings of one timer.
    *
-   * Only the ACTIVE block moves up here. The ENDED card keeps its place above
-   * the composer: it is a result with a Dismiss on it, not a countdown, and a
-   * band across the header is the wrong shape for something that is over.
+   * Only the ACTIVE block comes up here. A block that is OVER is a line in
+   * the transcript (see below) — it is a thing that happened at a time, which
+   * is what the chat is a list of.
    */
   const { focusSession } = useSyncSignals();
   const focusCard = useMemo(
     () => focusCardFor(pomodoro.state, focusSession),
     [pomodoro.state, focusSession],
   );
-  const endedTimer = pomodoro.state && pomodoro.state.status !== 'active' ? pomodoro.state : null;
+
+  /**
+   * ── A FINISHED BLOCK IS A LINE IN THE CHAT ───────────────────────────
+   *
+   * Mark, 2026-12-04: "let the break completed notification in the chat
+   * appear in the main chat as a timestamp log as a simple message and don't
+   * show it in the Claude log chat (remove this overlay notification style)".
+   *
+   * So the ended state no longer draws anything in the dock. It posts one
+   * message and is then DISMISSED, which is what stops the pond's replay of
+   * it on the next socket connect from posting it twice (the dismissal is
+   * remembered across reloads — context/DownloadsContext). `logged` is the
+   * same guard for the span inside one run, before the dismissal has settled
+   * back through the shared view.
+   *
+   * A STALE completion is dismissed WITHOUT a line. Reconnecting after an
+   * hour in a pocket replays a block that ended long ago, and writing that
+   * into the bottom of this afternoon's conversation would be a log entry at
+   * the wrong time — see isFreshEnd.
+   */
+  const loggedEndRef = useRef(null);
+  useEffect(() => {
+    const state = pomodoro.state;
+    if (!state || state.status === 'active') return;
+    const id = endedIdentity(state);
+    if (!id || loggedEndRef.current === id) return;
+    loggedEndRef.current = id;
+
+    if (isFreshEnd(state)) {
+      const line = focusLogLine(state);
+      if (line) {
+        setMessages((prev) => [{
+          id: generateId(),
+          type: 'focusLog',
+          focusLine: line,
+          sender: 'system',
+          timestamp: new Date(line.endedAt).toISOString(),
+          text: '',
+        }, ...prev]);
+      }
+    }
+    // Either way the ended state has been dealt with: nothing draws it now,
+    // and leaving it undismissed would have the pond offering it again on
+    // every reconnect for the rest of the day.
+    pomodoro.dismiss();
+  }, [pomodoro.state, pomodoro.dismiss]);
+
+  /** A key under a logged block: the planner's Focus page, carrying the mode
+   *  and (for a focus block) the last session's task. Nothing starts here. */
+  const openFocusPlanner = useCallback((mode) => {
+    navigation.navigate('Tasks', focusNavParams(mode));
+  }, [navigation]);
 
   // ── Claude Code CLI session ──────────────────────────────────────────
   // `/claude` opens a persistent Claude session (Max/Pro subscription) on
@@ -783,9 +842,7 @@ export default function TurtleScreen() {
   // floating over the chat instead of a layer covering it.
   const consoleExpandedMax = Math.max(
     MIN_PANEL_HEIGHT,
-    windowHeight
-      - (headerBottom + dockAboveConsole)
-      - dockBelowConsole,
+    windowHeight - headerBottom - dockBelowConsole,
   );
   // Whether the console is opened to full height. Lives HERE (not inside the
   // console) because the dock's reserved slot has to match the state — a slot
@@ -1488,7 +1545,6 @@ export default function TurtleScreen() {
       longBreakEvery,
     });
     pomodoro.updateDurations(saved.focus, saved.break);
-    const generateId = () => (Date.now() + Math.random()).toString();
     const longPart = saved.longBreakEvery > 0
       ? ` / ${saved.longBreak}m long every ${saved.longBreakEvery}`
       : ' / no long breaks';
@@ -1686,7 +1742,6 @@ export default function TurtleScreen() {
 
   // Send message handler
   const sendMessage = useCallback(async (overrideText) => {
-    const generateId = () => (Date.now() + Math.random()).toString();
 
     // overrideText (a string) lets the global CommandConsole inject a command
     // through this exact pipeline. The send button passes a press event (not a
@@ -2272,6 +2327,18 @@ export default function TurtleScreen() {
       );
     }
 
+    // A focus block that finished. Full width rather than a bubble: nobody
+    // said it — it is the pond reporting a thing that happened at a time.
+    if (message.type === 'focusLog' && message.focusLine) {
+      return (
+        <FocusLogMessage
+          line={message.focusLine}
+          onPick={openFocusPlanner}
+          theme={theme}
+        />
+      );
+    }
+
     // Robust URL generation that handles trailing slashes and double '/api'.
     const buildImageUrl = (filename) => {
       const base = getBaseUrl().replace(/\/+$/, '').replace(/\/api$/, '');
@@ -2407,7 +2474,7 @@ export default function TurtleScreen() {
         </ErrorBoundary>
       </View>
     );
-  }, [styles, theme, getBaseUrl, runProposal, api, askAsUser, navigateFromBlock]);
+  }, [styles, theme, getBaseUrl, runProposal, api, askAsUser, navigateFromBlock, openFocusPlanner]);
 
   // Smoothly ease the chat layout whenever a top-of-chat element is added or
   // removed (the queued-task banner, the finished banner, or the pomodoro card).
@@ -2423,10 +2490,11 @@ export default function TurtleScreen() {
   // ("Rendered fewer hooks than during the previous render") — a crash sitting
   // one tap away the entire time. Scanned for now, see
   // utils/__tests__/hooksAfterReturn.scan.test.js.
-  // `focusCard` is the header band (it changes the MEASURED header height, so
-  // the list's top inset moves with it); `endedTimer` is the card above the
-  // composer. They used to be one flag because they were one card.
-  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}|${!!endedTimer}|${!!focusCard}`;
+  // `focusCard` is the header band — it changes the MEASURED header height,
+  // so the list's top inset moves with it. The finished block used to be a
+  // second flag here, for the card above the composer; it is a row inside the
+  // list now, and the list animates its own insertions.
+  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}|${!!focusCard}`;
   const prevChatTopLayoutSig = useRef(chatTopLayoutSig);
   if (prevChatTopLayoutSig.current !== chatTopLayoutSig) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -3376,28 +3444,14 @@ export default function TurtleScreen() {
         }}
       >
 
-      {/* The block that has just ENDED — completed or stopped — with its
-          Dismiss. A result, so it stays here above the composer where it
-          reads as the last thing that happened; the RUNNING countdown is a
-          band on the chat header now (FocusHeaderStrip). Wrapped in a
-          measuring View (always mounted) so the Claude console knows how much
-          room this eats from ABOVE it — 0 when nothing has just ended. */}
-      <View
-        onLayout={(e) => {
-          const h = Math.round(e.nativeEvent.layout.height);
-          setDockAboveConsole((prev) => (prev === h ? prev : h));
-        }}
-      >
-        {endedTimer && (
-          <View style={styles.timerCardSlot}>
-            <TimerMessage
-              state={endedTimer}
-              onDismiss={pomodoro.dismiss}
-              theme={theme}
-            />
-          </View>
-        )}
-      </View>
+      {/* NOTHING FOR A FINISHED BLOCK LIVES HERE ANY MORE. It used to be a
+          card with a Dismiss on it, pinned above the composer — which meant
+          pinned on top of whatever was in the dock, the Claude console
+          included. Mark, 2026-12-04: "don't show it in the Claude log chat
+          (remove this overlay notification style) and let it just be a
+          message in the main chat". It is a line in the transcript now
+          (FocusLogMessage), posted by the effect above. The RUNNING countdown
+          is still a band on the chat header (FocusHeaderStrip). */}
 
       {/* Live Claude session console — renders the streamed transcript
           directly from hook state (reliable, unlike interleaving into the
@@ -4606,12 +4660,6 @@ const createStyles = (theme, insets) =>
     timerBubble: {
       alignSelf: 'flex-start',
       marginBottom: theme.spacing.sm,
-    },
-    timerCardSlot: {
-      paddingHorizontal: theme.spacing.md,
-      paddingTop: 4,
-      paddingBottom: 4,
-      alignItems: 'flex-start',
     },
     welcomeBubble: {
       alignSelf: 'center',
