@@ -3640,6 +3640,10 @@ export default function TasksScreen() {
         onScopeChange={setSearchScope}
         taskIndex={taskIndex}
         selectedProject={selectedProject}
+        // What the deck's field was showing when this was opened, so the
+        // picker's own field says it too rather than opening blank — which
+        // read as the picker having dropped the selection.
+        assignedTask={focusTask}
         onAssignTask={(task) => { setFocusPickOpen(false); setFocusTaskId(task?.id || null); }}
         // Nothing carries that title, so make it and name it as the session's
         // task in one press — creating and then hunting for it in the list

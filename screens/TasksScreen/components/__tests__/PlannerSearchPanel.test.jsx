@@ -129,6 +129,82 @@ describe('assigning a task to the next session', () => {
       .toBe('Pick or create a task');
   });
 
+  /**
+   * ── …BUT IT CARRIES THE TASK YOU ALREADY HAVE ───────────────────────────
+   *
+   * Mark, 2026-12-04: "on click on task input for focus session let the task
+   * picker put the existing task in the placeholder text if there is one
+   * already and not show it blank for the search (task picker)".
+   *
+   * Tapping a deck field that READS the task's name opened a picker that said
+   * "Pick or create a task" — so the one thing the screen knew was the one
+   * thing the next screen did not show, which looks like the selection having
+   * been dropped by opening the picker.
+   */
+  test('the field wears the task the session is already for', async () => {
+    await render(<PlannerSearchPanel {...props({ mode: 'assign', assignedTask: TASKS[1] })} />);
+    expect(screen.getByTestId('planner-search-input').props.placeholder).toBe('Book the ferry');
+  });
+
+  /**
+   * A PLACEHOLDER, never the value. A value would have to be cleared before
+   * the first keystroke could search for anything — and the field is also how
+   * you type a NEW task's name, so a prefilled one would be the title of the
+   * task you are already on.
+   */
+  test('…without filling the field in, so typing still searches', async () => {
+    const p = props({ mode: 'assign', assignedTask: TASKS[1] });
+    await render(<PlannerSearchPanel {...p} />);
+    const input = screen.getByTestId('planner-search-input');
+    expect(input.props.value).toBe('');
+    await act(async () => { fireEvent.changeText(input, 'pass'); });
+    expect(p.onQueryChange).toHaveBeenCalledWith('pass');
+  });
+
+  test('a long title is cut with an ellipsis rather than clipped by the field', async () => {
+    const long = { id: 't9', title: 'SMSD - Second floor kids gym, east stair and the lobby', project: 'Larkin' };
+    await render(<PlannerSearchPanel {...props({ mode: 'assign', assignedTask: long })} />);
+    const shown = screen.getByTestId('planner-search-input').props.placeholder;
+    expect(shown.length).toBeLessThanOrEqual(34);
+    expect(shown.endsWith('…')).toBe(true);
+    expect(long.title.startsWith(shown.slice(0, -1).trimEnd())).toBe(true);
+  });
+
+  test('no task, and it is the ordinary invitation again', async () => {
+    await render(<PlannerSearchPanel {...props({ mode: 'assign', assignedTask: null })} />);
+    expect(screen.getByTestId('planner-search-input').props.placeholder)
+      .toBe('Pick or create a task');
+  });
+
+  /** A screen reader hearing only "Book the ferry" on an empty field would
+   *  learn neither what the field is for nor that this is what you already
+   *  have rather than something you typed. */
+  test('the spoken label says what the field is for as well as what it holds', async () => {
+    await render(<PlannerSearchPanel {...props({ mode: 'assign', assignedTask: TASKS[1] })} />);
+    const label = screen.getByTestId('planner-search-input').props.accessibilityLabel;
+    expect(label).toMatch(/Pick or create a task/);
+    expect(label).toMatch(/Currently Book the ferry/);
+  });
+
+  /** The task is the more specific fact on this errand; the board the Planner
+   *  is on still gets its own line under the field. */
+  test('it wins over the board the Planner is scoped to', async () => {
+    await render(<PlannerSearchPanel {...props({ mode: 'assign', assignedTask: TASKS[1], selectedProject: 'Admin' })} />);
+    expect(screen.getByTestId('planner-search-input').props.placeholder).toBe('Book the ferry');
+    expect(screen.getByTestId('planner-search-board-scope')).toBeTruthy();
+  });
+
+  /** Only this errand. The header's "find any task" has no assigned task to
+   *  speak of, and a title in that field would be nonsense. */
+  test('the other two modes are untouched by it', async () => {
+    const { unmount } = await render(<PlannerSearchPanel {...props({ mode: 'list', assignedTask: TASKS[1] })} />);
+    expect(screen.getByTestId('planner-search-input').props.placeholder).toBe('Search every task');
+    await act(async () => { unmount(); });
+
+    await render(<PlannerSearchPanel {...props({ mode: 'boards', assignedTask: TASKS[1] })} />);
+    expect(screen.getByTestId('planner-search-input').props.placeholder).toBe('Search boards');
+  });
+
   // The two modes must not read identically — picking in one starts a timer and
   // picking in the other does not, which is the whole difference. The hint also
   // has to carry the create affordance now, without losing that.

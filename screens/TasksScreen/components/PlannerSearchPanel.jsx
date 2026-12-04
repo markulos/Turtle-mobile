@@ -71,6 +71,45 @@ const PLACEHOLDER = {
 const scopedPlaceholder = (board) => `Search ${boardLabel(board)}`;
 
 /**
+ * How much of a task's title the field can wear before it is cut.
+ *
+ * A placeholder is clipped by the field's width with no ellipsis to show for
+ * it, which reads as a rendering fault rather than as a long title. Cut here
+ * instead, with the character that says "there is more".
+ */
+const PLACEHOLDER_MAX = 34;
+
+/**
+ * ── THE FIELD REMEMBERS WHAT YOU ARE ALREADY FOCUSING ON ──────────────────
+ *
+ * Mark, 2026-12-04, with the deck and the picker side by side: "on click on
+ * task input for focus session let the task picker put the existing task in
+ * the placeholder text if there is one already and not show it blank for the
+ * search (task picker)".
+ *
+ * Tapping a field that READS "SMSD - Second floor kids gym" opened a picker
+ * that said "Pick or create a task", so the one thing the screen knew — the
+ * task you are on — was the one thing the next screen did not show. Which
+ * looked like the selection had been dropped by opening the picker.
+ *
+ * It goes in the PLACEHOLDER rather than in the field's value, and that is
+ * the whole of the care here: a value would have to be cleared before the
+ * first keystroke could search for anything (and selecting-all-on-focus is
+ * the trick everybody regrets), while a placeholder is overwritten by typing
+ * and comes back by clearing. It says what you have without standing in the
+ * way of changing it.
+ *
+ * Only in `assign` mode, and only when something is assigned. The board scope
+ * loses to it: on this errand the task is the more specific fact, and the
+ * board is still named on its own line under the field.
+ */
+export function assignPlaceholder(task) {
+  const title = String(task?.title || '').trim();
+  if (!title) return null;
+  return title.length > PLACEHOLDER_MAX ? `${title.slice(0, PLACEHOLDER_MAX - 1).trimEnd()}…` : title;
+}
+
+/**
  * What a board's row says under its name.
  *
  * Open work leads, because that is what picking a board is usually ABOUT. A
@@ -129,6 +168,10 @@ export default function PlannerSearchPanel({
   // (task) => void — name the task the NEXT session is for, without starting
   // it. The Focus deck's own picker.
   onAssignTask,
+  // The task the next session is ALREADY for, in `assign` mode. Shown as the
+  // field's placeholder so opening the picker does not look like it dropped
+  // the selection — see assignPlaceholder.
+  assignedTask,
   // (title) => void — nothing carries that title, so make it. Given only where
   // creating is part of the job (assign / focus); without it the row never
   // appears and the panel stays a pure search.
@@ -168,6 +211,13 @@ export default function PlannerSearchPanel({
   const boardScope = (!isBoards && selectedProject && selectedProject !== BOARD_ANY)
     ? selectedProject
     : null;
+
+  // What the field says before anything is typed. The task you are already
+  // focusing on wins over the board scope: on this errand it is the more
+  // specific fact, and the board still has its own line under the field.
+  const assignedWord = isAssign ? assignPlaceholder(assignedTask) : null;
+  const fieldSays = assignedWord
+    || (boardScope ? scopedPlaceholder(boardScope) : (PLACEHOLDER[mode] || PLACEHOLDER.list));
 
   // ── Tasks: ranked against the index ───────────────────────────────────────
   const taskRows = useMemo(
@@ -318,8 +368,14 @@ export default function PlannerSearchPanel({
       query={query}
       onQueryChange={onQueryChange}
       onClose={onClose}
-      placeholder={boardScope ? scopedPlaceholder(boardScope) : (PLACEHOLDER[mode] || PLACEHOLDER.list)}
-      accessibilityLabel={boardScope ? scopedPlaceholder(boardScope) : (PLACEHOLDER[mode] || PLACEHOLDER.list)}
+      placeholder={fieldSays}
+      // NOT the placeholder, where that is a task title. A screen reader
+      // announcing only "SMSD - Second floor kids gym" on an empty search
+      // field would leave someone with no idea what the field is FOR, or
+      // that the title is what they already have rather than what they typed.
+      accessibilityLabel={assignedWord
+        ? `Pick or create a task. Currently ${assignedWord}.`
+        : fieldSays}
       testIDPrefix="planner-search"
       inputTestID="planner-search-input"
       // Return takes the obvious answer: the top row, which is the one the
