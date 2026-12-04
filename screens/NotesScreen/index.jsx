@@ -92,6 +92,7 @@ import { useClaudeQueue } from '../../context/ClaudeQueueContext';
 import { keyboardScrollProps } from '../../components/KeyboardSafeView';
 import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
+import { useScreenFocusRef } from '../../utils/useScreenFocusRef';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
 import { inkOn, mixHex, neutralInk } from '../../utils/accentColor';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
@@ -586,11 +587,28 @@ export default function NotesScreen() {
   const notesSyncFirstRef = useRef(true);
   const notesSyncRef = useRef({ refresh, refreshCounts });
   notesSyncRef.current = { refresh, refreshCounts };
-  useEffect(() => {
-    if (notesSyncFirstRef.current) { notesSyncFirstRef.current = false; return; }
+  // …and only while this tab is the one on screen. Tabs stay mounted, and the
+  // counters move for every task ticked and every note saved anywhere — the
+  // pond pings the device that made the change too — so this was two requests
+  // and a list rebuild behind whichever tab you were actually on. Off screen
+  // the change is remembered; arriving back settles it.
+  const notesStaleRef = useRef(false);
+  const runNotesSync = useCallback(() => {
+    notesStaleRef.current = false;
     void notesSyncRef.current.refresh({ silent: true });
     void notesSyncRef.current.refreshCounts();
-  }, [notesVersion, tasksVersion]);
+  }, []);
+  const notesFocused = useScreenFocusRef({
+    // At once, not after a pause: the request is the cheap half, and its
+    // answer lands after the page has turned anyway. A note written on
+    // another tab should be here as near to arrival as the pond allows.
+    onFocus: () => { if (notesStaleRef.current) runNotesSync(); },
+  });
+  useEffect(() => {
+    if (notesSyncFirstRef.current) { notesSyncFirstRef.current = false; return; }
+    if (!notesFocused.current) { notesStaleRef.current = true; return; }
+    runNotesSync();
+  }, [notesVersion, tasksVersion, notesFocused, runNotesSync]);
 
   // ── Mutations ───────────────────────────────────────────
   // OFFLINE-FIRST (services/offlineQueue): every write updates the list NOW

@@ -392,7 +392,8 @@ describe('the catch-up asks for a page, not the firehose', () => {
     const fn = HOOK.slice(HOOK.indexOf('const loadEarlierLog = useCallback('));
     expect(fn.slice(0, 500)).toMatch(/if \(atHistoryCap\(\)\) \{ setLogHasMore\(false\); return; \}/);
     // …and the cap is read off the transcript, not guessed at.
-    expect(HOOK).toMatch(/transcriptRef\.current\.length >= MAX_LINES/);
+    // (Off the store the lines live in now — see hooks/transcriptStore.)
+    expect(HOOK).toMatch(/transcriptStore\.get\(\)\.length >= MAX_LINES/);
     // The control is also not advertised on a page that lands at the cap.
     expect(HOOK).toMatch(/setLogHasMore\(!!page\?\.hasMore && !atHistoryCap\(\)\);/);
   });

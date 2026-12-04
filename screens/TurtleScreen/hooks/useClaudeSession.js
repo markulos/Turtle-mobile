@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import { io } from 'socket.io-client';
 import { serverOrigin, getApiAuthToken } from '../../../context/ServerContext';
 import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
+import { createTranscriptStore } from './transcriptStore';
 
 // Same room the rest of the turtle app uses, so the server streams Claude
 // output back to this client. Single-user app → one shared session id.
@@ -187,7 +188,14 @@ export function useClaudeSession(serverIP, token) {
   activeRef.current = active;
   const [mode, setMode] = useState(null);      // null | 'session' | 'login'
   const [admin, setAdmin] = useState(false);   // full-access (--dangerously-skip-permissions)
-  const [transcript, setTranscript] = useState([]);
+  // NOT React state. This hook lives in TurtleScreen, and as state every batch
+  // of lines re-rendered that whole screen to reach the one panel that draws
+  // them. The store has the same setter shape; the console subscribes to it
+  // (see ./transcriptStore), so a batch renders the console and nothing else.
+  const transcriptStoreRef = useRef(null);
+  if (!transcriptStoreRef.current) transcriptStoreRef.current = createTranscriptStore();
+  const transcriptStore = transcriptStoreRef.current;
+  const setTranscript = transcriptStore.set;
   // Bumped when the rendered log should collapse back to its first chunk —
   // on leaving the chat. The console watches it; see `suspend`.
   const [logEpoch, setLogEpoch] = useState(0);
@@ -256,9 +264,10 @@ export function useClaudeSession(serverIP, token) {
    * state: it is read inside callbacks, and one render of staleness cannot
    * matter for a thousand-line threshold.
    */
-  const transcriptRef = useRef(transcript);
-  transcriptRef.current = transcript;
-  const atHistoryCap = useCallback(() => transcriptRef.current.length >= MAX_LINES, []);
+  const atHistoryCap = useCallback(
+    () => transcriptStore.get().length >= MAX_LINES,
+    [transcriptStore],
+  );
   /**
    * Append one line, or MANY IN ONE GO.
    *
@@ -846,5 +855,8 @@ export function useClaudeSession(serverIP, token) {
     socketRef.current?.emit('claude:pause', { token: tokenRef.current });
   }, []);
 
-  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcript, logEpoch, logHasMore, loadEarlierLog, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
+  // No `transcript` here any more: the lines are in `transcriptStore`, and
+  // whatever draws them subscribes to it (ClaudeConsole) rather than being
+  // handed a new array by a re-render of this hook's host.
+  return { active, busy, startedAt, live, toggleLive, suspend, mode, admin, model, setModel, transcriptStore, logEpoch, logHasMore, loadEarlierLog, permissions, respondPermission, questions, respondQuestion, queue, completedQueue, removeQueueItem, clearQueue, start, startAdmin, send, stop, login, loginInput, loginStop, close, reset };
 }

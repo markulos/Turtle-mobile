@@ -2319,6 +2319,9 @@ export default function TurtleScreen() {
             }}
             contentFit="cover"
             cachePolicy="memory-disk"
+            // The bubble's row is recycled by the list: without a key the
+            // previous message's picture shows here until this one arrives.
+            recyclingKey={extractedImage}
           />
         )}
         {textToRender ? (
@@ -3415,7 +3418,7 @@ export default function TurtleScreen() {
           style={{ height: consoleSlotHeight, justifyContent: 'flex-end' }}
         >
         <ClaudeConsole
-          transcript={claude.transcript}
+          transcriptStore={claude.transcriptStore}
           // Bumped when the chat is left, so a scrollback grown to hundreds
           // of rows does not stay mounted for the rest of the app's life.
           logEpoch={claude.logEpoch}

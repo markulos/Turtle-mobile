@@ -47,6 +47,7 @@ import { inkOn } from '../utils/accentColor';
 import { MAX_LOOKS, NAME_MAX, cleanName, wornLook } from './savedLooks';
 import {
   describeDockMotion, describeDockTouch, getDockMotionReport, onDockMotionReport,
+  wantDockMotionProbe,
 } from './dockMotionProbe';
 
 // The miniature. Not a scaled copy of the real geometry — at a third the size
@@ -400,7 +401,12 @@ function SavedLooksRow({
  */
 function DockMotionReadout({ theme }) {
   const [report, setReport] = useState(() => getDockMotionReport());
-  useEffect(() => onDockMotionReport(setReport), []);
+  useEffect(() => {
+    // Opening this card is what switches the probe on (and it stays on): it
+    // no longer runs for every session to serve a card most never open.
+    wantDockMotionProbe();
+    return onDockMotionReport(setReport);
+  }, []);
 
   const ms = (n) => `${Math.round(n)}ms`;
   return (

@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { useTranscript } from '../hooks/transcriptStore';
 import { setLoad } from '../../../services/perfTelemetry';
 import {
   View,
@@ -433,8 +434,16 @@ export function transcriptShift(take, slack) {
   return shift > 0 ? shift : 0;
 }
 
-export default function ClaudeConsole({ transcript = [], logEpoch = 0, logHasMore = false, onLoadEarlier, active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
+/** One empty list for every render, so "no lines" is not a new array each time. */
+const NO_TRANSCRIPT = Object.freeze([]);
+
+export default function ClaudeConsole({ transcript: transcriptProp = NO_TRANSCRIPT, transcriptStore, logEpoch = 0, logHasMore = false, onLoadEarlier, active, live = true, onToggleLive, mode, permissions = [], onRespondPermission, questions = [], onRespondQuestion, expanded, keyboard, maxHeight = COMPACT_MAX_HEIGHT, dockLiftBase = 0, visible = true }) {
   const { theme } = useTheme();
+  // The lines come from the session's store when there is one, so a batch of
+  // them renders THIS panel and not the screen holding it. The prop is still
+  // honoured for a caller that has the lines in hand.
+  const storedTranscript = useTranscript(transcriptStore);
+  const transcript = transcriptStore ? storedTranscript : transcriptProp;
   /**
    * MEMOIZED ON THE THEME.
    *

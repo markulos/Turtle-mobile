@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { runOnJS, useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
 /**
@@ -97,6 +97,42 @@ export const onDockMotionReport = (fn) => {
   listeners.add(fn);
   return () => listeners.delete(fn);
 };
+
+/**
+ * ── THE PROBE IS OFF UNTIL SOMEBODY ASKS TO SEE IT ───────────────────────
+ *
+ * The frame callback below used to run on every frame for the whole
+ * foreground life of the app, on every screen, so that the readout in
+ * Settings → Navigation always had the last move in it. Idle it was "one
+ * shared-value read and a branch" — but a frame callback that is registered
+ * keeps the UI thread's frame loop requested, 60 or 120 times a second, with
+ * nothing on screen moving. That is a cost paid by every session to serve a
+ * panel that is opened in almost none.
+ *
+ * So it is latched on by the readout: the first time the diagnostics card
+ * mounts, and from then until the app is closed. The price is that the card
+ * can only report moves made AFTER it was first opened — open it, go and
+ * make the move, come back.
+ *
+ * Still not switched per move: that would be a JS hop at the instant being
+ * measured (see the note on the hook).
+ */
+let probeWanted = false;
+const probeSwitches = new Set();
+
+export const wantDockMotionProbe = () => {
+  if (probeWanted) return;
+  probeWanted = true;
+  probeSwitches.forEach((turnOn) => {
+    try {
+      turnOn();
+    } catch {
+      // A probe that will not start must not take the dock down with it.
+    }
+  });
+};
+
+export const isDockMotionProbeWanted = () => probeWanted;
 
 const publish = (report) => {
   lastReport = report;
@@ -221,13 +257,13 @@ export const framesMissing = (elapsedMs, bestMs, frames) => {
  * `armTravel` below is therefore a comment, not a function: three lines in
  * TabBarPill's reaction.
  *
- * ── Why the frame callback is always on ────────────────────────────────────
+ * ── Why the frame callback is not switched per move ────────────────────────
  *
- * It could be switched on per move, but only from the JS thread
- * (`setActive`), which would put a JS hop at the exact instant being measured
- * and make the first frames of every move unobservable. Left running, it costs
- * one shared-value read and a branch per frame — and in exchange the window
- * starts on the travel's own first frame.
+ * It could be, but only from the JS thread (`setActive`), which would put a
+ * JS hop at the exact instant being measured and make the first frames of
+ * every move unobservable. So once it is on it stays on, and the window
+ * starts on the travel's own first frame. WHETHER it is on at all is the
+ * latch above (`wantDockMotionProbe`): off until the readout is first opened.
  */
 export function useDockMotionProbe(slideMs, pressLift) {
   // Stamped by the dock's gesture the moment a finger lands — on the UI
@@ -253,7 +289,7 @@ export function useDockMotionProbe(slideMs, pressLift) {
   const panActivated = useSharedValue(0);
   const tapCompleted = useSharedValue(0);
 
-  useFrameCallback((info) => {
+  const frame = useFrameCallback((info) => {
     'worklet';
     if (!sampling.value) return;
 
@@ -288,7 +324,19 @@ export function useDockMotionProbe(slideMs, pressLift) {
       panActivated: panActivated.value === 1,
       tapCompleted: tapCompleted.value === 1,
     });
-  }, true);
+  }, false);
+
+  useEffect(() => {
+    const turnOn = () => {
+      // Whatever a move armed while nobody was counting is not a window: its
+      // start stamp is old, and it would be reported as one enormous travel.
+      sampling.value = 0;
+      frame?.setActive?.(true);
+    };
+    if (probeWanted) turnOn();
+    probeSwitches.add(turnOn);
+    return () => { probeSwitches.delete(turnOn); };
+  }, [frame, sampling]);
 
   // ONE OBJECT, FOR THE LIFE OF THE DOCK.
   //

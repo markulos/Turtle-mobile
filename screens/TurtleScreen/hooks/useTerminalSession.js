@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
+import { AppState } from 'react-native';
 import { io } from 'socket.io-client';
 import { serverOrigin, getApiAuthToken } from '../../../context/ServerContext';
 
@@ -31,6 +32,8 @@ export function useTerminalSession(serverIP, token) {
   const [shouldConnect, setShouldConnect] = useState(false);
 
   const socketRef = useRef(null);
+  const activeRef = useRef(false);
+  activeRef.current = active;
   const tokenRef = useRef(token);
   const idRef = useRef(0);
   const cwdRef = useRef('');
@@ -106,7 +109,22 @@ export function useTerminalSession(serverIP, token) {
     });
     socket.on('terminal:done', () => setBusy(false));
 
+    // BATTERY: once used, this socket stayed up for the rest of the session —
+    // including in the background, long after the terminal was closed. It is
+    // let go there now, but ONLY when no shell is running: a shell that is
+    // running may be mid-command, and output sent to a socket that is not
+    // there is output lost. With no shell there is nothing to miss, and
+    // `emitOrQueue` already holds a send made before the reconnect lands.
+    const appState = AppState.addEventListener('change', (s) => {
+      if (s === 'background') {
+        if (!activeRef.current) socket.disconnect();
+      } else if (s === 'active' && !socket.connected) {
+        socket.connect();
+      }
+    });
+
     return () => {
+      appState?.remove();
       socket.removeAllListeners();
       socket.disconnect();
       socketRef.current = null;

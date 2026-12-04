@@ -131,3 +131,23 @@ describe('describeDockTouch — what the last dock touch turned out to be', () =
     expect(said).toMatch(/no tab change/);
   });
 });
+
+/**
+ * The frame callback used to be registered for the whole life of the app. It
+ * is latched on by the Settings readout now, and these pin the latch itself:
+ * off at start (so an ordinary session never pays for it), on for good once
+ * asked (so a move made after opening the readout is the one it reports).
+ */
+describe('the probe is off until the readout asks for it', () => {
+  it('starts off, and stays on once wanted', () => {
+    jest.isolateModules(() => {
+      // eslint-disable-next-line global-require
+      const probe = require('../dockMotionProbe');
+      expect(probe.isDockMotionProbeWanted()).toBe(false);
+      probe.wantDockMotionProbe();
+      expect(probe.isDockMotionProbeWanted()).toBe(true);
+      probe.wantDockMotionProbe();
+      expect(probe.isDockMotionProbeWanted()).toBe(true);
+    });
+  });
+});
