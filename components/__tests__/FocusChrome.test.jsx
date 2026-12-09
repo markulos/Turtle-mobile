@@ -1,0 +1,195 @@
+/**
+ * ── THE ROOM THE FOCUS BAR TAKES ─────────────────────────────────────────
+ *
+ * Mark, 2026-12-09: a full-width countdown between the safe zone and the top
+ * of any page, and "let the pages in the app adjust for the reveal of this top
+ * header height."
+ *
+ * The band itself is pinned next door (FocusTopBar.test.jsx). What is pinned
+ * HERE is the part no screenshot would catch and no screen was edited for: the
+ * top safe-area inset every page in the app reads to clear the status bar grows
+ * by exactly the bar's height while a block is running, and by nothing at all
+ * when one is not.
+ *
+ * It is a render test rather than a scan because the mechanism is a CONTEXT
+ * OVERRIDE, and the only honest way to ask whether a page would come down is to
+ * be a page and read the hook.
+ */
+import React from 'react';
+import { Text } from 'react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
+
+jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('../../utils/haptics', () => ({ notifyHaptic: jest.fn(), tapHaptic: jest.fn() }));
+
+let mockView = null;
+let mockFocusSession = null;
+jest.mock('../../context/DownloadsContext', () => ({
+  useSyncSignals: () => ({ pomodoroView: mockView, focusSession: mockFocusSession }),
+}));
+const mockPost = jest.fn(async () => ({}));
+jest.mock('../../context/ServerContext', () => ({
+  useServer: () => ({ api: { post: mockPost } }),
+}));
+// Mocked rather than imported for real: ThemeContext reaches AsyncStorage at
+// IMPORT time, which takes the whole suite down before an assertion runs.
+jest.mock('../../context/ThemeContext', () => ({
+  useTheme: () => ({
+    theme: {
+      mode: 'dark',
+      colors: {
+        background: '#101010', textPrimary: '#fff', textSecondary: '#bbb', textMuted: '#888',
+      },
+    },
+  }),
+}));
+
+import FocusChrome from '../FocusChrome';
+import FocusBarOverlay from '../FocusBarOverlay';
+import { FOCUS_BAR_HEIGHT } from '../FocusTopBar';
+
+/** A phone with a Dynamic Island, and a home-indicator bar at the foot. */
+const PHONE = { top: 59, right: 0, bottom: 34, left: 0 };
+
+const NOW = Date.now();
+const running = (mode = 'focus') => ({
+  status: 'active', mode, totalDuration: 1500, startedAt: NOW - 100, endsAt: NOW + 1_400_000,
+});
+
+/** A page: it clears the hood the way every page in this app does. */
+let seen = null;
+function Page() {
+  seen = useSafeAreaInsets();
+  return <Text testID="page">page</Text>;
+}
+
+const mount = () => render(
+  <SafeAreaInsetsContext.Provider value={PHONE}>
+    <FocusChrome><Page /></FocusChrome>
+  </SafeAreaInsetsContext.Provider>,
+);
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockView = null;
+  mockFocusSession = null;
+  seen = null;
+});
+
+describe('what a page is told the hood is', () => {
+  test('nothing running — the phone\'s own inset, untouched', async () => {
+    await mount();
+    expect(seen).toEqual(PHONE);
+  });
+
+  test('a block running — the hood is taller by exactly the bar', async () => {
+    mockView = running();
+    await mount();
+    expect(seen.top).toBe(PHONE.top + FOCUS_BAR_HEIGHT);
+  });
+
+  /**
+   * The dock reads `bottom`, and it is not moving. A bar at the top that also
+   * nudged the floating tab bar would be two changes for one ask — and the
+   * dock's clearance is measured against the home indicator, not against this.
+   */
+  test('…and nothing else about the inset moves', async () => {
+    mockView = running();
+    await mount();
+    expect(seen.bottom).toBe(PHONE.bottom);
+    expect(seen.left).toBe(PHONE.left);
+    expect(seen.right).toBe(PHONE.right);
+  });
+
+  /**
+   * ANY type of focus session, which is the clause that shipped broken once
+   * (Mark, 2026-11-22). A task-linked block arrives on a different channel
+   * from the pond's own pomodoro and has to move the pages just the same.
+   */
+  test('a TASK-LINKED block moves the pages too', async () => {
+    mockFocusSession = {
+      mode: 'focus', startedAt: NOW - 1000, endsAt: NOW + 1_400_000, taskTitle: 'SGSA — Washroom schedules',
+    };
+    const view = await mount();
+    expect(seen.top).toBe(PHONE.top + FOCUS_BAR_HEIGHT);
+    expect(view.getByTestId('focus-top-bar-detail').props.children).toBe('SGSA — Washroom schedules');
+  });
+});
+
+describe('the bar itself', () => {
+  test('it is drawn while a block runs, and not before', async () => {
+    const idle = await mount();
+    expect(idle.queryByTestId('focus-top-bar')).toBeNull();
+
+    mockView = running();
+    const live = await mount();
+    expect(live.getByTestId('focus-top-bar')).toBeTruthy();
+  });
+
+  /**
+   * It sits in the band BELOW the hood — between the safe zone and the top of
+   * the page, which is where it was asked for. The page starts a bar's height
+   * further down, so the two cannot overlap.
+   */
+  test('it is parked at the real top inset, under the status bar', async () => {
+    mockView = running();
+    const view = await mount();
+    const style = [].concat(view.getByTestId('focus-chrome-bar').props.style).filter(Boolean);
+    expect(style.some((s) => s.top === PHONE.top)).toBe(true);
+  });
+
+  /**
+   * Stop goes through `/pomodoro/stop` and not the `pomodoro-stop` socket emit
+   * — that emit only ever reached the pond's OWN pomodoro, so on a task-linked
+   * block the key was dead. The route cancels whichever timer is live.
+   */
+  test('Stop ends whichever block is live', async () => {
+    mockView = running();
+    const view = await mount();
+    // AWAITED: an un-awaited act leaves React's scope open and every later
+    // render in the file quietly returns nothing.
+    await act(async () => { fireEvent.press(view.getByTestId('focus-top-bar-stop')); });
+    expect(mockPost).toHaveBeenCalledWith('/pomodoro/stop', {});
+  });
+});
+
+/**
+ * A page presented as a `Modal` is in its own native root, above everything
+ * the app-level band can reach — but it clears the hood from the same grown
+ * inset, so without a band of its own it would hold 40pt open for a countdown
+ * nobody can see. EdgeSwipePage's modal form renders this.
+ */
+describe('the band inside a page that has its own native root', () => {
+  const inChrome = (node) => render(
+    <SafeAreaInsetsContext.Provider value={PHONE}>
+      <FocusChrome>{node}</FocusChrome>
+    </SafeAreaInsetsContext.Provider>,
+  );
+
+  test('it draws the same block, parked at the real top of the screen', async () => {
+    mockView = running('break');
+    const view = await inChrome(<FocusBarOverlay />);
+    const overlay = view.getByTestId('focus-bar-overlay');
+    expect([].concat(overlay.props.style).filter(Boolean).some((s) => s.top === PHONE.top)).toBe(true);
+    // One block, one reading: the modal's copy says what the app's copy says.
+    expect(view.getAllByTestId('focus-top-bar-mode').map((n) => n.props.children))
+      .toEqual(['BREAK', 'BREAK']);
+  });
+
+  test('nothing running, nothing drawn', async () => {
+    const view = await inChrome(<FocusBarOverlay />);
+    expect(view.queryByTestId('focus-bar-overlay')).toBeNull();
+  });
+
+  /**
+   * Rendered with no FocusChrome above it — a page mounted bare in a test, or
+   * one day somewhere the chrome does not reach. "No block" is the honest
+   * answer, and it must not be a crash.
+   */
+  test('no chrome above it is not a crash', async () => {
+    mockView = running();
+    const bare = await render(<FocusBarOverlay />);
+    expect(bare.toJSON()).toBeNull();
+  });
+});

@@ -74,14 +74,11 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { sendOrQueue } from '../../services/offlineQueue';
 import VaultOverlay from './components/VaultOverlay';
 import FocusLogMessage from './components/FocusLogMessage';
-import FocusHeaderStrip from './components/FocusHeaderStrip';
 import PomodoroSettings from './components/PomodoroSettings';
 import MediaGallery from './components/MediaGallery';
 import MediaLightbox from '../../components/MediaLightbox';
 import VaultImagePicker from './components/VaultImagePicker';
 import { usePomodoroSocket } from './hooks/usePomodoroSocket';
-import { useSyncSignals } from '../../context/DownloadsContext';
-import { focusCardFor } from '../../utils/pomodoroState';
 import { endedIdentity, focusLogLine, focusNavParams, isFreshEnd } from '../../utils/focusLog';
 import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
@@ -565,34 +562,25 @@ export default function TurtleScreen() {
   const [isGalleryOpen, setIsGalleryOpen] = useState(false);
   const [galleryAutoUpload, setGalleryAutoUpload] = useState(false);
   
-  // Server-as-source-of-truth pomodoro timer (mirrors web app). The hook
-  // returns the active/ended state and exposes start/durations helpers. Its
-  // state is read twice below: through `focusCardFor` for the header band,
-  // and on its own for the ended card above the composer.
-  const pomodoro = usePomodoroSocket(serverIP);
-
   /**
-   * ── THE RUNNING BLOCK LIVES ON THE HEADER ────────────────────────────
+   * Server-as-source-of-truth pomodoro timer (mirrors web app). The hook
+   * returns the active/ended state and exposes start/durations helpers.
    *
-   * Mark, 2026-12-02: the countdown belongs in the chat header, full width,
-   * above the title, reading like a Live Activity — and for ANY kind of focus
-   * session, not just the one started from this tab.
+   * ── THE RUNNING BLOCK IS NOT THIS SCREEN'S ANY MORE ──────────────────
    *
-   * So the strip draws a `focusCardFor` card, the same rule the Lock Screen
-   * activity uses: the TASK-LINKED block if one is running, otherwise the
-   * pond's own pomodoro. `focusSession` is the shared read of the first (see
-   * DownloadsContext) — this screen must not go and fetch its own, or the
-   * header and the Lock Screen would be two readings of one timer.
+   * It was a band on this header from 2026-12-02 ("the countdown belongs in
+   * the chat header, full width, above the title, reading like a Live
+   * Activity"). Mark, 2026-12-09: the same band, on EVERY page. So it is app
+   * chrome now — `components/FocusChrome`, above the navigator, drawing the
+   * same `focusCardFor` card off the same shared read — and this screen draws
+   * no copy of its own. Two of them is one timer with two readings, which is
+   * the thing utils/pomodoroState exists to prevent.
    *
-   * Only the ACTIVE block comes up here. A block that is OVER is a line in
-   * the transcript (see below) — it is a thing that happened at a time, which
-   * is what the chat is a list of.
+   * What is still this screen's is the block that is OVER: a line in the
+   * transcript (see below), because it is a thing that happened at a time,
+   * which is what the chat is a list of.
    */
-  const { focusSession } = useSyncSignals();
-  const focusCard = useMemo(
-    () => focusCardFor(pomodoro.state, focusSession),
-    [pomodoro.state, focusSession],
-  );
+  const pomodoro = usePomodoroSocket(serverIP);
 
   /**
    * ── A FINISHED BLOCK IS A LINE IN THE CHAT ───────────────────────────
@@ -1512,15 +1500,17 @@ export default function TurtleScreen() {
   }, [pomodoro, focus]);
 
   /**
-   * Stop whatever block is running — from the header strip.
+   * Stop whatever block is running — what `/pomodoro stop` does. (The bar's
+   * own Stop key is FocusChrome's, which posts the same thing.)
    *
    * REST, not the `pomodoro-stop` socket emit this used to send: that emit
-   * only ever reached the pond's OWN pomodoro, so once the strip started
+   * only ever reached the pond's OWN pomodoro, so once the countdown started
    * drawing task-linked blocks too (Mark: "any type of focus session") its
    * Stop would have been a dead button on half of them. `/pomodoro/stop`
    * cancels whichever timer is live, task-linked first — the same precedence
-   * the strip uses to decide what to draw — and bridges back over the socket,
-   * so the planner's ring and the Lock Screen card go at the same moment.
+   * `focusCardFor` uses to decide what to draw — and bridges back over the
+   * socket, so the planner's ring and the Lock Screen card go at the same
+   * moment.
    */
   const handleStopTimer = useCallback(async () => {
     try {
@@ -2491,11 +2481,14 @@ export default function TurtleScreen() {
   // ("Rendered fewer hooks than during the previous render") — a crash sitting
   // one tap away the entire time. Scanned for now, see
   // utils/__tests__/hooksAfterReturn.scan.test.js.
-  // `focusCard` is the header band — it changes the MEASURED header height,
-  // so the list's top inset moves with it. The finished block used to be a
-  // second flag here, for the card above the composer; it is a row inside the
-  // list now, and the list animates its own insertions.
-  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}|${!!focusCard}`;
+  // The running focus block used to be a third flag here: it was a band on
+  // this header and so it changed the MEASURED header height. It is app chrome
+  // now (components/FocusChrome), which animates the top inset for the whole
+  // app — including this header — so the flag would be a second animation laid
+  // over the first. The finished block was a flag here too, for the card above
+  // the composer; it is a row inside the list now, and the list animates its
+  // own insertions.
+  const chatTopLayoutSig = `${claudeQueue.length > 0}|${showDoneBanner}`;
   const prevChatTopLayoutSig = useRef(chatTopLayoutSig);
   if (prevChatTopLayoutSig.current !== chatTopLayoutSig) {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
@@ -2590,19 +2583,10 @@ export default function TurtleScreen() {
         />
         <View pointerEvents="none" style={styles.headerEdge} />
 
-        {/* THE RUNNING FOCUS BLOCK — a full-bleed band above the title, where
-            a 280pt card used to float in the dock. Above everything else in
-            the header's column, so the countdown is the first thing on the
-            page and the title sits under it rather than beside it. Nothing
-            below it moves: the header's height is MEASURED (chatHeaderH), so
-            the chat's inset, the console's room and the history strip all
-            follow the band in and out on their own. */}
-        <FocusHeaderStrip
-          card={focusCard}
-          onStop={handleStopTimer}
-          theme={theme}
-          gutter={HEADER_GUTTER}
-        />
+        {/* The running focus block used to be a full-bleed band here, above
+            the title. It is on EVERY page now (components/FocusChrome), which
+            reaches this header the same way it reaches the rest of the app:
+            through the top inset this header already pads itself by. */}
 
         {/* SELF-CHAT IDENTITY BAR.
             This header used to carry Friends, Conversations, Link-desktop and
@@ -3452,7 +3436,7 @@ export default function TurtleScreen() {
           (remove this overlay notification style) and let it just be a
           message in the main chat". It is a line in the transcript now
           (FocusLogMessage), posted by the effect above. The RUNNING countdown
-          is still a band on the chat header (FocusHeaderStrip). */}
+          is a band at the top of every page (components/FocusChrome). */}
 
       {/* Live Claude session console — renders the streamed transcript
           directly from hook state (reliable, unlike interleaving into the

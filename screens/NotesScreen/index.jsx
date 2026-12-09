@@ -78,7 +78,7 @@ import { useKeyboardFrame } from '../../utils/keyboardMotion';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { dockOccupied } from '../../components/tabBarLayout';
 import EdgeSwipePage from '../TurtleScreen/components/EdgeSwipePage';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../context/ThemeContext';
@@ -1574,7 +1574,24 @@ export default function NotesScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.root} edges={['top', 'left', 'right']}>
+    /**
+     * The hood by the HOOK, not by `<SafeAreaView>`.
+     *
+     * They look interchangeable and are not: the library's SafeAreaView is a
+     * NATIVE view that measures the window for itself, so it is the one way of
+     * clearing the status bar in this app that cannot be told the hood has
+     * grown. It has — `components/FocusChrome` adds the focus bar's height to
+     * the top inset for the whole app while a block is running, which is what
+     * brings every other page down by it — and this root was the only page
+     * inside the navigator still asking the window instead of the context. It
+     * drew its title under the countdown.
+     */
+    <View
+      style={[
+        styles.root,
+        { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
+      ]}
+    >
       <LinearGradient
         colors={headerGradient}
         style={styles.headerGradient}
@@ -1878,7 +1895,7 @@ export default function NotesScreen() {
         theme={theme}
         isDark={isDark}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 

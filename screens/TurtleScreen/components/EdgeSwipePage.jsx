@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../../../context/ThemeContext';
+import FocusBarOverlay from '../../../components/FocusBarOverlay';
 import { useEdgeSwipeSuppressed } from '../../../utils/edgeSwipeGuard';
 import { BACK_SWIPE_ZONE_PX, BackSwipeZoneProvider } from '../../../utils/backSwipeZone';
 
@@ -211,9 +212,18 @@ export default function EdgeSwipePage({ visible, onClose, children, overlay = fa
   }
 
   // Top-level form: its own transparent over-full-screen modal.
+  //
+  // …which is also why the focus bar is mounted again in here. A Modal is
+  // presented in its own native root, above everything the app-level bar can
+  // reach, so without this a page opened during a focus block would cover the
+  // countdown while still holding its 40pt open — the page clears the hood
+  // from the same (grown) inset either way. The overlay draws nothing when no
+  // block is running and costs this file no contexts: see
+  // utils/focusChromeShare for why that second part is written down.
   return (
     <Modal visible={mounted} transparent animationType="none" statusBarTranslucent onRequestClose={() => onCloseRef.current?.()}>
       {inner}
+      {mounted && <FocusBarOverlay />}
     </Modal>
   );
 }

@@ -1,0 +1,235 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View,
+} from 'react-native';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTheme } from '../context/ThemeContext';
+import { useServer } from '../context/ServerContext';
+import { useSyncSignals } from '../context/DownloadsContext';
+import { focusCardFor } from '../utils/pomodoroState';
+import { FocusChromeContext } from '../utils/focusChromeShare';
+import FocusTopBar, { FOCUS_BAR_HEIGHT } from './FocusTopBar';
+
+/**
+ * ── THE FOCUS BAR'S ROOM, AND WHY NO SCREEN HAD TO BE TOLD ABOUT IT ──────
+ *
+ * Mark, 2026-12-09: "during a focus session active keep on the very top header
+ * globally between the safe zone and the very top of any page a full width bar
+ * that shows the focus session countdown as it shows in the chat tab […] let
+ * the pages in the app adjust for the reveal of this top header height."
+ *
+ * The bar is easy; the second sentence is the whole problem. "Every page comes
+ * down by 40pt while a block runs" is a change to ~30 screens, panels and
+ * overlays, each of which clears the top hood its own way (STYLE-RULES §4:
+ * `panelTopInset(insets.top)`, `paddingTop: insets.top + 6`, a measured header
+ * height). Editing all of them means every page written AFTER this one has to
+ * remember too, and the one that forgets draws its title under the countdown.
+ *
+ * So nothing is edited. There is already exactly one number the whole app
+ * agrees means "how far down the page content has to start", and every one of
+ * those call sites reads it from the same place:
+ *
+ *     useSafeAreaInsets().top
+ *
+ * This component provides that context to the navigator with the bar's height
+ * ADDED while a block is running. The hood grew; the app's own rule for
+ * clearing the hood does the rest, on every page at once, including ones that
+ * do not exist yet. 144 call sites, nothing to keep in step.
+ *
+ * ── WHY THE PROVIDER IS SAFE TO OVERRIDE ─────────────────────────────────
+ *
+ * `useSafeAreaInsets` is a plain React context read, so a nearer Provider
+ * wins. react-navigation's `SafeAreaProviderCompat` — which wraps every
+ * navigator — explicitly passes insets straight through when it finds some
+ * already in context ("don't wrap the stack in another safe area provider"),
+ * so the override survives the whole way down to the screens.
+ *
+ * The ONE thing it cannot reach is the library's `<SafeAreaView>`, which is a
+ * NATIVE view that measures the window for itself and never looks at the
+ * context. There was one on a page inside the navigator — the Notes root —
+ * and it is a `View` with `paddingTop: insets.top` now, for exactly this
+ * reason. (MediaGallery's is inside a `Modal` with its own native root, which
+ * this bar does not cover and should not push down.)
+ *
+ * ── WHY THE BAR IS AN OVERLAY AND NOT A ROW ──────────────────────────────
+ *
+ * It is drawn absolutely, at the REAL top inset, over the navigator. As a row
+ * above the navigator it would push every screen's own chrome — the frosted
+ * chat header, the vault's gradient — out from under the status bar, leaving
+ * a plain band across the notch on every page. As an overlay the screens keep
+ * painting under the hood exactly as they do today; the bar simply sits in the
+ * strip they have just been told to leave empty.
+ *
+ * ── THE REVEAL ───────────────────────────────────────────────────────────
+ *
+ * The inset changes in one commit, so the pages would jump 40pt. The relayout
+ * is handed to `LayoutAnimation` — the app's existing tool for this exact
+ * move (the chat's bottom inset rides the console open and shut the same way)
+ * — which animates the native layout rather than re-rendering the tree per
+ * frame. `update` only: a global `create`/`delete` config would also animate
+ * every unrelated view that happened to mount in the same commit.
+ *
+ * The bar itself does NOT ride that; it fades and slides down from under the
+ * hood on the native driver, so frame one is a transform rather than a height
+ * and the band is never drawn half-built.
+ *
+ * ── THE ONE THING AN OVERLAY CANNOT COVER ────────────────────────────────
+ *
+ * A react-native `Modal` is presented in its OWN native root, above every view
+ * this component can reach. The app's top-level pages are exactly that — an
+ * `EdgeSwipePage` in its default form is a transparent full-screen modal — so
+ * opening a folder, a PDF or the planner's day sheet would hide the bar while
+ * the page below it still held 40pt open for it: a gap with nothing in it.
+ *
+ * So the band has a second mount, `components/FocusBarOverlay`, which those
+ * pages render INSIDE their own modal. It works nothing out for itself: the
+ * block, the way to stop it, the theme and the real top of the screen are all
+ * published from here through `utils/focusChromeShare`, which exists precisely
+ * so that a page does not have to import three contexts (and, through
+ * DownloadsContext, socket.io) to draw a 40pt band.
+ */
+
+/** The reveal's length. One number for the page's slide and the bar's. */
+const REVEAL_MS = 260;
+
+// Android needs LayoutAnimation switched on before it will animate anything.
+// Two other modules say this too (TurtleScreen, ClaudeConsole) and the call is
+// idempotent — but both of those live inside the LAZY Turtle tab, so on a
+// phone that has not opened it the pages would snap rather than slide.
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+export default function FocusChrome({ children }) {
+  const { theme } = useTheme();
+  const { api } = useServer();
+  const insets = useSafeAreaInsets();
+  // The SHARED read the Lock Screen's driver uses as well
+  // (PomodoroLiveEffects), so the bar and the island can never disagree about
+  // which block is live. Not a socket of its own: see utils/pomodoroState.
+  const { pomodoroView, focusSession } = useSyncSignals();
+
+  const card = useMemo(
+    () => focusCardFor(pomodoroView, focusSession),
+    [pomodoroView, focusSession],
+  );
+  const active = !!card;
+
+  /**
+   * Stop whatever block is running.
+   *
+   * REST rather than the `pomodoro-stop` socket emit, because that emit only
+   * ever reached the pond's OWN pomodoro — on a task-linked block the key was
+   * dead. `/pomodoro/stop` cancels whichever timer is live, task-linked first
+   * (the same precedence `focusCardFor` uses to decide what to draw) and
+   * bridges back over the socket, so the planner's ring and the Lock Screen
+   * card go at the same moment. Offline, the pond still holds the block and
+   * the next read says so.
+   */
+  const stop = useCallback(async () => {
+    try { await api.post('/pomodoro/stop', {}); } catch { /* offline */ }
+  }, [api]);
+
+  /**
+   * The card the band is drawing. LATCHED, because the band outlives the
+   * block by one animation: when a session is stopped the card is null in the
+   * very same commit, and a band that drew `null` would blink out instead of
+   * fading — which is the frame the pages are sliding back up through.
+   */
+  const lastCard = useRef(card);
+  if (card) lastCard.current = card;
+
+  // Mounted spans the block AND its exit. `active` alone is the layout.
+  const [mounted, setMounted] = useState(active);
+  const reveal = useRef(new Animated.Value(active ? 1 : 0)).current;
+  useEffect(() => {
+    if (active) setMounted(true);
+    const anim = Animated.timing(reveal, {
+      toValue: active ? 1 : 0,
+      duration: REVEAL_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => { if (finished && !active) setMounted(false); });
+    return () => anim.stop();
+  }, [active, reveal]);
+
+  /**
+   * The page's half of the reveal, configured DURING RENDER — this commit is
+   * the one carrying the new inset, and a `useEffect` would fire one commit
+   * too late and miss the move it is meant to animate. Same shape as the chat
+   * header's `chatTopLayoutSig`.
+   */
+  const prevActive = useRef(active);
+  if (prevActive.current !== active) {
+    LayoutAnimation.configureNext({
+      duration: REVEAL_MS,
+      update: { type: LayoutAnimation.Types.easeInEaseOut },
+    });
+    prevActive.current = active;
+  }
+
+  /**
+   * The hood, as every page below reads it. The bar's height goes on `top`
+   * and nothing else moves — the dock, which reads `bottom`, must not.
+   */
+  const shifted = useMemo(
+    () => (active ? { ...insets, top: insets.top + FOCUS_BAR_HEIGHT } : insets),
+    [insets, active],
+  );
+
+  /** What a page inside its own native root needs to draw the band itself. */
+  const share = useMemo(
+    () => ({ card, stop, theme, hoodTop: insets.top }),
+    [card, stop, theme, insets.top],
+  );
+
+  return (
+    <View style={styles.root}>
+      <FocusChromeContext.Provider value={share}>
+        <SafeAreaInsetsContext.Provider value={shifted}>
+          {children}
+        </SafeAreaInsetsContext.Provider>
+      </FocusChromeContext.Provider>
+      {mounted && (
+        // The clip. The band travels out from UNDER the hood rather than over
+        // it: without this the slide would draw the bar across the clock for
+        // the first half of the animation.
+        <View style={[styles.clip, { top: insets.top }]} testID="focus-chrome-bar">
+          <Animated.View
+            style={{
+              opacity: reveal,
+              transform: [{
+                translateY: reveal.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-FOCUS_BAR_HEIGHT, 0],
+                }),
+              }],
+            }}
+          >
+            <FocusTopBar card={lastCard.current} onStop={stop} theme={theme} />
+          </Animated.View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  /**
+   * Over the navigator, under the app's floating furniture (the music ball,
+   * the portal host), which are siblings of AppContent and therefore painted
+   * after this whole subtree. `elevation` says the same thing to Android,
+   * where tree order alone does not decide.
+   */
+  clip: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: FOCUS_BAR_HEIGHT,
+    overflow: 'hidden',
+    zIndex: 10,
+    elevation: 10,
+  },
+});

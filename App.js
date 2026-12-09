@@ -94,6 +94,7 @@ import gestureProbe from './utils/gestureProbe';
 import { setScope as setPerfScope } from './services/perfTelemetry';
 import DevProfiler from './components/DevProfiler';
 import PomodoroNotifications from './components/PomodoroNotifications';
+import FocusChrome from './components/FocusChrome';
 import MessageNotifications from './components/MessageNotifications';
 import AttentionSync from './components/AttentionSync';
 import LaunchUpdateCheck from './components/LaunchUpdateCheck';
@@ -790,6 +791,13 @@ function AppContent() {
           that colour is on the layer that is fading.
           So: one opaque layer BEHIND the navigator that never animates. */}
       <View style={[styles.appBackdrop, { backgroundColor: theme.colors.background }]}>
+      {/* THE RUNNING FOCUS BLOCK, ON EVERY PAGE. Mark, 2026-12-09: a full-width
+          countdown between the safe zone and the top of any page, with the
+          pages themselves coming down to make room for it. It wraps the
+          navigator rather than sitting beside it because the room is made by
+          handing the whole tree a taller top inset — the one number every
+          screen already reads to clear the status bar. See FocusChrome. */}
+      <FocusChrome>
       <NavigationContainer
         theme={navTheme}
         // The handle a notification tap steers by — it has no component to
@@ -819,6 +827,7 @@ function AppContent() {
           <TabNavigator />
         </DevProfiler>
       </NavigationContainer>
+      </FocusChrome>
       </View>
     </>
   );

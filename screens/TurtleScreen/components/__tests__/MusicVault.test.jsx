@@ -141,10 +141,14 @@ jest.mock('../../../../context/MusicPlayerContext', () => ({
     position: mockMusicPlayer.position, duration: mockMusicPlayer.duration,
   }),
 }));
-// Only the hook: the real module opens a socket, and the vault wants one
-// field off it (the live focus block, for the second chat head).
+// Not the real module: it opens a socket. Both of ITS hooks though, because a
+// mock that lists only the names the file under test reaches for today ships a
+// crash green the day anything in the tree reaches for the other one — which is
+// exactly what happened when the focus bar arrived inside EdgeSwipePage and
+// every page in this vault started calling `useSyncSignals`.
 jest.mock('../../../../context/DownloadsContext', () => ({
   useDownloads: () => mockDownloads,
+  useSyncSignals: () => ({ pomodoroView: null, focusSession: null }),
 }));
 jest.mock('../../../../context/ServerContext', () => ({
   useServer: () => ({
