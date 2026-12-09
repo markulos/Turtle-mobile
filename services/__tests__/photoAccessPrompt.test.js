@@ -1,5 +1,5 @@
 const mockStore = new Map();
-const mockPermissions = { status: 'undetermined' };
+const mockPermissions = { status: 'undetermined', canAskAgain: true };
 const mockRequest = jest.fn(async () => ({ status: 'granted' }));
 
 jest.mock('@react-native-async-storage/async-storage', () => ({
@@ -10,7 +10,10 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 jest.mock('expo-media-library', () => ({
-  getPermissionsAsync: async () => ({ status: mockPermissions.status }),
+  getPermissionsAsync: async () => ({
+    status: mockPermissions.status,
+    canAskAgain: mockPermissions.canAskAgain,
+  }),
   // Through a wrapper: this factory runs while the consts above are still in
   // their dead zone, so a direct reference would capture nothing.
   requestPermissionsAsync: (...args) => mockRequest(...args),
@@ -34,6 +37,7 @@ const load = () => {
 beforeEach(() => {
   mockStore.clear();
   mockPermissions.status = 'undetermined';
+  mockPermissions.canAskAgain = true;
   mockRequest.mockClear();
   mockRequest.mockResolvedValue({ status: 'granted' });
 });
@@ -82,6 +86,26 @@ describe('shouldAskPhotoAccess', () => {
     expect(load().shouldAskPhotoAccess({ ...base, status: 'granted' })).toBe(false);
   });
 
+  test('NOT ONCE when the OS has stopped listening', () => {
+    // Michelle, 2026-12-09. Denied at the OS level, so iOS will not present
+    // its sheet for anybody: "Allow access" would reach a call that returns
+    // denied having shown nothing. Before `asked`, so somebody carried over
+    // from the system-sheet build is not asked one more time on top of the
+    // ones they already refused.
+    expect(load().shouldAskPhotoAccess({
+      ...base, status: 'denied', canAskAgain: false,
+    })).toBe(false);
+    expect(load().shouldAskPhotoAccess({
+      ...base, status: 'denied', canAskAgain: true,
+    })).toBe(true);
+  });
+
+  test('a missing canAskAgain asks — the safe way round', () => {
+    // An old expo or a stubbed module must not silence the question for
+    // everyone; `base` omits the field entirely.
+    expect(load().shouldAskPhotoAccess(base)).toBe(true);
+  });
+
   test('LIMITED access still asks, once', () => {
     // The case that made the old behaviour so visible: with limited access
     // the system re-presented its photo picker at the top of every upload.
@@ -125,6 +149,15 @@ describe('askPhotoAccessIfDue', () => {
 
   test('already granted: silent', async () => {
     mockPermissions.status = 'granted';
+    const svc = load();
+    await expect(svc.askPhotoAccessIfDue([PHOTO])).resolves.toBe(false);
+  });
+
+  test('denied with no way back: silent, and it READS canAskAgain off the OS', async () => {
+    // The end-to-end of Michelle's case — the gate is no use if the status
+    // reaches it and the flag beside it does not.
+    mockPermissions.status = 'denied';
+    mockPermissions.canAskAgain = false;
     const svc = load();
     await expect(svc.askPhotoAccessIfDue([PHOTO])).resolves.toBe(false);
   });

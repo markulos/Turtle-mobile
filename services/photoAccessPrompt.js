@@ -24,6 +24,18 @@
  * answering yes to ours, so somebody who does not want this is asked exactly
  * one time ever.
  *
+ * ── And not at all once the OS has stopped listening ─────────────────────
+ *
+ * Michelle, 2026-12-09: the prompt arrived on every single app open. That was
+ * the OLD system-sheet behaviour (still on the production OTA at the time),
+ * fired from the batch resume on mount — but it leaves somebody in a state
+ * worth handling: the library permission is DENIED at the OS level, and iOS
+ * will not re-present its sheet for a denied permission no matter who asks.
+ * `requestPermissionsAsync` just returns denied, with no UI. So for her the
+ * "Allow access" button cannot do the one thing it offers, and a question
+ * whose answer button is inert is not a question. `canAskAgain` is the OS
+ * saying so, and it is the whole gate.
+ *
  * ── Why it is worth asking at all ────────────────────────────────────────
  *
  * The permission is OPTIONAL to uploading — picker URIs work for the session
@@ -94,12 +106,21 @@ export function hasLibraryPhotos(items) {
  * ONE question, ever — the whole of Mark's request, in one place.
  *
  * `status` is the OS's answer as it stands (`granted` / `denied` /
- * `undetermined` / `limited`).
+ * `undetermined` / `limited`); `canAskAgain` is whether the OS would still
+ * present its sheet if we asked. Absent (an old expo, a stubbed module) is
+ * treated as yes — the conservative way round, since the alternative silently
+ * stops asking anybody.
  */
-export function shouldAskPhotoAccess({ status, asked, never, hasPhotos }) {
+export function shouldAskPhotoAccess({ status, canAskAgain = true, asked, never, hasPhotos }) {
   if (!hasPhotos) return false;
   // Already ours: asking would be a question with no answer worth giving.
   if (status === 'granted') return false;
+  // The OS has stopped listening: Allow would reach a call that returns denied
+  // without showing anything, so there is nothing to offer. Checked before
+  // `asked` so somebody who declined at the OS level long ago — Michelle, and
+  // anyone else carried over from the system-sheet days — is never asked once
+  // "in our own words" on top of it.
+  if (canAskAgain === false) return false;
   if (never) return false;
   if (asked) return false;
   return true;
@@ -156,14 +177,15 @@ export async function askPhotoAccessIfDue(items) {
   const hasPhotos = hasLibraryPhotos(items);
   if (!hasPhotos) return false;
   let status = 'undetermined';
+  let canAskAgain = true;
   try {
-    ({ status } = await library().getPermissionsAsync());
+    ({ status, canAskAgain = true } = await library().getPermissionsAsync());
   } catch {
     // No module, no library (a simulator without Photos): treat as unknown
     // rather than skipping the question outright.
   }
   const { asked, never } = await getPhotoAskState();
-  if (!shouldAskPhotoAccess({ status, asked, never, hasPhotos })) return false;
+  if (!shouldAskPhotoAccess({ status, canAskAgain, asked, never, hasPhotos })) return false;
   announce(true);
   return true;
 }
