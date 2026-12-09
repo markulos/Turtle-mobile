@@ -10,7 +10,7 @@
  * and none of the owner-only actions are reachable from inside it.
  */
 import React from 'react';
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -34,7 +34,7 @@ jest.mock('expo-video', () => ({
   VideoView: 'VideoView',
 }));
 
-import SharedFolderPage, { readSharedFolder } from '../SharedFolderPage';
+import SharedFolderPage, { appendShared, readSharedFolder } from '../SharedFolderPage';
 
 const theme = {
   mode: 'dark',
@@ -193,9 +193,107 @@ describe('a folder somebody shared with me', () => {
 });
 
 describe('readSharedFolder', () => {
-  it('asks for the server’s own page size and reports a failure as one', async () => {
+  /**
+   * ── THE REST OF A SHARED FOLDER ───────────────────────────────────────
+   *
+   * The same complaint as my own folders (Mark, 2026-12-09) and the same
+   * answer, over the page-numbered endpoint this one reads. The owner's
+   * folder can be any size; "Showing the first 200 of 543" with no way on was
+   * worse here, because there is not even a Select to work around it with.
+   */
+  describe('a shared folder with more in it than one page', () => {
+    const page = (n, ids, hasMore) => ({
+      ...atRoot,
+      page: n,
+      limit: 100,
+      total: 4,
+      hasMore,
+      items: ids.map((id) => ({
+        id, type: 'image', mimeType: 'image/png', originalName: `${id}.png`, uploadDate: n, rawUrl: `/r/${id}`, thumbnailUrl: `/t/${id}.webp`,
+      })),
+    });
+
+    const props = () => ({
+      visible: true, share, onClose: jest.fn(), onOpenFolder: jest.fn(),
+      getFullUrl: (u) => `http://pond${u}`, base: 'http://pond/api', theme,
+      topInset: 0, bottomInset: 0,
+    });
+
+    it('offers a way on, and taking it appends the next page', async () => {
+      mockApi.get.mockImplementation((path) => Promise.resolve(
+        String(path).includes('page=2') ? page(2, ['m3', 'm4'], false) : page(1, ['m1', 'm2'], true),
+      ));
+      const { getByText, getByTestId, queryByTestId } = await render(<SharedFolderPage {...props()} />);
+      await waitFor(() => getByTestId('shared-media-m1'));
+      getByText('2 of 4');
+      await fireEvent.press(getByTestId('shared-show-more'));
+      await waitFor(() => getByTestId('shared-media-m3'));
+      getByTestId('shared-media-m1');           // the first page is still there
+      expect(queryByTestId('shared-show-more')).toBeNull();
+    });
+
+    it('coming near the end asks for the next page without being told', async () => {
+      mockApi.get.mockImplementation((path) => Promise.resolve(
+        String(path).includes('page=2') ? page(2, ['m3', 'm4'], false) : page(1, ['m1', 'm2'], true),
+      ));
+      const { getByTestId } = await render(<SharedFolderPage {...props()} />);
+      await waitFor(() => getByTestId('shared-media-m1'));
+      const list = getByTestId('shared-folder-list');
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => getByTestId('shared-media-m3'));
+    });
+
+    /** The owner filing something in between our pages re-sends a row. It is
+     *  deduped, and an empty page ends the list whatever it claims. */
+    it('a row that arrives twice is drawn once, and an empty page is the end', async () => {
+      mockApi.get.mockImplementation((path) => {
+        if (String(path).includes('page=2')) return Promise.resolve(page(2, ['m2', 'm3'], true));
+        if (String(path).includes('page=3')) return Promise.resolve({ ...page(3, [], true) });
+        return Promise.resolve(page(1, ['m1', 'm2'], true));
+      });
+      const { getByTestId, queryByTestId } = await render(<SharedFolderPage {...props()} />);
+      await waitFor(() => getByTestId('shared-media-m1'));
+      const list = getByTestId('shared-folder-list');
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => getByTestId('shared-media-m3'));
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => expect(queryByTestId('shared-show-more')).toBeNull());
+    });
+
+    /** A failed page keeps the folder and stops the loader asking. */
+    it('a failed page leaves what is drawn and a Try again', async () => {
+      let asks = 0;
+      mockApi.get.mockImplementation((path) => {
+        if (!String(path).includes('page=2')) return Promise.resolve(page(1, ['m1', 'm2'], true));
+        asks += 1;
+        return Promise.reject(new Error('Network down'));
+      });
+      const { getByText, getByTestId } = await render(<SharedFolderPage {...props()} />);
+      await waitFor(() => getByTestId('shared-media-m1'));
+      const list = getByTestId('shared-folder-list');
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => getByTestId('shared-more-retry'));
+      getByText('Network down');
+      getByTestId('shared-media-m1');
+      await act(async () => { list.props.onEndReached(); });
+      expect(asks).toBe(1);
+    });
+  });
+
+  it('appendShared keeps the copy already on screen', () => {
+    const drawn = [{ id: 'a' }, { id: 'b' }];
+    expect(appendShared(drawn, [])).toBe(drawn);
+    expect(appendShared(drawn, [{ id: 'b' }])).toBe(drawn);
+    expect(appendShared(drawn, [{ id: 'b' }, { id: 'c' }]).map((i) => i.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('asks for one chunk, by page, and reports a failure as one', async () => {
     const api = { get: jest.fn(() => Promise.resolve({ success: false, error: 'nope' })) };
     await expect(readSharedFolder(api, 's1', 'f1')).rejects.toThrow('nope');
-    expect(String(api.get.mock.calls[0][0])).toContain('limit=200');
+    expect(String(api.get.mock.calls[0][0])).toContain('limit=100');
+    // Page one unless asked otherwise — the paging cursor is the caller's.
+    expect(String(api.get.mock.calls[0][0])).toContain('page=1');
+    await expect(readSharedFolder(api, 's1', 'f1', { page: 4 })).rejects.toThrow('nope');
+    expect(String(api.get.mock.calls[1][0])).toContain('page=4');
   });
 });

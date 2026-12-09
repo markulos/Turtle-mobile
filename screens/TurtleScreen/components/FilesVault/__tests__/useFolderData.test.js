@@ -18,7 +18,7 @@ jest.mock('../../../../../context/ServerContext', () => ({
 const mockSendOrQueue = jest.fn();
 jest.mock('../../../../../services/offlineQueue', () => ({ sendOrQueue: (...a) => mockSendOrQueue(...a) }));
 
-import useFolderData, { applyRename, withoutFolder, withoutItems, withFolder } from '../useFolderData';
+import useFolderData, { appendItems, applyRename, withoutFolder, withoutItems, withFolder } from '../useFolderData';
 
 const hashOf = (token) => { let h = 0; for (let i = 0; i < token.length; i++) h = (h * 31 + token.charCodeAt(i)) | 0; return h >>> 0; };
 const listing = () => ({
@@ -26,7 +26,7 @@ const listing = () => ({
   path: [{ id: 'fld_aaaaaaaaaaaa', name: 'Scans' }],
   folders: [{ id: 'fld_bbbbbbbbbbbb', name: 'Taxes', itemCount: 2, folderCount: 0, covers: [] }],
   items: [{ id: 'doc-1', type: 'document', originalName: 'a.pdf', size: 5, uploadDate: 100 }],
-  pagination: { total: 1, limit: 200, offset: 0, hasMore: false },
+  pagination: { total: 1, limit: 100, offset: 0, hasMore: false },
 });
 
 beforeEach(() => { mockStore.clear(); jest.clearAllMocks(); });
@@ -48,7 +48,7 @@ describe('useFolderData', () => {
     expect(result.current.data.items.length).toBe(0); // the cache, instantly
     await act(async () => { resolveGet({ success: true, ...listing() }); });
     await waitFor(() => expect(result.current.data.items.length).toBe(1)); // then the network
-    expect(mockApi.get).toHaveBeenCalledWith('/folders?parent=fld_aaaaaaaaaaaa&sort=date&order=desc&limit=200&offset=0');
+    expect(mockApi.get).toHaveBeenCalledWith('/folders?parent=fld_aaaaaaaaaaaa&sort=date&order=desc&limit=100&offset=0');
     expect(mockStore.size).toBe(1);
   });
 
@@ -125,6 +125,140 @@ describe('useFolderData', () => {
     let out;
     await act(async () => { out = await result3.current.removeItems(['doc-1']); });
     expect(out).toEqual({ queued: true });
+  });
+
+  /**
+   * ── THE REST OF THE FOLDER ────────────────────────────────────────────
+   *
+   * Mark, 2026-12-09: a folder of 543 showed its first 200 and there was no
+   * way to the other 343. These pin the things that make a chunked listing
+   * safe, each of which is a trap the web version hit first.
+   */
+  describe('loading the rest of a folder', () => {
+    /** A chunk of `n` rows starting at `from`, out of `total`. */
+    const chunk = (from, n, total) => ({
+      success: true,
+      folder: { id: 'fld_aaaaaaaaaaaa', name: 'Scans', parentId: null },
+      path: [],
+      folders: [],
+      items: Array.from({ length: n }, (_, i) => ({ id: 'm-' + (from + i), type: 'image', originalName: (from + i) + '.jpg' })),
+      pagination: { total, limit: 100, offset: from, hasMore: from + n < total },
+    });
+
+    const PATH = (offset) => '/folders?parent=fld_aaaaaaaaaaaa&sort=date&order=desc&limit=100&offset=' + offset;
+
+    const openFolder = async (first) => {
+      mockApi.get.mockResolvedValueOnce(first);
+      const { result } = await renderHook(() => useFolderData('fld_aaaaaaaaaaaa'));
+      await waitFor(() => expect(result.current.data?.items?.length).toBe(first.items.length));
+      return result;
+    };
+
+    it('appends the next chunk from where the server left off', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      expect(result.current.data.pagination.hasMore).toBe(true);
+
+      mockApi.get.mockResolvedValueOnce(chunk(100, 100, 250));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.items.length).toBe(200));
+      expect(mockApi.get).toHaveBeenLastCalledWith(PATH(100));
+
+      mockApi.get.mockResolvedValueOnce(chunk(200, 50, 250));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.items.length).toBe(250));
+      expect(result.current.data.pagination.hasMore).toBe(false);
+      expect(result.current.data.items.map((i) => i.id)).toContain('m-249');
+    });
+
+    /**
+     * THE OFFSET IS ROWS SERVED, NOT ROWS DRAWN. A row that arrives twice —
+     * the ordering shifted under us between chunks — is deduped out of the
+     * list but still took a place in the server's numbering. Counting the
+     * drawn ones would ask for it again, and again, forever.
+     */
+    it('a row that arrives twice does not rewind the offset', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      const overlapping = chunk(100, 100, 250);
+      overlapping.items[0] = { id: 'm-99', type: 'image', originalName: 'dup.jpg' }; // already drawn
+      mockApi.get.mockResolvedValueOnce(overlapping);
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.items.length).toBe(199)); // one deduped
+
+      mockApi.get.mockResolvedValueOnce(chunk(200, 50, 250));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(mockApi.get).toHaveBeenLastCalledWith(PATH(200)));
+    });
+
+    /** An empty chunk never moves the offset, so it is the one answer that
+     *  could be asked for for ever. It ends the list whatever hasMore says. */
+    it('an empty chunk ends the list even when the server still says hasMore', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      mockApi.get.mockResolvedValueOnce({
+        ...chunk(100, 0, 250),
+        pagination: { total: 250, limit: 100, offset: 100, hasMore: true },
+      });
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.pagination.hasMore).toBe(false));
+    });
+
+    /**
+     * A failed chunk keeps the folder on screen and lands in `moreError`, not
+     * `error` — and the page stops asking, which is what keeps an auto-loader
+     * from firing a request per scroll frame at a server that is saying no.
+     */
+    it('a failed chunk keeps what is drawn and reports itself separately', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      mockApi.get.mockRejectedValueOnce(new Error('Network down'));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.moreError).toBe('Network down'));
+      expect(result.current.error).toBeNull();
+      expect(result.current.data.items.length).toBe(100);
+      expect(result.current.loadingMore).toBe(false);
+    });
+
+    /** Deleting rows moves the server's numbering, so our place in it moves too. */
+    it('after a delete the next chunk does not skip the rows that shifted up', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      mockSendOrQueue.mockResolvedValue({ queued: false, result: { success: true } });
+      await act(async () => { await result.current.removeItems(['m-0', 'm-1', 'm-2']); });
+      mockApi.get.mockResolvedValueOnce(chunk(97, 100, 247));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(mockApi.get).toHaveBeenLastCalledWith(PATH(97)));
+    });
+
+    /** A pull-to-refresh on a folder somebody has read deep into re-reads
+     *  every chunk they had, rather than dropping them back to the first. */
+    it('refresh re-reads as deep as the reader had got', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      mockApi.get.mockResolvedValueOnce(chunk(100, 100, 250));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.items.length).toBe(200));
+
+      mockApi.get.mockClear();
+      mockApi.get.mockResolvedValueOnce(chunk(0, 100, 250)).mockResolvedValueOnce(chunk(100, 100, 250));
+      await act(async () => { await result.current.refresh(); });
+      expect(mockApi.get).toHaveBeenCalledTimes(2);
+      expect(result.current.data.items.length).toBe(200);
+    });
+
+    /** Only the first chunk goes to disk — see `cache` in the hook. */
+    it('the cache holds one chunk however deep the reader goes', async () => {
+      const result = await openFolder(chunk(0, 100, 250));
+      mockApi.get.mockResolvedValueOnce(chunk(100, 100, 250));
+      await act(async () => { result.current.loadMore(); });
+      await waitFor(() => expect(result.current.data.items.length).toBe(200));
+      const saved = JSON.parse(Array.from(mockStore.values()).pop());
+      expect(saved.listing.items.length).toBeLessThanOrEqual(100);
+    });
+  });
+
+  it('appendItems keeps the copy already on screen', () => {
+    const drawn = [{ id: 'a', n: 1 }, { id: 'b', n: 1 }];
+    expect(appendItems(drawn, [])).toBe(drawn);                  // nothing to do, same array
+    expect(appendItems(drawn, [{ id: 'b', n: 2 }])).toBe(drawn); // all duplicates
+    expect(appendItems(drawn, [{ id: 'b', n: 2 }, { id: 'c', n: 1 }]).map((i) => i.id))
+      .toEqual(['a', 'b', 'c']);
+    expect(appendItems(drawn, [{ id: 'b', n: 2 }])[1].n).toBe(1); // the earlier copy won
   });
 
   it('pure list transforms', () => {

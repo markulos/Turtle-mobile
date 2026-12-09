@@ -270,16 +270,124 @@ describe('FolderPage', () => {
     expect(p.onClose).toHaveBeenCalledTimes(1);
   });
 
-  // I5: the server caps a listing at 200 (useFolderData's PAGE) and returns
-  // pagination.hasMore/.total; the footer must say so rather than silently
-  // truncating.
-  it('shows a "first N of total" notice when the server truncated the listing', async () => {
-    const capped = { ...listing, pagination: { total: 250, limit: 200, offset: 0, hasMore: true } };
-    mockApi.get.mockImplementation((p) => Promise.resolve(p.includes('parent=root') ? root : capped));
-    const { getByText } = await render(<FolderPage {...props()} />);
-    // Counted from the fixture, not written down: adding a document to the
-    // listing used to break this assertion for a reason that has nothing to
-    // do with truncation.
-    await waitFor(() => getByText(`Showing the first ${listing.items.length} of 250`));
+  /**
+   * ── THE REST OF THE FOLDER IS REACHABLE ───────────────────────────────
+   *
+   * Mark, 2026-12-09, on a folder of 543: "showing more than the first 200
+   * photos by requesting fetch for more is deployed on the web/desktop app
+   * for media inside of folders. Can you fix it for scroll in mobile as
+   * well?"
+   *
+   * The page used to print "Showing the first 200 of 543" and stop. There was
+   * no scroll trigger and no button — those 343 rows could not be reached
+   * from the phone at all. What is pinned here is the way out: a visible key,
+   * and the automatic loader behind it.
+   */
+  describe('a folder with more in it than one chunk', () => {
+    /** The first chunk of a longer folder: one document, one photo, 250 total. */
+    const firstChunk = {
+      ...listing,
+      items: [listing.items[0], { id: 'pic-1', type: 'image', originalName: '1.jpg', thumbnailUrl: '/t/p1' }],
+      pagination: { total: 250, limit: 100, offset: 0, hasMore: true },
+    };
+    const secondChunk = {
+      ...listing,
+      items: [{ id: 'pic-2', type: 'image', originalName: '2.jpg', thumbnailUrl: '/t/p2' }],
+      pagination: { total: 250, limit: 100, offset: 2, hasMore: false },
+    };
+
+    it('offers a way on instead of a dead end, and taking it asks for the next chunk', async () => {
+      mockApi.get.mockImplementation((path) => {
+        if (!path.startsWith('/folders?') || path.includes('parent=root')) return Promise.resolve(root);
+        return Promise.resolve(path.includes('offset=0') ? firstChunk : secondChunk);
+      });
+      const { getByText, getByTestId, queryByTestId } = await render(<FolderPage {...props()} />);
+      await waitFor(() => getByTestId('media-pic-1'));
+      // Where you are, not a cap you cannot pass.
+      getByText('2 of 250');
+      await act(async () => { fireEvent.press(getByTestId('folder-show-more')); });
+      await waitFor(() => getByTestId('media-pic-2'));
+      // Nothing left to ask for: the key goes.
+      expect(queryByTestId('folder-show-more')).toBeNull();
+    });
+
+    /**
+     * A scroll near the end asks on its own — this is the thing the complaint
+     * was actually about. jsdom-style zero-height layout means the list
+     * reports the end as reached as soon as it has content, which is the real
+     * case of a chunk that does not fill the window.
+     */
+    it('coming near the end asks for the next chunk without being told', async () => {
+      const asked = [];
+      mockApi.get.mockImplementation((path) => {
+        if (!path.startsWith('/folders?') || path.includes('parent=root')) return Promise.resolve(root);
+        asked.push(path);
+        return Promise.resolve(path.includes('offset=0') ? firstChunk : secondChunk);
+      });
+      const { getByTestId } = await render(<FolderPage {...props()} />);
+      await waitFor(() => getByTestId('media-pic-1'));
+      const list = getByTestId('folder-list');
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => getByTestId('media-pic-2'));
+      expect(asked.some((p) => p.includes('offset=2'))).toBe(true);
+    });
+
+    /**
+     * THE BUDGET. Unprompted, the loader would walk a folder of twenty
+     * thousand on its own — every chunk filtered away by a search leaves the
+     * end of the list in view, so the trigger never stops being true. Five
+     * chunks, then it waits to be asked.
+     */
+    it('the unprompted chain is budgeted, and a real scroll refills it', async () => {
+      let served = 0;
+      mockApi.get.mockImplementation((path) => {
+        if (!path.startsWith('/folders?') || path.includes('parent=root')) return Promise.resolve(root);
+        served += 1;
+        return Promise.resolve({
+          ...listing,
+          items: [{ id: `p-${served}`, type: 'image', originalName: `${served}.jpg`, thumbnailUrl: '/t/x' }],
+          pagination: { total: 9999, limit: 100, offset: served, hasMore: true },
+        });
+      });
+      const { getByTestId } = await render(<FolderPage {...props()} />);
+      await waitFor(() => getByTestId('media-p-1'));
+      const list = getByTestId('folder-list');
+
+      for (let i = 0; i < 12; i++) {
+        await act(async () => { list.props.onEndReached(); });
+      }
+      // One for the first paint, then five the chain was allowed.
+      await waitFor(() => expect(served).toBe(6));
+
+      // Somebody is reading: the budget starts again from here.
+      await act(async () => { list.props.onScrollBeginDrag(); });
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => expect(served).toBe(7));
+    });
+
+    /**
+     * A failing chunk must not be retried by the scroll: an auto-loader wired
+     * to a request that is saying no is a request per frame. It stops, says
+     * why, and offers the retry as a key.
+     */
+    it('a failed chunk stops the loader and leaves a Try again', async () => {
+      let asks = 0;
+      mockApi.get.mockImplementation((path) => {
+        if (!path.startsWith('/folders?') || path.includes('parent=root')) return Promise.resolve(root);
+        if (path.includes('offset=0')) return Promise.resolve(firstChunk);
+        asks += 1;
+        return Promise.reject(new Error('Network down'));
+      });
+      const { getByText, getByTestId } = await render(<FolderPage {...props()} />);
+      await waitFor(() => getByTestId('media-pic-1'));
+      const list = getByTestId('folder-list');
+      await act(async () => { list.props.onEndReached(); });
+      await waitFor(() => getByTestId('folder-more-retry'));
+      getByText('Network down');
+      // The folder on screen is untouched, and more scrolling asks for nothing.
+      getByTestId('media-pic-1');
+      await act(async () => { list.props.onEndReached(); });
+      expect(asks).toBe(1);
+    });
   });
 });

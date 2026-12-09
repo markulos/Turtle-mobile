@@ -11,6 +11,33 @@
  * The shelf they land on is the Files ROOT's (see FilesVault), and the list is
  * the account's, so a pin made here is at the top of the desktop's Files tab
  * too. See utils/pinnedFiles.
+ *
+ * ── THE WHOLE FOLDER, A CHUNK AT A TIME ──────────────────────────────────
+ *
+ * Mark, 2026-12-09: the phone showed "Showing the first 200 of 543" and there
+ * was no way past it. `useFolderData` pages now; this is the half that decides
+ * WHEN to ask, and the rule is the web's (useLoadAhead): a scroll near the end
+ * asks, and the chunk that just landed re-checks without waiting for another
+ * scroll. That second trigger is not a nicety — a chunk filtered to nothing by
+ * the in-folder search leaves the end of the list already in view and nothing
+ * will ever scroll again. It is also the trap: unprompted, it would walk a
+ * folder of twenty thousand on its own, so the chain gets a BUDGET and a real
+ * scroll refills it. When the budget runs out the footer's "Show more" is the
+ * way on, which is why that key is never conditional on the budget.
+ *
+ * ── AND THE GRID HAD TO BE VIRTUALISED FIRST ─────────────────────────────
+ *
+ * Every photo used to be drawn inside `ListFooterComponent` — one flat-wrapped
+ * View of all of them. A FlatList does not virtualise its footer: 200 tiles
+ * and 200 decoded thumbnails were mounted whether or not any of them was on
+ * screen, which is most of why opening a big folder stuttered. Paging on top
+ * of that would have made every chunk permanently more expensive than the last.
+ *
+ * So the media rows ARE the list's data now (three to a row, beside the
+ * document rows), the footer is just the notices, and the tiles carry the
+ * Photos tab's own recycling props — `recyclingKey` so a reused cell drops the
+ * previous texture instead of showing it under the new one, and the blurhash
+ * as the placeholder it fades up from.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -33,6 +60,7 @@ import DocxViewer from './DocxViewer';
 import { isDocx } from '../../../../utils/docx';
 import DocumentPeek from './DocumentPeek';
 import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf, sortFolderItems } from './filesUtils';
+import { buildFolderRows, useChunkChain } from './folderList';
 import VideoTranscribeSheet from './VideoTranscribeSheet';
 import TranscriptionPanel from '../../../../components/TranscriptionPanel';
 import { useServer } from '../../../../context/ServerContext';
@@ -46,8 +74,8 @@ import {
 
 const GRID_COLS = 3;
 const GAP = 2;
-// Shared with styles.grid's paddingHorizontal, so the cell arithmetic and the
-// container it has to fit inside cannot drift apart.
+// Shared with styles.gridRow's paddingHorizontal, so the cell arithmetic and
+// the container it has to fit inside cannot drift apart.
 const GRID_PAD = 16;
 // Shared with the header's own paddingTop and the ⋯ menu's top offset below,
 // so the menu derives from one source instead of duplicating styles.header's
@@ -63,7 +91,11 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
   const [sort, setSort] = useState('date');
   const [order, setOrder] = useState('desc');
   const [query, setQuery] = useState('');
-  const { data, loading, error, refresh, createFolder, renameFolder, moveFolder, deleteFolder, moveItems, removeItems } = useFolderData(parent, { sort, order });
+  const {
+    data, loading, loadingMore, error, moreError,
+    refresh, loadMore,
+    createFolder, renameFolder, moveFolder, deleteFolder, moveItems, removeItems,
+  } = useFolderData(parent, { sort, order });
   // The same mark the root grid carries, so a folder does not stop looking
   // shared the moment you step inside the one holding it.
   const { sharedCount } = useFolderShares();
@@ -270,31 +302,61 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
   }, [selected, clearSelection, removeItems, fail]);
 
   const cellW = gridCellSize(width, { cols: GRID_COLS, gap: GAP, padding: GRID_PAD });
-  const header = (
-    <View>
-      {!!data?.folders?.length && (
-        <View style={styles.discs}>
-          {data.folders.map((f) => (
-            <FolderTile key={f.id} name={f.name} covers={f.covers} count={f.itemCount} base={base} theme={theme} pending={!!f.pending}
-              sharedWith={sharedCount(f.id)}
-              pinned={hasPin(pins.folders, f.id)}
-              onPress={() => onOpenFolder(f)} onLongPress={() => { impactHaptic('medium'); setSheet({ kind: 'actions', folder: f }); }} testID={`disc-${f.id}`} />
-          ))}
-        </View>
-      )}
-      {docs.length > 0 && <Text style={[styles.section, { color: c.textMuted }]}>FILES · {docs.length}</Text>}
-    </View>
-  );
-  const footer = (
-    <View style={{ paddingBottom: Math.max(insets.bottom, bottomInset) + (selectMode ? 88 : 24) }}>
-      {media.length > 0 && <Text style={[styles.section, { color: c.textMuted }]}>PHOTOS & VIDEOS · {media.length}</Text>}
-      <View style={styles.grid}>
-        {media.map((m) => (
+
+  /** The documents as rows, then the photos three to a row — see folderList. */
+  const rows = useMemo(() => buildFolderRows(docs, media, GRID_COLS), [docs, media]);
+
+  // ── Asking for the next chunk ─────────────────────────────────────────────
+  // `moreError` is in the gate on purpose: an auto-loader pointed at a request
+  // that is failing is a request per scroll frame. The footer's Try again is
+  // the only thing that asks after that, and a person pressed it.
+  const { onEndReached, onScrollBeginDrag, onEndReachedThreshold, loadNow: loadMoreNow } = useChunkChain({
+    canLoad: !!data?.pagination?.hasMore && !loadingMore && !moreError && !loading,
+    load: loadMore,
+    resetOn: `${parent}|${sort}|${order}`,
+  });
+
+  const renderRow = useCallback(({ item: row }) => {
+    if (row.kind === 'doc') {
+      const it = row.item;
+      return (
+        // Long-press PEEKS rather than selects — the picture is the thing you
+        // reach for far more often than a bulk operation, and Select is one
+        // tap away inside the peek. Once you are already in select mode it
+        // toggles, because that is the only thing a long-press could mean.
+        <DocumentRow item={it} theme={theme} thumbUri={thumbOf(it)} selectMode={selectMode} selected={selected.has(it.id)} progress={progress[it.id] ?? null}
+          pinned={hasPin(pins.files, it.id)}
+          onPress={() => (selectMode ? toggle(it.id) : open(it))}
+          onLongPress={() => { impactHaptic('medium'); if (selectMode) toggle(it.id); else { setMenuOpen(false); setPeek(it); } }}
+          testID={`row-${it.id}`} />
+      );
+    }
+    if (row.kind === 'mediaLabel') {
+      return <Text style={[styles.section, { color: c.textMuted }]}>PHOTOS & VIDEOS · {row.count}</Text>;
+    }
+    return (
+      <View style={styles.gridRow}>
+        {row.items.map((m) => (
           <Pressable key={m.id} delayPressIn={0} onPressIn={tapHaptic} onPress={() => (selectMode ? toggle(m.id) : onOpenMedia(media, m))} onLongPress={() => { impactHaptic('medium'); toggle(m.id); }}
             accessibilityRole="button" accessibilityLabel={`${selectMode ? (selected.has(m.id) ? 'Deselect' : 'Select') : 'Open'} photo ${m.originalName || m.filename || ''}`}
             testID={`media-${m.id}`}
             style={({ pressed }) => [{ width: cellW, height: cellW, backgroundColor: c.surface, opacity: pressed ? 0.6 : 1 }]}>
-            {thumbOf(m) ? <Image source={{ uri: thumbOf(m) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={80} /> : null}
+            {/* The Photos tab's own tile props. `recyclingKey` is the one that
+                matters now the rows recycle: without it a reused cell keeps
+                the previous photo's texture until the new one decodes, so the
+                grid flashes the wrong pictures as you scroll. */}
+            {thumbOf(m) ? (
+              <Image
+                source={{ uri: thumbOf(m) }}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                recyclingKey={String(m.id)}
+                transition={120}
+                cachePolicy="memory-disk"
+                placeholder={m.blurhash ? { blurhash: m.blurhash } : null}
+                placeholderContentFit="cover"
+              />
+            ) : null}
             {m.type === 'video' && <View style={styles.play}><Icon name="play" size={16} color="#fff" /></View>}
             {/* Drawn on the tile, not hidden behind a long-press: a long
                 press here already means "select", and "get me the words out
@@ -316,12 +378,63 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
           </Pressable>
         ))}
       </View>
-      {/* I5: the server caps a listing at 200 items (useFolderData's PAGE) and
-          faithfully returns pagination.hasMore/.total — say so instead of
-          silently truncating while FolderTile shows the true itemCount next
-          to it. Full paging is a follow-up; this is the honest stopgap. */}
-      {!!data?.pagination && !query.trim() && (data.pagination.hasMore || data.pagination.total > pageCount) && (
-        <Text style={[styles.capNotice, { color: c.textMuted }]}>{`Showing the first ${pageCount} of ${data.pagination.total}`}</Text>
+    );
+  }, [c, cellW, media, open, onOpenMedia, pins.files, progress, selectMode, selected, theme, thumbOf, toggle]);
+
+  const header = (
+    <View>
+      {!!data?.folders?.length && (
+        <View style={styles.discs}>
+          {data.folders.map((f) => (
+            <FolderTile key={f.id} name={f.name} covers={f.covers} count={f.itemCount} base={base} theme={theme} pending={!!f.pending}
+              sharedWith={sharedCount(f.id)}
+              pinned={hasPin(pins.folders, f.id)}
+              onPress={() => onOpenFolder(f)} onLongPress={() => { impactHaptic('medium'); setSheet({ kind: 'actions', folder: f }); }} testID={`disc-${f.id}`} />
+          ))}
+        </View>
+      )}
+      {docs.length > 0 && <Text style={[styles.section, { color: c.textMuted }]}>FILES · {docs.length}</Text>}
+    </View>
+  );
+  const footer = (
+    <View style={{ paddingBottom: Math.max(insets.bottom, bottomInset) + (selectMode ? 88 : 24) }}>
+      {/* ── The rest of the folder ────────────────────────────────────────
+          The chunk on its way, the one that did not make it, or the way to
+          ask for the next one by hand.
+
+          "Show more" is drawn whenever there IS more and nothing is in
+          flight — never gated on the auto-loader's budget. The budget exists
+          to stop the page walking a huge folder unprompted; when it runs out
+          the reader still has to be left a way on. */}
+      {!!moreError && (
+        <View style={styles.moreBox}>
+          <Text style={[styles.capNotice, { color: danger }]} numberOfLines={3}>{moreError}</Text>
+          <Pressable onPress={loadMoreNow} onPressIn={tapHaptic} accessibilityRole="button" accessibilityLabel="Try loading the rest of this folder again"
+            testID="folder-more-retry"
+            style={({ pressed }) => [styles.moreBtn, { borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}>
+            <Text style={[styles.moreLabel, { color: c.textPrimary }]}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
+      {!moreError && loadingMore && (
+        <ActivityIndicator style={styles.moreSpinner} color={c.textSecondary} testID="folder-more-spinner" />
+      )}
+      {!moreError && !loadingMore && !!data?.pagination?.hasMore && (
+        <View style={styles.moreBox}>
+          <Pressable onPress={loadMoreNow} onPressIn={tapHaptic} accessibilityRole="button" accessibilityLabel="Show more of this folder"
+            testID="folder-show-more"
+            style={({ pressed }) => [styles.moreBtn, { borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}>
+            <Text style={[styles.moreLabel, { color: c.textPrimary }]}>Show more</Text>
+          </Pressable>
+          {/* A count, not a cap. It used to read "Showing the first 200 of
+              543" with nothing to do about it; now it is just where you are. */}
+          <Text style={[styles.capNotice, { color: c.textMuted }]}>{`${pageCount} of ${data.pagination.total}`}</Text>
+        </View>
+      )}
+      {/* A search only sees what has been loaded, and saying so is the
+          difference between "no such file" and "not yet". */}
+      {!!query.trim() && !!data?.pagination?.hasMore && (
+        <Text style={[styles.capNotice, { color: c.textMuted }]}>{`Searching the ${pageCount} loaded so far.`}</Text>
       )}
       {data && items.length === 0 && !data.folders?.length && (
         <Text style={[styles.empty, { color: c.textMuted }]}>{query ? 'Nothing matches.' : 'Nothing here yet.'}</Text>
@@ -377,22 +490,20 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
         )}
         {loading && !data ? <ActivityIndicator style={{ marginTop: 40 }} color={c.textSecondary} /> : (
           <FlatList
-            data={docs}
-            keyExtractor={(i) => String(i.id)}
-            renderItem={({ item }) => (
-              // Long-press PEEKS rather than selects — the picture is the
-              // thing you reach for far more often than a bulk operation, and
-              // Select is one tap away inside the peek. Once you are already
-              // in select mode it toggles, because that is the only thing a
-              // long-press could sensibly mean there.
-              <DocumentRow item={item} theme={theme} thumbUri={thumbOf(item)} selectMode={selectMode} selected={selected.has(item.id)} progress={progress[item.id] ?? null}
-                pinned={hasPin(pins.files, item.id)}
-                onPress={() => (selectMode ? toggle(item.id) : open(item))}
-                onLongPress={() => { impactHaptic('medium'); if (selectMode) toggle(item.id); else { setMenuOpen(false); setPeek(item); } }}
-                testID={`row-${item.id}`} />
-            )}
+            testID="folder-list"
+            data={rows}
+            keyExtractor={(r) => r.key}
+            renderItem={renderRow}
             ListHeaderComponent={header}
             ListFooterComponent={footer}
+            onEndReached={onEndReached}
+            onEndReachedThreshold={onEndReachedThreshold}
+            onScrollBeginDrag={onScrollBeginDrag}
+            // No `removeClippedSubviews` here on purpose. It is the obvious
+            // next lever and it has a long history of blanking cells on iOS,
+            // which is not a thing this box can test. Virtualising the rows is
+            // where the win was anyway — they were not being virtualised at
+            // all. Worth trying on a phone, not worth guessing at.
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} tintColor={c.textSecondary} />}
             keyboardDismissMode="on-drag"
             {...SCROLL_INDICATOR}
@@ -545,9 +656,20 @@ const styles = StyleSheet.create({
   menuText: { fontSize: 14.5, fontWeight: '600', flexShrink: 1 },
   discs: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, paddingBottom: 6 },
   section: { fontSize: 10.5, letterSpacing: 0.9, fontWeight: '700', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
-  // `gap` rather than a margin on each tile: it spaces children BETWEEN one
-  // another, which is the only thing gridCellSize's arithmetic assumes.
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: GRID_PAD, gap: GAP },
+  /**
+   * ONE ROW of the grid, three tiles wide.
+   *
+   * `gap` rather than a margin on each tile: it spaces children BETWEEN one
+   * another, which is the only thing gridCellSize's arithmetic assumes. No
+   * `flexWrap` any more — a row holds exactly what fits in it, and the list
+   * is what stacks them, which is what makes them virtualise. `marginBottom`
+   * stands in for the wrap gap the old single flex container got for free.
+   */
+  gridRow: { flexDirection: 'row', paddingHorizontal: GRID_PAD, gap: GAP, marginBottom: GAP },
+  moreBox: { alignItems: 'center', paddingTop: 14, gap: 8 },
+  moreBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 22, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+  moreLabel: { fontSize: 14, fontWeight: '600' },
+  moreSpinner: { marginTop: 18 },
   transcribe: { position: 'absolute', right: 6, top: 6, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
   play: { position: 'absolute', right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
   check: { position: 'absolute', left: 6, top: 6 },

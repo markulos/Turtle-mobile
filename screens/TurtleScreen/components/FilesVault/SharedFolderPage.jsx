@@ -57,6 +57,7 @@ import DocxViewer from './DocxViewer';
 import { isDocx } from '../../../../utils/docx';
 import { openDocument } from './documentOpen';
 import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf } from './filesUtils';
+import { buildFolderRows, useChunkChain } from './folderList';
 import { useServer, getApiAuthToken } from '../../../../context/ServerContext';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../../utils/scrollIndicator';
@@ -66,8 +67,15 @@ const GRID_COLS = 3;
 const GAP = 2;
 const GRID_PAD = 16;
 const HEADER_TOP_PAD = 6;
-/** The server's own cap is 200; ask for it rather than letting it default. */
-const PAGE = 200;
+/**
+ * Rows per request — and there is now more than one request.
+ *
+ * It used to be "the server's own cap is 200; ask for it rather than letting
+ * it default", and the page printed "Showing the first 200 of N" with no way
+ * past it. 100 for the reason useFolderData uses 100 and the Photos tab's grid
+ * uses 60: what the reader waits on is the first chunk.
+ */
+const PAGE = 100;
 
 /**
  * One request's worth of a shared folder.
@@ -77,6 +85,23 @@ const PAGE = 200;
  * folders and the breadcrumb. The whole-subtree mode is the card's item
  * count and nothing here needs it.
  */
+/**
+ * The next page on the end of what is drawn, without duplicating a row.
+ *
+ * The owner filing something into this folder between two of our pages slides
+ * every row after it along, so the same row can legitimately arrive twice.
+ * Keyed by id, and the copy already on screen wins — it is the one whose tile
+ * may already have a picture decoded against it. (useFolderData's
+ * `appendItems` is the same rule for my own folders; the two pages do not
+ * share a data layer on purpose — see the header.)
+ */
+export function appendShared(items, next) {
+  if (!next?.length) return items;
+  const seen = new Set(items.map((i) => String(i.id)));
+  const fresh = next.filter((i) => i && !seen.has(String(i.id)));
+  return fresh.length ? [...items, ...fresh] : items;
+}
+
 export async function readSharedFolder(api, shareId, folderId, { page = 1 } = {}) {
   const at = folderId ? `&folder=${encodeURIComponent(folderId)}` : '';
   const r = await api.get(`/shared-folders/${encodeURIComponent(shareId)}/items?limit=${PAGE}&page=${page}${at}`);
@@ -95,8 +120,19 @@ export default function SharedFolderPage({
   const { api } = useServer();
 
   const [data, setData] = useState(null);
+  // Always-current snapshot, so `loadMore` can decide synchronously from the
+  // handler that starts it instead of peeking through a setData updater.
+  const dataRef = useRef(null);
   const [loading, setLoading] = useState(true);
+  /** A CHUNK is on its way. Never `loading`, which blanks the body. */
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  /**
+   * Why the LAST CHUNK did not arrive. Its own line rather than `error`: the
+   * folder on screen is still good, and the view has to stop asking — an
+   * auto-loader wired to a failing request is a request per scroll frame.
+   */
+  const [moreError, setMoreError] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [viewing, setViewing] = useState(null);   // a PDF, in the in-app reader
   const [reading, setReading] = useState(null);   // a .docx
@@ -111,31 +147,109 @@ export default function SharedFolderPage({
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
+  dataRef.current = data;
+
   const shareId = share?.shareId;
   const at = folderId || share?.folderId || null;
 
+  /**
+   * ── A SHARED FOLDER ARRIVES A CHUNK AT A TIME TOO ──────────────────────
+   *
+   * This endpoint pages by PAGE NUMBER rather than by offset (it is the same
+   * shape the public album page gets), so the bookkeeping is a page counter
+   * rather than useFolderData's rows-served — but the two traps are the route's
+   * and apply here identically: a row can arrive twice when the ordering
+   * shifts between pages, and an empty page must end the list whatever
+   * `hasMore` says, since it is the one answer that never moves the cursor.
+   *
+   * Nothing here is mutable, so there is no counterpart to the "a delete moves
+   * the server's numbering" problem — there is nothing to delete.
+   */
+  const pageRef = useRef(1);
+  /** Which share/folder the counter belongs to: another one has read none. */
+  const whichRef = useRef(`${shareId}|${at}`);
+  const appending = useRef(false);
+
   const refresh = useCallback(async () => {
     if (!shareId) return;
+    const which = `${shareId}|${at}`;
+    whichRef.current = which;
+    // As DEEP as the reader had got, not just the first page: a pull-to-refresh
+    // that dropped somebody from page six back to page one would be a worse
+    // answer than the staleness it fixed.
+    const pages = Math.max(1, pageRef.current);
     try {
-      const r = await readSharedFolder(api, shareId, at);
-      if (!alive.current) return;
-      setData(r);
+      let items = [];
+      let last = null;
+      for (let page = 1; page <= pages; page++) {
+        const r = await readSharedFolder(api, shareId, at, { page });
+        if (!alive.current || whichRef.current !== which) return;
+        const fetched = r.items || [];
+        items = page === 1 ? fetched : appendShared(items, fetched);
+        last = r;
+        if (!fetched.length || !r.hasMore) { pageRef.current = page; break; }
+        pageRef.current = page;
+      }
+      if (!last) return;
+      setData({ ...last, items });
       setError(null);
+      setMoreError(null);
     } catch (e) {
       // 404 is the server's answer for a grant that has been revoked OR a
       // folder that has been deleted, and it does not distinguish them on
       // purpose. Say the true thing for both.
-      if (alive.current) {
+      if (alive.current && whichRef.current === which) {
         setError(/not found/i.test(messageOf(e))
           ? 'This folder is no longer shared with you.'
           : messageOf(e));
       }
     } finally {
-      if (alive.current) setLoading(false);
+      if (alive.current && whichRef.current === which) setLoading(false);
     }
   }, [api, shareId, at]);
 
-  useEffect(() => { setLoading(true); refresh(); }, [refresh]);
+  /**
+   * The next page, on the end of what is drawn. Clears `moreError` on the way
+   * in, so the footer's Try again is this same call.
+   */
+  const loadMore = useCallback(() => {
+    const which = `${shareId}|${at}`;
+    if (!dataRef.current?.hasMore || whichRef.current !== which || appending.current) return;
+    appending.current = true;
+    setLoadingMore(true);
+    setMoreError(null);
+    void (async () => {
+      const page = pageRef.current + 1;
+      try {
+        const r = await readSharedFolder(api, shareId, at, { page });
+        if (!alive.current || whichRef.current !== which) return;
+        const fetched = r.items || [];
+        pageRef.current = page;
+        setData((prev) => (prev ? {
+          ...prev,
+          items: appendShared(prev.items || [], fetched),
+          total: r.total ?? prev.total,
+          // An empty page is the end of the list whatever it claims.
+          hasMore: fetched.length > 0 && !!r.hasMore,
+        } : prev));
+      } catch (e) {
+        if (alive.current && whichRef.current === which) setMoreError(messageOf(e));
+      } finally {
+        appending.current = false;
+        if (alive.current && whichRef.current === which) setLoadingMore(false);
+      }
+    })();
+  }, [api, shareId, at]);
+
+  useEffect(() => {
+    setLoading(true);
+    // Another folder has read none of it, and a page still in flight for the
+    // last one belongs to nobody now.
+    whichRef.current = `${shareId}|${at}`;
+    pageRef.current = 1;
+    setMoreError(null);
+    refresh();
+  }, [refresh, shareId, at]);
 
   const origin = useMemo(() => String(base || '').replace(/\/api$/, ''), [base]);
   const items = useMemo(() => data?.items || [], [data]);
@@ -149,6 +263,14 @@ export default function SharedFolderPage({
     [data],
   );
   const thumbOf = useCallback((i) => (i.thumbnailUrl ? getFullUrl(i.thumbnailUrl) : null), [getFullUrl]);
+
+  /** The documents as rows, then the photos three to a row — see folderList. */
+  const rows = useMemo(() => buildFolderRows(docs, media, GRID_COLS), [docs, media]);
+  const { onEndReached, onScrollBeginDrag, onEndReachedThreshold, loadNow } = useChunkChain({
+    canLoad: !!data?.hasMore && !loadingMore && !moreError && !loading,
+    load: loadMore,
+    resetOn: `${shareId}|${at}`,
+  });
 
   const shareOut = useCallback(async (item) => {
     if (!item || busyRef.current) return;
@@ -248,11 +370,27 @@ export default function SharedFolderPage({
     </View>
   );
 
-  const footer = (
-    <View style={{ paddingBottom: Math.max(insets.bottom, bottomInset) + 24 }}>
-      {media.length > 0 && <Text style={[styles.section, { color: c.textMuted }]}>PHOTOS & VIDEOS · {media.length}</Text>}
-      <View style={styles.grid}>
-        {media.map((m) => (
+  const renderRow = useCallback(({ item: row }) => {
+    if (row.kind === 'doc') {
+      const it = row.item;
+      return (
+        <DocumentRow
+          item={it}
+          theme={theme}
+          thumbUri={thumbOf(it)}
+          progress={progress[it.id] ?? null}
+          onPress={() => openDoc(it)}
+          onLongPress={() => { impactHaptic('medium'); setPeek(it); }}
+          testID={`shared-row-${it.id}`}
+        />
+      );
+    }
+    if (row.kind === 'mediaLabel') {
+      return <Text style={[styles.section, { color: c.textMuted }]}>PHOTOS & VIDEOS · {row.count}</Text>;
+    }
+    return (
+      <View style={styles.gridRow}>
+        {row.items.map((m) => (
           <Pressable
             key={m.id}
             delayPressIn={0}
@@ -263,18 +401,69 @@ export default function SharedFolderPage({
             testID={`shared-media-${m.id}`}
             style={({ pressed }) => [{ width: cellW, height: cellW, backgroundColor: c.surface, opacity: pressed ? 0.6 : 1 }]}
           >
-            {thumbOf(m) ? <Image source={{ uri: thumbOf(m) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={80} /> : null}
+            {/* The Photos tab's tile props. `recyclingKey` is the one that
+                matters now the rows recycle: without it a reused cell keeps
+                the previous photo until the new one decodes. */}
+            {thumbOf(m) ? (
+              <Image
+                source={{ uri: thumbOf(m) }}
+                style={StyleSheet.absoluteFill}
+                contentFit="cover"
+                recyclingKey={String(m.id)}
+                transition={120}
+                cachePolicy="memory-disk"
+                placeholder={m.blurhash ? { blurhash: m.blurhash } : null}
+                placeholderContentFit="cover"
+              />
+            ) : null}
             {m.type === 'video' && <View style={styles.play}><Icon name="play" size={16} color="#fff" /></View>}
           </Pressable>
         ))}
       </View>
-      {/* The same honest stopgap FolderPage prints. The server caps a page at
-          200 and says so; silently showing a prefix while the folder's own
-          count says otherwise is the thing being avoided. */}
-      {!!data && data.hasMore && (
-        <Text style={[styles.capNotice, { color: c.textMuted }]}>
-          {`Showing the first ${items.length} of ${data.total}`}
-        </Text>
+    );
+  }, [c, cellW, openDoc, openMedia, progress, theme, thumbOf]);
+
+  const footer = (
+    <View style={{ paddingBottom: Math.max(insets.bottom, bottomInset) + 24 }}>
+      {/* The rest of the folder: the page on its way, the one that did not
+          make it, or the way to ask for the next by hand. "Show more" is drawn
+          whenever there IS more and nothing is in flight — never gated on the
+          auto-loader's budget, which exists to stop the page walking a huge
+          folder unprompted, not to stop a person asking. */}
+      {!!moreError && (
+        <View style={styles.moreBox}>
+          <Text style={[styles.capNotice, { color: danger }]} numberOfLines={3}>{moreError}</Text>
+          <Pressable
+            onPress={loadNow}
+            onPressIn={tapHaptic}
+            accessibilityRole="button"
+            accessibilityLabel="Try loading the rest of this folder again"
+            testID="shared-more-retry"
+            style={({ pressed }) => [styles.moreBtn, { borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.moreLabel, { color: c.textPrimary }]}>Try again</Text>
+          </Pressable>
+        </View>
+      )}
+      {!moreError && loadingMore && (
+        <ActivityIndicator style={styles.moreSpinner} color={c.textSecondary} testID="shared-more-spinner" />
+      )}
+      {!moreError && !loadingMore && !!data?.hasMore && (
+        <View style={styles.moreBox}>
+          <Pressable
+            onPress={loadNow}
+            onPressIn={tapHaptic}
+            accessibilityRole="button"
+            accessibilityLabel="Show more of this folder"
+            testID="shared-show-more"
+            style={({ pressed }) => [styles.moreBtn, { borderColor: c.border, opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Text style={[styles.moreLabel, { color: c.textPrimary }]}>Show more</Text>
+          </Pressable>
+          {/* A count, not a cap. It read "Showing the first 200 of 543" with
+              nothing to do about it; now it is just where you are. */}
+          <Text style={[styles.capNotice, { color: c.textMuted }]}>{`${items.length} of ${data.total}`}</Text>
+        </View>
       )}
       {!!data && items.length === 0 && folders.length === 0 && (
         <Text style={[styles.empty, { color: c.textMuted }]}>Nothing in this folder.</Text>
@@ -306,21 +495,16 @@ export default function SharedFolderPage({
         </View>
         {loading && !data ? <ActivityIndicator style={{ marginTop: 40 }} color={c.textSecondary} /> : (
           <FlatList
-            data={docs}
-            keyExtractor={(i) => String(i.id)}
-            renderItem={({ item }) => (
-              <DocumentRow
-                item={item}
-                theme={theme}
-                thumbUri={thumbOf(item)}
-                progress={progress[item.id] ?? null}
-                onPress={() => openDoc(item)}
-                onLongPress={() => { impactHaptic('medium'); setPeek(item); }}
-                testID={`shared-row-${item.id}`}
-              />
-            )}
+            testID="shared-folder-list"
+            data={rows}
+            keyExtractor={(r) => r.key}
+            renderItem={renderRow}
             ListHeaderComponent={header}
             ListFooterComponent={footer}
+            onEndReached={onEndReached}
+            onEndReachedThreshold={onEndReachedThreshold}
+            onScrollBeginDrag={onScrollBeginDrag}
+            // No `removeClippedSubviews` — see the note on FolderPage's list.
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} tintColor={c.textSecondary} />}
             {...SCROLL_INDICATOR}
             indicatorStyle={theme.mode === 'dark' ? 'white' : 'default'}
@@ -375,7 +559,13 @@ const styles = StyleSheet.create({
   viewOnlyText: { fontSize: 10.5, fontWeight: '700' },
   discs: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 8, paddingBottom: 6 },
   section: { fontSize: 10.5, letterSpacing: 0.9, fontWeight: '700', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: GRID_PAD, gap: GAP },
+  // ONE ROW of the grid. No flexWrap: the list is what stacks them, which
+  // is what makes them virtualise. See folderList.buildFolderRows.
+  gridRow: { flexDirection: 'row', paddingHorizontal: GRID_PAD, gap: GAP, marginBottom: GAP },
+  moreBox: { alignItems: 'center', paddingTop: 14, gap: 8 },
+  moreBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 22, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
+  moreLabel: { fontSize: 14, fontWeight: '600' },
+  moreSpinner: { marginTop: 18 },
   play: { position: 'absolute', right: 6, bottom: 6, width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center' },
   empty: { textAlign: 'center', paddingVertical: 40, fontSize: 13 },
   capNotice: { textAlign: 'center', paddingTop: 12, paddingHorizontal: 24, fontSize: 12 },
