@@ -42,6 +42,7 @@ import { useOfflineMedia } from '../../../../context/OfflineMediaContext';
 import { dismissScale, pageTranslate } from '../../../../utils/viewerGestureMath';
 import { containSize } from '../../../../utils/zoomMath';
 import { rotatedUrl, rotationOf } from '../../../../utils/mediaRotation';
+import { displayPath } from '../../../../utils/mediaDisplay';
 import { useHdReady, useIsActive, useMotionPlaying } from './stores';
 
 /**
@@ -153,7 +154,7 @@ const PhotoBody = React.memo(({ item, hdStore, getFullUrl, onAspect }) => {
   // HD source: the ~1600px display variant. By the time hdReady is true the
   // manager has already prefetched these exact bytes into the disk cache, so
   // this swap decodes from disk — never a cold network fetch on a view.
-  const displayUri = rotatedUrl(getFullUrl, item, `/api/media/display/${item.id}`);
+  const displayUri = rotatedUrl(getFullUrl, item, displayPath(item.id));
   const uri = offlineUri || (hdReady ? displayUri : fastUri);
 
   const handleLoad = useCallback((e) => {

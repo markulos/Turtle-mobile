@@ -535,7 +535,7 @@ describe('a photo in a message', () => {
     mockApi.get.mockResolvedValue({ success: true, messages: [withPhoto({ mine: false })] });
     await render(<FriendChatPage {...props()} />);
     await screen.findByTestId('message-photo-media_abc');
-    expect(uris()).toContain('http://pond/api/media/display/media_abc');
+    expect(uris()).toContain('http://pond/api/media/display/media_abc.jpg');
   });
 
   test('the picture does not wait on — or need — the vault answering', async () => {
@@ -548,13 +548,13 @@ describe('a photo in a message', () => {
     });
     await render(<FriendChatPage {...props()} />);
     await screen.findByTestId('message-photo-media_abc');
-    expect(uris()).toContain('http://pond/api/media/display/media_abc');
+    expect(uris()).toContain('http://pond/api/media/display/media_abc.jpg');
   });
 
   test('draws one I sent the same way', async () => {
     mockApi.get.mockResolvedValue({ success: true, messages: [withPhoto({ mine: true })] });
     await render(<FriendChatPage {...props()} />);
-    expect(uris()).toContain('http://pond/api/media/display/media_abc');
+    expect(uris()).toContain('http://pond/api/media/display/media_abc.jpg');
   });
 
   test('a wordless photo message draws no empty line of text under it', async () => {
@@ -576,8 +576,8 @@ describe('a photo in a message', () => {
     await screen.findByTestId('message-photo-a1');
     expect(screen.getByTestId('message-photo-a2')).toBeTruthy();
     expect(uris()).toEqual(expect.arrayContaining([
-      'http://pond/api/media/display/a1',
-      'http://pond/api/media/display/a2',
+      'http://pond/api/media/display/a1.jpg',
+      'http://pond/api/media/display/a2.jpg',
     ]));
   });
 });
@@ -703,7 +703,7 @@ describe('a photo sends without waiting for the upload', () => {
       (node.children || []).forEach(walk);
     };
     walk(screen.toJSON());
-    expect(found).toContain('http://pond/api/media/display/m9');
+    expect(found).toContain('http://pond/api/media/display/m9.jpg');
   });
 });
 

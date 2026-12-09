@@ -78,7 +78,7 @@ it('hands the viewer the full-size url, the thumbnail and the tapped index', asy
   expect(images[1]).toEqual({
     key: '13',
     // Addressed by id — nothing from the vault is needed to open it.
-    uri: 'http://media.local/api/media/display/13',
+    uri: 'http://media.local/api/media/display/13.jpg',
     previewUri: 'http://media.local/api/media/thumbnails/11-lg.webp',
     name: 'two.png',
   });

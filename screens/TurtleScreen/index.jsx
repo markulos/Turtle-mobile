@@ -109,6 +109,7 @@ import { blocksCoverProposal, drawableBlocks } from '../../utils/chatBlocks';
 // of the Turtle home than a peer destination.
 import SettingsScreen from '../SettingsScreen';
 import { SCROLL_INDICATOR } from '../../utils/scrollIndicator';
+import { displayPath } from '../../utils/mediaDisplay';
 
 const turtleIcon = require('../../assets/turtle-icon.png');
 // The startup/brand turtle logo, reused as an extremely faint watermark behind
@@ -1708,7 +1709,7 @@ export default function TurtleScreen() {
       for (const item of items.slice(0, MAX_COMPOSER_IMAGES)) {
         try {
           const dl = await FileSystem.downloadAsync(
-            `${base}/api/media/display/${item.id}`,
+            `${base}${displayPath(item.id)}`,
             `${FileSystem.cacheDirectory}claude-attach-${item.id}.jpg`,
           );
           if (!dl?.uri) throw new Error('download failed');

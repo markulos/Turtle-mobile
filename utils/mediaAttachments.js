@@ -12,6 +12,8 @@
  * expo-image, no contexts — so they test without stubbing the native graph.
  */
 
+import { displayPath } from './mediaDisplay';
+
 // Big thumbnail's display cap, in points. Matches the web strip's maxHeight: a
 // reading surface scales a tall screenshot to fit rather than letting it push
 // the text off the page.
@@ -112,7 +114,7 @@ export function stripThumbUrl(origin, m) {
  */
 export function viewerImageUrl(origin, m) {
   if (!m || !m.id) return null;
-  return `${origin}/api/media/display/${encodeURIComponent(String(m.id))}`;
+  return `${origin}${displayPath(m.id)}`;
 }
 
 /**

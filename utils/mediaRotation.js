@@ -4,7 +4,7 @@
  * THE PROBLEM THIS EXISTS FOR. The pond serves every media tier with
  * `Cache-Control: public, max-age=2592000, immutable`, and a rotate overwrites
  * the thumbnail files IN PLACE (`<id>.webp` keeps its name) while the
- * display/preview tiers keep their `/api/media/display/<id>` URL. expo-image
+ * display/preview tiers keep their `/api/media/display/<id>.jpg` URL. expo-image
  * caches by URL on disk. So a rotate that doesn't change the URL is INVISIBLE
  * on the phone — for up to thirty days — even though the server did the work.
  *

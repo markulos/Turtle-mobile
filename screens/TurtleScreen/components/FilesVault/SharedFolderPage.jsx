@@ -60,6 +60,7 @@ import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf } from './fi
 import { useServer, getApiAuthToken } from '../../../../context/ServerContext';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../../utils/scrollIndicator';
+import { displayPath } from '../../../../utils/mediaDisplay';
 
 const GRID_COLS = 3;
 const GAP = 2;
@@ -194,7 +195,7 @@ export default function SharedFolderPage({
       index,
       list: pics.map((m) => ({
         key: String(m.id),
-        uri: `${origin}/api/media/display/${encodeURIComponent(String(m.id))}`,
+        uri: `${origin}${displayPath(m.id)}`,
         previewUri: m.thumbnailUrl ? getFullUrl(m.thumbnailUrl) : null,
         name: m.originalName || null,
       })),

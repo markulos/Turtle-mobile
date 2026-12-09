@@ -40,6 +40,7 @@ import PdfViewer from './FilesVault/PdfViewer';
 import { shareDocument } from './FilesVault/documentOpen';
 import AttachmentViewer from '../../../components/AttachmentViewer';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { displayPath } from '../../../utils/mediaDisplay';
 
 /** "Tuesday" / "12 Mar" — enough to tell which canvas you were last on. */
 const whenLabel = (ms) => {
@@ -124,7 +125,7 @@ export default function CanvasBoardsPage({ visible, onClose }) {
       }
       return;
     }
-    const uri = `${origin}/api/media/display/${encodeURIComponent(item.ref)}`;
+    const uri = `${origin}${displayPath(item.ref)}`;
     setViewer({ images: [{ key: item.id, uri, previewUri: uri, name: item.label || null }], index: 0 });
   }, [asVaultRow, origin]);
 

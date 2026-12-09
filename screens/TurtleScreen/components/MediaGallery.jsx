@@ -150,6 +150,7 @@ import { buildSlots, patchSlots, patchCost } from '../../../utils/virtualSlots';
 import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { displayPath } from '../../../utils/mediaDisplay';
 
 // Create an animated version of FlashList to match our existing architecture.
 //
@@ -538,7 +539,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     hdInFlightRef.current.add(id);
     // Same URL the viewer's PhotoBody will ask for, rotation token included —
     // otherwise the prefetch warms one cache entry and the view requests another.
-    Image.prefetch(rotatedUrl(getFullUrl, item, `/api/media/display/${id}`), { cachePolicy: 'disk' })
+    Image.prefetch(rotatedUrl(getFullUrl, item, displayPath(id)), { cachePolicy: 'disk' })
       .then((ok) => {
         // A failed prefetch (missing variant, offline) simply never marks:
         // the cell stays on the compressed image, which is degraded, not

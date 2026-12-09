@@ -49,17 +49,17 @@ describe('withRotation', () => {
   });
 
   it('adds the token for a rotated photo', () => {
-    expect(withRotation('https://pond/api/media/display/abc', 90))
-      .toBe('https://pond/api/media/display/abc?r=90');
-    expect(withRotation('https://pond/api/media/display/abc', 270))
-      .toBe('https://pond/api/media/display/abc?r=270');
+    expect(withRotation('https://pond/api/media/display/abc.jpg', 90))
+      .toBe('https://pond/api/media/display/abc.jpg?r=90');
+    expect(withRotation('https://pond/api/media/display/abc.jpg', 270))
+      .toBe('https://pond/api/media/display/abc.jpg?r=270');
   });
 
   it('joins with & when the URL already has a query string', () => {
     // The share/quality paths build URLs with params; a second '?' would make
     // the whole request unparseable.
-    expect(withRotation('https://pond/api/media/display/abc?q=hi', 180))
-      .toBe('https://pond/api/media/display/abc?q=hi&r=180');
+    expect(withRotation('https://pond/api/media/display/abc.jpg?q=hi', 180))
+      .toBe('https://pond/api/media/display/abc.jpg?q=hi&r=180');
   });
 
   it('passes a missing URL straight through instead of inventing one', () => {
@@ -73,13 +73,13 @@ describe('rotatedUrl', () => {
   const getFullUrl = (p) => `https://pond${p}`;
 
   it('resolves and busts in one step', () => {
-    expect(rotatedUrl(getFullUrl, { rotation: 90 }, '/api/media/display/a'))
-      .toBe('https://pond/api/media/display/a?r=90');
+    expect(rotatedUrl(getFullUrl, { rotation: 90 }, '/api/media/display/a.jpg'))
+      .toBe('https://pond/api/media/display/a.jpg?r=90');
   });
 
   it('is a plain resolve for an unrotated photo', () => {
-    expect(rotatedUrl(getFullUrl, { rotation: 0 }, '/api/media/display/a'))
-      .toBe('https://pond/api/media/display/a');
+    expect(rotatedUrl(getFullUrl, { rotation: 0 }, '/api/media/display/a.jpg'))
+      .toBe('https://pond/api/media/display/a.jpg');
   });
 
   it('falls back to the item own thumbnail when no path is given', () => {

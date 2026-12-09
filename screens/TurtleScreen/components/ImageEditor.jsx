@@ -71,6 +71,7 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { rotationOf, withRotation } from '../../../utils/mediaRotation';
+import { displayPath } from '../../../utils/mediaDisplay';
 import {
   MAX_STROKES,
   appendPoint,
@@ -270,7 +271,7 @@ export default function ImageEditor({
   // the editor opens showing exactly what the viewer was showing.
   const uri = useMemo(() => {
     if (!item?.id || typeof getFullUrl !== 'function') return null;
-    return withRotation(getFullUrl(`/api/media/display/${item.id}`), stored);
+    return withRotation(getFullUrl(displayPath(item.id)), stored);
   }, [item?.id, getFullUrl, stored]);
 
   const onStageLayout = useCallback((e) => {
