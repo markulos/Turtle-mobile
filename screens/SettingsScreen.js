@@ -137,7 +137,6 @@ const SETTING_TERMS = {
   dayCellTasks: 'list tasks day cells month grid titles dots appearance',
   freeScroll: 'free scroll calendar months continuous paging swipe snap',
   defaultParticipants: 'default participants people tasks assign involved pond members',
-  calendarPartners: 'calendar partners share sharing partner view only merged tasks',
   serverConnection: 'server connection ip address computer host wifi network connect test pond offline',
   sshDoor: 'ssh door remote access terminal shell firewall port 22 open close lock machine computer login keys face id security knock',
   appUpdates: 'app version update updates ota over the air check for updates new version restart reload release channel runtime build number what version am i on up to date development build',
@@ -1665,20 +1664,15 @@ export default function SettingsScreen({ active = true }) {
                   />
                 </View>
                 </SettingsItem>
-                <SettingsItem terms={SETTING_TERMS.calendarPartners}>
-
-                {/* Calendar partners — share your whole calendar with a partner (view-only),
-                    and see partners' calendars merged onto yours. Backed by /api/shares
-                    'all-tasks'; partner tasks render with owner badges (multiUser). */}
-                <View style={styles.settingRow}>
-                  <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>Calendar partners</Text>
-                    <Text style={styles.settingDescription}>See a partner&rsquo;s tasks on your calendar, and share yours with them</Text>
-                  </View>
-                </View>
-                <View style={{ paddingHorizontal: 16, paddingBottom: 16, marginTop: -6 }}>
+                {/* Linking other calendars is being PHASED OUT (Mark,
+                    2026-12-09). No new links; the ones that exist stay
+                    removable until they are gone. CalendarPartners owns its own
+                    heading and renders nothing at all once there is nothing
+                    left, so this row leaves Settings on its own — which is why
+                    there is no label here and no `terms` to search for a
+                    feature nobody can start using. */}
+                <SettingsItem>
                   <CalendarPartners />
-                </View>
                 </SettingsItem>
               </SettingsSection>
               )}
