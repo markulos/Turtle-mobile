@@ -13,10 +13,15 @@
  * prefetch is wasted. One builder keeps them identical. A test scans the source
  * and fails if anything else spells the route out by hand.
  *
+ * WHY `.webp` AND NOT `.jpg`. The pond keeps a WebP beside the JPEG that
+ * measured 44% smaller on this library (114 KB against 205). A pond that has not
+ * made a photo's WebP yet answers this same address with the JPEG and makes the
+ * WebP behind it, so the app never has to ask which exists.
+ *
  * Dependency-free on purpose (no react-native imports).
  */
 
 /** The 1600 px copy of a photo, server-relative. */
 export function displayPath(id) {
-  return `/api/media/display/${encodeURIComponent(String(id))}.jpg`;
+  return `/api/media/display/${encodeURIComponent(String(id))}.webp`;
 }

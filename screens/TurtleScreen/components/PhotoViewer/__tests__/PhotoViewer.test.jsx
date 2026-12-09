@@ -257,9 +257,9 @@ describe('PhotoViewer', () => {
 
   test('the HD store flips the page to the display variant', async () => {
     const { props } = await renderViewer();
-    expect(screen.queryByTestId('img:https://pond/api/media/display/m1.jpg')).toBeNull();
+    expect(screen.queryByTestId('img:https://pond/api/media/display/m1.webp')).toBeNull();
     await act(async () => { props.hdStore.mark('m1'); });
-    expect(screen.getByTestId('img:https://pond/api/media/display/m1.jpg')).toBeTruthy();
+    expect(screen.getByTestId('img:https://pond/api/media/display/m1.webp')).toBeTruthy();
   });
 
   test('the tags button opens the sheet, and every add commits immediately', async () => {
@@ -436,7 +436,7 @@ describe('Save for offline', () => {
     await user.press(button);
 
     // The bytes asked for are the ~1600px display variant, not the original.
-    expect(mockServer.urls).toEqual(['https://pond/api/media/display/m1.jpg']);
+    expect(mockServer.urls).toEqual(['https://pond/api/media/display/m1.webp']);
     // The button now offers the way back out...
     expect(screen.getByTestId('viewer-offline').props.accessibilityLabel).toBe('Remove offline copy');
     // ...and the page paints from the local file, which is what makes it work

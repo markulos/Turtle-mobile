@@ -180,13 +180,14 @@ export function tierFor(worldWidth, scale, pixelRatio = 1) {
  *  loader can fetch directly — it carries no header, which is why the pond
  *  serves these unauthenticated by id.
  *
- *  It ends in `.jpg` for the same reason utils/mediaDisplay.js does: the pond
- *  ignores the extension, and Cloudflare's edge only keeps an address that has
- *  one. Spelled out here rather than calling displayPath because this builder
+ *  It ends in an extension for the same reason utils/mediaDisplay.js does:
+ *  Cloudflare's edge only keeps an address that has one. The display tier asks
+ *  for `.webp` (the smaller copy the pond keeps beside the JPEG); the preview
+ *  tier has no WebP copy and stays `.jpg`. Spelled out here rather than calling displayPath because this builder
  *  serves BOTH tiers and must give the display tier the very same address the
  *  rest of the app uses (a test holds the two together). */
 export function mediaUrlFor(origin, ref, tier) {
-  return `${String(origin || '')}/api/media/${tier === 'display' ? 'display' : 'preview'}/${encodeURIComponent(String(ref || ''))}.jpg`;
+  return `${String(origin || '')}/api/media/${tier === 'display' ? 'display' : 'preview'}/${encodeURIComponent(String(ref || ''))}.${tier === 'display' ? 'webp' : 'jpg'}`;
 }
 
 /**

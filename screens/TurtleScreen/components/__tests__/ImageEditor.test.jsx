@@ -169,13 +169,13 @@ describe('ImageEditor', () => {
     // The display tier, cache-busted for the angle it is already turned to —
     // so the editor shows what the viewer behind it was showing.
     expect(view.getByTestId('image-editor-preview').props.source)
-      .toEqual({ uri: 'https://pond/api/media/display/p1.jpg?r=90' });
+      .toEqual({ uri: 'https://pond/api/media/display/p1.webp?r=90' });
   });
 
   test('an unrotated photo asks for the plain URL, with no token', async () => {
     const { view } = await open();
     expect(view.getByTestId('image-editor-preview').props.source)
-      .toEqual({ uri: 'https://pond/api/media/display/p1.jpg' });
+      .toEqual({ uri: 'https://pond/api/media/display/p1.webp' });
   });
 
   test('CANCEL never writes, however many times the photo was turned', async () => {

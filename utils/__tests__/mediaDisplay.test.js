@@ -12,15 +12,15 @@ const { displayPath } = require('../mediaDisplay');
 
 describe('displayPath', () => {
   it('ends in .jpg so the edge caches it', () => {
-    expect(displayPath('media_1_abc')).toBe('/api/media/display/media_1_abc.jpg');
+    expect(displayPath('media_1_abc')).toBe('/api/media/display/media_1_abc.webp');
   });
 
   it('takes a numeric id', () => {
-    expect(displayPath(42)).toBe('/api/media/display/42.jpg');
+    expect(displayPath(42)).toBe('/api/media/display/42.webp');
   });
 
   it('escapes an id that needs it', () => {
-    expect(displayPath('a b/c')).toBe('/api/media/display/a%20b%2Fc.jpg');
+    expect(displayPath('a b/c')).toBe('/api/media/display/a%20b%2Fc.webp');
   });
 });
 

@@ -179,7 +179,7 @@ describe('which size of a picture to fetch', () => {
 
   it('builds a capability URL for whichever tier', () => {
     expect(mediaUrlFor('http://pond', 'm1', 'preview')).toBe('http://pond/api/media/preview/m1.jpg');
-    expect(mediaUrlFor('http://pond', 'm1', 'display')).toBe('http://pond/api/media/display/m1.jpg');
+    expect(mediaUrlFor('http://pond', 'm1', 'display')).toBe('http://pond/api/media/display/m1.webp');
     // Anything unknown falls back to the cheap one rather than the expensive.
     expect(mediaUrlFor('http://pond', 'm 1', 'nonsense')).toBe('http://pond/api/media/preview/m%201.jpg');
   });

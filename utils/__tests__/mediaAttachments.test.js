@@ -87,7 +87,7 @@ describe('url building', () => {
   it('addresses the viewer image by id, not by a gallery row', () => {
     // This is the whole no-vault property: a note holds an id and the display
     // tier is reachable from the id alone.
-    expect(viewerImageUrl(ORIGIN, { id: 'abc 1' })).toBe(`${ORIGIN}/api/media/display/abc%201.jpg`);
+    expect(viewerImageUrl(ORIGIN, { id: 'abc 1' })).toBe(`${ORIGIN}/api/media/display/abc%201.webp`);
     expect(viewerImageUrl(ORIGIN, {})).toBeNull();
   });
 });
@@ -99,7 +99,7 @@ describe('viewerImages', () => {
     ]);
     expect(list).toEqual([{
       key: '7',
-      uri: `${ORIGIN}/api/media/display/7.jpg`,
+      uri: `${ORIGIN}/api/media/display/7.webp`,
       previewUri: `${ORIGIN}/t/7-lg.webp`,
       name: 'shot.png',
     }]);
