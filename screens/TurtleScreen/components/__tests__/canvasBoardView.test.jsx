@@ -108,7 +108,7 @@ it('fetches the size the item is actually DRAWN at, not the biggest one', async 
   // A canvas item on a fitted board is a thumbnail on the glass. The 1600px
   // tier would be a third of a megabyte and a full-size decode to paint it,
   // times every item on the board — see tierFor.
-  expect(img.props.source.uri).toBe('http://pond.local/api/media/preview/media_abc');
+  expect(img.props.source.uri).toBe('http://pond.local/api/media/preview/media_abc.jpg');
   // And the view is kept across a tier change, so zooming in swaps the file
   // without blinking through an empty frame.
   expect(img.props.recyclingKey).toBe('canvas:i1');
@@ -229,7 +229,7 @@ it('cards a PDF, with its page, when the binary has no renderer', async () => {
 it('still tries the picture when the label says nothing about the format', async () => {
   const view = await draw([item({ id: 'u', ref: 'media_abc', label: '' })]);
   const [img] = nodesOfType(view, 'ExpoImage');
-  expect(img.props.source.uri).toBe('http://pond.local/api/media/preview/media_abc');
+  expect(img.props.source.uri).toBe('http://pond.local/api/media/preview/media_abc.jpg');
 });
 
 it('says so when the board is empty', async () => {
