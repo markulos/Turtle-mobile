@@ -1089,8 +1089,8 @@ const styles = StyleSheet.create({
   nameGhostText: { fontSize: 14, fontWeight: '600' },
   // An outline rather than a filled key: this is the quiet option on a card
   // where the tiles are the loud ones.
-  // Dashed, which is this app's add-affordance (BoardManagerSheet,
-  // PeoplePicker, CalendarPartners all use it) — and the SAME height and
+  // Dashed, which is this app's add-affordance (BoardManagerSheet and
+  // PeoplePicker both use it) — and the SAME height and
   // radius as the naming row it swaps with, so tapping it does not make the
   // section jump a few points as one replaces the other.
   saveBtn: {
