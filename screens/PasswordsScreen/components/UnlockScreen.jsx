@@ -7,7 +7,6 @@ import {
   Platform,
   ActivityIndicator,
   ScrollView,
-  Alert,
 } from 'react-native';
 // The keyboard-avoiding wrapper comes from the keyboard controller, not from
 // React Native: same props, but it follows the keyboard frame for frame on the
@@ -22,20 +21,38 @@ import { tapHaptic, impactHaptic } from '../../../utils/haptics';
 import { INPUT_FIELD } from '../../../utils/inputField';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
-// Two-step unlock:
-//   • Biometrics (if enrolled + a master password was saved) → unlock directly,
-//     no SMS code (the biometric IS the second factor).
-//   • Master-password FALLBACK → verify the password (decrypts an entry), then a
-//     one-time SMS code texted to the user's phone (2FA) before finalizing.
+/**
+ * ── FACE ID IS THE WAY IN ────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-09: "make vault open with Face ID rather than master password
+ * also because master password wasn't working."
+ *
+ * Both halves of that were true and the second caused the first. The master
+ * password could not open a vault whose newest entry would not decrypt (see
+ * useVault.tryPassword), and Face ID could only ever be ENROLLED from the far
+ * side of a successful master-password unlock — so a broken password path
+ * meant there was no way to reach the thing that would have gone round it.
+ *
+ * So this screen leads with the face and keeps the password behind it:
+ *
+ *   • enrolled → the prompt fires on its own when the screen opens, and the
+ *     big key re-fires it. No SMS code: the biometric IS the second factor.
+ *   • "Use master password instead" opens the field. That path still does the
+ *     SMS step-up, and finishing it enrols Face ID for next time.
+ *   • nothing enrolled yet → the password field is the screen, as before.
+ *     There is no way around that one: every entry is encrypted with a key
+ *     derived from the master password, so the password has to be given once
+ *     before a face can stand in for it.
+ */
 export const UnlockScreen = ({
   tryPassword,
   finishUnlock,
   requestOtp,
   verifyOtp,
   biometricUnlock,
-  saveBiometric,
   bioAvailable,
   bioHasSaved,
+  bioKind = 'biometrics',
   autoBioArmed,
   isProcessing,
 }) => {
@@ -44,6 +61,17 @@ export const UnlockScreen = ({
   const styles = createStyles(theme, insets, isDark);
 
   const [step, setStep] = useState('password'); // 'password' | 'otp'
+  /**
+   * Face ID is on this device and ready, so the password field starts folded
+   * away behind "Use master password instead". With nothing enrolled there is
+   * nothing to fold it behind, and the field IS the screen.
+   */
+  const bioReady = bioAvailable && bioHasSaved;
+  const [showPasswordForm, setShowPasswordForm] = useState(!bioReady);
+  // It cannot stay folded once there is no biometric left to fold behind —
+  // a stale saved login drops bioHasSaved mid-screen (useVault), and without
+  // this the user would be looking at a dead end.
+  useEffect(() => { if (!bioReady) setShowPasswordForm(true); }, [bioReady]);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -52,6 +80,12 @@ export const UnlockScreen = ({
   const [code, setCode] = useState('');
   const [otpInfo, setOtpInfo] = useState(null); // { dev, devCode } in OTP_DEV_MODE
   const [verifiedPw, setVerifiedPw] = useState('');
+
+  /** What this phone calls it. "Biometrics" is nobody's hardware. */
+  const bioLabel = bioKind === 'face' ? 'Face ID'
+    : bioKind === 'fingerprint' ? (Platform.OS === 'ios' ? 'Touch ID' : 'your fingerprint')
+      : 'biometrics';
+  const bioIcon = bioKind === 'face' ? 'face-recognition' : 'fingerprint';
 
   const handleBiometric = useCallback(async () => {
     setError('');
@@ -62,20 +96,10 @@ export const UnlockScreen = ({
     if (!r.ok && r.error && r.error !== 'cancelled') setError(r.error);
   }, [biometricUnlock]);
 
-  // After a successful master-password unlock, offer to enable biometrics.
-  const offerBiometric = useCallback(async (pw) => {
-    if (!bioAvailable || bioHasSaved) return;
-    return new Promise((resolve) => {
-      Alert.alert(
-        'Enable biometric unlock?',
-        'Use Face/Touch ID to unlock next time. Your master password (with an SMS code) stays as the fallback.',
-        [
-          { text: 'Not now', style: 'cancel', onPress: () => resolve() },
-          { text: 'Enable', onPress: async () => { await saveBiometric(pw); resolve(); } },
-        ],
-      );
-    });
-  }, [bioAvailable, bioHasSaved, saveBiometric]);
+  // No "Enable biometric unlock?" alert here any more. It was a question
+  // asked once, on the way past, and "Not now" left the master password as the
+  // only way in for good. `finishUnlock` enrols on a successful unlock instead,
+  // and the vault header carries the switch that undoes it.
 
   const handlePassword = useCallback(async () => {
     if (!password || busy) return;
@@ -91,7 +115,6 @@ export const UnlockScreen = ({
         // (still a required factor). Surface why 2FA was skipped.
         setError(sent.error || 'Could not send a code — unlocked with password only.');
         await finishUnlock(password);
-        await offerBiometric(password);
         return;
       }
       setOtpInfo({ dev: sent.dev, devCode: sent.devCode });
@@ -99,7 +122,7 @@ export const UnlockScreen = ({
     } finally {
       setBusy(false);
     }
-  }, [password, busy, tryPassword, requestOtp, finishUnlock, offerBiometric]);
+  }, [password, busy, tryPassword, requestOtp, finishUnlock]);
 
   const handleVerifyOtp = useCallback(async () => {
     if (!code || busy) return;
@@ -108,11 +131,10 @@ export const UnlockScreen = ({
       const v = await verifyOtp(code);
       if (!v.ok) { setError(v.error || 'Invalid or expired code.'); return; }
       await finishUnlock(verifiedPw);
-      await offerBiometric(verifiedPw);
     } finally {
       setBusy(false);
     }
-  }, [code, busy, verifyOtp, finishUnlock, verifiedPw, offerBiometric]);
+  }, [code, busy, verifyOtp, finishUnlock, verifiedPw]);
 
   const handleResend = useCallback(async () => {
     setError('');
@@ -121,18 +143,26 @@ export const UnlockScreen = ({
     else setOtpInfo({ dev: sent.dev, devCode: sent.devCode });
   }, [requestOtp]);
 
-  // Auto-offer biometric unlock ONLY when armed — i.e. the app was closed while
-  // the vault was open. A manual lock leaves autoBioArmed false, so the user must
-  // tap the biometric button (or enter the master password) themselves. Guarded
-  // by a ref so it fires at most once even though autoBioArmed may flip true
-  // asynchronously after the cold-start storage read.
+  /**
+   * Ask for the face as soon as the screen is up — that is what "open with
+   * Face ID" means. `autoBioArmed` starts true and is SPENT by the hook the
+   * moment biometricUnlock is entered, so the prompt cannot be raised twice:
+   * its own overlay backgrounds the app, and the foreground re-check that
+   * follows can remount this screen underneath it. A manual Lock also disarms,
+   * because handing somebody a Face ID prompt one frame after they pressed
+   * Lock has not locked anything.
+   *
+   * The ref is still here for the same race within ONE mount: `bioHasSaved`
+   * arrives from an async keychain read, so this effect runs more than once
+   * before anything is true.
+   */
   const autoBioFired = useRef(false);
   useEffect(() => {
-    if (autoBioArmed && bioAvailable && bioHasSaved && !autoBioFired.current) {
+    if (autoBioArmed && bioReady && step === 'password' && !autoBioFired.current) {
       autoBioFired.current = true;
       handleBiometric();
     }
-  }, [autoBioArmed, bioAvailable, bioHasSaved, handleBiometric]);
+  }, [autoBioArmed, bioReady, step, handleBiometric]);
 
   return (
     <KeyboardAvoidingView
@@ -142,48 +172,93 @@ export const UnlockScreen = ({
       <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.content}>
           <View style={styles.iconContainer}>
-            <Icon name={step === 'otp' ? 'message-text-lock' : 'shield-lock'} size={60} color={theme.colors.textPrimary} />
+            <Icon
+              name={step === 'otp' ? 'message-text-lock' : (bioReady ? bioIcon : 'shield-lock')}
+              size={60}
+              color={theme.colors.textPrimary}
+            />
           </View>
 
           {step === 'password' ? (
             <>
               <Text style={styles.title}>Unlock Vault</Text>
-              <Text style={styles.subtitle}>Enter your master password to view your passwords</Text>
+              <Text style={styles.subtitle}>
+                {bioReady
+                  ? `Use ${bioLabel} to open your passwords`
+                  : 'Enter your master password to view your passwords'}
+              </Text>
               {!!error && <Text style={styles.errorText}>{error}</Text>}
 
-              {bioAvailable && bioHasSaved && (
-                <TouchableOpacity style={styles.bioButton} onPressIn={() => impactHaptic('medium')} onPress={handleBiometric} disabled={busy}>
-                  <Icon name="fingerprint" size={22} color={theme.colors.textPrimary} />
-                  <Text style={styles.bioButtonText}>Unlock with biometrics</Text>
+              {/* THE WAY IN. First on the page and the only filled key here,
+                  because it is what the screen is for. */}
+              {bioReady && (
+                <TouchableOpacity
+                  style={[styles.bioButton, busy && styles.buttonDisabled]}
+                  onPressIn={() => impactHaptic('medium')}
+                  onPress={handleBiometric}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Unlock with ${bioLabel}`}
+                  testID="vault-bio-unlock"
+                >
+                  <Icon name={bioIcon} size={22} color={theme.colors.textPrimary} />
+                  <Text style={styles.bioButtonText}>{`Unlock with ${bioLabel}`}</Text>
                 </TouchableOpacity>
               )}
 
-              <View style={styles.inputContainer}>
-                <Icon name="lock" size={20} color={theme.colors.textTertiary} />
-                <AppTextInput
-                  style={styles.input}
-                  placeholder="Master Password"
-                  placeholderTextColor={theme.colors.textPlaceholder}
-                  value={password}
-                  onChangeText={setPassword}
-                  secureTextEntry={!showPassword}
-                  onSubmitEditing={handlePassword}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-                  <Icon name={showPassword ? 'eye-off' : 'eye'} size={20} color={theme.colors.textTertiary} />
+              {/* …and the master password behind it. Shown outright when there
+                  is no biometric to stand in for it, which is also the state a
+                  first unlock has to pass through to enrol one. */}
+              {!showPasswordForm ? (
+                <TouchableOpacity
+                  onPressIn={() => tapHaptic()}
+                  onPress={() => setShowPasswordForm(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Use master password instead"
+                  testID="vault-use-password"
+                  style={styles.fallbackKey}
+                >
+                  <Text style={styles.fallbackText}>Use master password instead</Text>
                 </TouchableOpacity>
-              </View>
+              ) : (
+                <>
+                  <View style={styles.inputContainer}>
+                    <Icon name="lock" size={20} color={theme.colors.textTertiary} />
+                    <AppTextInput
+                      style={styles.input}
+                      placeholder="Master Password"
+                      placeholderTextColor={theme.colors.textPlaceholder}
+                      value={password}
+                      onChangeText={setPassword}
+                      secureTextEntry={!showPassword}
+                      onSubmitEditing={handlePassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoFocus={bioReady}
+                      testID="vault-master-password"
+                    />
+                    <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                      <Icon name={showPassword ? 'eye-off' : 'eye'} size={20} color={theme.colors.textTertiary} />
+                    </TouchableOpacity>
+                  </View>
 
-              <TouchableOpacity
-                style={[styles.button, (!password || busy || isProcessing) && styles.buttonDisabled]}
-                onPressIn={() => impactHaptic('medium')}
-                onPress={handlePassword}
-                disabled={!password || busy || isProcessing}
-              >
-                {(busy || isProcessing) ? <ActivityIndicator color={theme.colors.textPrimary} /> : <Text style={styles.buttonText}>Unlock</Text>}
-              </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.button, (!password || busy || isProcessing) && styles.buttonDisabled]}
+                    onPressIn={() => impactHaptic('medium')}
+                    onPress={handlePassword}
+                    disabled={!password || busy || isProcessing}
+                    testID="vault-unlock-submit"
+                  >
+                    {(busy || isProcessing) ? <ActivityIndicator color={theme.colors.textPrimary} /> : <Text style={styles.buttonText}>Unlock</Text>}
+                  </TouchableOpacity>
+
+                  {/* Enrolling happens on a successful unlock, so say so before
+                      it does rather than after. */}
+                  {bioAvailable && !bioHasSaved && (
+                    <Text style={styles.enrolNote}>{`${bioLabel} will open the vault next time.`}</Text>
+                  )}
+                </>
+              )}
             </>
           ) : (
             <>
@@ -240,20 +315,26 @@ const createStyles = (theme, insets, isDark) =>
     subtitle: { fontSize: 14, color: theme.colors.textSecondary, textAlign: 'center', marginBottom: 24, paddingHorizontal: 12 },
     errorText: { fontSize: 14, color: theme.colors.accentError, textAlign: 'center', marginBottom: 16, paddingHorizontal: 24 },
     devCode: { fontSize: 13, color: theme.colors.accentInk, textAlign: 'center', marginBottom: 12, fontWeight: '600' },
+    // The primary key on this screen: taller than the password's Unlock and
+    // the only one above the fold, because it is the way in.
     bioButton: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 10,
-      height: 48,
-      borderRadius: 12,
+      height: 54,
+      borderRadius: 14,
       borderWidth: 1,
       borderColor: theme.colors.border,
       backgroundColor: theme.colors.surfaceElevated,
-      marginBottom: 16,
+      marginBottom: 14,
       ...depth(theme, 'control'),
     },
-    bioButtonText: { color: theme.colors.textPrimary, fontSize: 15, fontWeight: '600' },
+    bioButtonText: { color: theme.colors.textPrimary, fontSize: 16, fontWeight: '700' },
+    // The fallback reads as a link, not a second button — one screen, one key.
+    fallbackKey: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+    fallbackText: { color: theme.colors.textSecondary, fontSize: 14, fontWeight: '600' },
+    enrolNote: { color: theme.colors.textMuted, fontSize: 12.5, textAlign: 'center', marginTop: 14, paddingHorizontal: 12 },
     inputContainer: {
       flexDirection: 'row',
       alignItems: 'center',

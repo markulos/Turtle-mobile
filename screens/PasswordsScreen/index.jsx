@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   AppState,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
@@ -15,6 +16,7 @@ import { useTheme } from '../../context/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useVault } from './hooks/useVault';
 import { tapHaptic, notifyHaptic } from '../../utils/haptics';
+import { readableOn } from '../../utils/accentColor';
 import { SCROLL_INDICATOR } from '../../utils/scrollIndicator';
 import {
   SetupScreen,
@@ -59,9 +61,11 @@ export default function PasswordsScreen({ onBack }) {
     requestOtp,
     verifyOtp,
     biometricUnlock,
-    saveBiometric,
+    enableBiometric,
+    disableBiometric,
     bioAvailable,
     bioHasSaved,
+    bioKind,
     autoBioArmed,
     lock,
     saveEntry,
@@ -74,6 +78,48 @@ export default function PasswordsScreen({ onBack }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewForm, setShowNewForm] = useState(false);
   const [showChangePw, setShowChangePw] = useState(false);
+
+  /**
+   * The accent, walked until it clears the header it is drawn on. Memoised per
+   * theme because `readableOn` tries the whole lightness scale.
+   */
+  const bioOnInk = useMemo(
+    () => readableOn(theme.colors.accent, theme.colors.background),
+    [theme.colors.accent, theme.colors.background],
+  );
+
+  /** What this phone calls its biometric — see useVault.bioKind. */
+  const bioLabel = bioKind === 'face' ? 'Face ID'
+    : bioKind === 'fingerprint' ? 'Touch ID'
+      : 'biometric unlock';
+
+  /**
+   * The switch for it, and the reason there is one.
+   *
+   * A successful unlock now enrols the biometric by itself (useVault's
+   * finishUnlock) rather than asking a one-time question nobody can find
+   * again. Something that turns itself on has to be visibly turnable off, so
+   * it is a key in this header beside the one that changes the master
+   * password — not a row buried in Settings, which is where a vault setting
+   * would be the hardest to look for.
+   */
+  const toggleBiometric = useCallback(() => {
+    if (!bioAvailable) return;
+    if (bioHasSaved) {
+      Alert.alert(
+        `Turn off ${bioLabel}?`,
+        'Your master password will be the only way to open the vault on this phone, with an SMS code.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Turn off', style: 'destructive', onPress: () => { void disableBiometric(true); } },
+        ],
+      );
+      return;
+    }
+    // Back on: the vault is open, so the hook already holds the master
+    // password and nobody has to type it again to re-enrol.
+    void enableBiometric();
+  }, [bioAvailable, bioHasSaved, bioLabel, disableBiometric, enableBiometric]);
 
   // Reset local state when vault is locked or reset
   useEffect(() => {
@@ -135,9 +181,9 @@ export default function PasswordsScreen({ onBack }) {
         requestOtp={requestOtp}
         verifyOtp={verifyOtp}
         biometricUnlock={biometricUnlock}
-        saveBiometric={saveBiometric}
         bioAvailable={bioAvailable}
         bioHasSaved={bioHasSaved}
+        bioKind={bioKind}
         autoBioArmed={autoBioArmed}
         isProcessing={isProcessing}
       />
@@ -164,6 +210,29 @@ export default function PasswordsScreen({ onBack }) {
           <Text style={styles.headerTitle} numberOfLines={1}>Passwords</Text>
         </View>
         <View style={styles.headerActions}>
+          {bioAvailable && (
+            <TouchableOpacity
+              onPressIn={() => tapHaptic()}
+              onPress={toggleBiometric}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="switch"
+              accessibilityState={{ checked: bioHasSaved }}
+              accessibilityLabel={bioHasSaved ? `Turn off ${bioLabel}` : `Turn on ${bioLabel}`}
+              testID="vault-bio-toggle"
+            >
+              <Icon
+                name={bioKind === 'face' ? 'face-recognition' : 'fingerprint'}
+                size={20}
+                // ON takes the account's highlight; off is the same muted ink
+                // as its neighbours, so the key says which way it is set
+                // without being pressed. Through `readableOn` and not the raw
+                // accent: a glyph is ink, and a pale highlight drawn straight
+                // onto this page is a key nobody can see (STYLE-RULES, and
+                // utils/__tests__/accentInk.scan.test.js).
+                color={bioHasSaved ? bioOnInk : theme.colors.textMuted}
+              />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             onPressIn={() => tapHaptic()}
             onPress={() => setShowChangePw(true)}

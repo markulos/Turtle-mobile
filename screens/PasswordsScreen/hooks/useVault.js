@@ -20,12 +20,15 @@ import {
 // (hardware-encrypted at rest); the biometric is the gate to retrieving it.
 const BIO_PW_KEY = 'turtleVaultMasterPwBio';
 
-// Persisted record of whether the vault was OPEN the last time the app was alive.
-// Set 'true' on a successful unlock, 'false' on a manual lock. On a cold start
-// (app was closed while the vault was open), this is still 'true' — which is the
-// ONLY case where we auto-trigger the biometric prompt. A deliberate manual lock
-// clears it, so the next unlock screen waits for the user instead.
-const VAULT_WAS_OPEN_KEY = 'turtleVaultWasOpen';
+/**
+ * The user turned biometric unlock OFF by hand. Persisted, because "I do not
+ * want my master password in the keychain" has to survive a relaunch.
+ *
+ * Its absence is NOT consent — see `finishUnlock`, which only enrols after the
+ * user has just proved the master password on a device that has Face/Touch ID
+ * enrolled. This key is what the header's Face ID switch writes.
+ */
+const BIO_OPTED_OUT_KEY = 'turtleVaultBioOptOut';
 
 export const useVault = (getBaseUrl, isConnected) => {
   const [isSetup, setIsSetup] = useState(false);
@@ -40,30 +43,48 @@ export const useVault = (getBaseUrl, isConnected) => {
   const [isLoadingEntries, setIsLoadingEntries] = useState(false);
   const [bioAvailable, setBioAvailable] = useState(false); // device has enrolled biometrics
   const [bioHasSaved, setBioHasSaved] = useState(false);   // a master pw is saved for biometric unlock
-  // Whether the unlock screen should AUTO-trigger the biometric prompt. Armed
-  // only on a cold start where the vault was previously open (see
-  // VAULT_WAS_OPEN_KEY); a manual lock leaves it false.
-  const [autoBioArmed, setAutoBioArmed] = useState(false);
+  const [bioOptedOut, setBioOptedOut] = useState(false);   // the user turned it off by hand
+  /** 'face' | 'fingerprint' | 'biometrics' — what to CALL it on this device. */
+  const [bioKind, setBioKind] = useState('biometrics');
+  /**
+   * Whether the unlock screen should fire the biometric prompt by itself.
+   *
+   * Mark, 2026-12-09: "make vault open with Face ID rather than master
+   * password." So this starts ARMED rather than waiting for the one narrow
+   * case it used to (a cold start where the vault had been left open) — the
+   * screen asks for a face the moment it appears, and the master password is
+   * the fallback behind it.
+   *
+   * IT IS CONSUMED ON USE, and the latch lives up here rather than in the
+   * screen. Face ID backgrounds the app while its overlay is up, which brings
+   * the foreground re-check through `checkSetup` and can remount the screen
+   * underneath — a per-mount guard would re-fire the prompt each time, which
+   * is the loop that comment below is about. Once spent it stays spent until
+   * the vault is locked again.
+   */
+  const [autoBioArmed, setAutoBioArmed] = useState(true);
 
-  // Cold-start arming: if the app was closed while the vault was open, offer
-  // biometrics automatically when the unlock screen appears.
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const wasOpen = await AsyncStorage.getItem(VAULT_WAS_OPEN_KEY).catch(() => null);
-      if (alive && wasOpen === 'true') setAutoBioArmed(true);
-    })();
-    return () => { alive = false; };
-  }, []);
-
-  // Detect biometric hardware + enrollment, and whether a master password is saved.
+  // Detect biometric hardware + enrollment, what KIND it is, and whether a
+  // master password is saved.
   const refreshBiometricState = useCallback(async () => {
     try {
       const hasHw = await LocalAuthentication.hasHardwareAsync();
       const enrolled = hasHw && (await LocalAuthentication.isEnrolledAsync());
       setBioAvailable(!!enrolled);
+      if (enrolled) {
+        // Call it what the phone calls it. "Unlock with biometrics" is a
+        // phrase nobody's hardware is named after; Mark asked for Face ID.
+        const types = await LocalAuthentication.supportedAuthenticationTypesAsync().catch(() => []);
+        const FACE = LocalAuthentication.AuthenticationType?.FACIAL_RECOGNITION;
+        const PRINT = LocalAuthentication.AuthenticationType?.FINGERPRINT;
+        if (FACE != null && types?.includes?.(FACE)) setBioKind('face');
+        else if (PRINT != null && types?.includes?.(PRINT)) setBioKind('fingerprint');
+        else setBioKind('biometrics');
+      }
       const saved = await SecureStore.getItemAsync(BIO_PW_KEY).catch(() => null);
       setBioHasSaved(!!saved);
+      const off = await AsyncStorage.getItem(BIO_OPTED_OUT_KEY).catch(() => null);
+      setBioOptedOut(off === 'true');
     } catch (e) {
       setBioAvailable(false);
       setBioHasSaved(false);
@@ -147,9 +168,30 @@ export const useVault = (getBaseUrl, isConnected) => {
     }
   }, [checkSetup]);
 
-  // Verify a master password WITHOUT finalizing the unlock: fetch the vault and
-  // try to decrypt one entry. Zero-knowledge — the server never sees the password.
-  // Falls back to the local verifier for a brand-new vault that has no entries yet.
+  /**
+   * Verify a master password WITHOUT finalizing the unlock: fetch the vault and
+   * try to decrypt it. Zero-knowledge — the server never sees the password.
+   * Falls back to the local verifier for a brand-new vault with no entries yet.
+   *
+   * ── ANY entry, not the first one ──────────────────────────────────────
+   *
+   * Mark, 2026-12-09: "master password wasn't working".
+   *
+   * This used to be `decryptEntry(rows[0], password)` — ONE row, and
+   * `/api/passwords` returns them `ORDER BY created_at DESC`, so that row is
+   * the NEWEST one. A single entry that will not decrypt therefore locked the
+   * whole vault out of this phone: the right password came back "Wrong master
+   * password", every time, with no way to tell the difference.
+   *
+   * And such an entry is not hypothetical — it is a shape this app CREATES.
+   * `decryptEntries` keeps a placeholder row titled "(⚠️ Decryption failed)"
+   * for anything it cannot read rather than dropping it, so a row encrypted
+   * under an older password (a master-password change that did not finish)
+   * survives in the list, and `created_at DESC` is exactly where a recent one
+   * lands. The web client has never had this bug: it asks whether ANY entry
+   * decrypts (`enc.some(...)` in web-app/src/hooks/useVault.ts), which is the
+   * right question and is what this asks now.
+   */
   const tryPassword = useCallback(async (password) => {
     if (!password) return false;
     try {
@@ -158,12 +200,18 @@ export const useVault = (getBaseUrl, isConnected) => {
         if (r.ok) {
           const rows = await r.json();
           if (Array.isArray(rows) && rows.length > 0) {
-            decryptEntry(rows[0], password); // throws if the password is wrong
-            return true;
+            // One readable entry proves the key. Nothing readable means the
+            // password is wrong — there is no third answer worth guessing at,
+            // so the local verifier is NOT consulted here: it would say yes to
+            // a password that cannot open a single row, and unlock an empty
+            // vault over a full one.
+            return rows.some((row) => {
+              try { decryptEntry(row, password); return true; } catch { return false; }
+            });
           }
         }
       }
-      await unlockVault(password); // no server entries → fall back to the local verifier; throws if wrong
+      await unlockVault(password); // no server entries → the local verifier; throws if wrong
       return true;
     } catch (e) {
       return false;
@@ -178,16 +226,32 @@ export const useVault = (getBaseUrl, isConnected) => {
     try {
       setMasterPassword(password);
       setIsUnlocked(true);
-      // Remember that the vault is open, so a later cold start (app closed while
-      // open) re-arms the automatic biometric prompt.
-      try { await AsyncStorage.setItem(VAULT_WAS_OPEN_KEY, 'true'); } catch (e) { /* non-fatal */ }
       await loadEntries(password);
       try { await setupVault(password); } catch (e) { /* local verifier is non-fatal */ }
+      /**
+       * ── ENROL FACE ID HERE, not behind a question ────────────────────
+       *
+       * This used to raise an "Enable biometric unlock?" alert on the way
+       * past, and a tap on "Not now" meant the master password stayed the
+       * only way in forever. Combined with the `rows[0]` bug above that was
+       * a closed door: the password path was the only path AND it was
+       * broken.
+       *
+       * The three conditions are all of them: the device HAS a face/finger
+       * enrolled, nothing is saved yet, and the user has not turned this off
+       * by hand. Reaching this line at all means the master password was
+       * just proved, so there is nothing here that a person did not already
+       * authenticate for — and the header carries a switch that undoes it.
+       */
+      if (bioAvailable && !bioHasSaved && !bioOptedOut) {
+        try { await SecureStore.setItemAsync(BIO_PW_KEY, password); setBioHasSaved(true); }
+        catch (e) { /* no keychain → the master password simply stays the way in */ }
+      }
       return true;
     } finally {
       setIsProcessing(false);
     }
-  }, [getBaseUrl, isConnected]);
+  }, [getBaseUrl, isConnected, bioAvailable, bioHasSaved, bioOptedOut]);
 
   // ── 2FA step-up (SMS) — only on the master-password FALLBACK path ──────────
   const requestOtp = useCallback(async () => {
@@ -213,13 +277,44 @@ export const useVault = (getBaseUrl, isConnected) => {
 
   // ── Biometrics ────────────────────────────────────────────────────────────
   const saveBiometric = useCallback(async (password) => {
-    try { await SecureStore.setItemAsync(BIO_PW_KEY, password); setBioHasSaved(true); return true; }
-    catch (e) { return false; }
+    try {
+      await SecureStore.setItemAsync(BIO_PW_KEY, password);
+      setBioHasSaved(true);
+      // Turning it back on clears the opt-out, or the next unlock would
+      // quietly undo what was just asked for.
+      await AsyncStorage.removeItem(BIO_OPTED_OUT_KEY).catch(() => {});
+      setBioOptedOut(false);
+      return true;
+    } catch (e) { return false; }
   }, []);
 
-  const disableBiometric = useCallback(async () => {
+  /**
+   * Turn biometric unlock back on from inside an OPEN vault.
+   *
+   * It takes no argument on purpose: the password is already in this hook's
+   * memory, and a `saveBiometric(masterPassword)` call from the screen would
+   * mean exporting the plaintext to a component that has no other use for it.
+   * Nothing to type again either — the vault being open IS the proof.
+   */
+  const enableBiometric = useCallback(async () => {
+    if (!masterPassword) return false;
+    return saveBiometric(masterPassword);
+  }, [masterPassword, saveBiometric]);
+
+  /**
+   * Forget the saved master password.
+   *
+   * `byUser` is the difference between "the user switched this off" and "the
+   * saved copy turned out to be stale" — only the first is a standing
+   * preference, and only the first must survive the next successful unlock.
+   */
+  const disableBiometric = useCallback(async (byUser = false) => {
     try { await SecureStore.deleteItemAsync(BIO_PW_KEY); } catch (e) { /* ignore */ }
     setBioHasSaved(false);
+    if (byUser) {
+      await AsyncStorage.setItem(BIO_OPTED_OUT_KEY, 'true').catch(() => {});
+      setBioOptedOut(true);
+    }
   }, []);
 
   // Biometric unlock: prompt Face/Touch ID, retrieve the stored master password,
@@ -227,6 +322,10 @@ export const useVault = (getBaseUrl, isConnected) => {
   // biometric IS the second factor. If the saved password is stale (changed
   // elsewhere), drop it and ask for the master password instead.
   const biometricUnlock = useCallback(async () => {
+    // Spend the arming the moment this is entered, however it ends. The prompt
+    // backgrounds the app, which can remount the screen under it; without this
+    // the remount would fire a second prompt on top of the first.
+    setAutoBioArmed(false);
     try {
       const saved = await SecureStore.getItemAsync(BIO_PW_KEY).catch(() => null);
       if (!saved) return { ok: false, error: 'No biometric login saved yet' };
@@ -237,7 +336,13 @@ export const useVault = (getBaseUrl, isConnected) => {
       });
       if (!auth.success) return { ok: false, error: 'cancelled' };
       const ok = await tryPassword(saved);
-      if (!ok) { await disableBiometric(); return { ok: false, error: 'Saved login is out of date — enter your master password.' }; }
+      if (!ok) {
+        // Stale, not unwanted: the master password changed somewhere else. Drop
+        // the copy WITHOUT recording an opt-out, so the next successful unlock
+        // puts a fresh one back.
+        await disableBiometric(false);
+        return { ok: false, error: 'Saved login is out of date — enter your master password.' };
+      }
       await finishUnlock(saved);
       return { ok: true };
     } catch (e) {
@@ -252,11 +357,10 @@ export const useVault = (getBaseUrl, isConnected) => {
     setIsUnlocked(false);
     setMasterPassword(null);
     setEntries([]);
-    // Manual lock: do NOT auto-prompt biometrics on the unlock screen that
-    // follows. Disarm in-session and clear the persisted "was open" flag so a
-    // later cold start won't auto-prompt either.
+    // Manual lock: do NOT walk straight back in. Somebody who just pressed
+    // Lock and is handed a Face ID prompt has not locked anything. The key is
+    // right there on the screen that follows.
     setAutoBioArmed(false);
-    try { await AsyncStorage.setItem(VAULT_WAS_OPEN_KEY, 'false'); } catch (e) { /* non-fatal */ }
     console.log('Vault locked, master password cleared');
     console.log('============\n');
   }, [masterPassword]);
@@ -532,10 +636,12 @@ export const useVault = (getBaseUrl, isConnected) => {
     requestOtp,       // send the SMS step-up code (fallback path)
     verifyOtp,        // verify the SMS step-up code
     biometricUnlock,  // Face/Touch ID → retrieve + finalize (no 2FA)
-    saveBiometric,    // opt-in: store master pw behind biometric
+    saveBiometric,    // store a given master pw behind the biometric
+    enableBiometric,  // …and the no-argument form, from inside an open vault
     disableBiometric,
     bioAvailable,
     bioHasSaved,
+    bioKind,          // 'face' | 'fingerprint' | 'biometrics' — what to call it
     autoBioArmed,
     lock,
     saveEntry,
