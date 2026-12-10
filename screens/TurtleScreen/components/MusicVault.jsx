@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -75,6 +76,7 @@ import { mixHex, readableOn } from '../../../utils/accentColor';
 import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
+import { trackCoverUri } from './trackCover';
 
 /**
  * Is this media row audio?
@@ -548,17 +550,35 @@ export default function MusicVault({
   const setOptionsHandler = musicSeam?.setOptionsHandler;
   const setCaptionHandler = musicSeam?.setCaptionHandler;
 
-  const nowArtwork = useMemo(() => {
-    const row = nowTrack;
-    if (!row) return null;
-    const base = (getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl?.() || '').replace(/\/api$/, '');
-    // REAL ARTWORK FIRST. `artworkUrl` is the cover the file came with;
-    // the thumbnails are something the pond MADE, and for an audio row that
-    // came from a video what it made is the first frame — often black. The
-    // order used to be the other way round, so a track with a genuine cover
-    // was showing a generated one over the top of it.
-    return resolveMediaUrl(row.artworkUrl || row.thumbnailLgUrl || row.thumbnailUrl, base);
-  }, [nowTrack, getMediaBaseUrl, getBaseUrl]);
+  /**
+   * Where media lives, as a STRING rather than as two functions.
+   *
+   * Every row of the list resolves a cover against it, so it has to be
+   * something a `useCallback` can depend on without being rebuilt — and it
+   * was being recomputed from the same two getters in three places.
+   */
+  const mediaBase = useMemo(
+    () => (getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl?.() || '').replace(/\/api$/, ''),
+    [getMediaBaseUrl, getBaseUrl],
+  );
+
+  /**
+   * REAL ARTWORK FIRST. `artworkUrl` is the cover the file came with; the
+   * thumbnails are something the pond MADE, and for an audio row that came
+   * from a video what it made is the first frame — often black. The order
+   * used to be the other way round, so a track with a genuine cover was
+   * showing a generated one over the top of it.
+   *
+   * Through `trackCoverUri` since 2026-12-10, which is also what stops this
+   * panel drawing the pond's 720-byte BLACK placeholder for the 290 tracks
+   * in this library that have no cover at all. NowPlayingCard's own
+   * `isEmptyFrame` check could not catch those: they have no blurhash, and
+   * that function answers "not black" when it cannot tell.
+   */
+  const nowArtwork = useMemo(
+    () => trackCoverUri(nowTrack, mediaBase, { large: true }),
+    [nowTrack, mediaBase],
+  );
 
   /**
    * THE POND READS SIT ABOVE THE SHEET, because the sheet resolves against
@@ -1304,8 +1324,7 @@ export default function MusicVault({
   const sheetShare = useCallback(async () => {
     const item = sheetTrack;
     if (!item) return;
-    const base = (getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl()).replace(/\/api$/, '');
-    const url = resolveMediaUrl(item.rawUrl || item.url, base);
+    const url = resolveMediaUrl(item.rawUrl || item.url, mediaBase);
     if (!url) {
       Alert.alert('Share', 'That track has no downloadable file.');
       return;
@@ -1329,7 +1348,7 @@ export default function MusicVault({
       setSheetBusy(false);
       if (localUri) FileSystem.deleteAsync(localUri, { idempotent: true }).catch(() => {});
     }
-  }, [sheetTrack, getBaseUrl, getMediaBaseUrl, closeSheet]);
+  }, [sheetTrack, mediaBase, closeSheet]);
 
   // Rename = patch the row's originalName, which is the label titleOf() reads.
   // The file on disk is untouched (that's `filename`), so this is a pure
@@ -1655,6 +1674,15 @@ export default function MusicVault({
     const accent = MUSIC_TINT(c);
     return StyleSheet.create({
       artTint: { backgroundColor: accent + '22' },  // ART_TINT_ALPHA
+      // Rounded on the picture itself rather than by clipping the tile:
+      // `styles.art` is shared with the Voice recordings / Playlists / Shared
+      // rows above the list, and giving all of them overflow:'hidden' to clip
+      // one of them is how an unrelated row loses a shadow later.
+      artImage: { borderRadius: 10 },
+      // Only ever under the PAUSE glyph on the playing row. Dark enough that
+      // one white glyph reads over a white sleeve, light enough that the
+      // cover is still obviously the cover.
+      artScrim: { backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 10 },
       body: { flex: 1 },
       titleActive: { fontSize: 15, fontWeight: '600', color: accent },
       titleIdle: { fontSize: 15, fontWeight: '600', color: c.textPrimary },
@@ -1943,6 +1971,11 @@ export default function MusicVault({
     const offlineState = offline.statusOf(item.id);
     const look = rowOfflineAppearance(offlineState, isConnected);
     const { kept, unreachable } = look;
+    // The album sleeve, where the track has one. Null for most of this
+    // library, and trackCover explains at length why that cannot be read off
+    // the thumbnail URL — the pond serves a 200-byte black square for every
+    // row it never made a picture for.
+    const cover = trackCoverUri(item, mediaBase);
     return (
       <TouchableOpacity
         {...TAP_ONLY}
@@ -1982,12 +2015,39 @@ export default function MusicVault({
             style={[trackStyles.progressFill, { width: `${look.fillPercent}%` }]}
           />
         ) : null}
+        {/* THE SLEEVE. The tinted square is drawn either way — under a cover
+            as well as instead of one — so a sleeve with transparency, or one
+            still loading, has something behind it that belongs on this row
+            rather than a hole. Same reasoning as the now-playing card's. */}
         <View style={[styles.art, trackStyles.artTint]}>
-          <Icon
-            name={active && isPlaying ? 'pause' : 'music-note'}
-            size={20}
-            color={active ? glyphInk.onTile : c.textSecondary}
-          />
+          {cover ? (
+            <Image
+              source={{ uri: cover }}
+              style={[StyleSheet.absoluteFill, trackStyles.artImage]}
+              contentFit="cover"
+              transition={140}
+              testID={`music-cover-${item.id}`}
+            />
+          ) : null}
+          {/* The glyph stands down once there is a cover — EXCEPT on the row
+              that is playing, where it is the pause button and the only thing
+              on the row that says "tap me to stop". It keeps a scrim under it
+              so it reads over a pale sleeve as well as a dark one. */}
+          {cover && !active ? null : (
+            <>
+              {cover ? (
+                <View pointerEvents="none" style={[StyleSheet.absoluteFill, trackStyles.artScrim]} />
+              ) : null}
+              <Icon
+                name={active && isPlaying ? 'pause' : 'music-note'}
+                size={20}
+                // `glyphInk.onTile` is the ink for the ACCENT TILE, and a
+                // sleeve is not that tile — it is somebody's album art and
+                // can be any colour at all. Over the scrim, white.
+                color={cover ? '#FFFFFF' : (active ? glyphInk.onTile : c.textSecondary)}
+              />
+            </>
+          )}
         </View>
         <View style={trackStyles.body}>
           <Text style={active ? trackStyles.titleActive : trackStyles.titleIdle} numberOfLines={1}>
@@ -2084,7 +2144,7 @@ export default function MusicVault({
         </TouchableOpacity>
       </TouchableOpacity>
     );
-  }, [c, trackStyles, activeTrack, isPlaying, playTrack, ready, transcribedIds, trackAccess, theme, getBaseUrl, offline, toggleOffline, isConnected, reserveOfflineSlot]);
+  }, [c, trackStyles, activeTrack, isPlaying, playTrack, ready, transcribedIds, trackAccess, theme, getBaseUrl, mediaBase, offline, toggleOffline, isConnected, reserveOfflineSlot]);
 
   /**
    * One search result, in the vault's shared row.

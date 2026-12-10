@@ -6,7 +6,28 @@ import fs from 'fs';
 import path from 'path';
 import { render, screen } from '@testing-library/react-native';
 
-// The native SVG module is not present on every machine that runs this suite.
+/**
+ * Stand-ins for the SVG primitives, tagged so the assertions below can count
+ * them. Every `svg-Path` in this file depends on this mock being the thing
+ * ClaudeTurtleMark imports.
+ *
+ * ── NOT `{ virtual: true }`, and that cost an afternoon ──────────────────
+ *
+ * It was, on the stated grounds that "the native SVG module is not present
+ * on every machine that runs this suite". It is: `react-native-svg` is a
+ * plain dependency in package.json and has been for as long as this file has
+ * existed. `virtual` means "mock this NAME, for a module that does not
+ * resolve" — so for a module that DOES resolve, whether the mock wins comes
+ * down to whether jest's resolver has already seen the real path in this
+ * process. One suite earlier in a `--runInBand` run pulling react-native-svg
+ * into the graph was enough to lose it, and then this file renders the REAL
+ * RNSVGPath, which has no testID, and eleven tests fail pointing at an
+ * element tree that looks perfectly correct.
+ *
+ * Found 2026-12-10, from the other end: adding one `import { Image } from
+ * 'expo-image'` to MusicVault — a file this suite has never heard of — turned
+ * these eleven red. Nothing about the drawing was wrong.
+ */
 jest.mock('react-native-svg', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -16,7 +37,7 @@ jest.mock('react-native-svg', () => {
     return C;
   };
   return { __esModule: true, default: make('Svg'), Path: make('Path'), G: make('G'), Circle: make('Circle') };
-}, { virtual: true });
+});
 
 import ClaudeTurtleMark, {
   CLAUDE_MARK_ASPECT,

@@ -8,7 +8,9 @@ import path from 'path';
 import { StyleSheet } from 'react-native';
 import { act, render, screen } from '@testing-library/react-native';
 
-// The native SVG module is not present on every machine that runs this suite.
+// NOT `{ virtual: true }` — react-native-svg is a real dependency, and a
+// virtual mock of a resolvable module only wins by luck of load order. See
+// ClaudeTurtleMark.test for the whole of it.
 jest.mock('react-native-svg', () => {
   const React = require('react');
   const { View } = require('react-native');
@@ -18,7 +20,7 @@ jest.mock('react-native-svg', () => {
     return C;
   };
   return { __esModule: true, default: make('Svg'), Path: make('Path'), G: make('G'), Circle: make('Circle') };
-}, { virtual: true });
+});
 
 import ClaudeTurtleBuddy, {
   BLINK, GLANCES, IDLE_GAP, THINK_DRIFT, THINK_GAP, THINK_GAZE, THINK_TILT_DEG,

@@ -1566,4 +1566,64 @@ describe('a track the library does not contain', () => {
       mockMusicPlayer.activeTrack = previous;
     }
   });
+
+  /**
+   * THE ALBUM SLEEVE ON THE ROW.
+   *
+   * Mark, 2026-12-10: "replace that album track icon to the track icon
+   * (album icon) if the track has one."
+   *
+   * `trackCover.test` proves the predicate; these prove the row obeys it —
+   * and in particular that the SECOND track, whose thumbnail URL is exactly
+   * as present as the first's, still gets the note glyph. That is the row
+   * that would otherwise be a black square, 290 times over.
+   */
+  describe('a track’s cover', () => {
+    const ORIGINAL_TRACKS = mockMusicPlayer.tracks;
+    beforeEach(() => {
+      mockMusicPlayer.activeTrack = null;
+      mockMusicPlayer.tracks = [
+        {
+          id: 'one', filename: 'First.mp3', rawUrl: '/media/one.mp3',
+          thumbnailUrl: '/api/media/thumbnails/one.webp',
+          thumbnailLgUrl: '/api/media/thumbnails/one-lg.webp',
+          blurhash: 'U57msPx?04900zV]}stiNMX7xnr?,?oLE#WV',
+        },
+        // Same URLs, no blurhash: the pond never made a picture for it.
+        {
+          id: 'two', filename: 'Second.mp3', rawUrl: '/media/two.mp3',
+          thumbnailUrl: '/api/media/thumbnails/two.webp',
+          thumbnailLgUrl: '/api/media/thumbnails/two-lg.webp',
+          blurhash: null,
+        },
+      ];
+    });
+    afterEach(() => { mockMusicPlayer.tracks = ORIGINAL_TRACKS; });
+
+    test('is drawn when there is one, and resolved against the media base', async () => {
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      const art = view.getByTestId('music-cover-one');
+      // expo-image normalises `source` to a LIST of sources.
+      const uri = [].concat(art.props.source)[0].uri;
+      expect(uri).toBe('http://pond.local/api/media/thumbnails/one.webp');
+      // The LIST tile takes the small one. The 300pt panel takes -lg; a 44pt
+      // row asking for it would be downloading nine times the pixels it can
+      // show, once per row.
+      expect(uri).not.toContain('-lg');
+    });
+
+    test('A THUMBNAIL URL IS NOT A COVER — no blurhash, no picture', async () => {
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      expect(view.queryByTestId('music-cover-two')).toBeNull();
+    });
+
+    test('the playing row keeps its pause button ON TOP of the sleeve', async () => {
+      mockMusicPlayer.activeTrack = { mediaId: 'one', title: 'First', artist: 'Turtle Music' };
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      // Both: the cover is still the cover, and the only control that stops
+      // playback has not been painted over by it.
+      expect(view.getByTestId('music-cover-one')).toBeTruthy();
+      expect(view.getAllByLabelText('Pause').length).toBeGreaterThan(0);
+    });
+  });
 });
