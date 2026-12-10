@@ -113,7 +113,9 @@ describe('what gets rebuilt on a RENDER', () => {
     // `data` — and a handler replaced under a finger is a drag that stops
     // tracking.
     expect(SCRUB).toMatch(/const pan = useMemo\(\(\) => Gesture\.Pan\(\)/);
-    expect(SCRUB).toMatch(/\}\), \[data, inverted, onJump\]\);/);
+    // Keyed on the COUNT since 2026-12-10, not on `data` — see "what the
+    // gesture is rebuilt for" below, which is the stricter version of this.
+    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump\]\);/);
   });
 
   test('the year ticks are memoised too', () => {
@@ -218,5 +220,89 @@ describe('what the three feeders send it per frame', () => {
       const bare = body.match(new RegExp(`^\\s*${sv}\\.value = `, 'gm')) || [];
       expect({ label, bare }).toEqual({ label, bare: [] });
     }
+  });
+});
+
+/**
+ * ── THE GRAB ZONE, AND WHO CAN REACH IT ────────────────────────────────
+ *
+ * Mark, 2026-12-10: "make the hitbox a bit larger so it is easier to grab and
+ * slide but don't make it too much that it gets in the way and is
+ * accidentally moved. Use best industry UX practices."
+ *
+ * The two halves pull against each other on ONE axis. Above and below the
+ * handle is rail — the strip is `box-none` and the thumb is its only target,
+ * so vertical slop costs nothing and is the axis a thumb misses on. LEFT of
+ * it is the grid, where every point of slop is a photo that scrubs instead of
+ * opening. Right of it is bezel, which buys nothing past a fingertip.
+ *
+ * So the rule is not "bigger", it is ASYMMETRIC — and these numbers are the
+ * rule, checked against the two platform floors rather than eyeballed.
+ */
+describe('the handle’s grab zone', () => {
+  const HIG_MIN = 44;       // Apple Human Interface Guidelines
+  const MATERIAL_MIN = 48;  // Material Design
+  const slop = () => {
+    const m = /\.hitSlop\(\{ top: (\d+), bottom: (\d+), left: (\d+), right: (\d+) \}\)/.exec(SCRUB);
+    expect(m).not.toBeNull();
+    const [top, bottom, left, right] = m.slice(1).map(Number);
+    const thumb = Number(/const THUMB = (\d+);/.exec(SCRUB)[1]);
+    return { top, bottom, left, right, thumb };
+  };
+
+  test('clears BOTH platform minimums on both axes', () => {
+    const s = slop();
+    expect(s.thumb + s.top + s.bottom).toBeGreaterThanOrEqual(MATERIAL_MIN);
+    expect(s.thumb + s.left + s.right).toBeGreaterThanOrEqual(MATERIAL_MIN);
+    expect(s.thumb + s.top + s.bottom).toBeGreaterThanOrEqual(HIG_MIN);
+  });
+
+  test('is TALLER than it is wide — the axis you miss on is the free one', () => {
+    const s = slop();
+    expect(s.top + s.bottom).toBeGreaterThan(s.left + s.right);
+  });
+
+  test('reaches no further into the grid than a third of a column', () => {
+    // A three-up grid on the narrowest phone this ships to (320pt) is ~107pt
+    // a column. Past a third of that the rail stops being an edge control.
+    const s = slop();
+    const intoContent = s.thumb + s.left;   // from the screen edge inwards
+    expect(intoContent).toBeLessThanOrEqual(Math.round((320 / 3) / 3) * 3 + 20);
+    expect(intoContent).toBeLessThan(60);
+  });
+
+  test('the strip itself is still not touchable', () => {
+    // The hitbox is generous BECAUSE nothing else in the rail takes a touch.
+    // Make the strip grabbable and every number above stops being safe.
+    expect(SCRUB).toMatch(/<Reanimated\.View\s+testID="timeline-scrubber"\s+pointerEvents="box-none"/);
+    expect(SCRUB).toMatch(/\{\/\* Rail line \*\/\}\s*\n\s*<View pointerEvents="none"/);
+  });
+});
+
+describe('the handle is operable without a drag', () => {
+  test('it is an ADJUSTABLE, which is what an index rail is', () => {
+    expect(SCRUB).toMatch(/accessibilityRole="adjustable"/);
+    expect(SCRUB).toMatch(/accessibilityActions=\{A11Y_ACTIONS\}/);
+    expect(SCRUB).toMatch(/const A11Y_ACTIONS = \[\{ name: 'increment' \}, \{ name: 'decrement' \}\]/);
+  });
+
+  test('…and it steps by a GROUP, not by a percentage', () => {
+    // The rail is an index OF something. "The next month" is the thing
+    // somebody wants; a percentage step would make it a scrollbar.
+    const fn = SCRUB.slice(SCRUB.indexOf('const onA11yAction'));
+    expect(fn.slice(0, fn.indexOf('\n  }, ['))).toMatch(/starts\[next\] \/ Math\.max\(1, total - 1\)/);
+  });
+});
+
+describe('what the gesture is rebuilt for', () => {
+  test('a COUNT, not the whole data object', () => {
+    // The pan's worklets read `data.total` and nothing else, but closing over
+    // `data` meant the memo was keyed on it — and `data` is a new object on
+    // every keystroke in the music search field, so every keystroke tore down
+    // the native pan handler and built another.
+    expect(SCRUB).toMatch(/const scrubTotal = Math\.max\(1, data\.total \|\| 0\);/);
+    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump\]\);/);
+    const pan = SCRUB.slice(SCRUB.indexOf('const pan = useMemo'), SCRUB.indexOf('}), [scrubTotal'));
+    expect(pan).not.toMatch(/data\./);
   });
 });

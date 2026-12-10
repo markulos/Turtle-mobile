@@ -121,6 +121,9 @@ const ARM_COALESCE_MS = 250;
  */
 const TICK_MIN_MS = 55;
 
+/** VoiceOver / TalkBack: swipe up and down on the handle. */
+const A11Y_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
+
 const TimelineScrubber = ({
   scrollY,
   maxScroll,
@@ -244,6 +247,45 @@ const TimelineScrubber = ({
     [],
   );
 
+  /**
+   * The only thing the GESTURE needs out of `data`.
+   *
+   * The pan's worklets read `data.total` and nothing else, but they closed
+   * over the whole object — so the memo below had to be keyed on `data`, and
+   * `data` is a new object on every keystroke in the music search field.
+   * Every keystroke therefore tore down the native pan handler and built
+   * another, which was most of what memoising it was supposed to stop.
+   *
+   * A number has value identity, so the handler now survives any data change
+   * that does not alter the COUNT — which is the only part of it the gesture
+   * can tell apart anyway.
+   */
+  const scrubTotal = Math.max(1, data.total || 0);
+
+  /**
+   * One GROUP at a time, for somebody who cannot drag.
+   *
+   * `frac` is a shared value, so the current position is read on the JS side
+   * from the group list instead: find the group the thumb is over, step to
+   * the next or previous one, and jump to where that group starts. Falls
+   * back to a twentieth of the list when there are no groups to step through
+   * — a rail with no index is still a scrollbar.
+   */
+  const onA11yAction = React.useCallback((e) => {
+    const dir = e?.nativeEvent?.actionName === 'decrement' ? -1 : 1;
+    const starts = Array.isArray(data.starts) ? data.starts : [];
+    const total = Math.max(1, data.total || 0);
+    const here = Math.round(frac.value * (total - 1));
+    if (!starts.length) {
+      onJump(Math.min(1, Math.max(0, frac.value + dir / 20)));
+      return;
+    }
+    let at = 0;
+    for (let i = 0; i < starts.length; i += 1) if (starts[i] <= here) at = i;
+    const next = Math.min(starts.length - 1, Math.max(0, at + dir));
+    onJump(Math.min(1, Math.max(0, starts[next] / Math.max(1, total - 1))));
+  }, [data, onJump, frac]);
+
   const jumpThrottled = (f) => {
     'worklet';
     // Fire onJump once per single item of travel (was 3 = a full grid row). The
@@ -255,7 +297,7 @@ const TimelineScrubber = ({
     // grid was already at, which is what made a held drag at the end feel like
     // it was fighting back. Only fire when the value actually changed.
     const atEnd = (f <= 0 || f >= 1) && f !== lastSent.value;
-    if (lastSent.value < 0 || Math.abs(f - lastSent.value) * Math.max(1, data.total) >= 1 || atEnd) {
+    if (lastSent.value < 0 || Math.abs(f - lastSent.value) * scrubTotal >= 1 || atEnd) {
       lastSent.value = f;
       runOnJS(onJump)(f);
     }
@@ -276,10 +318,44 @@ const TimelineScrubber = ({
   // dependencies; everything else here is a shared value and never changes
   // identity.
   const pan = useMemo(() => Gesture.Pan()
-    // Generous invisible grab zone around the visible handle so it's easy to
-    // catch with a thumb (Google-Photos-sized), without making the rest of the
-    // rail touchable.
-    .hitSlop({ top: 22, bottom: 22, left: 30, right: 12 })
+    /**
+     * ── THE GRAB ZONE ───────────────────────────────────────────────────
+     *
+     * Mark, 2026-12-10: "make the hitbox a bit larger so it is easier to
+     * grab and slide but don't make it too much that it gets in the way and
+     * is accidentally moved."
+     *
+     * Those two pull in opposite directions on the HORIZONTAL axis only, and
+     * that is the whole design. Think about what is on each side of the
+     * handle:
+     *
+     *   ABOVE and BELOW it is rail — nothing to hit by accident, because the
+     *   strip is `box-none` and the thumb is the only target in it. Vertical
+     *   slop is therefore free, and it is also the axis you MISS on: a thumb
+     *   reaching for a 24pt dot lands long or short far more often than it
+     *   lands left or right of a strip pinned to the screen edge.
+     *
+     *   LEFT of it is the grid. Every point of slop there is a point of
+     *   somebody's photo that now scrubs instead of opening. That is the
+     *   "gets in the way" half, and it is the one to be mean with.
+     *
+     *   RIGHT of it is the bezel. Slop there costs nothing and buys nothing
+     *   past the first few points — the finger cannot land off-screen — so
+     *   it only needs to cover the thumb's own 1pt inset and a fingertip's
+     *   worth of overhang.
+     *
+     * So: generous vertically, modest horizontally, asymmetric. The totals,
+     * against the two standards —
+     *
+     *   vertical    24 + 30 + 30 = 84pt   (HIG floor 44, Material 48)
+     *   horizontal  24 + 26 + 14 = 64pt, of which ~50 is on screen
+     *
+     * — leave the handle comfortably over both minimums on the axis that is
+     * hard to hit, while reaching only ~50pt in from the edge, which is just
+     * over a third of one column of a three-up grid. Before this it was
+     * 68 × 66; the change is +16 vertical and −4 of reach into the content.
+     */
+    .hitSlop({ top: 30, bottom: 30, left: 26, right: 14 })
     .onBegin(() => {
       'worklet';
       dragging.value = 1;
@@ -316,7 +392,7 @@ const TimelineScrubber = ({
       // immediately re-arm on top of this one.
       lastArm.value = Date.now();
       scheduleHide();
-    }), [data, inverted, onJump]);
+    }), [scrubTotal, inverted, onJump]);
 
   // ── Animated styles (all UI thread) ────────────────────────────────────
   //
@@ -430,6 +506,20 @@ const TimelineScrubber = ({
       <GestureDetector gesture={pan}>
         <Reanimated.View
           pointerEvents={railActive ? 'auto' : 'none'}
+          /**
+           * An index rail is a SLIDER, and it had nothing: no role, no name,
+           * no way to move it without a drag. `adjustable` is the standard
+           * answer on both platforms — VoiceOver reads it as a slider and
+           * offers swipe up/down, TalkBack the same — and the increment and
+           * decrement below step by one GROUP, which is the unit the rail is
+           * an index OF. A percentage step would be a scrollbar; this is an
+           * index, and "the next month" is the thing somebody wants.
+           */
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Scrub the list"
+          accessibilityActions={A11Y_ACTIONS}
+          onAccessibilityAction={onA11yAction}
           style={[styles.thumb, { backgroundColor: accent, borderColor: chrome }, thumbStyle]}
         />
       </GestureDetector>
