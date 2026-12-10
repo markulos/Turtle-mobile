@@ -2138,7 +2138,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (ne.contentSize && ne.contentSize.height) gridContentH.current = ne.contentSize.height;
     if (ne.layoutMeasurement && ne.layoutMeasurement.height) gridLayoutH.current = ne.layoutMeasurement.height;
     scrollYSv.value = scrubLastY.current;
-    maxScrollSv.value = Math.max(1, gridContentH.current - gridLayoutH.current);
+    // Guarded for the same reason as the albums rail's: one job per frame
+    // instead of two, and this one is re-sending an unchanged number on all
+    // but the handful of frames where the grid actually relaid out.
+    const nextMax = Math.max(1, gridContentH.current - gridLayoutH.current);
+    if (maxScrollSv.value !== nextMax) maxScrollSv.value = nextMax;
     // The scrubber SVs above track EVERY frame (smooth thumb). Everything below
     // is JS-only UI bookkeeping (jump-pill visibility, idle re-arm, sparse
     // prefetch) that doesn't need 60Hz — running it per frame was the dominant
@@ -2310,7 +2314,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (ne.layoutMeasurement?.height) albumsLayoutH.current = ne.layoutMeasurement.height;
     const y = (ne.contentOffset && ne.contentOffset.y) || 0;
     albumsScrollYSv.value = y;
-    albumsMaxScrollSv.value = Math.max(1, albumsContentH.current - albumsLayoutH.current);
+    // Written only when it CHANGES. Each `sv.value =` from JS is its own job
+    // posted to the UI thread, and the content/viewport heights only move on
+    // a relayout — so this was a second job per frame to re-send a number the
+    // UI thread already had. Reading `.value` from JS is a local read.
+    const nextMax = Math.max(1, albumsContentH.current - albumsLayoutH.current);
+    if (albumsMaxScrollSv.value !== nextMax) albumsMaxScrollSv.value = nextMax;
 
     // The chrome is NOT driven from here any more — see vaultChromePx. What is
     // left is the A–Z rail and the back-to-top offer, both of which are free to

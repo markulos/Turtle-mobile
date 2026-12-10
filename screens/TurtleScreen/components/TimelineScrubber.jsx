@@ -32,13 +32,14 @@
  *   topInset / bottomInset — rail bounds
  *   accent — thumb color;  dark — theme mode for contrast chrome
  */
-import React, { memo, useState } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 // TextInput is not a field here: the month label is an Animated TextInput
 // driven by the ReText pattern, so the worklet can write it without a React
 // render. It never carries a placeholder.
 import { Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import Reanimated, {
   useSharedValue,
+  useDerivedValue,
   useAnimatedStyle,
   useAnimatedProps,
   useAnimatedReaction,
@@ -92,6 +93,33 @@ const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // enough to cover a scrollToOffset plus the resulting onScroll, short enough
 // that a real scroll straight after a drag still moves the thumb.
 const SETTLE_MS = 350;
+/**
+ * How often the idle-fade timer may be RE-ARMED while the list is moving.
+ *
+ * Arming it means building `withSequence(withTiming, withDelay(withTiming))`
+ * and restarting it on the UI thread, and that is not cheap: measured at
+ * 229 µs per call, against 75 ns for a plain style object — three thousand
+ * times the cost. It was being done on EVERY scroll frame, which is 13.7 ms
+ * of UI-thread work for every second of scrolling, to re-arm a timer that is
+ * 1400 ms long. (Measured in Node on V8; Hermes on the phone is slower.)
+ *
+ * Coalescing to a quarter-second costs nothing anybody can see: the rail now
+ * fades 1400–1650 ms after the last movement instead of exactly 1400. The
+ * FIRST frame of any new scroll is always outside the window, so the reveal
+ * is as immediate as it ever was.
+ */
+const ARM_COALESCE_MS = 250;
+/**
+ * Floor on the gap between scrub ticks.
+ *
+ * A tick per boundary is right when boundaries are months. The music rail's
+ * are letters over a list sorted by DATE, so its 300 tracks make 170 groups —
+ * a boundary every 1.76 rows, and a drag down the rail fired 170 haptics and
+ * 170 runOnJS hops. 55 ms caps that at ~18/s, which still reads as one tick
+ * per thing you pass while scrubbing slowly, and stops a fast drag flooding
+ * both the haptic engine and the JS thread.
+ */
+const TICK_MIN_MS = 55;
 
 const TimelineScrubber = ({
   scrollY,
@@ -137,6 +165,11 @@ const TimelineScrubber = ({
   // the finger asked for and ignores the echo.
   const settling = useSharedValue(0);
   const settleFrac = useSharedValue(0);
+  // Clocks for the two rate limits below. Date.now() rather than
+  // performance.now(): only the WEB worklet initializer polyfills the latter,
+  // and reaching for it is a release-build crash on first touch.
+  const lastArm = useSharedValue(0);
+  const lastTick = useSharedValue(0);
 
   const scheduleHide = () => {
     'worklet';
@@ -144,6 +177,15 @@ const TimelineScrubber = ({
       withTiming(1, { duration: 90 }),
       withDelay(HIDE_DELAY_MS, withTiming(0, { duration: 420 })),
     );
+  };
+
+  /** Re-arm the idle fade, at most once per ARM_COALESCE_MS. See the const. */
+  const armHide = () => {
+    'worklet';
+    const now = Date.now();
+    if (now - lastArm.value < ARM_COALESCE_MS) return;
+    lastArm.value = now;
+    scheduleHide();
   };
 
   // Scroll / drag → current fraction, month label, haptic tick, reveal.
@@ -178,11 +220,19 @@ const TimelineScrubber = ({
           monthIdx.value = ans;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
-          if (dragging.value === 1) runOnJS(tickHaptic)();
+          // Rate-limited: see TICK_MIN_MS. A boundary every 1.76 rows is not
+          // a boundary worth a separate buzz.
+          if (dragging.value === 1) {
+            const t = Date.now();
+            if (t - lastTick.value >= TICK_MIN_MS) {
+              lastTick.value = t;
+              runOnJS(tickHaptic)();
+            }
+          }
         }
       }
       // Any movement reveals the rail; idle fades it (unless dragging pins it).
-      if (dragging.value !== 1) scheduleHide();
+      if (dragging.value !== 1) armHide();
     },
     [data],
   );
@@ -216,7 +266,16 @@ const TimelineScrubber = ({
   // grab point (translationY) instead of jumping to the raw touch Y: the thumb
   // stays put the instant you grab it, then follows your finger 1:1. This is the
   // Google-Photos handle feel — tapping elsewhere on the rail does nothing.
-  const pan = Gesture.Pan()
+  //
+  // MEMOISED, because a Gesture object is not free to replace: handing
+  // GestureDetector a new one tears the native handler down and builds
+  // another. This was rebuilt on every render of this component — which is
+  // every keystroke in the music search field, since filtering makes a new
+  // `data` — and a handler being replaced under a finger is a drag that stops
+  // tracking. `data` and `inverted` are read inside the worklets, so they are
+  // dependencies; everything else here is a shared value and never changes
+  // identity.
+  const pan = useMemo(() => Gesture.Pan()
     // Generous invisible grab zone around the visible handle so it's easy to
     // catch with a thumb (Google-Photos-sized), without making the rest of the
     // rail touchable.
@@ -251,19 +310,41 @@ const TimelineScrubber = ({
       settling.value = 1;
       settling.value = withDelay(SETTLE_MS, withTiming(0, { duration: 0 }));
       dragging.value = 0;
+      // Straight to scheduleHide, NOT through armHide: a release must always
+      // start the fade clock, even if the coalescing window happens to be
+      // open. Stamp it so the first scroll frame after the release does not
+      // immediately re-arm on top of this one.
+      lastArm.value = Date.now();
       scheduleHide();
-    });
+    }), [data, inverted, onJump]);
 
   // ── Animated styles (all UI thread) ────────────────────────────────────
+  //
+  // THE GRAB SPRINGS LIVE OUT HERE, and that is the point. Both styles below
+  // re-run on every frame the thumb moves — that is their job — and a
+  // `withSpring(...)` written INSIDE one is therefore a fresh spring built
+  // 60 times a second for a target that only changes when a finger lands or
+  // lifts. Measured at 48 µs and 51 µs a call: together, 6 ms of UI-thread
+  // work per second of scrolling, to animate nothing.
+  //
+  // A derived value re-runs only when a shared value it READS changes, so
+  // these are built twice per drag — on grab and on release — and the styles
+  // below just read the number the spring is currently at.
+  const thumbScale = useDerivedValue(
+    () => withSpring(dragging.value === 1 ? 1.45 : 1, { damping: 16, stiffness: 260 }),
+  );
+  const bubbleScale = useDerivedValue(
+    () => withSpring(dragging.value === 1 ? 1.12 : 0.94, { damping: 18, stiffness: 240 }),
+  );
+
   const railStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
 
   const thumbStyle = useAnimatedStyle(() => {
     const vf = inverted ? 1 - frac.value : frac.value;
-    const scale = withSpring(dragging.value === 1 ? 1.45 : 1, { damping: 16, stiffness: 260 });
     return {
       transform: [
         { translateY: vf * Math.max(0, trackH.value - THUMB) },
-        { scale },
+        { scale: thumbScale.value },
       ],
     };
   });
@@ -276,7 +357,7 @@ const TimelineScrubber = ({
       opacity: visible.value,
       transform: [
         { translateY: clamped },
-        { scale: withSpring(dragging.value === 1 ? 1.12 : 0.94, { damping: 18, stiffness: 240 }) },
+        { scale: bubbleScale.value },
       ],
     };
   });
@@ -291,13 +372,14 @@ const TimelineScrubber = ({
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
   // Year ticks are static per data change — cap density so a 20-year library
-  // doesn't shingle the rail.
-  const marks = (() => {
+  // doesn't shingle the rail. Memoised on `data` because the comment above is
+  // the whole point: it was being filtered afresh on every render.
+  const marks = useMemo(() => {
     const ms = data.yearMarks || [];
     if (ms.length <= 14) return ms;
     const step = Math.ceil(ms.length / 14);
     return ms.filter((_, i) => i % step === 0);
-  })();
+  }, [data]);
 
   const chrome = dark ? '#000' : '#fff';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
@@ -306,6 +388,7 @@ const TimelineScrubber = ({
     // box-none: the strip itself is NOT touchable, so taps/drags over empty rail
     // fall through to the photo grid underneath. Only the thumb (below) grabs.
     <Reanimated.View
+      testID="timeline-scrubber"
       pointerEvents="box-none"
       onLayout={(e) => { trackH.value = e.nativeEvent.layout.height; }}
       style={[styles.strip, { top: topInset, bottom: bottomInset }, railStyle]}

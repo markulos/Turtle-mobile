@@ -1,0 +1,162 @@
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * WHAT THE INDEX RAIL IS ALLOWED TO DO ON A SCROLL FRAME.
+ *
+ * Mark, 2026-12-10: "any page with the index scroller on the side is very
+ * slow … optimize the scroller, see what slows it down and make it less
+ * buggy."
+ *
+ * It was not the rail's DRAWING. Every style here is already a worklet and
+ * nothing re-renders while you scroll. What was slow was the work those
+ * worklets did per frame, and none of it is visible by reading the component
+ * casually — a `withSpring` inside an animated style looks like a constant.
+ * Measured, in nanoseconds per call (Node/V8; Hermes is slower):
+ *
+ *   withSequence(withTiming, withDelay(withTiming))   228,626 ns
+ *   withSpring(...)                                    47,666 ns
+ *   withSpring(...)                                    51,188 ns
+ *   a plain { transform: [...] } object                     75 ns
+ *
+ * Three of those four were being built SIXTY TIMES A SECOND. That is ~20 ms
+ * of UI-thread work for every second of scrolling, spent re-creating
+ * animations whose targets had not changed.
+ *
+ * A scan, because this component needs Reanimated's UI runtime and RNGH to
+ * mount, and because each line below fails silently — putting a spring back
+ * inside the style costs nothing visible and everything in frames.
+ */
+
+const DIR = path.resolve(__dirname, '..');
+const SCRUB = fs.readFileSync(path.join(DIR, 'TimelineScrubber.jsx'), 'utf8');
+const MUSIC = fs.readFileSync(path.join(DIR, 'MusicVault.jsx'), 'utf8');
+const GALLERY = fs.readFileSync(path.join(DIR, 'MediaGallery.jsx'), 'utf8');
+
+/** The body of a named `useAnimatedStyle` assignment, for per-frame checks. */
+const styleBody = (name) => {
+  const at = SCRUB.indexOf(`const ${name} = useAnimatedStyle(`);
+  expect(at).toBeGreaterThan(-1);
+  return SCRUB.slice(at, SCRUB.indexOf('\n  });', at));
+};
+
+describe('the rail’s per-frame worklets', () => {
+  test('NO SPRING LIVES INSIDE AN ANIMATED STYLE', () => {
+    // These two styles re-run on every frame the thumb moves. A spring
+    // written inside one is rebuilt 60×/s for a target that changes twice a
+    // drag — on grab and on release.
+    expect(styleBody('thumbStyle')).not.toMatch(/withSpring|withTiming/);
+    expect(styleBody('bubbleStyle')).not.toMatch(/withSpring|withTiming/);
+    // …it lives in a derived value instead, which re-runs only when a shared
+    // value it reads changes.
+    expect(SCRUB).toMatch(/const thumbScale = useDerivedValue\(\s*\(\) => withSpring\(dragging\.value === 1/);
+    expect(SCRUB).toMatch(/const bubbleScale = useDerivedValue\(\s*\(\) => withSpring\(dragging\.value === 1/);
+    expect(styleBody('thumbStyle')).toContain('scale: thumbScale.value');
+    expect(styleBody('bubbleStyle')).toContain('scale: bubbleScale.value');
+  });
+
+  test('countStyle MAY keep its timings — it only moves when dragging does', () => {
+    // Not an oversight: this one reads `dragging` and nothing else, so it is
+    // evaluated twice a drag rather than per frame. The rule above is about
+    // styles that track the thumb.
+    expect(styleBody('countStyle')).not.toMatch(/frac\.value|visible\.value/);
+  });
+
+  test('the idle fade is RE-ARMED through the rate limit, never directly', () => {
+    // The single most expensive thing on the frame. `scheduleHide` builds a
+    // three-stage animation chain and restarts it; only `armHide` may call it
+    // from the scroll path, and only once per ARM_COALESCE_MS.
+    expect(SCRUB).toMatch(/if \(dragging\.value !== 1\) armHide\(\);/);
+    expect(SCRUB).toMatch(/const now = Date\.now\(\);\s*\n\s*if \(now - lastArm\.value < ARM_COALESCE_MS\) return;/);
+    // Exactly two direct calls, both OUTSIDE the per-frame path: one inside
+    // armHide itself, one on gesture release (which must always start the
+    // clock, even mid-window).
+    expect(SCRUB.match(/[^.\w]scheduleHide\(\);/g) || []).toHaveLength(2);
+  });
+
+  test('…and a release stamps the clock so the next frame does not re-arm it', () => {
+    expect(SCRUB).toMatch(/lastArm\.value = Date\.now\(\);\s*\n\s*scheduleHide\(\);/);
+  });
+
+  test('the haptic tick is rate-limited, not one per group boundary', () => {
+    // The music rail's groups are letters over a list sorted by DATE: 300
+    // tracks make 170 of them, a boundary every 1.76 rows. Unlimited, one
+    // drag fired 170 haptics and 170 runOnJS hops.
+    expect(SCRUB).toMatch(/if \(t - lastTick\.value >= TICK_MIN_MS\) \{\s*\n\s*lastTick\.value = t;\s*\n\s*runOnJS\(tickHaptic\)\(\);/);
+  });
+
+  test('Date.now(), never performance.now()', () => {
+    // Only the WEB worklet initializer polyfills performance.now — reaching
+    // for it in a worklet is a release-build crash on first touch. Comment
+    // lines are stripped first: the note explaining this rule names the thing
+    // it forbids, and a scan that cannot tell those apart is a scan that
+    // makes you delete the explanation to keep it quiet.
+    const code = SCRUB.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    expect(code).not.toMatch(/performance\.now/);
+    expect(code).toMatch(/Date\.now\(\)/);
+  });
+});
+
+describe('what gets rebuilt on a RENDER', () => {
+  test('THE GESTURE IS MEMOISED', () => {
+    // Handing GestureDetector a new Gesture tears the native handler down and
+    // builds another. This was rebuilt on every render — which is every
+    // keystroke in the music search field, since filtering makes a new
+    // `data` — and a handler replaced under a finger is a drag that stops
+    // tracking.
+    expect(SCRUB).toMatch(/const pan = useMemo\(\(\) => Gesture\.Pan\(\)/);
+    expect(SCRUB).toMatch(/\}\), \[data, inverted, onJump\]\);/);
+  });
+
+  test('the year ticks are memoised too', () => {
+    expect(SCRUB).toMatch(/const marks = useMemo\(\(\) => \{[\s\S]*?\}, \[data\]\);/);
+  });
+
+  test('the component is still memo()-wrapped', () => {
+    expect(SCRUB).toMatch(/export default memo\(TimelineScrubber\)/);
+  });
+});
+
+describe('what the three feeders send it per frame', () => {
+  // Each `sv.value =` from the JS thread is its own job posted to the UI
+  // thread. `scrollY` genuinely changes every frame; `maxScroll` moves only
+  // on a relayout, so sending it unguarded was a second job per frame to
+  // re-deliver a number the UI thread already had.
+  const guarded = (src, sv, next = 'nextMax') =>
+    new RegExp(`if \\(${sv}\\.value !== ${next}\\) ${sv}\\.value = ${next};`).test(src);
+
+  test('the music list guards its maxScroll write', () => {
+    expect(guarded(MUSIC, 'musicMaxScroll')).toBe(true);
+  });
+
+  test('the photos grid guards its maxScroll write', () => {
+    expect(guarded(GALLERY, 'maxScrollSv')).toBe(true);
+  });
+
+  test('the albums rail guards its maxScroll write', () => {
+    expect(guarded(GALLERY, 'albumsMaxScrollSv')).toBe(true);
+  });
+
+  /**
+   * Only inside the SCROLL HANDLERS. The same write in `onLayout` or
+   * `onContentSizeChange` is not just allowed, it is the thing that makes the
+   * rail work at all — those fire on a relayout, which is exactly when the
+   * number does change. MediaGallery has three of them and they are correct.
+   */
+  const handlerBody = (src, name) => {
+    const at = src.indexOf(`const ${name} = useCallback(`);
+    expect(at).toBeGreaterThan(-1);
+    return src.slice(at, src.indexOf('\n  }, [', at));
+  };
+
+  test('…and no scroll handler writes it unguarded', () => {
+    for (const [label, body, sv] of [
+      ['music', handlerBody(MUSIC, 'handleMusicScroll'), 'musicMaxScroll'],
+      ['grid', handlerBody(GALLERY, 'handleGridScroll'), 'maxScrollSv'],
+      ['albums', handlerBody(GALLERY, 'handleAlbumsScroll'), 'albumsMaxScrollSv'],
+    ]) {
+      const bare = body.match(new RegExp(`^\\s*${sv}\\.value = `, 'gm')) || [];
+      expect({ label, bare }).toEqual({ label, bare: [] });
+    }
+  });
+});

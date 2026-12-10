@@ -1626,4 +1626,31 @@ describe('a track the library does not contain', () => {
       expect(view.getAllByLabelText('Pause').length).toBeGreaterThan(0);
     });
   });
+
+  /**
+   * The index rail on the right of the list. Its per-frame cost is pinned by
+   * `scrubberCost.scan`; these two only prove it is wired to this page and
+   * still gated on there being enough rows to need one.
+   *
+   * ONE render per test, and the fixture restored in `afterEach`. Rendering
+   * twice in a single test leaked the second mount into the NEXT test and
+   * took its cover assertion down with it.
+   */
+  describe('the index rail', () => {
+    const ORIGINAL_TRACKS = mockMusicPlayer.tracks;
+    afterEach(() => { mockMusicPlayer.tracks = ORIGINAL_TRACKS; });
+
+    test('is not drawn over a handful of rows', async () => {
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      expect(view.queryByTestId('timeline-scrubber')).toBeNull();
+    });
+
+    test('…and is drawn once the list is long enough to need one', async () => {
+      mockMusicPlayer.tracks = Array.from({ length: 25 }, (_, i) => ({
+        id: `t${i}`, filename: `Track ${i}.mp3`, rawUrl: `/media/t${i}.mp3`,
+      }));
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
+    });
+  });
 });

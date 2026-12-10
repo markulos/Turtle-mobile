@@ -747,7 +747,13 @@ export default function MusicVault({
     if (ne.contentSize?.height) musicContentH.current = ne.contentSize.height;
     if (ne.layoutMeasurement?.height) musicLayoutH.current = ne.layoutMeasurement.height;
     musicScrollY.value = (ne.contentOffset && ne.contentOffset.y) || 0;
-    musicMaxScroll.value = Math.max(1, musicContentH.current - musicLayoutH.current);
+    // ONE write per frame, not two. Each `sv.value =` from the JS thread is
+    // its own job posted to the UI thread, and this one almost never changes
+    // — the content and viewport heights only move on a relayout. Reading
+    // `.value` from JS is a local read and costs nothing, so the guard is
+    // free and halves the per-frame traffic.
+    const nextMax = Math.max(1, musicContentH.current - musicLayoutH.current);
+    if (musicMaxScroll.value !== nextMax) musicMaxScroll.value = nextMax;
   }, [musicScrollY, musicMaxScroll]);
 
   /**
