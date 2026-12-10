@@ -33,6 +33,17 @@ const SCRUB = fs.readFileSync(path.join(DIR, 'TimelineScrubber.jsx'), 'utf8');
 const MUSIC = fs.readFileSync(path.join(DIR, 'MusicVault.jsx'), 'utf8');
 const GALLERY = fs.readFileSync(path.join(DIR, 'MediaGallery.jsx'), 'utf8');
 
+/**
+ * The same file with its comment lines dropped.
+ *
+ * Every rule below is explained in a comment next to the code it governs, and
+ * an explanation names the thing it forbids. A scan that cannot tell the two
+ * apart is a scan that makes the next person delete the explanation to keep
+ * it quiet — which is the opposite of the point.
+ */
+const codeOnly = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+const MUSIC_CODE = codeOnly(MUSIC);
+
 /** The body of a named `useAnimatedStyle` assignment, for per-frame checks. */
 const styleBody = (name) => {
   const at = SCRUB.indexOf(`const ${name} = useAnimatedStyle(`);
@@ -87,11 +98,8 @@ describe('the rail’s per-frame worklets', () => {
 
   test('Date.now(), never performance.now()', () => {
     // Only the WEB worklet initializer polyfills performance.now — reaching
-    // for it in a worklet is a release-build crash on first touch. Comment
-    // lines are stripped first: the note explaining this rule names the thing
-    // it forbids, and a scan that cannot tell those apart is a scan that
-    // makes you delete the explanation to keep it quiet.
-    const code = SCRUB.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    // for it in a worklet is a release-build crash on first touch.
+    const code = codeOnly(SCRUB);
     expect(code).not.toMatch(/performance\.now/);
     expect(code).toMatch(/Date\.now\(\)/);
   });
@@ -114,6 +122,50 @@ describe('what gets rebuilt on a RENDER', () => {
 
   test('the component is still memo()-wrapped', () => {
     expect(SCRUB).toMatch(/export default memo\(TimelineScrubber\)/);
+  });
+});
+
+/**
+ * …AND THE LIST UNDERNEATH IT.
+ *
+ * Mark, 2026-12-10, after the rail was fixed: scrolling "is a bit jittery and
+ * it's almost like it's missing some frames". The rail was only ever part of
+ * it — a music row costs 12 native views (measured by diffing the rendered
+ * tree at 2 rows vs 10), and FlatList's defaults are
+ * `windowSize ?? 21` / `initialNumToRender ?? 10` / `maxToRenderPerBatch ?? 10`
+ * (VirtualizedListProps.js). Twenty-one screenfuls of 64pt rows is ~230 rows,
+ * so a 300-track library was mounted almost in its entirety.
+ */
+describe('how much of the music library stays mounted', () => {
+  const lib = MUSIC.slice(MUSIC.indexOf('data={searching ? (webScope ? web.results : displayTracks) : visibleTracks}'));
+  const libProps = lib.slice(0, lib.indexOf('</Animated.View>'));
+
+  test('the library list bounds its window and its batches', () => {
+    expect(libProps).toMatch(/windowSize=\{LIST_WINDOW\}/);
+    expect(libProps).toMatch(/initialNumToRender=\{LIST_INITIAL\}/);
+    expect(libProps).toMatch(/maxToRenderPerBatch=\{LIST_BATCH\}/);
+    // Smaller than the defaults it is overriding, or it is not an override.
+    expect(Number(/const LIST_WINDOW = (\d+)/.exec(MUSIC)[1])).toBeLessThan(21);
+    expect(Number(/const LIST_BATCH = (\d+)/.exec(MUSIC)[1])).toBeLessThan(10);
+    // …but not so tight that a fling outruns it and trades jitter for blanks.
+    expect(Number(/const LIST_WINDOW = (\d+)/.exec(MUSIC)[1])).toBeGreaterThanOrEqual(9);
+  });
+
+  test('NO LIST BUILDS ITS SEPARATOR INLINE', () => {
+    // `ItemSeparatorComponent={() => <View/>}` is a new component TYPE every
+    // render, and React cannot reconcile two types — it unmounts the whole
+    // subtree and mounts a new one. Nine lists on this page were doing it.
+    expect(MUSIC_CODE).not.toMatch(/ItemSeparatorComponent=\{\(\) =>/);
+    expect((MUSIC.match(/ItemSeparatorComponent=\{TrackSeparator\}/g) || []).length).toBe(9);
+    expect(MUSIC).toMatch(/^const TrackSeparator = \(\) => <View style=\{styles\.trackSep\} \/>;$/m);
+  });
+
+  test('a row’s backdrop does not animate itself on mount', () => {
+    // It starts at the value `active` implies, so the effect's first run has
+    // nothing to do — unguarded it was a 260 ms native animation from 0 to 0
+    // for every row that scrolled into the window.
+    const fn = MUSIC.slice(MUSIC.indexOf('function PlayingRowBackdrop'));
+    expect(fn.slice(0, fn.indexOf('\n}'))).toMatch(/if \(settledAt\.current === active\) return;/);
   });
 });
 
@@ -148,6 +200,14 @@ describe('what the three feeders send it per frame', () => {
     expect(at).toBeGreaterThan(-1);
     return src.slice(at, src.indexOf('\n  }, [', at));
   };
+
+  test('a per-frame scroll handler does no React work at all', () => {
+    // A setState here is a re-render of a 4,000-line component on every
+    // scroll frame. The photos grid's handler DOES call setShowGridJump, but
+    // only on its throttled every-4th-frame tail — which is why the tail
+    // exists. The music one must stay clean.
+    expect(handlerBody(MUSIC, 'handleMusicScroll')).not.toMatch(/\bset[A-Z]\w*\(/);
+  });
 
   test('…and no scroll handler writes it unguarded', () => {
     for (const [label, body, sv] of [

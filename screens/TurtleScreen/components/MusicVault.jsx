@@ -157,7 +157,22 @@ const ROW_FADE_OUT_MS = 260;
  */
 function PlayingRowBackdrop({ active, color }) {
   const fade = useRef(new Animated.Value(active ? 1 : 0)).current;
+  // What `fade` was last told to be. The initial value already matches
+  // `active`, so the first run of the effect below has nothing to do.
+  const settledAt = useRef(active);
   useEffect(() => {
+    /**
+     * NOTHING TO ANIMATE ON MOUNT, and skipping it is the point.
+     *
+     * This effect fires once when the row mounts, where `active` is whatever
+     * the value was constructed with — so it was starting a 260 ms native
+     * animation from 0 to 0 for every row that scrolled into the window.
+     * During a fling that is a new native animation per cell, several times a
+     * second, all of them no-ops. The guard also covers a re-render that
+     * changed nothing.
+     */
+    if (settledAt.current === active) return;
+    settledAt.current = active;
     Animated.timing(fade, {
       toValue: active ? 1 : 0,
       duration: active ? ROW_FADE_IN_MS : ROW_FADE_OUT_MS,
@@ -209,6 +224,50 @@ const NO_WEB_SEARCH = { results: [], loading: false, error: null, searched: '' }
  * pond hears about it is createRowWarmer's business.
  */
 const VISIBLE_ROWS = { itemVisiblePercentThreshold: 50 };
+
+/**
+ * ONE separator, at module scope, for all nine lists on this page.
+ *
+ * `ItemSeparatorComponent={() => <View …/>}` reads as free and is not: the
+ * arrow is a new component TYPE on every render of this page, and React
+ * cannot reconcile two different types — it unmounts the old subtree and
+ * mounts a new one. So every hairline in the mounted window was torn down
+ * and rebuilt whenever anything on this page changed, which with ~130 rows
+ * live is ~130 needless mount/unmount pairs per render.
+ *
+ * `styles` is declared at the foot of this file and read at RENDER time, not
+ * at definition, so this sitting above it is fine.
+ */
+const TrackSeparator = () => <View style={styles.trackSep} />;
+
+/**
+ * ── HOW MUCH OF THE LIBRARY STAYS MOUNTED ────────────────────────────────
+ *
+ * Mark, 2026-12-10: scrolling here "is a bit jittery and it's almost like
+ * it's missing some frames".
+ *
+ * A track row costs 12 native views (measured). FlatList's default
+ * `windowSize` is 21 — twenty-one SCREENFULS, ten either side of the one you
+ * are looking at (`windowSizeOrDefault`, VirtualizedListProps.js). A row is
+ * 64pt, so a phone shows about eleven and the default window is ~230 rows:
+ * for a library of 300 tracks that is essentially ALL of it mounted, ~2,800
+ * views, every one walked on every layout pass and every re-render.
+ *
+ * 11 is five screens either side — still far more buffer than a fling can
+ * outrun, and less than half the resident view count. Deliberately not
+ * lower: the symptom being fixed is jitter, and a window so tight that a
+ * fast fling outruns it trades jitter for blank rows, which is worse.
+ */
+const LIST_WINDOW = 11;
+/** A screenful and a bit, so the first paint is one batch rather than two. */
+const LIST_INITIAL = 14;
+/**
+ * Cells mounted per batch while scrolling. The default 10 is tuned for cheap
+ * rows; these carry an image, so a smaller batch keeps any single JS frame
+ * shorter — the thing that actually shows up as a dropped frame.
+ */
+const LIST_BATCH = 6;
+
 const clearedWebSearch = (prev) => (
   prev.results.length || prev.loading || prev.error || prev.searched ? NO_WEB_SEARCH : prev
 );
@@ -2936,7 +2995,23 @@ export default function MusicVault({
           // each carry their own back header and no dock, so reserving it
           // there was a screen of nothing under their titles.
           contentContainerStyle={{ paddingTop: listTopPad, paddingBottom: libraryPadBottom }}
-          ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+          ItemSeparatorComponent={TrackSeparator}
+          // See LIST_WINDOW: the library is the only list here long enough for
+          // the defaults to matter, and it is the one Mark is scrolling.
+          windowSize={LIST_WINDOW}
+          initialNumToRender={LIST_INITIAL}
+          maxToRenderPerBatch={LIST_BATCH}
+          // NO `getItemLayout`, and that is a decision rather than an
+          // oversight. The rows ARE a fixed 64pt, so it is tempting — it
+          // would drop the per-cell measurement entirely. But VirtualizedList
+          // reads those offsets against the whole content, and this list's
+          // header is a variable number of destination rows (Voice
+          // recordings, Playlists, Shared with you, Transcribe, Downloads —
+          // each conditional) over a `paddingTop` that tracks the floating
+          // dock's measured height. An offset table that disagrees with the
+          // real layout does not degrade, it puts the scroll position and the
+          // index rail in the wrong place. Measure the header first if this
+          // is ever worth revisiting.
         />
       )}
     </Animated.View>
@@ -2990,7 +3065,7 @@ export default function MusicVault({
             data={pondTracks}
             keyExtractor={(t) => String(t.shareId)}
             contentContainerStyle={{ paddingBottom: listPadBottom }}
-            ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+            ItemSeparatorComponent={TrackSeparator}
             extraData={`${current}:${isPlaying}:${ready}:${offlineSignature}`}
             ListEmptyComponent={(
               <View style={styles.pageEmpty}>
@@ -3118,7 +3193,7 @@ export default function MusicVault({
             })}
             extraData={`${current}:${isPlaying}:${ready}:${downloadedTracks.length}:${offlineSignature}`}
             contentContainerStyle={{ paddingBottom: listPadBottom }}
-            ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+            ItemSeparatorComponent={TrackSeparator}
             ListEmptyComponent={(
               <View style={styles.pageEmpty}>
                 <Icon name="cloud-off-outline" size={40} color={c.textTertiary} />
@@ -3176,7 +3251,7 @@ export default function MusicVault({
               renderItem={renderRecordingPlaylistRow}
               extraData={`${recordingPlaylists.length}:${voiceRecordings.length}`}
               contentContainerStyle={{ paddingBottom: listPadBottom }}
-              ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+              ItemSeparatorComponent={TrackSeparator}
               ListEmptyComponent={(
                 <View style={styles.pageEmpty}>
                   <Icon name="playlist-music-outline" size={40} color={c.textTertiary} />
@@ -3202,7 +3277,7 @@ export default function MusicVault({
               })}
               extraData={`${current}:${isPlaying}:${ready}:${voiceRecordings.length}:${offlineSignature}`}
               contentContainerStyle={{ paddingBottom: listPadBottom }}
-              ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+              ItemSeparatorComponent={TrackSeparator}
               ListEmptyComponent={(
                 <View style={styles.pageEmpty}>
                   <Icon name="microphone-outline" size={40} color={c.textTertiary} />
@@ -3250,7 +3325,7 @@ export default function MusicVault({
                 })}
                 extraData={`${current}:${isPlaying}:${ready}:${openRecordingPlaylistRows.length}:${offlineSignature}`}
                 contentContainerStyle={{ paddingBottom: listPadBottom }}
-                ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+                ItemSeparatorComponent={TrackSeparator}
               />
             </View>
           </EdgeSwipePage>
@@ -3306,7 +3381,7 @@ export default function MusicVault({
             keyExtractor={(name) => name}
             renderItem={renderPlaylistRow}
             contentContainerStyle={{ paddingBottom: listPadBottom }}
-            ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+            ItemSeparatorComponent={TrackSeparator}
             /* PLAYLISTS SOMEBODY ELSE GAVE ME, above my own. The receiving
                end of the share — without this the feature would be write-only
                and the pond would be granting access to a screen that does not
@@ -3413,7 +3488,7 @@ export default function MusicVault({
                 })}
                 extraData={`${activeTrack?.mediaId}:${isPlaying}:${ready}:${offlineSignature}`}
                 contentContainerStyle={{ paddingBottom: listPadBottom }}
-                ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+                ItemSeparatorComponent={TrackSeparator}
               />
             </View>
           </EdgeSwipePage>
@@ -3465,7 +3540,7 @@ export default function MusicVault({
                 })}
                 extraData={`${activeTrack?.mediaId}:${isPlaying}:${ready}`}
                 contentContainerStyle={{ paddingBottom: listPadBottom }}
-                ItemSeparatorComponent={() => <View style={styles.trackSep} />}
+                ItemSeparatorComponent={TrackSeparator}
                 ListHeaderComponent={(
                   <Text style={[styles.sectionLabel, { color: c.textTertiary }]}>
                     {`From ${openSharedPlaylist?.ownerName || 'the pond'}`}
