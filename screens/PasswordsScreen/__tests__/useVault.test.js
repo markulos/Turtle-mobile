@@ -78,6 +78,18 @@ const rows = (...salts) => salts.map((salt, i) => ({ id: `e${i}`, title: `Entry 
 let served = [];
 beforeEach(() => {
   jest.clearAllMocks();
+  /**
+   * …AND DRAIN THE ONCE-QUEUE, which `clearAllMocks` does not.
+   *
+   * `mockResolvedValueOnce` adds to a FIFO queue that only `mockReset`
+   * empties. One test here queues a value it deliberately never consumes (it
+   * asserts `unlockVault` is NOT called), so without this the NEXT test to
+   * reach the local verifier gets that stale value instead of the default —
+   * and reads as "the password was accepted" when nothing checked it.
+   */
+  const crypto = require('../utils/crypto');
+  crypto.unlockVault.mockReset();
+  crypto.unlockVault.mockRejectedValue(new Error('Vault not set up'));
   mockSecure.clear();
   mockStore.clear();
   Object.assign(mockBio, { hasHardware: true, enrolled: true, types: [2], authOk: true });
@@ -103,7 +115,7 @@ const open = async () => {
 describe('verifying the master password', () => {
   it('one readable entry is enough, wherever it sits in the list', async () => {
     const result = await open();
-    await act(async () => { expect(await result.current.tryPassword(PW)).toBe(true); });
+    await act(async () => { expect(await result.current.tryPassword(PW)).toEqual({ ok: true }); });
   });
 
   /**
@@ -116,13 +128,13 @@ describe('verifying the master password', () => {
   it('an unreadable row at the TOP of the list no longer locks the vault', async () => {
     served = rows('a-stale-password', PW, PW);
     const result = await open();
-    await act(async () => { expect(await result.current.tryPassword(PW)).toBe(true); });
+    await act(async () => { expect(await result.current.tryPassword(PW)).toEqual({ ok: true }); });
   });
 
   it('a genuinely wrong password is still wrong', async () => {
     served = rows(PW, PW);
     const result = await open();
-    await act(async () => { expect(await result.current.tryPassword('nope')).toBe(false); });
+    await act(async () => { expect(await result.current.tryPassword('nope')).toEqual({ ok: false, reason: 'wrong' }); });
   });
 
   /**
@@ -135,7 +147,7 @@ describe('verifying the master password', () => {
     crypto.unlockVault.mockResolvedValueOnce({ success: true });
     served = rows('something-else');
     const result = await open();
-    await act(async () => { expect(await result.current.tryPassword(PW)).toBe(false); });
+    await act(async () => { expect(await result.current.tryPassword(PW)).toEqual({ ok: false, reason: 'wrong' }); });
     expect(crypto.unlockVault).not.toHaveBeenCalled();
   });
 
@@ -145,8 +157,59 @@ describe('verifying the master password', () => {
     crypto.unlockVault.mockResolvedValueOnce({ success: true });
     served = [];
     const result = await open();
-    await act(async () => { expect(await result.current.tryPassword(PW)).toBe(true); });
+    await act(async () => { expect(await result.current.tryPassword(PW)).toEqual({ ok: true }); });
     expect(crypto.unlockVault).toHaveBeenCalledWith(PW);
+  });
+
+  /**
+   * ── "COULD NOT CHECK" IS NOT "WRONG" ──────────────────────────────────
+   *
+   * Mark, 2026-12-10. Every one of these used to come back as a bare `false`,
+   * which the unlock screen printed as "Wrong master password" and
+   * biometricUnlock acted on by DELETING the enrolment.
+   */
+  it('a pond that cannot be reached is not a wrong password', async () => {
+    global.fetch = jest.fn(() => Promise.reject(new Error('Network request failed')));
+    const result = await open();
+    await act(async () => {
+      expect(await result.current.tryPassword(PW)).toEqual({ ok: false, reason: 'unreachable' });
+    });
+  });
+
+  it('…nor is a pond that answers with something other than the vault', async () => {
+    for (const bad of [
+      { ok: false, status: 401, json: () => Promise.resolve({}) },
+      { ok: false, status: 500, json: () => Promise.resolve({}) },
+      { ok: true, json: () => Promise.reject(new Error('not json')) },
+      { ok: true, json: () => Promise.resolve({ message: 'nope' }) },  // not an array
+    ]) {
+      global.fetch = jest.fn(() => Promise.resolve(bad));
+      const result = await open();
+      // eslint-disable-next-line no-await-in-loop
+      await act(async () => {
+        expect(await result.current.tryPassword(PW)).toEqual({ ok: false, reason: 'unreachable' });
+      });
+    }
+  });
+
+  it('…nor is a phone that has never set this vault up, offline', async () => {
+    // unlockVault rejects with "Vault not set up" — the default reinstated in
+    // beforeEach, which is also what keeps this test independent.
+    const { result } = await renderHook(() => useVault(getBaseUrl, false));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      expect(await result.current.tryPassword(PW)).toEqual({ ok: false, reason: 'unreachable' });
+    });
+  });
+
+  it('but a local verifier that says no IS wrong', async () => {
+    const crypto = require('../utils/crypto');
+    crypto.unlockVault.mockRejectedValueOnce(new Error('Invalid password'));
+    const { result } = await renderHook(() => useVault(getBaseUrl, false));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      expect(await result.current.tryPassword('nope')).toEqual({ ok: false, reason: 'wrong' });
+    });
   });
 });
 
@@ -225,6 +288,43 @@ describe('Face ID', () => {
     await act(async () => { r = await result.current.biometricUnlock(); });
     expect(r.ok).toBe(true);
     expect(result.current.isUnlocked).toBe(true);
+  });
+
+  /**
+   * ── THE ENROLMENT IS NOT DESTROYED BY A BLIP ──────────────────────────
+   *
+   * THE regression this file exists to stop coming back. Mark, 2026-12-10:
+   * "biometrics was already unlocked before" — and it was, until a check
+   * that could not reach the pond was read as "this saved password is stale"
+   * and the keychain copy was deleted. Losing it is expensive: the master
+   * password has to be typed again to get it back, and until then this phone
+   * cannot approve a web unlock either.
+   */
+  it('KEEPS the saved login when the vault could not be reached', async () => {
+    mockSecure.set(BIO_PW_KEY, PW);
+    const result = await open();
+    await waitFor(() => expect(result.current.bioHasSaved).toBe(true));
+
+    global.fetch = jest.fn(() => Promise.reject(new Error('Network request failed')));
+    let r;
+    await act(async () => { r = await result.current.biometricUnlock(); });
+
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/could not reach/i);
+    // Still there, and still believed in.
+    expect(mockSecure.get(BIO_PW_KEY)).toBe(PW);
+    expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.bioHasSaved).toBe(true));
+  });
+
+  it('…and the same for a 401 or a 500', async () => {
+    mockSecure.set(BIO_PW_KEY, PW);
+    const result = await open();
+    await waitFor(() => expect(result.current.bioHasSaved).toBe(true));
+
+    global.fetch = jest.fn(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
+    await act(async () => { await result.current.biometricUnlock(); });
+    expect(mockSecure.get(BIO_PW_KEY)).toBe(PW);
   });
 
   it('a cancelled prompt leaves the vault shut and says nothing alarming', async () => {

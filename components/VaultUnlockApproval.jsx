@@ -8,6 +8,7 @@ import { useServer } from '../context/ServerContext';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { sealTo } from '../screens/PasswordsScreen/utils/bioRelay';
+import { openVaultPassword } from '../screens/PasswordsScreen/utils/vaultSession';
 import { registerForVaultPush } from '../services/vaultPush';
 import { impactHaptic, notifyHaptic } from '../utils/haptics';
 import { cleanMatchCode, canApprove, approveExtra, afterRefusal, cardWords } from '../utils/vaultMatch';
@@ -94,11 +95,31 @@ export default function VaultUnlockApproval() {
     if (!challenge || !canApprove({ needsCode, code, busy })) return;
     setBusy(true);
     try {
-      const saved = await SecureStore.getItemAsync(BIO_PW_KEY).catch(() => null);
+      /**
+       * TWO PLACES THE MASTER PASSWORD CAN COME FROM, and the open vault is
+       * the better one.
+       *
+       * Mark, 2026-12-10: "just approve unlock by biometrics if I am already
+       * in the app."
+       *
+       * It used to be the keychain copy or nothing, so with no biometric
+       * enrolment this card was a dead end that told you to go and make one
+       * — even with the vault sitting open on the next tab, holding the very
+       * password this needs. The live session is also the FRESHER of the
+       * two: a master password changed during this session is right here,
+       * where the enrolled copy would still be the old one.
+       *
+       * Nothing is relaxed by this. The number from the browser is still
+       * required, and the Face/Touch ID check below still runs before
+       * anything is sealed — this only decides where the password is read
+       * from once both have passed.
+       */
+      const saved = openVaultPassword()
+        || await SecureStore.getItemAsync(BIO_PW_KEY).catch(() => null);
       if (!saved) {
         Alert.alert(
-          'Set up biometric unlock first',
-          'This phone can only approve web unlocks once you’ve enabled biometric unlock for the vault here: open the Vault tab, unlock once, and turn on biometrics.',
+          'Unlock your vault first',
+          'To approve a web unlock, this phone needs your vault open or biometric unlock enabled. Open the Vault tab, unlock it once, and try again.',
         );
         return;
       }

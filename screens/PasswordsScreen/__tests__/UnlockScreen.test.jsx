@@ -38,7 +38,7 @@ jest.mock('../../../context/ThemeContext', () => ({
 import { UnlockScreen } from '../components/UnlockScreen';
 
 const props = (over = {}) => ({
-  tryPassword: jest.fn(async () => true),
+  tryPassword: jest.fn(async () => ({ ok: true })),
   finishUnlock: jest.fn(async () => true),
   requestOtp: jest.fn(async () => ({ ok: true })),
   verifyOtp: jest.fn(async () => ({ ok: true })),
@@ -153,7 +153,7 @@ describe('with no biometric on the phone', () => {
   });
 
   it('a wrong password says so and stays put', async () => {
-    const p = props({ ...bare, tryPassword: jest.fn(async () => false) });
+    const p = props({ ...bare, tryPassword: jest.fn(async () => ({ ok: false, reason: 'wrong' })) });
     const view = await render(<UnlockScreen {...p} />);
     await act(async () => { fireEvent.changeText(view.getByTestId('vault-master-password'), 'nope'); });
     await act(async () => { fireEvent.press(view.getByTestId('vault-unlock-submit')); });
@@ -172,7 +172,7 @@ describe('with no biometric on the phone', () => {
  */
 describe('feedback on a rejected password', () => {
   const { notifyHaptic } = require('../../../utils/haptics');
-  const wrong = () => props({ bioAvailable: false, bioHasSaved: false, tryPassword: jest.fn(async () => false) });
+  const wrong = () => props({ bioAvailable: false, bioHasSaved: false, tryPassword: jest.fn(async () => ({ ok: false, reason: 'wrong' })) });
 
   const submitWrong = async (view) => {
     await act(async () => { fireEvent.changeText(view.getByTestId('vault-master-password'), 'nope'); });

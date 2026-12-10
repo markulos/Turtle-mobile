@@ -13,6 +13,7 @@ import {
   decryptEntry,
   decryptEntries,
 } from '../utils/crypto';
+import { holdVaultSession, releaseVaultSession } from '../utils/vaultSession';
 
 // SecureStore key holding the master password for biometric unlock. Written only
 // AFTER a successful master-password unlock (with the user's opt-in); read only
@@ -173,6 +174,33 @@ export const useVault = (getBaseUrl, isConnected) => {
    * try to decrypt it. Zero-knowledge — the server never sees the password.
    * Falls back to the local verifier for a brand-new vault with no entries yet.
    *
+   * Returns a VERDICT, `{ ok }` or `{ ok: false, reason }`, and the reason is
+   * the point.
+   *
+   * ── "WRONG" AND "COULD NOT CHECK" ARE NOT THE SAME ANSWER ─────────────
+   *
+   * Mark, 2026-12-10: "biometrics was already unlocked before … the master
+   * password tab gives no feedback and didn't take my password."
+   *
+   * This used to return a bare `false` for every unhappy path — a wrong
+   * password, a 401, a 500, a dropped connection, a phone that has never set
+   * up the local verifier. Two things were built on top of that boolean and
+   * both were wrong to:
+   *
+   *   · the unlock screen said "Wrong master password" to somebody typing the
+   *     right one, which is the report above;
+   *   · `biometricUnlock` DELETED the saved biometric login, on the reasoning
+   *     that a saved password which no longer works must be stale. A pond it
+   *     could not reach for one second looked exactly the same — so a
+   *     perfectly good Face ID enrolment was destroyed by a blip, and the
+   *     only way back is the master password path that was also mis-reporting
+   *     itself. That is how "biometrics was already unlocked before" became
+   *     "set up biometric unlock first".
+   *
+   * `reason: 'wrong'` is only ever returned when the vault was actually READ
+   * and the password did not open any of it. Everything else is
+   * 'unreachable', which no caller may treat as a verdict about the password.
+   *
    * ── ANY entry, not the first one ──────────────────────────────────────
    *
    * Mark, 2026-12-09: "master password wasn't working".
@@ -193,28 +221,42 @@ export const useVault = (getBaseUrl, isConnected) => {
    * right question and is what this asks now.
    */
   const tryPassword = useCallback(async (password) => {
-    if (!password) return false;
-    try {
-      if (isConnected) {
-        const r = await fetch(`${getBaseUrl()}/passwords`); // authed via ServerContext interceptor
-        if (r.ok) {
-          const rows = await r.json();
-          if (Array.isArray(rows) && rows.length > 0) {
-            // One readable entry proves the key. Nothing readable means the
-            // password is wrong — there is no third answer worth guessing at,
-            // so the local verifier is NOT consulted here: it would say yes to
-            // a password that cannot open a single row, and unlock an empty
-            // vault over a full one.
-            return rows.some((row) => {
-              try { decryptEntry(row, password); return true; } catch { return false; }
-            });
-          }
-        }
+    if (!password) return { ok: false, reason: 'wrong' };
+    if (isConnected) {
+      let r = null;
+      try {
+        r = await fetch(`${getBaseUrl()}/passwords`); // authed via ServerContext interceptor
+      } catch (e) {
+        return { ok: false, reason: 'unreachable' };
       }
-      await unlockVault(password); // no server entries → the local verifier; throws if wrong
-      return true;
+      if (!r.ok) return { ok: false, reason: 'unreachable' };
+      let rows = null;
+      try { rows = await r.json(); } catch (e) { return { ok: false, reason: 'unreachable' }; }
+      if (!Array.isArray(rows)) return { ok: false, reason: 'unreachable' };
+      if (rows.length > 0) {
+        // One readable entry proves the key. Nothing readable means the
+        // password is wrong — there is no third answer worth guessing at,
+        // so the local verifier is NOT consulted here: it would say yes to
+        // a password that cannot open a single row, and unlock an empty
+        // vault over a full one.
+        const any = rows.some((row) => {
+          try { decryptEntry(row, password); return true; } catch (e) { return false; }
+        });
+        return any ? { ok: true } : { ok: false, reason: 'wrong' };
+      }
+      // An EMPTY vault on a reachable pond: nothing to decrypt, so the local
+      // verifier is the only thing that can answer, and it falls through.
+    }
+    try {
+      await unlockVault(password); // the local verifier; throws if wrong
+      return { ok: true };
     } catch (e) {
-      return false;
+      // "Vault not set up" is not a wrong password. Offline on a phone that
+      // has never unlocked this vault, there is simply nothing here to check
+      // against, and saying "wrong master password" to somebody typing the
+      // right one is the whole complaint this verdict exists to end.
+      const unset = /not set up/i.test(String(e && e.message));
+      return { ok: false, reason: unset ? 'unreachable' : 'wrong' };
     }
   }, [getBaseUrl, isConnected]);
 
@@ -226,6 +268,10 @@ export const useVault = (getBaseUrl, isConnected) => {
     try {
       setMasterPassword(password);
       setIsUnlocked(true);
+      // The web-unlock approval sheet reads this when nothing is enrolled —
+      // see utils/vaultSession for what it is and what it deliberately is
+      // not. Released by `lock` below.
+      holdVaultSession(password);
       await loadEntries(password);
       try { await setupVault(password); } catch (e) { /* local verifier is non-fatal */ }
       /**
@@ -335,13 +381,26 @@ export const useVault = (getBaseUrl, isConnected) => {
         cancelLabel: 'Cancel',
       });
       if (!auth.success) return { ok: false, error: 'cancelled' };
-      const ok = await tryPassword(saved);
-      if (!ok) {
-        // Stale, not unwanted: the master password changed somewhere else. Drop
-        // the copy WITHOUT recording an opt-out, so the next successful unlock
-        // puts a fresh one back.
-        await disableBiometric(false);
-        return { ok: false, error: 'Saved login is out of date — enter your master password.' };
+      const v = await tryPassword(saved);
+      if (!v.ok) {
+        /**
+         * ONLY A DEFINITE "WRONG" MAY FORGET THE SAVED LOGIN.
+         *
+         * Dropping it is destructive and the way back is long: the master
+         * password has to be typed again to re-enrol, and until it is, this
+         * phone cannot approve a web unlock either. So it happens only when
+         * the vault was actually read and this password opened none of it —
+         * which does mean the master password was changed elsewhere.
+         *
+         * An unreachable pond leaves the copy exactly where it is and says
+         * so. Treating those as the same thing is what cost Mark his
+         * enrolment (see tryPassword).
+         */
+        if (v.reason === 'wrong') {
+          await disableBiometric(false);
+          return { ok: false, error: 'Saved login is out of date — enter your master password.' };
+        }
+        return { ok: false, error: 'Could not reach your vault — try again in a moment.' };
       }
       await finishUnlock(saved);
       return { ok: true };
@@ -356,6 +415,7 @@ export const useVault = (getBaseUrl, isConnected) => {
     await lockVault();
     setIsUnlocked(false);
     setMasterPassword(null);
+    releaseVaultSession();
     setEntries([]);
     // Manual lock: do NOT walk straight back in. Somebody who just pressed
     // Lock and is handed a Face ID prompt has not locked anything. The key is

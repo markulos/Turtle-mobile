@@ -105,15 +105,21 @@ export const UnlockScreen = ({
     if (!password || busy) return;
     setError(''); setBusy(true);
     try {
-      const ok = await tryPassword(password);
-      if (!ok) {
+      const v = await tryPassword(password);
+      if (!v.ok) {
         // A rejection has to be FELT, not just printed — a single line of red
         // text under a 54pt key is easy to miss, and "I typed it and nothing
         // happened" was the report. The buzz and the field going red say
         // "that was wrong" the moment it is; the field keeps its text so a
         // near-miss can be edited rather than retyped from scratch.
+        //
+        // …and it has to be TRUE. A pond that could not be reached is not a
+        // wrong password, and telling somebody their password is wrong when
+        // it is not sends them to change it. See useVault.tryPassword.
         notifyHaptic('error');
-        setError('Wrong master password.');
+        setError(v.reason === 'unreachable'
+          ? 'Could not reach your vault — check your connection and try again.'
+          : 'Wrong master password.');
         return;
       }
       setVerifiedPw(password);
