@@ -165,3 +165,38 @@ export const FOCUS_LOG_ACTIONS = [
   { mode: 'focus', label: 'Focus again', icon: 'brain' },
   { mode: 'break', label: 'Take a break', icon: 'coffee' },
 ];
+
+/**
+ * The id of the block that is RUNNING, or null when nothing is.
+ *
+ * `endedIdentity`'s opposite number, and built the same way: the server's own
+ * stamps, so it is stable across reloads and a genuinely new block never
+ * matches the last one. `endedAt` is deliberately not in it — a live block
+ * does not have one yet, and a block that acquires one has stopped being this.
+ */
+export const activeIdentity = (data) =>
+  data && data.status === 'active' ? `${data.mode}:${data.startedAt}` : null;
+
+/**
+ * The chat, with every finished-block line taken out of it.
+ *
+ * Mark, 2026-12-10: "on starting a new focus session of any kind (break or
+ * focus) let any past notification in chat be automatically dismissed."
+ *
+ * The line was built to be a LOG — in the transcript, in time order, with the
+ * clock on it — and as a record of a morning that is still going it is right.
+ * What it is not is something to still be reading once you have started the
+ * next block: by then the two keys under it ("Focus again", "Take a break")
+ * offer a decision you have already made, and the card is answering a
+ * question nobody is asking any more.
+ *
+ * Returns the SAME array when there is nothing to take out. The chat list is
+ * a React state array and a new one re-renders every row in the window; a
+ * session starting while you are reading is not a reason to redraw the
+ * conversation.
+ */
+export function withoutFocusLogs(messages) {
+  if (!Array.isArray(messages)) return messages;
+  const kept = messages.filter((m) => !(m && m.type === 'focusLog'));
+  return kept.length === messages.length ? messages : kept;
+}

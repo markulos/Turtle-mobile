@@ -148,3 +148,73 @@ describe('where the keys under it go', () => {
     expect(focusNavParams(undefined).focusView).toBe('focus');
   });
 });
+
+/**
+ * ── THE NEXT BLOCK CLEARS THE LAST ONE'S LINE ──────────────────────────
+ *
+ * Mark, 2026-12-10: "on starting a new focus session of any kind (break or
+ * focus) let any past notification in chat be automatically dismissed."
+ *
+ * The line is a log while the block it describes is the last thing that
+ * happened; once the next one starts, its two keys offer a decision already
+ * made. His screenshot is exactly that — a 25-minute block running in the
+ * header with "Break completed · Focus again / Take a break" still sitting in
+ * the conversation under it.
+ */
+describe('activeIdentity', () => {
+  const { activeIdentity } = require('../focusLog');
+
+  it('names the block that is running', () => {
+    expect(activeIdentity({ status: 'active', mode: 'focus', startedAt: 10 })).toBe('focus:10');
+  });
+
+  it('is null for anything that is not running', () => {
+    for (const s of ['completed', 'stopped', 'idle', undefined]) {
+      expect(activeIdentity({ status: s, mode: 'focus', startedAt: 10 })).toBeNull();
+    }
+    expect(activeIdentity(null)).toBeNull();
+    expect(activeIdentity(undefined)).toBeNull();
+  });
+
+  /** A block of each kind, and a second one after it, are three ids. */
+  it('a new block is never mistaken for the one before it', () => {
+    const a = activeIdentity({ status: 'active', mode: 'focus', startedAt: 10 });
+    const b = activeIdentity({ status: 'active', mode: 'break', startedAt: 10 });
+    const c = activeIdentity({ status: 'active', mode: 'focus', startedAt: 20 });
+    expect(new Set([a, b, c]).size).toBe(3);
+  });
+
+  /** It must not change while a block runs, or the chat clears every tick. */
+  it('does not move while the block is running', () => {
+    const state = { status: 'active', mode: 'focus', startedAt: 10, remaining: 900 };
+    expect(activeIdentity(state)).toBe(activeIdentity({ ...state, remaining: 1 }));
+  });
+});
+
+describe('withoutFocusLogs', () => {
+  const { withoutFocusLogs } = require('../focusLog');
+  const line = (id) => ({ id, type: 'focusLog', focusLine: {}, sender: 'system' });
+  const said = (id) => ({ id, text: 'hello', sender: 'user' });
+
+  it('takes out every finished-block line and nothing else', () => {
+    const out = withoutFocusLogs([said('a'), line('b'), said('c'), line('d')]);
+    expect(out.map((m) => m.id)).toEqual(['a', 'c']);
+  });
+
+  /**
+   * THE SAME ARRAY, not a copy. The chat list is React state, and a new array
+   * re-renders every row in the window — a block starting while you are
+   * reading is not a reason to redraw the conversation.
+   */
+  it('returns the SAME array when there is nothing to take out', () => {
+    const msgs = [said('a'), said('b')];
+    expect(withoutFocusLogs(msgs)).toBe(msgs);
+    expect(withoutFocusLogs([])).toEqual([]);
+  });
+
+  it('survives a list that is not one', () => {
+    expect(withoutFocusLogs(null)).toBeNull();
+    expect(withoutFocusLogs(undefined)).toBeUndefined();
+    expect(withoutFocusLogs([null, undefined, line('x')])).toEqual([null, undefined]);
+  });
+});

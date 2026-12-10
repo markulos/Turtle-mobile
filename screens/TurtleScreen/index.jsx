@@ -79,7 +79,9 @@ import MediaGallery from './components/MediaGallery';
 import MediaLightbox from '../../components/MediaLightbox';
 import VaultImagePicker from './components/VaultImagePicker';
 import { usePomodoroSocket } from './hooks/usePomodoroSocket';
-import { endedIdentity, focusLogLine, focusNavParams, isFreshEnd } from '../../utils/focusLog';
+import {
+  activeIdentity, endedIdentity, focusLogLine, focusNavParams, isFreshEnd, withoutFocusLogs,
+} from '../../utils/focusLog';
 import useFocusPlan from '../../utils/useFocusPlan';
 import { useClaudeSession } from './hooks/useClaudeSession';
 import { useTerminalSession } from './hooks/useTerminalSession';
@@ -649,6 +651,37 @@ export default function TurtleScreen() {
     // every reconnect for the rest of the day.
     pomodoro.dismiss();
   }, [pomodoro.state, pomodoro.dismiss]);
+
+  /**
+   * ── A NEW BLOCK CLEARS THE LAST ONE'S LINE ───────────────────────────
+   *
+   * Mark, 2026-12-10: "on starting a new focus session of any kind (break or
+   * focus) let any past notification in chat be automatically dismissed."
+   *
+   * The line is a log while the block it describes is the last thing that
+   * happened. The moment the next one starts it stops being that: the two
+   * keys under it offer a decision already made, and the card sits in the
+   * conversation answering a question nobody is asking.
+   *
+   * Keyed on the RUNNING block's identity, not on `status === 'active'`. The
+   * state object arrives on every tick and on every reconnect; reacting to
+   * the status alone would re-run this on each of them, and the filter would
+   * keep handing the list a new array. One clear per block.
+   *
+   * It also catches the case Mark's screenshot shows, where the block was
+   * started from somewhere else entirely — the planner, the widget, the Lock
+   * Screen — and the chat was never told.
+   */
+  const clearedForRef = useRef(null);
+  useEffect(() => {
+    const id = activeIdentity(pomodoro.state);
+    if (!id) { clearedForRef.current = null; return; }
+    if (clearedForRef.current === id) return;
+    clearedForRef.current = id;
+    // `withoutFocusLogs` returns the SAME array when there is nothing to take
+    // out, so a block starting over an empty chat does not re-render it.
+    setMessages(withoutFocusLogs);
+  }, [pomodoro.state]);
 
   /** A key under a logged block: the planner's Focus page, carrying the mode
    *  and (for a focus block) the last session's task. Nothing starts here. */
