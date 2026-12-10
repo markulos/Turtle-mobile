@@ -13,24 +13,19 @@ import {
  *
  * Mark, 2026-12-10: "fix why the keyboard push up is abrupt."
  *
- * This screen was wrapped in `KeyboardAvoidingView` from the keyboard
- * controller — technique 4 of the four `utils/keyboardMotion` was written to
- * replace. It is a view CHASING the keyboard: every frame it is told where
- * the keyboard got to and moves there one frame afterwards, which at the
- * start of the motion — where the keyboard is fastest — is the whole of what
- * reads as abrupt. It also animates `padding`, so the content reflows rather
- * than translating.
+ * This screen used to be wrapped in the keyboard controller's avoiding view
+ * — technique 4 of the four `utils/keyboardMotion` was written to replace. It
+ * is a view CHASING the keyboard: each frame it is told where the keyboard
+ * got to and moves there one frame later, which at the start of the motion,
+ * where the keyboard is fastest, is the whole of what reads as abrupt. It
+ * also animates padding, so the screen reflows rather than moving.
  *
- * `useKeyboardLiftStyle` sets off on the SAME spring the iOS keyboard moves
- * on, at the instant the keyboard starts, on the UI thread. Two things on one
- * curve arrive together without either watching the other. The owner picked
- * this one off the phone with the three side by side; it is what every other
- * surface in the app uses, and this screen was simply missed — the keyboard
- * scan only catches React Native's own KeyboardAvoidingView, not the
- * controller's.
+ * It now reads `useKeyboardFrame` — the one source, on the keyboard's own
+ * spring, started the instant the keyboard starts. See `keyboardFloor` below
+ * for WHAT it moves, which is not the screen.
  */
-import Reanimated from 'react-native-reanimated';
-import { useKeyboardLiftStyle } from '../../../utils/keyboardMotion';
+import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
+import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import { depth } from '../../../utils/surfaceDepth';
 import AppTextInput from '../../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -191,12 +186,30 @@ export const UnlockScreen = ({
    * before anything is true.
    */
   /**
-   * The lift, on the keyboard's own spring. `rest: 0` because this screen
-   * fills its host and sits on the bottom of it already, and no `gap`: the
-   * field is mid-screen, so clearing the keyboard's edge is all that is
-   * wanted. A transform, so nothing reflows on the way.
+   * ── NOT A LIFT. A FLOOR THAT RISES. ───────────────────────────────────
+   *
+   * `useKeyboardLiftStyle` is for a PINNED BAR — its own note says so — and
+   * on this screen it was flatly wrong: with `rest: 0`, `keyboardLift`
+   * returns the keyboard's whole height, so the entire screen translated up
+   * by ~336pt and the title went off the top of the display. That is the
+   * screenshot Mark sent on 2026-12-10, and it was mine.
+   *
+   * This screen is not a bar. It is a block centred in a scroll view, and
+   * what a centred block wants is for the FLOOR to come up under it: a
+   * spacer at the end of the content, the height of the keyboard. The block
+   * then rises by half of that — which is what puts a mid-screen field above
+   * the keyboard without throwing the top of the screen away — and the rest
+   * is scrollable if it ever is not enough.
+   *
+   * Still the one keyboard: the height is `useKeyboardFrame`'s shared value,
+   * read in a worklet, so the floor moves on the keyboard's own spring and
+   * nothing is laid out from JS on a keyboard event.
    */
-  const keyboardRide = useKeyboardLiftStyle();
+  const keyboard = useKeyboardFrame();
+  const keyboardFloor = useAnimatedStyle(() => {
+    'worklet';
+    return { height: keyboard.height.value };
+  });
 
   const autoBioFired = useRef(false);
   useEffect(() => {
@@ -207,7 +220,7 @@ export const UnlockScreen = ({
   }, [autoBioArmed, bioReady, step, handleBiometric]);
 
   return (
-    <Reanimated.View style={[styles.container, keyboardRide]}>
+    <View style={styles.container}>
       <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.content}>
           <View style={styles.iconContainer}>
@@ -343,8 +356,11 @@ export const UnlockScreen = ({
             </>
           )}
         </View>
+        {/* The floor. See keyboardFloor above — this is the whole mechanism:
+            the centred block rises by half of whatever stands here. */}
+        <Reanimated.View testID="vault-keyboard-floor" pointerEvents="none" style={keyboardFloor} />
       </ScrollView>
-    </Reanimated.View>
+    </View>
   );
 };
 

@@ -214,3 +214,51 @@ it('unfolds the password field if the biometric goes away underneath it', async 
   await act(async () => { await view.rerender(<UnlockScreen {...props({ bioHasSaved: false })} />); });
   view.getByTestId('vault-master-password');
 });
+
+/**
+ * ── THE KEYBOARD RAISES THE FLOOR, IT DOES NOT THROW THE SCREEN UP ──────
+ *
+ * Mark, 2026-12-10, with a screenshot: the subtitle was above the status bar
+ * and the field was behind the focus pill. That was `useKeyboardLiftStyle`
+ * used on something that is not a pinned bar — with `rest: 0` it returns the
+ * keyboard's WHOLE height, so the entire screen translated up by ~336pt.
+ *
+ * A centred block in a scroll view wants a floor that rises under it. These
+ * pin that it is a spacer, that it follows the one keyboard source, and that
+ * nothing translates the screen.
+ */
+describe('the keyboard on the unlock screen', () => {
+  const controller = require('react-native-keyboard-controller');
+  const bareProps = () => props({ bioAvailable: false, bioHasSaved: false });
+
+  afterEach(() => controller.__resetKeyboard());
+
+  it('stands at nothing with the keyboard down', async () => {
+    const view = await render(<UnlockScreen {...bareProps()} />);
+    const floor = view.getByTestId('vault-keyboard-floor');
+    const flat = [].concat(floor.props.style).filter(Boolean);
+    expect(flat.some((s) => s && s.height === 0)).toBe(true);
+  });
+
+  /**
+   * The floor's HEIGHT is not asserted here, and deliberately. It comes from
+   * a Reanimated shared value through `useAnimatedStyle`, and in jest that
+   * style is evaluated once at mount and never again — so a height read back
+   * after `__moveKeyboard` is testing the mock, not the screen. What the
+   * mechanism is wired to is pinned in keyboardMotion.scan instead.
+   */
+  it('survives the keyboard moving, and stays a floor', async () => {
+    const view = await render(<UnlockScreen {...bareProps()} />);
+    await act(async () => { controller.__moveKeyboard(controller.__OPEN_HEIGHT); });
+    view.getByTestId('vault-keyboard-floor');
+    // Still the screen, not a screen shoved off the top of the display.
+    view.getByText('Enter your master password to view your passwords');
+  });
+
+  it('NEVER translates the screen — that is the bug it replaced', async () => {
+    const view = await render(<UnlockScreen {...bareProps()} />);
+    await act(async () => { controller.__moveKeyboard(controller.__OPEN_HEIGHT); });
+    const json = JSON.stringify(view.toJSON());
+    expect(json).not.toMatch(/"translateY":-?\d+/);
+  });
+});

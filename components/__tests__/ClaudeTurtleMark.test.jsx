@@ -487,7 +487,13 @@ describe('ClaudeTurtleMark', () => {
     expect(src).toMatch(/const HEADER_PAD_TOP = \d+;/);
     const header = src.slice(src.indexOf('    chatHeader: {'), src.indexOf('    headerEdge: {'));
     expect(header).toMatch(/paddingBottom: HEADER_PAD_BOTTOM,/);
-    expect(src).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}, headerCounterStyle\]\}/);
+    // No `headerCounterStyle` on the end of that array any more, and the
+    // claim this test makes is stronger for it: the header used to be
+    // translated UP with the whole column by the keyboard and then translated
+    // back down by an exact negation to appear still. Since 2026-12-10 only
+    // the composer moves (see keyboardMotion.scan), so the header is still
+    // because nothing moves it.
+    expect(src).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}\]\}/);
     // …and the row itself is one height in both: out of a session the
     // search key set it, in one nothing did.
     const row = src.slice(src.indexOf('    headerTopRow: {'), src.indexOf('    claudePeek: {'));

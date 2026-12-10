@@ -24,7 +24,7 @@ import Reanimated, {
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
-import { useKeyboardFrame } from '../../utils/keyboardMotion';
+import { keyboardLift, useKeyboardFrame } from '../../utils/keyboardMotion';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -890,101 +890,63 @@ export default function TurtleScreen() {
   // a card floating above it, so the slot is exactly the height it draws.
   const consoleSlotHeight =
     claudeExpanded ? consoleExpandedMax : Math.min(COMPACT_MAX_HEIGHT, consoleExpandedMax);
-  // UI-thread mirror of inClaudeSession. The three keyboard-lift worklets below
-  // are ALWAYS attached (never swapped against null in the JSX) and branch on
-  // THIS shared value to decide which node carries the lift. Why: swapping an
-  // animated style for `null` in a style array doesn't reliably clear the
-  // last-committed transform — on minimize the dock kept its −K sessionDockLift
-  // AND the column newly applied −K, leaving the composer stuck one keyboard
-  // height too high. Reading a shared value inside the worklet (NOT a JS bool —
-  // that's the stale-capture trap) flips both nodes in the SAME UI frame, so the
-  // lift hands off atomically and the composer never moves. Updated in an effect
-  // below so we never write a shared value mid-render.
-  const sessionSV = useSharedValue(inClaudeSession);
-  useEffect(() => { sessionSV.value = inClaudeSession; }, [inClaudeSession, sessionSV]);
-  // ── Keyboard motion ───────────────────────────────────────────────────────
-  // ONE shared value (useAnimatedKeyboard) drives everything; which worklet is
-  // attached to which node is chosen in plain JS at the JSX style arrays (never
-  // branched inside a worklet — that closes over a JS bool and Reanimated won't
-  // reliably rebuild it: the stale-capture trap that broke an earlier attempt).
-  //
-  // • NORMAL CHAT: the whole column lifts (keyboardSpacerStyle) and the header
-  //   counter-lifts to stay pinned (headerCounterStyle); the dock rides inside
-  //   the column, so it takes no transform of its own.
-  // • CLAUDE SESSION: the column + header DO NOT MOVE (background stays dead
-  //   still — the fixed backdrop). ONLY the bottom dock — the console + composer
-  //   window — lifts (sessionDockLift), tracking the keyboard frame-for-frame up
-  //   AND down. The window is OPAQUE (see ClaudeConsole.panel) so it slides as a
-  //   self-contained surface over the static background, with no see-through
-  //   chat shearing behind the blur (that shear was the "background moves with an
-  //   offset" bug). The console caps its own height to stay under the header.
-  //
-  // All three worklets are pure: each ALWAYS computes its live transform.
-  const keyboardSpacerStyle = useAnimatedStyle(() => {
+  // There was a `sessionSV` here — a UI-thread mirror of inClaudeSession whose
+  // only job was to hand the keyboard lift between the column and the dock in
+  // one frame, so the composer did not jump when a session minimised. With one
+  // lift that never leaves the dock there is nothing to hand off, so it is
+  // gone. (The bug it guarded against is worth remembering if a second lift is
+  // ever added back: swapping an animated style for `null` in a style array
+  // does not reliably clear the last-committed transform.)
+  /**
+   * ── ONE THING MOVES: THE DOCK ────────────────────────────────────────────
+   *
+   * Mark, 2026-12-10: "the chatbox push up on keyboard come up is so broken —
+   * rewrite that logic all together and match it to keyboard behaviour found
+   * in messaging and the claude chat orchestrator."
+   *
+   * Both of those already do the same simple thing, and this screen was the
+   * only one that did not:
+   *
+   *   ProfileScreen/components/FriendChatPage (messaging)
+   *     one style, on the composer:
+   *       translateY: -keyboardLift(height, 1, dockRest, KEYBOARD_GAP)
+   *     The message list does not move. The header does not move. The list
+   *     keeps a STATIC bottom padding and the composer rides over it.
+   *
+   *   The Claude console, on this very screen
+   *     the same shape — `sessionDockLift` moved the dock and nothing else,
+   *     over a backdrop held dead still.
+   *
+   * What normal chat did instead: translate THE WHOLE COLUMN, then translate
+   * the header back by exactly the same amount to undo it. Three worklets,
+   * two of them cancelling out, with an atomic hand-off between them gated on
+   * a shared bool so the composer did not jump when a session minimised — a
+   * whole mechanism built to keep a header still, which it could have done by
+   * never moving it. Everything inside the column rode the keyboard: the
+   * inverted message list, the header, the dock, each cancelling or
+   * compounding, and any disagreement between the two springs showed up as
+   * the chat shearing under the status bar.
+   *
+   * Now there is ONE lift and it is on the dock, in both modes. The column
+   * and the header have no keyboard style at all — not "a style that computes
+   * zero", none — so there is nothing to hand off, nothing to cancel, and
+   * `sessionSV` is no longer needed for keyboard motion.
+   *
+   * `keyboardLift` rather than the hand-rolled `Math.max(kb - dockH, 0)` for
+   * the same reason every other surface uses it: it is the one definition of
+   * "pushed by the keyboard's edge", it eases in a gap larger than the rest,
+   * and it is the curve the owner picked off the phone.
+   */
+  const dockKeyboardLift = useAnimatedStyle(() => {
     'worklet';
-    // Lift the whole column with a TRANSFORM, not by animating
-    // paddingBottom/height. Animating a layout prop here would re-run Yoga
-    // layout on the entire inverted FlatList every keyboard frame — that's
-    // the stutter on open. translateY is compositor-only: the column slides
-    // up rigidly with ZERO relayout, so it tracks the keyboard smoothly.
-    //
-    // Offset = how far the keyboard rises ABOVE the tab bar (the column
-    // already sits above the tab bar; floor at 0 so a closed keyboard doesn't
-    // shove it down). The static COMPOSER_MARGIN preserves the resting gap, so
-    // the pill ends up exactly COMPOSER_MARGIN above the keyboard's top edge.
-    // In a Claude session the column stays static (the dock lifts instead), so
-    // this returns 0 there — handed off atomically via sessionSV.
-    const kb = keyboard.height.value;
-    const lift = sessionSV.value ? 0 : Math.max(kb - dockH, 0);
+    // `dockH` is how far the dock already sits above the bottom, so the
+    // keyboard has to climb past that before it carries anything; progress 1
+    // because COMPOSER_MARGIN is smaller than dockH, so there is no shortfall
+    // to ease in. Compositor-only: the dock slides rigidly, no relayout.
     return {
-      transform: [{ translateY: -lift }],
+      transform: [{ translateY: -keyboardLift(keyboard.height.value, 1, dockH, COMPOSER_MARGIN) }],
     };
-  });
-
-  // The chat header lives INSIDE the lifted column (it's an absolute overlay so
-  // the message list scrolls beneath it). Without compensation it would ride up
-  // and off the top of the screen with the column when the keyboard opens —
-  // exactly the "header disappears, chat slides under the status bar" bug. We
-  // cancel the column's lift with an equal-and-opposite translate, so the header
-  // stays pinned at the very top while messages rise UNDER its opaque bar
-  // (WhatsApp-style). It's the exact negation of keyboardSpacerStyle.
-  // Counter-lift for the chat header (NORMAL CHAT only — attached in JSX). The
-  // header is an absolute overlay inside the lifted column; without this it
-  // would ride up off the top with the column. Exact negation of the column
-  // lift, so the header stays pinned while messages rise UNDER it.
-  const headerCounterStyle = useAnimatedStyle(() => {
-    'worklet';
-    // Exact negation of the column lift — but only when the column actually
-    // lifts (normal chat). In a session the column is static, so no counter is
-    // needed and this returns 0. Same sessionSV gate as the column, so the two
-    // stay in lockstep.
-    const kb = keyboard.height.value;
-    const lift = sessionSV.value ? 0 : Math.max(kb - dockH, 0);
-    return {
-      transform: [{ translateY: lift }],
-    };
-  });
-
-  // CLAUDE SESSION only (attached in JSX when a session is open). Lifts just the
-  // bottom dock — the opaque console window + composer — so it tracks the
-  // keyboard up and down. Compositor-only translateY: it slides rigidly with the
-  // keyboard, no relayout. Offset = how far the keyboard rises above the tab bar
-  // (the dock already rests above the tab bar; floor at 0 when closed). The
-  // background column does NOT move (it has no animated style in a session), so
-  // the window glides over a fixed backdrop.
-  const sessionDockLift = useAnimatedStyle(() => {
-    'worklet';
-    // The dock carries the lift ONLY in a session; in normal chat the column
-    // lifts it instead, so this returns 0. Gated on the same sessionSV as the
-    // column/header, so when the session is minimized the lift moves off the
-    // dock and onto the column in the SAME frame — the composer's net position
-    // is unchanged and it never jumps.
-    const kb = keyboard.height.value;
-    const lift = sessionSV.value ? Math.max(kb - dockH, 0) : 0;
-    return {
-      transform: [{ translateY: -lift }],
-    };
-  });
+  }, [dockH]);
 
 
   // Flag the keyboard-transition window so the dock's onLayout suppresses its
@@ -2539,7 +2501,7 @@ export default function TurtleScreen() {
       // session (where the background must stay static and the dock lifts
       // instead). Gating inside the worklet — not by swapping for null here —
       // avoids a stale transform sticking on the session→chat handoff.
-      style={[styles.container, { flex: 1 }, keyboardSpacerStyle]}
+      style={[styles.container, { flex: 1 }]}
     >
       {/* Faint turtle watermark — a WhatsApp-style chat backdrop. First child
           so it sits behind everything; the inverted message list above is
@@ -2572,7 +2534,7 @@ export default function TurtleScreen() {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h > 0) setChatHeaderH((prev) => (prev === h ? prev : h));
         }}
-        style={[styles.chatHeader, { paddingTop: insets.top + HEADER_PAD_TOP }, headerCounterStyle]}
+        style={[styles.chatHeader, { paddingTop: insets.top + HEADER_PAD_TOP }]}
       >
         {/* OPAQUE surface, built in layers rather than a flat fill — the chat no
             longer reads through it, so the depth has to come from the header
@@ -3421,7 +3383,7 @@ export default function TurtleScreen() {
         // marginBottom (dockOccupied + COMPOSER_MARGIN) further down. Reserving
         // it here as well double-counted it and left the composer floating a
         // card's height too high.
-        style={[styles.bottomDock, sessionDockLift]}
+        style={[styles.bottomDock, dockKeyboardLift]}
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h === dockHeight) return;

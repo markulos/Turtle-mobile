@@ -230,19 +230,38 @@ describe('the surfaces that ride the keyboard', () => {
     ['screens/TurtleScreen/components/TerminalConsole.jsx', /useKeyboardLiftStyle\(\{ enabled: fullscreen \}\)/],
     ['screens/TasksScreen/components/TaskForm.jsx', /useKeyboardLiftStyle\(\{ rest: insets\.bottom \|\| 0, gap: FOOTER_GAP \}\)/],
     ['components/AccentColorPicker.jsx', /useKeyboardLiftStyle\(\{ enabled: visible \}\)/],
-    /**
-     * Moved 2026-12-10, off the controller's KeyboardAvoidingView below.
-     * Mark: "fix why the keyboard push up is abrupt." That wrapper is a view
-     * CHASING the keyboard — told each frame where it got to, arriving one
-     * frame later, which at the start of the motion is the whole of what
-     * reads as abrupt — and it animates `padding`, so the screen reflows
-     * instead of translating.
-     */
-    ['screens/PasswordsScreen/components/UnlockScreen.jsx', /useKeyboardLiftStyle\(\)/],
   ])('%s rides the keyboard instead of timing itself', (rel, lift) => {
     const src = read(rel);
     expect(src).toMatch(lift);
     expect(src).not.toMatch(/Keyboard\.addListener/);
+  });
+
+  /**
+   * ── A CENTRED FORM IS NOT A BAR ───────────────────────────────────────
+   *
+   * `useKeyboardLiftStyle` translates by `keyboardLift`, and with `rest: 0`
+   * that is the keyboard's WHOLE height. Right for a bar pinned to the
+   * bottom; catastrophic for a block centred in a scroll view — the vault's
+   * unlock screen went up ~336pt and its title left the top of the display
+   * (Mark's screenshot, 2026-12-10).
+   *
+   * What a centred block wants is a FLOOR that rises under it: a spacer at
+   * the end of the scroll content, the height of the keyboard, so the block
+   * rises by half of it. Still the one keyboard — `useKeyboardFrame`, read in
+   * a worklet — so nothing is laid out from JS on a keyboard event.
+   */
+  test('the vault unlock screen raises a floor and does not translate itself', () => {
+    const src = read('screens/PasswordsScreen/components/UnlockScreen.jsx');
+    expect(src).toMatch(/const keyboard = useKeyboardFrame\(\);/);
+    expect(src).toMatch(/return \{ height: keyboard\.height\.value \};/);
+    expect(src).toMatch(/testID="vault-keyboard-floor"[\s\S]{0,80}style=\{keyboardFloor\}/);
+    // The two ways it has been wrong before: a bar's lift, and a chasing
+    // wrapper that animates padding. Comments stripped first — the note that
+    // explains this rule has to be able to name what it forbids.
+    const code = src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+    expect(code).not.toMatch(/useKeyboardLiftStyle/);
+    expect(code).not.toMatch(/KeyboardAvoidingView/);
+    expect(code).not.toMatch(/Keyboard\.addListener/);
   });
 
   /**
@@ -256,5 +275,54 @@ describe('the surfaces that ride the keyboard', () => {
     'screens/PasswordsScreen/components/SetupScreen.jsx',
   ])('%s avoids the keyboard through the keyboard controller', (rel) => {
     expect(read(rel)).toMatch(/import \{ KeyboardAvoidingView \} from 'react-native-keyboard-controller';/);
+  });
+});
+
+/**
+ * ── THE CHAT MOVES ONE THING, AND IT IS THE COMPOSER ────────────────────
+ *
+ * Mark, 2026-12-10: "the chatbox push up on keyboard come up is so broken —
+ * rewrite that logic all together and match it to keyboard behaviour found in
+ * messaging and the claude chat orchestrator."
+ *
+ * Both of those already did the same simple thing. Messaging
+ * (FriendChatPage) lifts its composer and nothing else; the Claude console
+ * lifted its dock over a backdrop held still. The main chat was the odd one
+ * out: it translated the WHOLE COLUMN — inverted message list, header, dock —
+ * and then translated the header back by the same amount to undo it, with an
+ * atomic hand-off between two nodes gated on a shared bool. A whole mechanism
+ * built to keep a header still, which it could have done by not moving it.
+ *
+ * What is pinned here is that there is exactly ONE keyboard transform on that
+ * screen, and that it is the composer's.
+ */
+describe('the main chat and messaging move the same thing', () => {
+  const chat = fs.readFileSync(path.join(ROOT, 'screens', 'TurtleScreen', 'index.jsx'), 'utf8');
+  const msg = fs.readFileSync(path.join(ROOT, 'screens', 'ProfileScreen', 'components', 'FriendChatPage.jsx'), 'utf8');
+  const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+
+  test('messaging lifts its composer, through keyboardLift', () => {
+    expect(msg).toMatch(/translateY: -keyboardLift\(keyboard\.height\.value, 1, dockRest, KEYBOARD_GAP\)/);
+  });
+
+  test('the main chat does the same, and only that', () => {
+    expect(chat).toMatch(/translateY: -keyboardLift\(keyboard\.height\.value, 1, dockH, COMPOSER_MARGIN\)/);
+    expect(code(chat)).toContain('style={[styles.bottomDock, dockKeyboardLift]}');
+  });
+
+  test('NOTHING ELSE on that screen carries a keyboard transform', () => {
+    // The column lift and the header counter-lift that cancelled it are gone,
+    // and so is the shared bool that handed the lift between them.
+    const c = code(chat);
+    expect(c).not.toMatch(/keyboardSpacerStyle|headerCounterStyle|sessionDockLift|sessionSV/);
+    // One animated style reads the keyboard on this screen. More than one is
+    // how two springs start disagreeing and the chat shears under the header.
+    expect((c.match(/keyboard\.height\.value/g) || []).length).toBe(1);
+  });
+
+  test('the column and the header have NO keyboard style, not a zero one', () => {
+    const c = code(chat);
+    expect(c).toContain('style={[styles.container, { flex: 1 }]}');
+    expect(c).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}\]\}/);
   });
 });
