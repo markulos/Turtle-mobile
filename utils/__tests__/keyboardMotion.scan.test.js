@@ -230,17 +230,30 @@ describe('the surfaces that ride the keyboard', () => {
     ['screens/TurtleScreen/components/TerminalConsole.jsx', /useKeyboardLiftStyle\(\{ enabled: fullscreen \}\)/],
     ['screens/TasksScreen/components/TaskForm.jsx', /useKeyboardLiftStyle\(\{ rest: insets\.bottom \|\| 0, gap: FOOTER_GAP \}\)/],
     ['components/AccentColorPicker.jsx', /useKeyboardLiftStyle\(\{ enabled: visible \}\)/],
+    /**
+     * Moved 2026-12-10, off the controller's KeyboardAvoidingView below.
+     * Mark: "fix why the keyboard push up is abrupt." That wrapper is a view
+     * CHASING the keyboard — told each frame where it got to, arriving one
+     * frame later, which at the start of the motion is the whole of what
+     * reads as abrupt — and it animates `padding`, so the screen reflows
+     * instead of translating.
+     */
+    ['screens/PasswordsScreen/components/UnlockScreen.jsx', /useKeyboardLiftStyle\(\)/],
   ])('%s rides the keyboard instead of timing itself', (rel, lift) => {
     const src = read(rel);
     expect(src).toMatch(lift);
     expect(src).not.toMatch(/Keyboard\.addListener/);
   });
 
+  /**
+   * Still on the controller's own KeyboardAvoidingView. Like the lists at the
+   * top of this file, these are the work not yet done rather than exceptions
+   * — converting one means deleting its line and adding it above.
+   */
   test.each([
     'screens/LoginScreen/index.js',
     'screens/PasswordsScreen/components/ChangeMasterPasswordModal.jsx',
     'screens/PasswordsScreen/components/SetupScreen.jsx',
-    'screens/PasswordsScreen/components/UnlockScreen.jsx',
   ])('%s avoids the keyboard through the keyboard controller', (rel) => {
     expect(read(rel)).toMatch(/import \{ KeyboardAvoidingView \} from 'react-native-keyboard-controller';/);
   });

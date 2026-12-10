@@ -8,10 +8,29 @@ import {
   ActivityIndicator,
   ScrollView,
 } from 'react-native';
-// The keyboard-avoiding wrapper comes from the keyboard controller, not from
-// React Native: same props, but it follows the keyboard frame for frame on the
-// UI thread instead of animating a layout prop from JS a beat behind it.
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+/**
+ * ── THE KEYBOARD IS NOT FOLLOWED, IT IS MATCHED ─────────────────────────
+ *
+ * Mark, 2026-12-10: "fix why the keyboard push up is abrupt."
+ *
+ * This screen was wrapped in `KeyboardAvoidingView` from the keyboard
+ * controller — technique 4 of the four `utils/keyboardMotion` was written to
+ * replace. It is a view CHASING the keyboard: every frame it is told where
+ * the keyboard got to and moves there one frame afterwards, which at the
+ * start of the motion — where the keyboard is fastest — is the whole of what
+ * reads as abrupt. It also animates `padding`, so the content reflows rather
+ * than translating.
+ *
+ * `useKeyboardLiftStyle` sets off on the SAME spring the iOS keyboard moves
+ * on, at the instant the keyboard starts, on the UI thread. Two things on one
+ * curve arrive together without either watching the other. The owner picked
+ * this one off the phone with the three side by side; it is what every other
+ * surface in the app uses, and this screen was simply missed — the keyboard
+ * scan only catches React Native's own KeyboardAvoidingView, not the
+ * controller's.
+ */
+import Reanimated from 'react-native-reanimated';
+import { useKeyboardLiftStyle } from '../../../utils/keyboardMotion';
 import { depth } from '../../../utils/surfaceDepth';
 import AppTextInput from '../../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -171,6 +190,14 @@ export const UnlockScreen = ({
    * arrives from an async keychain read, so this effect runs more than once
    * before anything is true.
    */
+  /**
+   * The lift, on the keyboard's own spring. `rest: 0` because this screen
+   * fills its host and sits on the bottom of it already, and no `gap`: the
+   * field is mid-screen, so clearing the keyboard's edge is all that is
+   * wanted. A transform, so nothing reflows on the way.
+   */
+  const keyboardRide = useKeyboardLiftStyle();
+
   const autoBioFired = useRef(false);
   useEffect(() => {
     if (autoBioArmed && bioReady && step === 'password' && !autoBioFired.current) {
@@ -180,10 +207,7 @@ export const UnlockScreen = ({
   }, [autoBioArmed, bioReady, step, handleBiometric]);
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.container}
-    >
+    <Reanimated.View style={[styles.container, keyboardRide]}>
       <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.content}>
           <View style={styles.iconContainer}>
@@ -320,7 +344,7 @@ export const UnlockScreen = ({
           )}
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </Reanimated.View>
   );
 };
 

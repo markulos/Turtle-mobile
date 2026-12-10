@@ -7,6 +7,7 @@ import {
   StyleSheet,
   ActivityIndicator,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { depth } from '../../../utils/surfaceDepth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -52,11 +53,38 @@ export default function VaultOverlay({ initialPassword, onClose }) {
     deleteEntry,
     clearAll,
     checkSetup,
+    // ── THE UNLOCK SCREEN'S OWN PROPS ──────────────────────────────────
+    //
+    // Mark, 2026-12-10: "it is the mobile vault master password screen that
+    // does not give feedback on input."
+    //
+    // THIS is that screen — the one behind the "Password Vault" header on the
+    // Turtle tab — and it was handing UnlockScreen the props it took BEFORE
+    // the Face ID rewrite: `onUnlock`, `errorMessage`. The component has not
+    // read either of those for a while; it reads the nine below. So
+    // `tryPassword` arrived undefined, `tryPassword(password)` threw inside an
+    // async handler with no catch, and the press did nothing at all — no
+    // error line, no buzz, no unlock. Exactly "no feedback, didn't take my
+    // password", and the reason the screenshot has no Face ID row on it
+    // either: `bioAvailable` was undefined too.
+    //
+    // PasswordsScreen's copy of this list was updated at the time and this
+    // one was not, which is the whole bug. They are one component; the next
+    // person to change its props has two call sites, and `vaultUnlockProps`
+    // in the scan next door counts them.
+    tryPassword,
+    finishUnlock,
+    requestOtp,
+    verifyOtp,
+    biometricUnlock,
+    bioAvailable,
+    bioHasSaved,
+    bioKind,
+    autoBioArmed,
   } = useVault(getBaseUrl, isConnected);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showNewForm, setShowNewForm] = useState(false);
-  const [unlockError, setUnlockError] = useState(null);
 
   // Reset local state when vault is locked or reset
   useEffect(() => {
@@ -73,7 +101,13 @@ export default function VaultOverlay({ initialPassword, onClose }) {
         console.log('[VaultOverlay] Attempting auto-unlock with provided password');
         const success = await unlock(initialPassword);
         if (!success) {
-          setUnlockError('Invalid password from command');
+          // `/vault <password>` with the wrong one. It used to set a state
+          // that was handed to UnlockScreen as `errorMessage` — a prop that
+          // component stopped reading, so this said nothing to anybody. The
+          // unlock screen below is about what you type INTO it; this is about
+          // what the command carried, so it says so on its own.
+          notifyHaptic('error');
+          Alert.alert('Vault', 'That password did not open the vault.');
         }
       }
     };
@@ -141,10 +175,17 @@ export default function VaultOverlay({ initialPassword, onClose }) {
           <Text style={styles.overlayTitle}>Password Vault</Text>
           <View style={{ width: 40 }} />
         </View>
-        <UnlockScreen 
-          onUnlock={unlock} 
+        <UnlockScreen
+          tryPassword={tryPassword}
+          finishUnlock={finishUnlock}
+          requestOtp={requestOtp}
+          verifyOtp={verifyOtp}
+          biometricUnlock={biometricUnlock}
+          bioAvailable={bioAvailable}
+          bioHasSaved={bioHasSaved}
+          bioKind={bioKind}
+          autoBioArmed={autoBioArmed}
           isProcessing={isProcessing}
-          errorMessage={unlockError}
         />
       </View>
     );

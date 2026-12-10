@@ -19,10 +19,11 @@ jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
-jest.mock('react-native-keyboard-controller', () => {
-  const { View } = require('react-native');
-  return { KeyboardAvoidingView: View };
-});
+// No local stand-in for react-native-keyboard-controller: the root __mocks__
+// one is picked up automatically and is the DRIVABLE keyboard the rest of the
+// app's suites use. The narrow `{ KeyboardAvoidingView: View }` that was here
+// stopped working the moment this screen moved onto utils/keyboardMotion,
+// which needs the context and the handler too.
 jest.mock('../../../utils/haptics', () => ({ tapHaptic: jest.fn(), impactHaptic: jest.fn(), notifyHaptic: jest.fn() }));
 jest.mock('../../../context/ThemeContext', () => ({
   useTheme: () => ({
