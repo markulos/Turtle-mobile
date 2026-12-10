@@ -259,6 +259,51 @@ describe('accentFrostInk', () => {
     expect(accentFrostInk('nope', { page: LIGHT_PAGE })).toBe(INK_LIGHT);
     expect(accentFrostInk(undefined)).toBe(INK_LIGHT);
   });
+
+  // ── An explicit surface, for ink on something that is NOT made of accent ──
+  //
+  // Mark, 2026-12-10, of the chat composer's slash-command list: "if the
+  // backdrop is darker, let the / suggested commands be white otherwise make
+  // it a darker hue of the highlight colour." That is this function's rule
+  // exactly; the only new thing is that the band being measured is the dock's
+  // colour, not a wash of the accent.
+  describe('an explicit surface', () => {
+    test('a dark band takes white, whatever the highlight colour is', () => {
+      for (const accent of ['#F97316', '#F9A8D4', '#E8FF00', '#7C3AED']) {
+        // The composer's band in Mark's screenshot: the dark teal dock.
+        expect(accentFrostInk(accent, { surface: '#4D5D5D' })).toBe(INK_LIGHT);
+        expect(accentFrostInk(accent, { surface: '#1C1C1E' })).toBe(INK_LIGHT);
+      }
+    });
+
+    test('a pale band takes the highlight colour taken darker, and readably', () => {
+      const band = '#F3F0E8';   // the paper dock
+      for (const accent of ['#F97316', '#F9A8D4', '#E8FF00', '#14B8A6']) {
+        const ink = accentFrostInk(accent, { surface: band });
+        expect(ink).not.toBe(INK_LIGHT);
+        // Same colour, not a grey, and not the generic near-black.
+        expect(ink).not.toBe(INK_DARK);
+        const a = hexToHsl(accent);
+        const i = hexToHsl(ink);
+        expect(Math.abs(i.h - a.h)).toBeLessThanOrEqual(2);
+        expect(i.l).toBeLessThan(a.l);
+        expect(contrastRatio(ink, band)).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    test('the surface wins over page/alpha when both are given', () => {
+      // A pale page would say "deep accent"; the dark band it actually sits
+      // on says white, and the band is the one the eye is comparing against.
+      expect(accentFrostInk('#F9A8D4', { page: LIGHT_PAGE, surface: '#1C1C1E' })).toBe(INK_LIGHT);
+    });
+
+    test('an unreadable surface falls back to the frosted-accent answer', () => {
+      // Nothing to measure is not a licence to invent a backdrop: the old
+      // page/alpha path still answers, so no caller loses its ink.
+      expect(accentFrostInk('#F9A8D4', { page: LIGHT_PAGE, surface: 'nope' }))
+        .toBe(accentFrostInk('#F9A8D4', { page: LIGHT_PAGE }));
+    });
+  });
 });
 
 describe('neutralInk — the accent as ink on a pale page', () => {

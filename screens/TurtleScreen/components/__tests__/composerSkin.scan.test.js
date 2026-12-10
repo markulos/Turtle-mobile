@@ -84,3 +84,44 @@ describe('…and the ink comes with it', () => {
     expect(SRC).toMatch(/accentInk: theme\.colors\.accent,/);
   });
 });
+
+/**
+ * THE SLASH-COMMAND LIST IS ON THE BAND TOO.
+ *
+ * It is rendered just ABOVE <ChatComposer>, inside the same card — which is
+ * precisely why the scan above never caught it: that one slices from
+ * `<ChatComposer` onward, and this list sits before the cut. It kept drawing
+ * itself in the PAGE's textPrimary/textMuted, so on a dark dock it was
+ * near-black monospace on a dark teal band. §1, for the third time.
+ *
+ * Mark, 2026-12-10: "if the backdrop is darker, let the / suggested commands
+ * be white otherwise make it a darker hue of the highlight colour."
+ */
+describe('the slash-command list', () => {
+  const list = SRC.slice(SRC.indexOf('{showAutocomplete && ('), SRC.indexOf('<ChatComposer'));
+
+  test('its ink is measured against the BAND, not the page', () => {
+    expect(SRC).toMatch(/const composerSurface = composerSkin \? composerSkin\.fill : theme\.colors\.background;/);
+    expect(SRC).toMatch(/accentFrostInk\(theme\.colors\.accent \|\| theme\.colors\.accentInfo, \{ surface: composerSurface \}\)/);
+  });
+
+  test('…through the ONE definition of Mark’s rule, not a second copy of it', () => {
+    // accentFrostInk already means "white on anything that can hold it, and
+    // on a pale surface the highlight colour taken darker". A hand-rolled
+    // luminance check here is how two thresholds start to drift.
+    expect(SRC).toMatch(/import \{ accentFrostInk, inkOn \} from '\.\.\/\.\.\/utils\/accentColor'/);
+    expect(list).not.toMatch(/luminance\(|PALE_SURFACE_L/);
+  });
+
+  test('BOTH LINES of a row wear it — the description was the worst of the two', () => {
+    expect(list).toMatch(/styles\.autocompleteCommand, \{ color: slashInk \}/);
+    expect(list).toMatch(/styles\.autocompleteDescription, \{ color: slashInk, opacity: 0\.68 \}/);
+    // And no page ink is left behind in the stylesheet to come back later.
+    const sheet = SRC.slice(SRC.indexOf('autocompleteCommand: {'), SRC.indexOf('// -----', SRC.indexOf('autocompleteDescription: {')));
+    expect(sheet).not.toMatch(/color:/);
+  });
+
+  test('its hairlines go the other way from the band, or they are not edges', () => {
+    expect(list.match(/composerSkin && \{ borderBottomColor: composerSkin\.edge \}/g) || []).toHaveLength(2);
+  });
+});

@@ -178,19 +178,22 @@ export const PALE_SURFACE_L = 0.42;
  * whose label is its own colour reads as a single object. On anything else the
  * label is plain white.
  *
- * The test runs on the SURFACE (accent mixed onto the page), not on the raw
- * accent: the same amber is a deep chip on a black page and a pastel one on a
- * cream page, and only one of those can hold white.
+ * The test runs on the SURFACE, not on the raw accent: the same amber is a
+ * deep chip on a black page and a pastel one on a cream page, and only one of
+ * those can hold white. By default that surface is the accent mixed onto the
+ * page — a frosted accent control. Pass `surface` when the thing the ink sits
+ * on is NOT made of the accent at all (the composer's dock band, say): the
+ * rule is the same, only the backdrop being measured differs.
  *
  * The darkening is not a fixed step — it descends until the label clears 4.5:1
  * against that surface, so the rule holds for a colour as pale as #FFFF00.
  */
 export const DARK_INK_STEPS = [28, 22, 17, 12, 8];
 
-export function accentFrostInk(accent, { page, alpha = FROST_TINT_ALPHA } = {}) {
+export function accentFrostInk(accent, { page, alpha = FROST_TINT_ALPHA, surface: on } = {}) {
   const hsl = hexToHsl(accent);
   if (!hsl) return INK_LIGHT;
-  const surface = frostSurface(accent, page, alpha);
+  const surface = normalizeHex(on) || frostSurface(accent, page, alpha);
   const l = luminance(surface);
   if (l == null || l <= PALE_SURFACE_L) return INK_LIGHT;
   let ink = hslToHex({ ...hsl, l: DARK_INK_STEPS[0] });

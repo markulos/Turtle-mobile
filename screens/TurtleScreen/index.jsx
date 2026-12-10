@@ -55,7 +55,7 @@ import { useMusicBall } from '../../context/MusicBallContext';
 const COMPOSER_SIDE_INSET = 10;
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../context/ThemeContext';
-import { inkOn } from '../../utils/accentColor';
+import { accentFrostInk, inkOn } from '../../utils/accentColor';
 import { useServer } from '../../context/ServerContext';
 import { useAuth } from '../../context/AuthContext';
 import AnimalAvatar from '../../components/AnimalAvatar';
@@ -341,6 +341,28 @@ export default function TurtleScreen() {
   const composerChip = composerSkin
     ? { backgroundColor: composerSkin.chip, shadowOpacity: 0 }
     : null;
+  /**
+   * THE SLASH LIST'S INK — measured against the band it actually sits on.
+   *
+   * Mark, 2026-12-10: "if the backdrop is darker, let the / suggested commands
+   * be white otherwise make it a darker hue of the highlight colour."
+   *
+   * The list is drawn INSIDE the composer card, so the surface is that card's
+   * fill — the dock's band in light mode, the dark frost in dark — never the
+   * page. The list was reading the PAGE's textPrimary, which is how near-black
+   * monospace ended up on a dark teal band: §1 again, in the one component the
+   * composerTheme above was built to stop it happening in.
+   *
+   * `accentFrostInk` is already the one definition of exactly Mark's rule —
+   * white on anything that can hold it, and on a pale band the highlight
+   * colour taken down in lightness (same hue, same saturation) until it clears
+   * 4.5:1. It only needed to be told which surface to measure.
+   */
+  const composerSurface = composerSkin ? composerSkin.fill : theme.colors.background;
+  const slashInk = useMemo(
+    () => accentFrostInk(theme.colors.accent || theme.colors.accentInfo, { surface: composerSurface }),
+    [theme.colors.accent, theme.colors.accentInfo, composerSurface],
+  );
   const insets = useSafeAreaInsets();
   /**
    * ── THE COMPOSER'S HITBOX LIVES AND DIES WITH THE TAB ──────────────────
@@ -3685,19 +3707,33 @@ export default function TurtleScreen() {
         {composerSkin && <Grain fine level={grain} radius={28} />}
         {/* Autocomplete Dropdown */}
         {showAutocomplete && (
-          <View style={styles.autocompleteContainer}>
-            <ScrollView {...SCROLL_INDICATOR} 
+          <View style={[
+            styles.autocompleteContainer,
+            composerSkin && { borderBottomColor: composerSkin.edge },
+          ]}>
+            <ScrollView {...SCROLL_INDICATOR}
               style={styles.autocompleteScroll}
               keyboardShouldPersistTaps="handled"
             >
               {autocompleteSuggestions.map((suggestion, index) => (
                 <TouchableOpacity
                   key={index}
-                  style={styles.autocompleteItem}
+                  style={[
+                    styles.autocompleteItem,
+                    // A page hairline on the band is the same bug as the ink:
+                    // a dark line on a dark fill is not an edge.
+                    composerSkin && { borderBottomColor: composerSkin.edge },
+                  ]}
                   onPress={() => applySuggestion(suggestion)}
                 >
-                  <Text style={styles.autocompleteCommand}>{suggestion.text}</Text>
-                  <Text style={styles.autocompleteDescription}>{suggestion.description}</Text>
+                  <Text style={[styles.autocompleteCommand, { color: slashInk }]}>{suggestion.text}</Text>
+                  {/* The description is the same ink stepped back, not a page
+                      grey: a neutral label on a coloured band reads as
+                      disabled, and on the dark band it was the least legible
+                      thing in the list. */}
+                  <Text style={[styles.autocompleteDescription, { color: slashInk, opacity: 0.68 }]}>
+                    {suggestion.description}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -4962,15 +4998,16 @@ const createStyles = (theme, insets) =>
       borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomColor: frostBorderColor(theme),
     },
+    // Both inks are set at the call site from `slashInk` — the page's own
+    // textPrimary/textMuted were what made this list unreadable on the
+    // composer's band, so they are deliberately not repeated here.
     autocompleteCommand: {
       fontSize: 15,
       fontWeight: '600',
-      color: theme.colors.textPrimary,
       fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     },
     autocompleteDescription: {
       fontSize: 12,
-      color: theme.colors.textMuted,
     },
   });
 
