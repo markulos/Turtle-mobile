@@ -17,7 +17,7 @@ import AppTextInput from '../../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../../context/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { tapHaptic, impactHaptic } from '../../../utils/haptics';
+import { tapHaptic, impactHaptic, notifyHaptic } from '../../../utils/haptics';
 import { INPUT_FIELD } from '../../../utils/inputField';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
@@ -106,7 +106,16 @@ export const UnlockScreen = ({
     setError(''); setBusy(true);
     try {
       const ok = await tryPassword(password);
-      if (!ok) { setError('Wrong master password.'); return; }
+      if (!ok) {
+        // A rejection has to be FELT, not just printed — a single line of red
+        // text under a 54pt key is easy to miss, and "I typed it and nothing
+        // happened" was the report. The buzz and the field going red say
+        // "that was wrong" the moment it is; the field keeps its text so a
+        // near-miss can be edited rather than retyped from scratch.
+        notifyHaptic('error');
+        setError('Wrong master password.');
+        return;
+      }
       setVerifiedPw(password);
       // Password is correct — now require the SMS 2FA step-up.
       const sent = await requestOtp();
@@ -129,7 +138,7 @@ export const UnlockScreen = ({
     setError(''); setBusy(true);
     try {
       const v = await verifyOtp(code);
-      if (!v.ok) { setError(v.error || 'Invalid or expired code.'); return; }
+      if (!v.ok) { notifyHaptic('error'); setError(v.error || 'Invalid or expired code.'); return; }
       await finishUnlock(verifiedPw);
     } finally {
       setBusy(false);
@@ -222,14 +231,18 @@ export const UnlockScreen = ({
                 </TouchableOpacity>
               ) : (
                 <>
-                  <View style={styles.inputContainer}>
-                    <Icon name="lock" size={20} color={theme.colors.textTertiary} />
+                  <View style={[styles.inputContainer, !!error && styles.inputError]} testID="vault-password-field">
+                    <Icon name="lock" size={20} color={error ? theme.colors.accentError : theme.colors.textTertiary} />
                     <AppTextInput
                       style={styles.input}
                       placeholder="Master Password"
                       placeholderTextColor={theme.colors.textPlaceholder}
                       value={password}
-                      onChangeText={setPassword}
+                      // Editing clears the stale error at once, so the field
+                      // visibly goes "live" again the instant you touch it —
+                      // the red outline and the message are about the LAST try,
+                      // not this one.
+                      onChangeText={(t) => { if (error) setError(''); setPassword(t); }}
                       secureTextEntry={!showPassword}
                       onSubmitEditing={handlePassword}
                       autoCapitalize="none"
@@ -269,14 +282,14 @@ export const UnlockScreen = ({
               ) : null}
               {!!error && <Text style={styles.errorText}>{error}</Text>}
 
-              <View style={styles.inputContainer}>
-                <Icon name="message-text" size={20} color={theme.colors.textTertiary} />
+              <View style={[styles.inputContainer, !!error && styles.inputError]}>
+                <Icon name="message-text" size={20} color={error ? theme.colors.accentError : theme.colors.textTertiary} />
                 <AppTextInput
                   style={styles.input}
                   placeholder="6-digit code"
                   placeholderTextColor={theme.colors.textPlaceholder}
                   value={code}
-                  onChangeText={(t) => setCode(t.replace(/[^0-9]/g, '').slice(0, 6))}
+                  onChangeText={(t) => { if (error) setError(''); setCode(t.replace(/[^0-9]/g, '').slice(0, 6)); }}
                   keyboardType="number-pad"
                   onSubmitEditing={handleVerifyOtp}
                   maxLength={6}
@@ -342,7 +355,14 @@ const createStyles = (theme, insets, isDark) =>
       borderRadius: 8,
       paddingHorizontal: 16,
       marginBottom: 16,
+      // A transparent border in the resting state, so turning it red below
+      // changes the colour and not the height — no reflow when an error lands.
+      borderWidth: 1,
+      borderColor: 'transparent',
     },
+    // The field itself carries the rejection, not just the line of text above
+    // it: a wrong password turns the whole input red for as long as it stands.
+    inputError: { borderColor: theme.colors.accentError },
     input: { ...INPUT_FIELD, flex: 1, height: 48, marginLeft: 12, fontSize: 16, color: theme.colors.inputText },
     button: {
       backgroundColor: theme.colors.surfaceElevated,

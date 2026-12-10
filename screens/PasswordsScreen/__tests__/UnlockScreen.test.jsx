@@ -164,6 +164,45 @@ describe('with no biometric on the phone', () => {
 });
 
 /**
+ * Mark, 2026-12-09: the unlock screen "wasn't giving any feedback on password
+ * input." A rejection was one small line of red text and nothing else — no
+ * buzz, no change to the field, and the stale message sat there while you
+ * retyped. These pin that a wrong try is felt and seen, and that editing
+ * clears it.
+ */
+describe('feedback on a rejected password', () => {
+  const { notifyHaptic } = require('../../../utils/haptics');
+  const wrong = () => props({ bioAvailable: false, bioHasSaved: false, tryPassword: jest.fn(async () => false) });
+
+  const submitWrong = async (view) => {
+    await act(async () => { fireEvent.changeText(view.getByTestId('vault-master-password'), 'nope'); });
+    await act(async () => { fireEvent.press(view.getByTestId('vault-unlock-submit')); });
+    await waitFor(() => view.getByText('Wrong master password.'));
+  };
+
+  it('buzzes, so the rejection is felt and not only read', async () => {
+    const view = await render(<UnlockScreen {...wrong()} />);
+    await submitWrong(view);
+    expect(notifyHaptic).toHaveBeenCalledWith('error');
+  });
+
+  it('turns the field red, so the feedback is more than one line of text', async () => {
+    const view = await render(<UnlockScreen {...wrong()} />);
+    await submitWrong(view);
+    const flat = [].concat(view.getByTestId('vault-password-field').props.style).filter(Boolean);
+    // accentError in this harness's proxy theme is '#accent'.
+    expect(flat.some((s) => s && s.borderColor === '#accent')).toBe(true);
+  });
+
+  it('clears the message the moment the field is edited again', async () => {
+    const view = await render(<UnlockScreen {...wrong()} />);
+    await submitWrong(view);
+    await act(async () => { fireEvent.changeText(view.getByTestId('vault-master-password'), 'another try'); });
+    expect(view.queryByText('Wrong master password.')).toBeNull();
+  });
+});
+
+/**
  * A saved login that stops working drops `bioHasSaved` while this screen is
  * mounted. Without this the user is left looking at a folded-away password
  * field and a face key that cannot work — a dead end.
