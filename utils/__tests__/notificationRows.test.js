@@ -183,3 +183,56 @@ describe('where a tapped share goes', () => {
     expect(shareTarget(null)).toBe(null);
   });
 });
+
+/**
+ * ── A FINISHED FOCUS BLOCK ─────────────────────────────────────────────
+ *
+ * Mark, 2026-12-10: starting a new block clears the last one's card out of
+ * the chat, "and just have a saved notification log in notification tab just
+ * for logging purposes".
+ *
+ * The pond writes one row per completed block: type 'focus', the MODE in
+ * subjectType, the length in the label, no task, already read.
+ */
+describe('a finished focus block', () => {
+  const row = (over = {}) => notificationRows({
+    notifications: [{
+      id: 'n1', type: 'focus', actorId: 'user_owner', actorName: 'Mark',
+      createdAt: 1700, readAt: 1700,
+      subjectType: 'focus', subjectId: 'sess-1', subjectLabel: '25 min',
+      taskId: null, taskTitle: null, taskExists: false,
+      ...over,
+    }],
+  })[0];
+
+  it('names the block, not a person — you are both ends of it', () => {
+    expect(notificationLine(row())).toBe('Focus session finished');
+    expect(notificationLine(row({ subjectType: 'break' }))).toBe('Break finished');
+  });
+
+  it('carries its own subject, and invents no task', () => {
+    const r = row();
+    expect(r.subjectType).toBe('focus');
+    expect(r.subjectId).toBe('sess-1');
+    expect(r.title).toBe('25 min');
+    // THE BUG this guards: before, a non-share kind fell through to the task
+    // branch — "Untitled", itemType 'task', and a line reading "Mark updated
+    // a task".
+    expect(r.taskId).toBeNull();
+    expect(r.taskExists).toBe(false);
+    expect(r.itemType).toBe('');
+  });
+
+  it('arrives already read — a break you took on purpose is not a chore', () => {
+    expect(row().unread).toBe(false);
+  });
+
+  it('gets the two glyphs the chat line uses', () => {
+    expect(shareGlyph('focus')).toBe('brain');
+    expect(shareGlyph('break')).toBe('coffee');
+  });
+
+  it('opens nothing: it is a log', () => {
+    expect(shareTarget(row())).toBeNull();
+  });
+});

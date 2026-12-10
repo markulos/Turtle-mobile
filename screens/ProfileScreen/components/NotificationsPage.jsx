@@ -53,7 +53,10 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 function NotificationRow({ row, theme, onPress }) {
   const c = theme.colors;
   const line = notificationLine(row);
-  const shared = row.kind === 'share';
+  // Rows that name their own subject rather than a task: a share, and a
+  // finished focus block. Both draw a glyph beside the label and neither can
+  // be "gone" — the label is a snapshot of what happened.
+  const shared = row.kind === 'share' || row.kind === 'focus';
   // A task that has since been deleted: struck through, and nothing to open.
   // A SHARE is never "gone" — its label is a snapshot of what you were given,
   // which stays true even after the owner takes the board back.
@@ -61,6 +64,8 @@ function NotificationRow({ row, theme, onPress }) {
   // A share opens the thing it names, wherever that lives (shareTarget says).
   // A kind this build has not heard of has no target and stays a row that only
   // tells you — which is still the point of it.
+  // A focus row opens nothing on purpose: it is a log of something you did,
+  // not an errand. shareTarget already answers null for it.
   const openable = shared ? !!shareTarget(row) : !gone;
   return (
     <Pressable

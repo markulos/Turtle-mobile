@@ -53,13 +53,40 @@ export function shareGlyph(subjectType) {
     case 'canvas': return 'view-dashboard-outline';
     case 'all-tasks': return 'calendar-heart';
     case 'album': return 'image-multiple-outline';
+    // Not shared things: the two focus modes, which ride the same column.
+    // Same two glyphs the chat's finished-block line uses (utils/focusLog).
+    case 'focus': return 'brain';
+    case 'break': return 'coffee';
     default: return 'share-variant';
   }
 }
 
+/**
+ * ── A FINISHED FOCUS BLOCK IS A NOTICE ABOUT NOTHING AND NOBODY ─────────
+ *
+ * Mark, 2026-12-10: starting a new block clears the last one's card out of
+ * the chat, "and just have a saved notification log in notification tab just
+ * for logging purposes".
+ *
+ * So the pond writes one row per completed block (type 'focus'). It is the
+ * same SUBJECT shape a share uses — no task, the three subject columns
+ * carrying the detail — with the MODE in `subjectType` and the length in the
+ * label, so the words and the glyph are the client's to choose.
+ *
+ * Two things it is not. It is not from anybody: you are both the actor and
+ * the audience, so the line never says "Someone". And it arrives already
+ * read — a badge for a break you took on purpose is a chore the app invented
+ * for itself (the pond stamps `read_at`).
+ */
+/** Does this row name its own subject rather than a task? */
+const carriesSubject = (kind) => kind === 'share' || kind === 'focus';
+
 /** What happened, as the row's headline. */
 export function notificationLine(row) {
   const who = row.actor || 'Someone';
+  if (row.kind === 'focus') {
+    return row.subjectType === 'break' ? 'Break finished' : 'Focus session finished';
+  }
   if (row.kind === 'share') {
     // The whole of somebody's list is not a thing with a name.
     if (row.subjectType === 'all-tasks') return `${who} shared their calendar with you`;
@@ -81,7 +108,9 @@ export function notificationRows(payload) {
     .filter((n) => n && n.id != null)
     .map((n) => {
       const kind = text(n.type) || 'comment';
-      const shared = kind === 'share';
+      // `shared` was the name when a share was the only notice that named its
+      // own subject. A finished focus block is the second.
+      const shared = carriesSubject(kind);
       return {
         id: String(n.id),
         kind,
