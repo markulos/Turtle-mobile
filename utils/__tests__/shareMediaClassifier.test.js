@@ -107,3 +107,70 @@ describe('shareMediaClassifier', () => {
     expect(supportedFolderFiles(undefined)).toEqual([]);
   });
 });
+
+/**
+ * ── A VIDEO LINK, AND AN ARTICLE ───────────────────────────────────────
+ *
+ * Mark, 2026-12-11: an article link should just be saved on a board as a
+ * note; "if it is a video ask if user wants to save as video or just audio".
+ * The sheet had no way to tell them apart — `isHttpImportUrl` only asks
+ * whether a string is an http URL.
+ */
+describe('isMediaLink', () => {
+  const { isMediaLink } = require('../shareMediaClassifier');
+
+  it('knows the places a link IS a video or a track', () => {
+    for (const u of [
+      'https://www.youtube.com/watch?v=abc123',
+      'https://youtu.be/abc123',
+      'https://m.youtube.com/watch?v=abc',
+      'https://music.youtube.com/watch?v=abc',
+      'https://vimeo.com/12345',
+      'https://soundcloud.com/artist/track',
+      'https://www.tiktok.com/@someone/video/123',
+      'https://bandcamp.com/track/x',
+    ]) {
+      expect([u, isMediaLink(u)]).toEqual([u, true]);
+    }
+  });
+
+  it('…and a direct file is media whoever serves it', () => {
+    expect(isMediaLink('https://example.com/clip.mp4')).toBe(true);
+    expect(isMediaLink('https://example.com/song.MP3?x=1')).toBe(true);
+    expect(isMediaLink('https://example.com/talk.m4a#t=10')).toBe(true);
+  });
+
+  it('LEAVES AN ARTICLE ALONE — this is the whole point', () => {
+    for (const u of [
+      'https://estore.wacom.com/en-de/tablets-for-architects.html',
+      'https://en.wikipedia.org/wiki/Brutalism',
+      'https://example.com/recipe',
+      'https://example.com/mp4-explained',       // the word, not the file
+      'https://notyoutube.com/watch?v=abc',      // a suffix is not a host
+    ]) {
+      expect([u, isMediaLink(u)]).toEqual([u, false]);
+    }
+  });
+
+  /**
+   * The cost of being wrong is asymmetric, so the ambiguous hosts are OUT: a
+   * media link mistaken for an article still saves perfectly as a note with
+   * its preview, while an article mistaken for a video puts a menu in front
+   * of somebody who wanted one tap.
+   */
+  it('does not guess at hosts whose links are usually a post', () => {
+    for (const u of [
+      'https://www.instagram.com/p/abc/',
+      'https://x.com/someone/status/1',
+      'https://www.reddit.com/r/a/comments/b/c/',
+    ]) {
+      expect([u, isMediaLink(u)]).toEqual([u, false]);
+    }
+  });
+
+  it('is false for anything that is not a link', () => {
+    for (const u of ['', '   ', 'not a url', 'ftp://host/f.mp4', null, undefined, 42]) {
+      expect(isMediaLink(u)).toBe(false);
+    }
+  });
+});

@@ -184,7 +184,13 @@ describe('ShareTargetScreen Audio destination', () => {
   test.each([
     [{ files: [{ path: 'file:///os/song.mp3', fileName: 'song.mp3', mimeType: 'audio/mpeg' }] }],
     [{ files: [{ path: 'file:///os/movie.mov', fileName: 'movie.mov', mimeType: 'video/quicktime' }] }],
-    [{ webUrl: 'https://example.com/watch?v=7' }],
+    // A REAL media host since 2026-12-11. This was
+    // `https://example.com/watch?v=7`, a placeholder that stood for "a link
+    // you can rip audio out of" back when the sheet offered Audio for ANY
+    // link. The sheet can tell a video link from an article now
+    // (`isMediaLink`), and by that test example.com/watch is an article —
+    // so the old fixture stopped expressing what this test is about.
+    [{ webUrl: 'https://www.youtube.com/watch?v=7' }],
   ])('shows one first-class Audio row for a supported media import source', async (shareIntent) => {
     const view = await renderTarget(shareIntent);
 
@@ -335,14 +341,19 @@ describe('ShareTargetScreen Audio destination', () => {
   test('routes URL-only Audio selection through the existing share body and accepts downloadJobId as queued', async () => {
     const pending = deferred();
     mockApiPost.mockReturnValueOnce(pending.promise);
-    const view = await renderTarget({ webUrl: 'https://example.com/not-media-by-extension' });
+    // A media HOST with no media extension — which is still the point this
+    // test is making (the body it posts, not how the URL was recognised).
+    // It was `example.com/not-media-by-extension`; since 2026-12-11 the sheet
+    // can tell a video link from an article, and by that test example.com is
+    // an article and offers no Audio key to press.
+    const view = await renderTarget({ webUrl: 'https://www.youtube.com/not-media-by-extension' });
 
     fireEvent.press(view.getByText('Audio'));
 
     await waitFor(() =>
       expect(mockApiPost).toHaveBeenCalledWith('/share', {
         board: { kind: 'album', name: 'Audio' },
-        payload: { text: undefined, url: 'https://example.com/not-media-by-extension' },
+        payload: { text: undefined, url: 'https://www.youtube.com/not-media-by-extension' },
         channel: expect.stringMatching(/^(ios|android)-share$/),
       })
     );

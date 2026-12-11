@@ -59,7 +59,7 @@
  *   - HEIC images from iPhone → passed straight through; the server's
  *     Sharp pipeline already handles HEIC via heic-convert.
  */
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -69,6 +69,8 @@ import {
   StyleSheet,
   Image,
 } from 'react-native';
+import Reanimated, { useSharedValue } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import AppTextInput from '../components/AppTextInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -81,11 +83,16 @@ import { impactHaptic, notifyHaptic } from '../utils/haptics';
 import {
   classifySharedFile,
   isHttpImportUrl,
+  isMediaLink,
   supportedAudioVideoFiles,
   supportedDocumentFiles,
 } from '../utils/shareMediaClassifier';
 import { FolderPickerSheet } from './TurtleScreen/components/FilesVault/FolderSheets';
 import { SCROLL_INDICATOR } from '../utils/scrollIndicator';
+import TimelineScrubber from './TurtleScreen/components/TimelineScrubber';
+import { boardLetterIndex, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
+
+const AnimatedScrollView = Reanimated.createAnimatedComponent(ScrollView);
 
 // Local cache of the boards list so the picker renders INSTANTLY on open
 // instead of waiting on the network — we show the cached list immediately and
@@ -218,7 +225,15 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
     ? visibleBoards.filter((b) => String(b?.name || '').toLowerCase().includes(q))
     : null;
   const pinned = visibleBoards.filter((b) => b.isPinned);
-  const unpinned = visibleBoards.filter((b) => !b.isPinned);
+  /**
+   * A–Z, because the rail down the right only means something if it is.
+   * Pinterest's sheet is Top choices, then every board alphabetically with a
+   * letter index beside it — an index over an arbitrary order is a readout,
+   * not an index.
+   */
+  const unpinned = sortBoardsByName(visibleBoards.filter((b) => !b.isPinned));
+  const boardScrub = useMemo(() => boardLetterIndex(unpinned), [unpinned]);
+  const showScrub = !matches && unpinned.length >= SCRUB_MIN_BOARDS;
   // Offer "create a new board" whenever the typed name doesn't already match an
   // existing board exactly (case-insensitive) — so a brand-new topic is one tap
   // away without leaving the share sheet.
@@ -241,6 +256,34 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // Only block the UI on the network when we have NOTHING cached to paint. Once
   // the cache (or a fetch) has populated boards, refreshes happen silently.
   const busyEmpty = hasStandardContent && loadingBoards && boards.length === 0;
+
+  // ── What the A–Z rail reads ──────────────────────────────────────────
+  // The same contract every other list gives TimelineScrubber: the live
+  // offset and the scrollable range, as shared values. `maxScroll` is written
+  // only when it CHANGES — each `sv.value =` from JS is its own job posted to
+  // the UI thread, and the content height only moves on a relayout.
+  const listRef = useRef(null);
+  const listContentH = useRef(0);
+  const listLayoutH = useRef(0);
+  const scrollY = useSharedValue(0);
+  const maxScroll = useSharedValue(1);
+  const onListScroll = useCallback((e) => {
+    const ne = e && e.nativeEvent;
+    if (!ne) return;
+    if (ne.contentSize?.height) listContentH.current = ne.contentSize.height;
+    if (ne.layoutMeasurement?.height) listLayoutH.current = ne.layoutMeasurement.height;
+    scrollY.value = (ne.contentOffset && ne.contentOffset.y) || 0;
+    const next = Math.max(1, listContentH.current - listLayoutH.current);
+    if (maxScroll.value !== next) maxScroll.value = next;
+  }, [scrollY, maxScroll]);
+  // A top-down list, so the drag fraction maps straight to an offset.
+  const onScrubJump = useCallback((frac) => {
+    const f = Math.min(1, Math.max(0, frac));
+    const offset = f * Math.max(1, listContentH.current - listLayoutH.current);
+    scrollY.value = offset;
+    try { listRef.current?.scrollTo?.({ y: offset, animated: false }); }
+    catch (e) { /* mid-layout — the next jump lands */ }
+  }, [scrollY]);
 
   // ── Pick a board → hand off + dismiss ───────────────────────
   // Optimistic-by-default: we do NOT read or encode any image here. We hand the
@@ -272,6 +315,39 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // button that quietly does nothing. Audio is that case's supported route.
   const canDownload = hasImportUrl || imageFiles.length > 0;
   const canInbox = !!url || !!text;
+
+  /**
+   * ── A PLAIN LINK NEEDS NO MENU ───────────────────────────────────────
+   *
+   * Mark, 2026-12-11: "let the ui be more minimalist and simple, match
+   * Pinterest in simply having a board picker, then depending on medium if
+   * it's just a link of some article or similar (not strictly a video or
+   * audio link) just simply save it on board as a note, with hyperlink and a
+   * save of quickview thumbnail."
+   *
+   * That is already what picking a board DOES with a link — `routes/notes`
+   * runs `linkPreview.enrich()` at share time and patches the note's
+   * thumbnail and description. The sheet was just hiding it: an article got
+   * a row of three tiles ("Download / Audio / Inbox") above the picker, so
+   * the thing that should be the whole interaction looked like one option of
+   * four, and two of the three were wrong for an article anyway.
+   *
+   * So for a share that is ONLY a link or some text, there is no tile row.
+   * The board picker is the screen, and a tap on a board is the save.
+   *
+   * Photos and media FILES keep theirs: for those the question genuinely is
+   * what to do with the bytes, and there is no sensible default to collapse
+   * to. The rule is not "fewer tiles", it is "no tile that is answering a
+   * question this payload does not raise".
+   */
+  const linkOnlyShare = (!!url || !!text) && imageFiles.length === 0
+    && mediaFiles.length === 0 && documentFiles.length === 0
+    // …and NOT a video or a track. A YouTube link is "url-only" too, and it
+    // is the one case where the menu is the whole point — hiding it there
+    // would take Audio away from exactly the share that needs it.
+    && !isMediaLink(url);
+  const showActionTiles = !linkOnlyShare
+    && (canDownload || showAudioDestination || canInbox || documentFiles.length > 0);
 
   const pickDownload = () => {
     if (!canDownload) return;
@@ -428,7 +504,27 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
     <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]}>
       <Header onDismiss={onDismiss} title="Send to Turtle" theme={theme} />
 
-      <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      {/* A wash rather than a flat field. "give the backdrop a bit of a
+          gradient" — a sheet this plain reads as unfinished on a single
+          colour, and the lift has to be slight or it becomes the thing you
+          look at instead of the boards. Two stops, both inside the theme's
+          own surfaces, top-left to bottom-right so it never lines up with
+          the rows. pointerEvents none: it is paint, not a surface. */}
+      <LinearGradient
+        pointerEvents="none"
+        colors={[theme.colors.surface, theme.colors.background]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <AnimatedScrollView
+        {...SCROLL_INDICATOR}
+        ref={listRef}
+        onScroll={onListScroll}
+        scrollEventThrottle={16}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Preview — show what is about to be sent */}
         <SharePreview
           text={text}
@@ -444,7 +540,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             glance instead of hunted for among board rows. Anything that
             cannot work for THIS payload is not rendered - a share of loose
             photos has no link to keep, so it shows no Inbox. */}
-        {(canDownload || showAudioDestination || canInbox || documentFiles.length > 0) && (
+        {showActionTiles && (
           <>
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 4 }]}>
               Save as
@@ -514,7 +610,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         {hasStandardContent && !busyEmpty && !boardsError && (
           <>
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
-              Or file it on a board
+              {linkOnlyShare ? 'Save to' : 'Or file it on a board'}
             </Text>
           <View style={[styles.searchBox, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
             <Icon name="magnify" size={18} color={theme.colors.textMuted} />
@@ -621,7 +717,26 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             )}
           </>
         )}
-      </ScrollView>
+      </AnimatedScrollView>
+
+      {/* The A–Z rail, the same component the photo grid and the music vault
+          use — top-down here (`inverted={false}`), because this list reads
+          downwards from A. It indexes the ALPHABETICAL section only, which is
+          why it is hidden while searching: a result set is already the answer
+          to "find me this one", and an index over it indexes nothing. */}
+      {showScrub && (
+        <TimelineScrubber
+          scrollY={scrollY}
+          maxScroll={maxScroll}
+          data={boardScrub}
+          onJump={onScrubJump}
+          inverted={false}
+          topInset={8}
+          bottomInset={16}
+          accent={theme.colors.accent || theme.colors.accentInfo}
+          dark={theme.mode === 'dark'}
+        />
+      )}
 
       {filePickerOpen && (
         <FolderPickerSheet

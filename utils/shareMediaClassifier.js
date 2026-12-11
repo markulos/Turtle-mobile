@@ -132,3 +132,52 @@ export function isHttpImportUrl(value) {
     return false;
   }
 }
+
+/**
+ * ── IS THIS LINK SOMETHING TO WATCH OR LISTEN TO? ──────────────────────
+ *
+ * Mark, 2026-12-11: "if it's just a link of some article or similar (NOT
+ * STRICTLY a video or audio link) just simply save it on board as a note …
+ * if it is a video ask if user wants to save as video or just audio."
+ *
+ * The sheet had no way to tell those apart. `isHttpImportUrl` only asks
+ * whether a string is an http URL, so every link — an article, a recipe, a
+ * shop page — was offered "Download" and "Audio", two answers to a question
+ * it had not been asked. Collapsing the menu for "a link" without this would
+ * have gone the other way and taken Audio away from a YouTube share, which is
+ * the one case where the menu is the whole point.
+ *
+ * A HOST LIST, not a guess at the page. Nothing here can see what is behind a
+ * URL without fetching it, and a fetch on the share sheet is a spinner in
+ * front of somebody who is three taps into saving something. The hosts below
+ * are the ones whose links are a video or a track by definition — the same
+ * places the pond's downloader already knows how to resolve.
+ *
+ * Plus a direct file: a link ENDING in .mp4 or .mp3 is media whoever serves
+ * it, and that is a fact about the URL rather than a guess about the site.
+ *
+ * Deliberately NOT here: instagram, x/twitter, facebook, reddit. Their links
+ * are sometimes a video and far more often a post with text — and the cost of
+ * being wrong is asymmetric. A media link mistaken for an article still saves
+ * perfectly as a note with its preview; an article mistaken for a video puts
+ * a menu in front of somebody who wanted one tap.
+ */
+const MEDIA_HOSTS = [
+  'youtube.com', 'youtu.be', 'music.youtube.com',
+  'vimeo.com', 'dailymotion.com',
+  'soundcloud.com', 'bandcamp.com', 'mixcloud.com',
+  'tiktok.com', 'twitch.tv',
+];
+
+const MEDIA_PATH_RE = /\.(mp4|m4v|mov|webm|mkv|avi|mp3|m4a|aac|wav|flac|ogg|opus)(\?|#|$)/i;
+
+export function isMediaLink(value) {
+  if (!isHttpImportUrl(value)) return false;
+  let parsed;
+  try { parsed = new URL(String(value).trim()); } catch { return false; }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  // `endsWith` on a dotted suffix, so `m.youtube.com` matches and
+  // `notyoutube.com` does not.
+  const known = MEDIA_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+  return known || MEDIA_PATH_RE.test(parsed.pathname + parsed.search);
+}
