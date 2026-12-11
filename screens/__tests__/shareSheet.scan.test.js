@@ -145,13 +145,29 @@ describe('the chooser', () => {
 });
 
 describe('the wave itself', () => {
-  test('is a PATTERN and a MASK, not a thousand circles', () => {
-    expect(WAVE).toMatch(/<Pattern id="hwDots"/);
-    expect(WAVE).toMatch(/<Mask id="hwMask">/);
-    // One dot in the pattern, one path using it. Anything that maps over a
-    // grid is the version this was written to avoid.
+  test('is PATTERNS and PATHS, not a thousand circles', () => {
+    // A halftone drawn literally is ~1,500 circles across a phone, twice
+    // that once tiled for the loop. One circle per band, tiled by the
+    // renderer, filling one path per band: six nodes, not three thousand.
+    expect(WAVE).toMatch(/<Pattern[\s\S]{0,40}?key=\{band\.r\}/);
+    expect(WAVE).toMatch(/id=\{`hwDots\$\{i\}`\}/);
     expect((WAVE.match(/<Circle/g) || []).length).toBe(1);
     expect((WAVE.match(/<Path /g) || []).length).toBe(1);
+    // …and both are inside a map over the bands, so adding a step to the
+    // ramp is one line in utils/halftoneWave rather than a new node here.
+    expect((WAVE.match(/bands\.map\(/g) || []).length).toBe(2);
+  });
+
+  test('DITHERS by dot SIZE, which is the difference it was asked for', () => {
+    // Mark, 2026-12-11: "make it look grainy/dithered". The first version
+    // ramped OPACITY — that fades, but every dot stays the same dot, and it
+    // reads as a photograph behind tracing paper rather than as print.
+    expect(WAVE).toMatch(/r=\{band\.r\}/);
+    expect(WAVE).not.toMatch(/<Mask|<LinearGradient/);
+    // ONE pitch for every band, or the rows stop lining up and it reads as
+    // several textures stacked instead of one ramp.
+    expect(WAVE).toMatch(/const DOT_PITCH = \d+;/);
+    expect((WAVE.match(/DOT_PITCH/g) || []).length).toBeGreaterThanOrEqual(4);
   });
 
   test('LOOPS BY DRIFTING exactly one tile, linearly', () => {
@@ -159,7 +175,7 @@ describe('the wave itself', () => {
     // the tiling exists to remove.
     expect(WAVE).toMatch(/withTiming\(-tile, \{ duration: DRIFT_MS, easing: Easing\.linear \}\)/);
     expect(WAVE).toMatch(/withRepeat\(/);
-    expect(WAVE).toMatch(/wavePath\(\{ tile, tiles: 2/);
+    expect(WAVE).toMatch(/wavePath\(\{[\s\S]{0,40}?tiles: 2,/);
     // …and it is clipped, or the second tile shows outside the band.
     expect(WAVE).toMatch(/clip: \{ width: '100%', overflow: 'hidden' \}/);
   });
@@ -168,7 +184,7 @@ describe('the wave itself', () => {
     // A new path string parsed natively 60×/s is exactly the cost the
     // pattern fill was chosen to avoid.
     const body = WAVE.slice(WAVE.indexOf('function HalftoneWave'));
-    expect(body).toMatch(/const d = useMemo\(/);
+    expect(body).toMatch(/const bands = useMemo\(/);
     expect(body).toMatch(/\[tile, height\]/);
   });
 });

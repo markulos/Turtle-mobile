@@ -1,4 +1,4 @@
-import { wavePath, waveY, PERIODS_PER_TILE, DRIFT_MS } from '../halftoneWave';
+import { BANDS, bandPath, wavePath, waveY, PERIODS_PER_TILE, DRIFT_MS } from '../halftoneWave';
 
 /**
  * ── THE LOOP IS SEAMLESS, AND THAT IS CHECKABLE ────────────────────────
@@ -26,8 +26,9 @@ describe('the wave repeats exactly', () => {
   });
 
   it('has the uneven crests of a waveform, not one sine', () => {
-    // A single sine's peaks are all the same height; the brief was a
-    // soundwave. Sampling a whole tile should find more than one peak value.
+    // Mark, 2026-12-11: "match the style exactly the same with different
+    // points". A single sine's crests are all the same height, which reads
+    // as a ribbon; the unevenness IS the thing being drawn.
     const ys = [];
     for (let x = 0; x < GEO.tile; x += 1) ys.push(waveY(GEO, x));
     const peaks = ys.filter((y, i) => i > 0 && i < ys.length - 1 && y < ys[i - 1] && y < ys[i + 1]);
@@ -44,27 +45,57 @@ describe('the wave repeats exactly', () => {
   });
 });
 
-describe('wavePath', () => {
-  const d = wavePath({ ...GEO, tiles: 2, height: 120 });
+describe('wavePath — the halftone ramp', () => {
+  const bands = wavePath({ ...GEO, tiles: 2, falloff: 60 });
 
-  it('is a closed, filled shape — a stroke would not take a pattern', () => {
-    expect(d.startsWith('M ')).toBe(true);
-    expect(d.endsWith('Z')).toBe(true);
-    expect(d).toContain(`L ${GEO.tile * 2} 120`);
+  it('is a BAND PER DOT SIZE, which is what makes it a halftone', () => {
+    // Mark, 2026-12-11: "make it look grainy/dithered". Dots that change
+    // SIZE are dithering; dots that change opacity are a fade.
+    expect(bands).toHaveLength(BANDS.length);
+    const radii = bands.map((b) => b.r);
+    expect(new Set(radii).size).toBe(radii.length);
   });
 
-  it('LANDS EXACTLY on the far edge whatever the step leaves over', () => {
-    // Two tiles only agree on their width if the last point is the width. An
-    // odd step used to stop short, and the loop jumped by the remainder.
-    for (const step of [3, 4, 7, 11]) {
-      const path = wavePath({ ...GEO, tiles: 2, height: 120, step });
-      expect(path).toContain(`L ${GEO.tile * 2} `);
+  it('paints outermost first, so the fat dots end up on top', () => {
+    const radii = bands.map((b) => b.r);
+    expect(radii).toEqual([...radii].sort((a, b) => a - b));
+  });
+
+  it('every band is a closed shape — a stroke would not take a pattern', () => {
+    for (const b of bands) {
+      expect(b.d.startsWith('M ')).toBe(true);
+      expect(b.d.endsWith('Z')).toBe(true);
     }
   });
 
-  it('draws two tiles, so there is always one off-screen to slide in', () => {
-    const one = wavePath({ ...GEO, tiles: 1, height: 120 });
-    expect(d.length).toBeGreaterThan(one.length);
+  it('BOTH edges of a band follow the curve', () => {
+    // A straight-bottomed band would put fat dots under a trough and specks
+    // under a crest — a horizontal gradient laid over a wave, rather than
+    // the wave's own shading.
+    const d = bandPath({ ...GEO, tiles: 1, from: 0, to: 20 });
+    const ys = [...d.matchAll(/ (\d+\.\d+)/g)].map((m) => Number(m[1]));
+    expect(new Set(ys).size).toBeGreaterThan(10);
+  });
+
+  it('LANDS EXACTLY on the far edge whatever the step leaves over', () => {
+    for (const step of [3, 4, 7, 11]) {
+      const one = wavePath({ ...GEO, tiles: 2, falloff: 60, step })[0];
+      expect(one.d).toContain(`${GEO.tile * 2} `);
+    }
+  });
+
+  it('runs out over the FALLOFF, not over the whole box', () => {
+    // A halftone that reaches the bottom edge ends on a straight cut, which
+    // is the one thing it must not do.
+    const shallow = wavePath({ ...GEO, tiles: 1, falloff: 20 });
+    const deep = wavePath({ ...GEO, tiles: 1, falloff: 90 });
+    // The Y of every `x y` pair — taking every NUMBER instead picks up the
+    // x coordinates, and the tile width swamps them all. `set[0]` is the
+    // OUTERMOST band (painted first), so it reaches furthest down.
+    const lowest = (set) => Math.max(
+      ...[...set[0].d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2])),
+    );
+    expect(lowest(deep)).toBeGreaterThan(lowest(shallow));
   });
 });
 

@@ -26,24 +26,16 @@ import { StyleSheet, View } from 'react-native';
 import Reanimated, {
   Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, cancelAnimation,
 } from 'react-native-reanimated';
-import Svg, { Circle, Defs, G, LinearGradient, Mask, Path, Pattern, Rect, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, Path, Pattern } from 'react-native-svg';
 import { DRIFT_MS, wavePath } from '../utils/halftoneWave';
 
-/** Dot radius and grid pitch. Chosen off a render against Mark's reference:
- *  finer reads as a texture, bolder as polka dots. */
-const DOT_R = 1.5;
-const DOT_GAP = 6;
-
 /**
- * Where the dots are solid and where they have gone.
- *
- * Densest just under the crest and faded out well before the bottom edge, so
- * the wave reads as a BAND dividing two halves rather than as a fill flooding
- * the lower one. The last stop is short of 1 on purpose: a gradient that
- * reaches the edge still has dots at the edge, and a hard line is the one
- * thing a halftone must not end on.
+ * The grid the dots sit on. ONE pitch for every band — that is what makes it
+ * a halftone: the dots line up and only their SIZE changes. Change the pitch
+ * per band instead and the rows stop lining up, which reads as four different
+ * textures stacked rather than one ramp.
  */
-const FADE = [[0, 0], [0.30, 1], [0.52, 1], [0.86, 0]];
+const DOT_PITCH = 6;
 
 function HalftoneWave({
   width,
@@ -54,8 +46,19 @@ function HalftoneWave({
   animated = true,
 }) {
   const tile = Math.max(1, Math.round(width));
-  const d = useMemo(
-    () => wavePath({ tile, tiles: 2, amp: height * 0.23, mid: height * 0.42, height }),
+  /**
+   * The curve sits high in the box and the dots run out over a FALLOFF that
+   * leaves air before the bottom edge — a halftone that reaches the edge ends
+   * on a straight cut, which is the one thing it must not do.
+   */
+  const bands = useMemo(
+    () => wavePath({
+      tile,
+      tiles: 2,
+      amp: height * 0.20,
+      mid: height * 0.30,
+      falloff: height * 0.52,
+    }),
     [tile, height],
   );
 
@@ -81,21 +84,23 @@ function HalftoneWave({
       <Reanimated.View style={[{ width: tile * 2, height }, drift]}>
         <Svg width={tile * 2} height={height}>
           <Defs>
-            <Pattern id="hwDots" width={DOT_GAP} height={DOT_GAP} patternUnits="userSpaceOnUse">
-              <Circle cx={DOT_GAP / 2} cy={DOT_GAP / 2} r={DOT_R} fill={ink} />
-            </Pattern>
-            <LinearGradient id="hwFade" x1="0" y1="0" x2="0" y2="1">
-              {FADE.map(([offset, opacity]) => (
-                <Stop key={offset} offset={offset} stopColor="#fff" stopOpacity={opacity} />
-              ))}
-            </LinearGradient>
-            <Mask id="hwMask">
-              <Rect width={tile * 2} height={height} fill="url(#hwFade)" />
-            </Mask>
+            {bands.map((band, i) => (
+              <Pattern
+                key={band.r}
+                id={`hwDots${i}`}
+                width={DOT_PITCH}
+                height={DOT_PITCH}
+                patternUnits="userSpaceOnUse"
+              >
+                <Circle cx={DOT_PITCH / 2} cy={DOT_PITCH / 2} r={band.r} fill={ink} />
+              </Pattern>
+            ))}
           </Defs>
-          <G mask="url(#hwMask)">
-            <Path d={d} fill="url(#hwDots)" />
-          </G>
+          {/* Outermost first, so the fat dots against the curve paint last
+              and sit over the specks rather than under them. */}
+          {bands.map((band, i) => (
+            <Path key={band.r} d={band.d} fill={`url(#hwDots${i})`} />
+          ))}
         </Svg>
       </Reanimated.View>
     </View>
