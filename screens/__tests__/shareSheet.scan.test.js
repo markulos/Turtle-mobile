@@ -229,3 +229,43 @@ describe('the choice glyphs', () => {
     expect(GLYPH).toMatch(/if \(!animated\) return undefined;/);
   });
 });
+
+/**
+ * ── EVERY ONE OF THESE IS A BOARD ──────────────────────────────────────
+ *
+ * Mark, 2026-12-11: "would it be hard to unify the two even if it is just by
+ * naming so that every album is also a board without making a duplicate but
+ * not every board is an album just because these correspond to the media type
+ * they have".
+ *
+ * Underneath they already ARE one thing: project, tag and album all store as
+ * a tag string, which is why a link filed on any of them becomes the same
+ * note. The split lived only in this list, where a second line said "Album"
+ * or "Tag" and made one named group look like three sorts of destination.
+ */
+describe('one kind of destination', () => {
+  test('a row is a NAME, with no kind under it', () => {
+    expect(code).not.toMatch(/KIND_LABELS\[/);
+    const row = code.slice(code.indexOf('const renderBoard'), code.indexOf('const renderCreateRow'));
+    expect(row).not.toMatch(/styles\.boardKind/);
+  });
+
+  test('…and creating one makes a BOARD whichever way it is going', () => {
+    expect(code).toMatch(/`New board · \$\{imageFiles\.length === 1/);
+    expect(code).not.toMatch(/New album ·/);
+  });
+
+  /**
+   * THE LINE THAT MUST NOT MOVE. The kind decides which server route a save
+   * takes, and an album share and a tag share do not land in the same place.
+   * Renaming what is on screen must never quietly change that.
+   */
+  test('the KIND still rides on the pick, untouched', () => {
+    expect(code).toMatch(/const key = `\$\{b\.kind\}::\$\{b\.name\}`;/);
+    expect(code).toMatch(/onPress=\{\(\) => pickBoard\(b\)\}/);
+    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles \}\)/);
+    // The icon still reads the kind — what a board HOLDS is a fact about it,
+    // and that is the half worth keeping on screen.
+    expect(code).toMatch(/KIND_ICONS\[b\.kind\]/);
+  });
+});

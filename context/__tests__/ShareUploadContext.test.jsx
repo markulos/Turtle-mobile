@@ -460,14 +460,29 @@ describe('ShareTargetScreen creating a new board', () => {
     await act(async () => { latestShareUpload.dismissJob(latestShareUpload.jobs[0].id); });
   });
 
-  test('the row says it is making an album, not a board', async () => {
+  /**
+   * It used to say "New album · the photo lands here", and the test used to
+   * be called "the row says it is making an album, not a board".
+   *
+   * Mark, 2026-12-11: "would it be hard to unify the two even if it is just
+   * by naming so that every album is also a board … but not every board is
+   * an album just because these correspond to the media type they have".
+   *
+   * So the word went and the USEFUL half stayed. What it will turn out to be
+   * is a fact about what you put in it; where the photo lands is the thing
+   * somebody needs to read before tapping. The KIND underneath is unchanged
+   * and still 'album' — see the test below, which is the one that would
+   * catch a rename quietly moving where a share goes.
+   */
+  test('the row says a board is being made, and where the photo will land', async () => {
     const view = await renderTarget({ files: [photo] });
 
     await act(async () => {
       fireEvent.changeText(view.getByPlaceholderText('Search boards, or type a new name'), 'Cabin build');
     });
 
-    expect(view.getByText('New album · the photo lands here')).toBeTruthy();
+    expect(view.getByText('New board · the photo lands here')).toBeTruthy();
+    expect(view.queryByText(/New album/)).toBeNull();
   });
 
   test('a photo shared WITH a caption still makes a tag, so the caption is kept', async () => {

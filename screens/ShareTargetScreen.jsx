@@ -109,12 +109,10 @@ const KIND_ICONS = {
   album: 'image-multiple',
 };
 
-/** What the user-visible label looks like next to each kind. */
-const KIND_LABELS = {
-  project: 'Board',
-  tag: 'Tag',
-  album: 'Album',
-};
+/* There was a KIND_LABELS map here — "Board" / "Tag" / "Album", drawn under
+ * every row. It went on 2026-12-11: see the note in renderBoard. The KIND
+ * itself is untouched and still rides on the pick, because it decides which
+ * route the save takes; only the three names are gone from the screen. */
 
 export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const { theme } = useTheme();
@@ -439,11 +437,31 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           />
         </View>
         <View style={{ flex: 1 }}>
+          {/* ── EVERY ONE OF THESE IS A BOARD ────────────────────────────
+              Mark, 2026-12-11: "would it be hard to unify the two even if
+              it is just by naming so that every album is also a board …
+              but not every board is an album just because these correspond
+              to the media type they have".
+
+              Underneath they already ARE one thing — project, tag and album
+              all store as a tag string, which is why a link filed on any of
+              them becomes the same note. The split was only ever in this
+              list, where a second line said "Album" or "Tag" and made one
+              named group look like three kinds of destination you had to
+              choose between.
+
+              So the kind line is gone and the name stands alone. What a
+              board HOLDS is a fact about its contents, and the icon says
+              it — a board with photos in it is an album, one without is
+              just a board, and neither is a decision anybody has to make
+              while they are three taps into saving something.
+
+              The kind itself is untouched in the data and still rides on
+              the pick, because it decides which route the save takes
+              server-side. Renaming what is on screen must not quietly
+              change where a thing lands. */}
           <Text style={[styles.boardName, { color: theme.colors.textPrimary }]} numberOfLines={1}>
             {b.name}
-          </Text>
-          <Text style={[styles.boardKind, { color: theme.colors.textMuted }]}>
-            {KIND_LABELS[b.kind] || b.kind}
           </Text>
         </View>
         {/* Tapping hands off to the background uploader + dismisses instantly,
@@ -487,8 +505,12 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             Create “{name}”
           </Text>
           <Text style={[styles.boardKind, { color: theme.colors.textMuted }]}>
+            {/* "New BOARD" either way. What it turns out to be is a fact
+                about what you put in it, not a kind you picked up front —
+                the row still says what will happen, which is the useful
+                half, without naming two sorts of destination. */}
             {makesAlbum
-              ? `New album · ${imageFiles.length === 1 ? 'the photo lands' : 'the photos land'} here`
+              ? `New board · ${imageFiles.length === 1 ? 'the photo lands' : 'the photos land'} here`
               : 'New board · sends here'}
           </Text>
         </View>
