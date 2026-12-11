@@ -90,6 +90,7 @@ import {
 import { FolderPickerSheet } from './TurtleScreen/components/FilesVault/FolderSheets';
 import { SCROLL_INDICATOR } from '../utils/scrollIndicator';
 import TimelineScrubber from './TurtleScreen/components/TimelineScrubber';
+import ShareMediaChoice from './ShareMediaChoice';
 import { boardLetterIndex, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
 
 const AnimatedScrollView = Reanimated.createAnimatedComponent(ScrollView);
@@ -128,6 +129,22 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const [handoffError, setHandoffError] = useState(null);
   const [audioHandoffBusy, setAudioHandoffBusy] = useState(false);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
+  /**
+   * ── A VIDEO LINK ASKS ONE QUESTION FIRST ────────────────────────────
+   *
+   * Mark, 2026-12-11: "if it is a video ask if user wants to save as video
+   * or just audio."
+   *
+   * Shown INSTEAD of the sheet, not above it: the question is which of two
+   * things this is, and a board picker underneath it would be a third thing
+   * to read before answering. Answering "Video" hands it to the downloader;
+   * "Just the sound" is the existing audio route.
+   *
+   * `mediaChoiceDone` is what lets Cancel on the chooser mean "back to the
+   * sheet" rather than "out of the share" — and what stops the question
+   * being asked twice if the screen re-renders after an answer.
+   */
+  const [mediaChoiceDone, setMediaChoiceDone] = useState(false);
   const audioHandoffInFlightRef = useRef(false);
   const audioHandoffDismissedRef = useRef(false);
   const mountedRef = useRef(true);
@@ -340,6 +357,9 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    * to. The rule is not "fewer tiles", it is "no tile that is answering a
    * question this payload does not raise".
    */
+  const askMediaChoice = !mediaChoiceDone && isMediaLink(url)
+    && imageFiles.length === 0 && mediaFiles.length === 0 && documentFiles.length === 0;
+
   const linkOnlyShare = (!!url || !!text) && imageFiles.length === 0
     && mediaFiles.length === 0 && documentFiles.length === 0
     // …and NOT a video or a track. A YouTube link is "url-only" too, and it
@@ -496,6 +516,26 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             Open the Turtle app and sign in to your server first, then come back to share.
           </Text>
         </View>
+      </SafeAreaView>
+    );
+  }
+
+  /**
+   * The chooser stands in FRONT of the sheet, not inside it. Two halves and
+   * a wave is the whole screen; a header and a board list under it would be
+   * three things to read before answering a yes/no.
+   */
+  if (askMediaChoice) {
+    return (
+      <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]} edges={['left', 'right']}>
+        <ShareMediaChoice
+          theme={theme}
+          onVideo={() => { setMediaChoiceDone(true); pickDownload(); }}
+          onAudio={() => { setMediaChoiceDone(true); pickAudio(); }}
+          // Out of the question, not out of the share: the sheet behind it is
+          // still a perfectly good answer (file it on a board as a note).
+          onCancel={() => setMediaChoiceDone(true)}
+        />
       </SafeAreaView>
     );
   }

@@ -86,3 +86,89 @@ describe('the backdrop', () => {
     expect(code).toMatch(/style=\{StyleSheet\.absoluteFill\}/);
   });
 });
+
+/**
+ * ── THE VIDEO QUESTION ─────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-11: "keep it minimalist, and just some placeholder for the
+ * motion graphics for the icon that will be next to the text (just do text
+ * now …) just have a soundwave in the middle that is dividing the top half of
+ * the screen from the bottom with the other button there which is just the
+ * text."
+ */
+const CHOICE = fs.readFileSync(path.join(ROOT, 'screens', 'ShareMediaChoice.jsx'), 'utf8');
+const WAVE = fs.readFileSync(path.join(ROOT, 'components', 'HalftoneWave.jsx'), 'utf8');
+const choiceCode = CHOICE.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+
+describe('a video link asks before the sheet', () => {
+  test('the question stands in FRONT of the picker, not inside it', () => {
+    // Two halves and a wave is the whole screen; a header and a board list
+    // under it would be three things to read before answering a yes/no.
+    expect(code).toMatch(/const askMediaChoice = !mediaChoiceDone && isMediaLink\(url\)/);
+    expect(code).toMatch(/if \(askMediaChoice\) \{[\s\S]{0,400}?<ShareMediaChoice/);
+  });
+
+  test('cancelling it drops to the board picker, not out of the share', () => {
+    // The sheet behind it is still a perfectly good answer: file the link on
+    // a board as a note.
+    expect(code).toMatch(/onCancel=\{\(\) => setMediaChoiceDone\(true\)\}/);
+    expect(code).not.toMatch(/onCancel=\{onDismiss\}/);
+  });
+});
+
+describe('the chooser', () => {
+  test('is TWO EQUAL HALVES, each its own button', () => {
+    // flex rather than a measured height, so a notch, a focus bar or a
+    // rotation never splits them unevenly.
+    expect(choiceCode).toMatch(/half: \{ flex: 1, alignItems: 'center', justifyContent: 'center'/);
+    // `\s` after the name, or <HalftoneWave counts as a third half.
+    expect((choiceCode.match(/<Half\s/g) || []).length).toBe(2);
+  });
+
+  test('is text only, with the icon slot held open beside it', () => {
+    // Held open rather than left out, so the words do not move when the
+    // motion graphic arrives.
+    expect(choiceCode).toMatch(/const ICON_SLOT = \d+;/);
+    expect(choiceCode).toMatch(/iconSlot: \{ width: ICON_SLOT, height: ICON_SLOT \}/);
+    // No icon, no tile, no card — the half IS the button.
+    const half = choiceCode.slice(choiceCode.indexOf('function Half'), choiceCode.indexOf('export default'));
+    expect(half).not.toMatch(/<Icon\b/);
+  });
+
+  test('the wave is on the seam and takes no layout space', () => {
+    // A band that took space would make the two halves unequal, and
+    // "centred vertically in each half" is the whole brief.
+    expect(choiceCode).toMatch(/position: 'absolute', left: 0, right: 0/);
+    expect(choiceCode).toMatch(/top: '50%', marginTop: -WAVE_H \/ 2/);
+    expect(choiceCode).toMatch(/<HalftoneWave width=\{width\} height=\{WAVE_H\}/);
+  });
+});
+
+describe('the wave itself', () => {
+  test('is a PATTERN and a MASK, not a thousand circles', () => {
+    expect(WAVE).toMatch(/<Pattern id="hwDots"/);
+    expect(WAVE).toMatch(/<Mask id="hwMask">/);
+    // One dot in the pattern, one path using it. Anything that maps over a
+    // grid is the version this was written to avoid.
+    expect((WAVE.match(/<Circle/g) || []).length).toBe(1);
+    expect((WAVE.match(/<Path /g) || []).length).toBe(1);
+  });
+
+  test('LOOPS BY DRIFTING exactly one tile, linearly', () => {
+    // Any easing makes the loop point a change of speed, which is the seam
+    // the tiling exists to remove.
+    expect(WAVE).toMatch(/withTiming\(-tile, \{ duration: DRIFT_MS, easing: Easing\.linear \}\)/);
+    expect(WAVE).toMatch(/withRepeat\(/);
+    expect(WAVE).toMatch(/wavePath\(\{ tile, tiles: 2/);
+    // …and it is clipped, or the second tile shows outside the band.
+    expect(WAVE).toMatch(/clip: \{ width: '100%', overflow: 'hidden' \}/);
+  });
+
+  test('it never redraws the path to animate', () => {
+    // A new path string parsed natively 60×/s is exactly the cost the
+    // pattern fill was chosen to avoid.
+    const body = WAVE.slice(WAVE.indexOf('function HalftoneWave'));
+    expect(body).toMatch(/const d = useMemo\(/);
+    expect(body).toMatch(/\[tile, height\]/);
+  });
+});

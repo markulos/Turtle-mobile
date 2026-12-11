@@ -184,18 +184,41 @@ describe('ShareTargetScreen Audio destination', () => {
   test.each([
     [{ files: [{ path: 'file:///os/song.mp3', fileName: 'song.mp3', mimeType: 'audio/mpeg' }] }],
     [{ files: [{ path: 'file:///os/movie.mov', fileName: 'movie.mov', mimeType: 'video/quicktime' }] }],
-    // A REAL media host since 2026-12-11. This was
-    // `https://example.com/watch?v=7`, a placeholder that stood for "a link
-    // you can rip audio out of" back when the sheet offered Audio for ANY
-    // link. The sheet can tell a video link from an article now
-    // (`isMediaLink`), and by that test example.com/watch is an article —
-    // so the old fixture stopped expressing what this test is about.
-    [{ webUrl: 'https://www.youtube.com/watch?v=7' }],
-  ])('shows one first-class Audio row for a supported media import source', async (shareIntent) => {
+  ])('shows one first-class Audio row for a shared media FILE', async (shareIntent) => {
     const view = await renderTarget(shareIntent);
 
     expect(view.getByText('Just the sound')).toBeTruthy();
     expect(view.getAllByText('Audio')).toHaveLength(1);
+  });
+
+  /**
+   * A media LINK takes a different road since 2026-12-11. Mark: "if it is a
+   * video ask if user wants to save as video or just audio" — so a YouTube
+   * share does not reach the sheet at all; it gets the two-half chooser, and
+   * the sheet is what is behind it if the question is dismissed.
+   *
+   * This used to be the third row of the `.each` above, on a fixture of
+   * `https://example.com/watch?v=7` that stood for "a link you can rip audio
+   * from" back when EVERY link offered Audio.
+   */
+  test('a video LINK is asked about before the sheet is reached', async () => {
+    const view = await renderTarget({ webUrl: 'https://www.youtube.com/watch?v=7' });
+
+    view.getByTestId('share-media-choice');
+    view.getByText('Video');
+    view.getByText('Just the sound');
+    // Two halves and a wave is the whole screen — no board picker under it.
+    expect(view.queryByText('Send to Turtle')).toBeNull();
+  });
+
+  test('…and dismissing the question drops to the board picker, not out', async () => {
+    const view = await renderTarget({ webUrl: 'https://www.youtube.com/watch?v=7' });
+
+    await act(async () => { fireEvent.press(view.getByTestId('share-choice-cancel')); });
+
+    view.getByText('Send to Turtle');
+    expect(view.queryByTestId('share-media-choice')).toBeNull();
+    expect(view.onDismiss).not.toHaveBeenCalled();
   });
 
   test('does not offer any destination that can turn an unsupported file-only share into an empty payload', async () => {
@@ -348,7 +371,9 @@ describe('ShareTargetScreen Audio destination', () => {
     // an article and offers no Audio key to press.
     const view = await renderTarget({ webUrl: 'https://www.youtube.com/not-media-by-extension' });
 
-    fireEvent.press(view.getByText('Audio'));
+    // The chooser's half, not the sheet's tile: a media link is asked about
+    // before the sheet since 2026-12-11.
+    fireEvent.press(view.getByTestId('share-choose-audio'));
 
     await waitFor(() =>
       expect(mockApiPost).toHaveBeenCalledWith('/share', {
