@@ -66,7 +66,12 @@ export default function ShareMediaChoice({ theme, onVideo, onAudio, onCancel }) 
   const c = theme.colors;
 
   return (
-    <View style={[styles.root, { backgroundColor: c.background }]} testID="share-media-choice">
+    // No fill of its own: the share sheet paints one black gradient behind
+    // every state it has (ShareTargetScreen's SheetBackdrop), and a surface
+    // filling itself with the raw `background` token would be the one truly
+    // flat-black thing on a page of lifted off-black — which reads as a seam
+    // the moment you cancel out of this and land on the picker.
+    <View style={styles.root} testID="share-media-choice">
       <Pressable
         {...TAP_ONLY}
         onPress={onCancel}

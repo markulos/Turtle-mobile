@@ -52,13 +52,22 @@ describe('a plain link', () => {
 describe('the board list', () => {
   test('is sorted A–Z, which is what makes an index an index', () => {
     expect(code).toMatch(/const unpinned = sortBoardsByName\(visibleBoards\.filter\(\(b\) => !b\.isPinned\)\);/);
-    expect(code).toMatch(/const boardScrub = useMemo\(\(\) => boardLetterIndex\(unpinned\), \[unpinned\]\);/);
+    expect(code).toMatch(/const boardScrub = useMemo\(\(\) => boardAlphabet\(unpinned\), \[unpinned\]\);/);
   });
 
-  test('carries the SAME rail the photo grid and music vault use', () => {
-    // Not a second implementation of a letter index. This one is top-down.
-    expect(code).toMatch(/import TimelineScrubber from '\.\/TurtleScreen\/components\/TimelineScrubber';/);
-    expect(code).toMatch(/<TimelineScrubber[\s\S]{0,400}?inverted=\{false\}/);
+  /**
+   * Mark, 2026-12-11: "match the index style too."
+   *
+   * Pinterest's index is a column of small grey letters and nothing else —
+   * no rail line, no thumb to grab, no pill naming the letter your thumb is
+   * already on, no fade-out. TimelineScrubber is all four, correctly, for
+   * 40,000 photos over fifteen years; over ninety boards it was a scrollbar
+   * bolted to the side of a list. The two indexes no longer share a control.
+   */
+  test('is Pinterest’s letter column, not the photo grid’s date scrubber', () => {
+    expect(code).toMatch(/import BoardLetterRail, \{ RAIL_WIDTH \} from '\.\.\/components\/BoardLetterRail';/);
+    expect(code).toMatch(/<BoardLetterRail[\s\S]{0,400}?letters=\{boardScrub\}/);
+    expect(code).not.toMatch(/TimelineScrubber/);
   });
 
   test('hides the rail while searching, and over a short list', () => {
@@ -67,23 +76,125 @@ describe('the board list', () => {
     expect(code).toMatch(/const showScrub = !matches && unpinned\.length >= SCRUB_MIN_BOARDS;/);
   });
 
-  test('feeds the rail one shared-value job per frame, not two', () => {
-    // `maxScroll` only moves on a relayout; writing it every frame posts a
-    // second job to the UI thread to re-deliver a number it already had.
-    expect(code).toMatch(/if \(maxScroll\.value !== next\) maxScroll\.value = next;/);
-    const handler = code.slice(code.indexOf('const onListScroll'), code.indexOf('const onScrubJump'));
-    expect(handler).not.toMatch(/\bset[A-Z]\w*\(/);   // no React work on a scroll frame
+  /**
+   * THE LETTER LANDS WHERE THE LETTER IS. The rail it replaced worked in
+   * fractions of the content height, which is only the same thing as "the
+   * first M board" when the list is nothing but equal-height rows — and
+   * above the alphabet sit a preview card, maybe a row of tiles, a search
+   * box and a Suggested section. 'A' landed inside the preview and every
+   * letter after it was out by the same lump.
+   */
+  test('scrolls to a MEASURED row, not to a fraction of the content', () => {
+    expect(code).toMatch(/const rowTops = useRef\(\{\}\);/);
+    expect(code).toMatch(/rowTops\.current\[i\] = e\?\.nativeEvent\?\.layout\?\.y/);
+    expect(code).toMatch(/unpinned\.map\(\(b, i\) => renderBoard\(b, \(e\) => onRowLayout\(i, e\)\)\)/);
+    const jump = code.slice(code.indexOf('const onScrubJump'), code.indexOf('const pickBoard'));
+    expect(jump).toMatch(/rowTops\.current\[key\?\.index\]/);
+  });
+
+  /**
+   * `.map(renderBoard)` hands the callback the INDEX as its second argument,
+   * which is the slot the row's onLayout sits in — every row in the pinned
+   * and search lists would have registered a number as its layout handler.
+   */
+  test('never passes map’s index into the row’s onLayout slot', () => {
+    expect(code).not.toMatch(/\.map\(renderBoard\)/);
+  });
+
+  test('the list does not buzz while it is moving under a thumb', () => {
+    // STYLE-RULES §3: a tap is not a gesture. The gate is central and
+    // decaying; a scrolling surface only has to stamp it.
+    expect(code).toMatch(/const onListScroll = useCallback\(\(\) => \{ markGesture\(\); \}, \[\]\);/);
   });
 });
 
+/**
+ * ── THE BACKDROP IS BLACK, WHATEVER THE APP IS ─────────────────────────
+ *
+ * Mark, 2026-12-11: "…to be like the pinterest add to board with a black
+ * gradient backdrop" — asked for from a phone running the app in its LIGHT
+ * theme, which is the point. This screen is not a page of the app; it is a
+ * sheet the OS throws over whatever you were in, and the one thing every
+ * app's share sheet has in common is that it belongs to nobody's colour
+ * scheme. Pinterest's is black in both of its themes for the same reason.
+ */
 describe('the backdrop', () => {
   test('is a gradient, and it is paint rather than a surface', () => {
     expect(code).toMatch(/<LinearGradient\s*\n\s*pointerEvents="none"/);
-    // Both stops inside the theme's own surfaces: a sheet this plain reads as
-    // unfinished on a flat field, and a lift big enough to notice becomes the
-    // thing you look at instead of the boards.
-    expect(code).toMatch(/colors=\{\[theme\.colors\.surface, theme\.colors\.background\]\}/);
+    expect(code).toMatch(/colors=\{SHEET\.gradient\}/);
     expect(code).toMatch(/style=\{StyleSheet\.absoluteFill\}/);
+  });
+
+  test('ends on black and does not read the theme for any of it', () => {
+    const sheet = code.slice(code.indexOf('const SHEET = {'), code.indexOf('export default function'));
+    expect(sheet).toMatch(/gradient: \[[^\]]*'#000000'\]/);
+    expect(sheet).not.toMatch(/theme\./);
+  });
+
+  /**
+   * EVERY state of the sheet stands on it — the picker, the video question,
+   * and the "not connected" message. A state that painted its own fill
+   * would be the one flat-black thing on a page of lifted off-black, which
+   * reads as a seam the moment you cancel out of it onto another state.
+   */
+  test('is behind every state of the sheet, not just the picker', () => {
+    expect((code.match(/<SheetBackdrop \/>/g) || []).length).toBe(3);
+    // …and it is mounted FIRST in its root, or the content it is meant to
+    // sit behind is underneath it instead.
+    expect(code).toMatch(/<SafeAreaView style=\{styles\.root\}>\s*\n\s*(\{\/\*[\s\S]*?\*\/\}\s*\n\s*)?<SheetBackdrop \/>/);
+    expect(code).not.toMatch(/backgroundColor: theme\.colors\.background/);
+  });
+
+  /**
+   * The ACCENT is the exception and is read live. The colour is the one part
+   * of this that is Mark's rather than the sheet's, and a share sheet that
+   * forgot it would be the single screen in the app that does.
+   */
+  test('keeps the user’s accent, and builds the dark tokens the way the provider does', () => {
+    expect(code).toMatch(/const accent = appTheme\?\.colors\?\.accent \|\| DARK_THEME\.colors\.accentInfo;/);
+    expect(code).toMatch(/accentInk: accent,/);
+    expect(code).toMatch(/borderNeutral: DARK_THEME\.colors\.border,/);
+  });
+});
+
+/**
+ * ── A ROW IS NOT A CARD ────────────────────────────────────────────────
+ *
+ * It was one: a filled, outlined, rounded box per board. Pinterest's rows
+ * are a cover, a name, and the page behind them — and the difference is not
+ * decoration. A column of forty identical boxes makes the EDGES the thing
+ * you scan, so every board reads as a separate decision; take them away and
+ * what is left to scan is the names, which is what you came here for.
+ */
+describe('the board row', () => {
+  const row = code.slice(code.indexOf('const renderBoard'), code.indexOf('const renderCreateRow'));
+  const rowStyle = code.slice(code.indexOf('\n  boardRow: {'), code.indexOf('\n  boardIcon: {'));
+
+  test('wears no fill, no border and no radius of its own', () => {
+    expect(row).toMatch(/style=\{styles\.boardRow\}/);
+    expect(rowStyle).not.toMatch(/backgroundColor|borderWidth|borderRadius/);
+  });
+
+  test('has no chevron — the tap IS the save', () => {
+    expect(row).not.toMatch(/chevron-right/);
+  });
+
+  test('carries a cover-sized tile, which is the shape Pinterest puts art in', () => {
+    const icon = code.slice(code.indexOf('\n  boardIcon: {'), code.indexOf('\n  createRow: {'));
+    expect(icon).toMatch(/width: 48/);
+    expect(icon).toMatch(/height: 48/);
+    // Rounded SQUARE, not a circle: a circle is an avatar, a rounded square
+    // is a cover, and this slot is waiting for a cover.
+    expect(icon).toMatch(/borderRadius: 12/);
+  });
+
+  /**
+   * The one row that keeps an outline is the one that is not a board you
+   * have — it is a thing that will be made, and a dashed edge says so
+   * without a second line of label.
+   */
+  test('…except the create row, which is the exception on purpose', () => {
+    expect(code).toMatch(/createRow: \{[\s\S]*?borderStyle: 'dashed'/);
   });
 });
 

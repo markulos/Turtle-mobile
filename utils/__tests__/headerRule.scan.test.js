@@ -35,7 +35,10 @@ const EXT = new Set(['.js', '.jsx']);
 /** Headers not yet converted. This list may only ever get shorter. */
 const NOT_YET = [
   'screens/PasswordsScreen/index.jsx → header',
-  'screens/ShareTargetScreen.jsx → header',
+  // ShareTargetScreen came off this list on 2026-12-11: its header lost the
+  // hairline altogether when the sheet took Pinterest's shape. There was
+  // nothing for a rule to divide — the sheet is one field from the title to
+  // the last board, and the line was the only horizontal thing on it.
   'screens/TasksScreen/components/FocusStatsPanel.jsx → topBar',
   'screens/TasksScreen/components/StatsPanel.jsx → topBar',
   'screens/TasksScreen/components/TaskForm.jsx → headerBar',

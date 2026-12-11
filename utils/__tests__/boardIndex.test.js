@@ -1,4 +1,6 @@
-import { boardLetter, boardLetterIndex, sortBoardsByName, SCRUB_MIN_BOARDS } from '../boardIndex';
+import {
+  boardLetter, boardAlphabet, sortBoardsByName, BOARD_ALPHABET, SCRUB_MIN_BOARDS,
+} from '../boardIndex';
 
 /**
  * ── THE A–Z INDEX ON THE SEND-TO-TURTLE SHEET ──────────────────────────
@@ -25,6 +27,17 @@ describe('boardLetter', () => {
     }
   });
 
+  /**
+   * The sort files "Église" with the E's. A letter function answering '#'
+   * for it would put a '#' heading in the middle of the E's — the index and
+   * the order it indexes disagreeing about one board.
+   */
+  it('files an accented letter under its plain one', () => {
+    expect(boardLetter('Église')).toBe('E');
+    expect(boardLetter('über')).toBe('U');
+    expect(boardLetter('Ångström')).toBe('A');
+  });
+
   it('ignores leading space, because a name with one is not a new letter', () => {
     expect(boardLetter('  aqua')).toBe('A');
   });
@@ -39,6 +52,24 @@ describe('sortBoardsByName', () => {
   it('files an accent with its letter, not after Z', () => {
     const out = sortBoardsByName([b('Zoo'), b('Église'), b('Attic')]);
     expect(out.map((x) => x.name)).toEqual(['Attic', 'Église', 'Zoo']);
+  });
+
+  /**
+   * The half `localeCompare` does NOT do on its own, and the half the rail
+   * depends on: its last key is '#', so everything filed under '#' has to be
+   * at the END of the list or that key points at the wrong end of it.
+   */
+  it('sorts everything that is not a letter AFTER Z', () => {
+    const out = sortBoardsByName([b('2021'), b('zebra'), b('100msdcf'), b('aqua'), b('🎉 party')]);
+    // Within the # group the locale still decides, which puts the emoji
+    // ahead of the digits. Nobody is indexing INSIDE '#'; what matters is
+    // that the whole group is past Z.
+    expect(out.map((x) => x.name)).toEqual(['aqua', 'zebra', '🎉 party', '100msdcf', '2021']);
+  });
+
+  it('still sorts WITHIN the # group', () => {
+    const out = sortBoardsByName([b('2022-10'), b('07-2022_egypt'), b('2021')]);
+    expect(out.map((x) => x.name)).toEqual(['07-2022_egypt', '2021', '2022-10']);
   });
 
   /** Two names differing only in case must not swap between renders. */
@@ -60,40 +91,72 @@ describe('sortBoardsByName', () => {
   });
 });
 
-describe('boardLetterIndex', () => {
+describe('BOARD_ALPHABET', () => {
+  /**
+   * FIXED, the way Pinterest's rail is: the same 27 keys in the same places
+   * every time the sheet opens, so a thumb learns where 'M' is. A rail that
+   * grew and shrank with the board list would be a different control each
+   * time you looked at it.
+   */
+  it('is A–Z and then #, always', () => {
+    expect(BOARD_ALPHABET).toHaveLength(27);
+    expect(BOARD_ALPHABET[0]).toBe('A');
+    expect(BOARD_ALPHABET[25]).toBe('Z');
+    expect(BOARD_ALPHABET[26]).toBe('#');
+  });
+
+  it('reads in the same order the list is sorted in', () => {
+    const names = sortBoardsByName([b('zebra'), b('2021'), b('aqua')]).map((x) => boardLetter(x.name));
+    const ranks = names.map((l) => BOARD_ALPHABET.indexOf(l));
+    expect(ranks).toEqual([...ranks].sort((x, y) => x - y));
+  });
+});
+
+describe('boardAlphabet', () => {
   const sorted = sortBoardsByName([
     b('2021'), b('100msdcf'), b('aqua'), b('Arch detailing'), b('Archi walk'), b('Beach'),
   ]);
+  const keyed = (list) => Object.fromEntries(boardAlphabet(list).map((k) => [k.letter, k.index]));
 
-  it('groups the sorted list into runs of one letter', () => {
-    const idx = boardLetterIndex(sorted);
-    expect(idx.labels).toEqual(['#', 'A', 'B']);
-    expect(idx.starts).toEqual([0, 2, 5]);
-    expect(idx.total).toBe(6);
+  it('gives every letter a key, whether or not you own a board under it', () => {
+    expect(boardAlphabet(sorted)).toHaveLength(BOARD_ALPHABET.length);
   });
 
-  it('counts each run, in words the bubble can show', () => {
-    expect(boardLetterIndex(sorted).countLabels).toEqual(['2 boards', '3 boards', '1 board']);
+  it('points a letter at its first board', () => {
+    const at = keyed(sorted);
+    expect(at.A).toBe(0);   // aqua, Arch detailing, Archi walk
+    expect(at.B).toBe(3);   // Beach
+    expect(at['#']).toBe(4); // 100msdcf, 2021 — last, because that is where they sort
   });
 
   /**
-   * `starts` must be ASCENDING or the scrubber's binary search walks off: it
-   * looks for the greatest start <= the current index.
+   * The whole reason the rail can be the full alphabet without any of it
+   * being dead: a letter you own nothing under lands you where you were
+   * going anyway, which is the next letter that does have something.
    */
-  it('emits starts in ascending order', () => {
-    const { starts } = boardLetterIndex(sorted);
-    expect(starts).toEqual([...starts].sort((x, y) => x - y));
+  it('sends an empty letter on to the next one that is not', () => {
+    const at = keyed(sorted);
+    expect(at.C).toBe(4);   // nothing in C..Z, so on to the # group
+    expect(at.M).toBe(4);
   });
 
-  it('paints no year ticks — this is an alphabet, not a timeline', () => {
-    expect(boardLetterIndex(sorted).yearMarks).toEqual([]);
+  it('says which letters are really there, for a screen reader', () => {
+    const present = boardAlphabet(sorted).filter((k) => k.present).map((k) => k.letter);
+    expect(present).toEqual(['A', 'B', '#']);
   });
 
-  it('is empty for a list too short to index', () => {
-    for (const list of [[], [b('one')], null, undefined]) {
-      expect(boardLetterIndex(list)).toEqual({
-        starts: [], labels: [], countLabels: [], total: 0, yearMarks: [],
-      });
+  /** The bottom of the list is the honest answer to "take me to Z". */
+  it('lands a letter past the last board on the last board', () => {
+    const at = keyed(sortBoardsByName([b('aqua'), b('Beach')]));
+    expect(at.Z).toBe(1);
+    expect(at['#']).toBe(1);
+  });
+
+  it('survives a list that is not one', () => {
+    for (const list of [[], null, undefined]) {
+      const keys = boardAlphabet(list);
+      expect(keys).toHaveLength(BOARD_ALPHABET.length);
+      expect(keys.every((k) => k.index === 0 && k.present === false)).toBe(true);
     }
   });
 

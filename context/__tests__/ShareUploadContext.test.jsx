@@ -70,7 +70,16 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn().mockResolvedValue(null),
   setItem: jest.fn().mockResolvedValue(undefined),
 }));
+/**
+ * SPREAD, not replaced. A mock that lists only the export the test happens
+ * to think about hands every OTHER export back as `undefined`, and the
+ * failure lands nowhere near the mock: ShareTargetScreen reads `DARK_THEME`
+ * to build the share sheet's own palette, and a bare `{ useTheme }` turned
+ * that into "cannot read colors of undefined" inside a render, which this
+ * file reported as "the boards never loaded".
+ */
 jest.mock('../ThemeContext', () => ({
+  ...jest.requireActual('../ThemeContext'),
   useTheme: () => ({
     isDark: false,
     theme: {
@@ -95,7 +104,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+// Same reason as ThemeContext above: the two this file asserts on are
+// stubbed, the rest stay real rather than becoming undefined.
 jest.mock('../../utils/haptics', () => ({
+  ...jest.requireActual('../../utils/haptics'),
   notifyHaptic: (...args) => mockNotifyHaptic(...args),
   impactHaptic: (...args) => mockImpactHaptic(...args),
   tapHaptic: jest.fn(),

@@ -26,7 +26,15 @@
  *    board (project / tag / album) whether pinned or not, and typing a name
  *    that doesn't exist offers to create it, so a brand-new topic never
  *    requires a trip to the web app first. Pinned boards stay listed under
- *    "Suggested" for the one-tap common case.
+ *    "Suggested" for the one-tap common case, and the rest run A–Z under a
+ *    letter rail (BoardLetterRail).
+ *
+ * THE LOOK IS PINTEREST'S SAVE SHEET, by name: Mark, 2026-12-11, "match the
+ * style of the share to board from external app to be like the pinterest add
+ * to board with a black gradient backdrop and match the index style too." A
+ * black gradient whatever the app's theme is (see SHEET), rows with no card
+ * around them, a cover-sized tile per board, and an alphabet down the right
+ * that is letters and nothing else.
  *
  * The two are visually distinct on purpose — tiles are verbs, rows are
  * places. Rendering "Download" as another board row was what made an ACTION
@@ -69,17 +77,17 @@ import {
   StyleSheet,
   Image,
 } from 'react-native';
-import Reanimated, { useSharedValue } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import AppTextInput from '../components/AppTextInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme, DARK_THEME } from '../context/ThemeContext';
+import { hexToRgb } from '../utils/accentColor';
 import { useServer } from '../context/ServerContext';
 import { serverOrigin } from '../utils/serverOrigin';
 import { useShareUpload } from '../context/ShareUploadContext';
-import { impactHaptic, notifyHaptic } from '../utils/haptics';
+import { impactHaptic, notifyHaptic, markGesture } from '../utils/haptics';
 import {
   classifySharedFile,
   isHttpImportUrl,
@@ -88,12 +96,58 @@ import {
   supportedDocumentFiles,
 } from '../utils/shareMediaClassifier';
 import { FolderPickerSheet } from './TurtleScreen/components/FilesVault/FolderSheets';
-import { SCROLL_INDICATOR } from '../utils/scrollIndicator';
-import TimelineScrubber from './TurtleScreen/components/TimelineScrubber';
+import { scrollIndicator } from '../utils/scrollIndicator';
+import { INPUT_FIELD } from '../utils/inputField';
+import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
-import { boardLetterIndex, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
+import { boardAlphabet, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
 
-const AnimatedScrollView = Reanimated.createAnimatedComponent(ScrollView);
+/**
+ * ── THE SHEET IS BLACK, WHATEVER THE APP IS ────────────────────────────
+ *
+ * Mark, 2026-12-11: "match the style of the share to board from external app
+ * to be like the pinterest add to board with a black gradient backdrop."
+ *
+ * He asked for it from a phone running the app in its LIGHT theme, which is
+ * the whole point: this screen is not a page of the app. It is a sheet the OS
+ * throws up over whatever you were already in — Chrome, Instagram, Photos —
+ * and the one thing every app's share sheet has in common is that it belongs
+ * to nobody's colour scheme. Pinterest's is black in both of its themes for
+ * the same reason.
+ *
+ * So the sheet carries its own palette rather than the theme's, and the whole
+ * share flow takes it (see `sheetTheme`) — the chooser and the folder picker
+ * included, or answering the video question would flash cream and then land
+ * on black.
+ *
+ * The ACCENT is the exception and is read live from the theme. The colour is
+ * the one part of this that is Mark's rather than the sheet's, and a share
+ * sheet that forgot it would be the one screen in the app that does.
+ */
+const SHEET = {
+  /**
+   * The backdrop. Three stops, top-down: a warm step off black at the top,
+   * black by the bottom. Vertical because the rows are no longer boxes to
+   * line up with, and light-from-above is what makes a flat field read as a
+   * surface rather than as an unpainted screen.
+   *
+   * The top stop is DARK_THEME's own `surface` and the bottom its
+   * `background`, so the sheet is recognisably this app's black and not a
+   * second, colder one.
+   */
+  gradient: ['#141110', '#090807', '#000000'],
+  gradientStops: [0, 0.55, 1],
+  ink: '#FFFFFF',
+  inkSecondary: 'rgba(255,255,255,0.70)',
+  inkMuted: 'rgba(255,255,255,0.42)',
+  /** The rounded square behind a board's glyph — Pinterest's cover slot. */
+  tile: 'rgba(255,255,255,0.09)',
+  field: 'rgba(255,255,255,0.06)',
+  fieldBorder: 'rgba(255,255,255,0.16)',
+  success: '#4ADE80',
+  error: '#F87171',
+  info: '#60A5FA',
+};
 
 // Local cache of the boards list so the picker renders INSTANTLY on open
 // instead of waiting on the network — we show the cached list immediately and
@@ -115,7 +169,37 @@ const KIND_ICONS = {
  * route the save takes; only the three names are gone from the screen. */
 
 export default function ShareTargetScreen({ shareIntent, onDismiss }) {
-  const { theme } = useTheme();
+  const { theme: appTheme } = useTheme();
+  /**
+   * The theme this whole sheet is drawn in — the app's DARK palette with the
+   * user's accent folded back in, whatever the app itself is set to. See the
+   * SHEET note above for why the sheet is not the app's colour.
+   *
+   * Built from DARK_THEME rather than hand-written so a child that reads a
+   * token this screen never mentions (FolderPickerSheet reads a good dozen)
+   * still gets a dark one. The accent-derived keys are rebuilt exactly as
+   * ThemeProvider builds them for dark mode, because they are the ones it
+   * ADDS to the base palette — take them from `appTheme` instead and a
+   * light-mode `accentInk` (darkened to carry on an off-white page) arrives
+   * on a black one, and the border wash comes at the light alphas.
+   */
+  const theme = useMemo(() => {
+    const accent = appTheme?.colors?.accent || DARK_THEME.colors.accentInfo;
+    const rgb = hexToRgb(accent);
+    const wash = (a) => (rgb ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${a})` : DARK_THEME.colors.border);
+    return {
+      ...DARK_THEME,
+      colors: {
+        ...DARK_THEME.colors,
+        accent,
+        accentInfo: accent,
+        accentInk: accent,
+        border: wash(0.22),
+        borderStrong: wash(0.4),
+        borderNeutral: DARK_THEME.colors.border,
+      },
+    };
+  }, [appTheme]);
   const { api, serverIP, isConnected } = useServer();
   const { enqueueShare, enqueueAudioShare, enqueueFileShare } = useShareUpload();
 
@@ -247,7 +331,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    * not an index.
    */
   const unpinned = sortBoardsByName(visibleBoards.filter((b) => !b.isPinned));
-  const boardScrub = useMemo(() => boardLetterIndex(unpinned), [unpinned]);
+  const boardScrub = useMemo(() => boardAlphabet(unpinned), [unpinned]);
   const showScrub = !matches && unpinned.length >= SCRUB_MIN_BOARDS;
   // Offer "create a new board" whenever the typed name doesn't already match an
   // existing board exactly (case-insensitive) — so a brand-new topic is one tap
@@ -272,33 +356,41 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // the cache (or a fetch) has populated boards, refreshes happen silently.
   const busyEmpty = hasStandardContent && loadingBoards && boards.length === 0;
 
-  // ── What the A–Z rail reads ──────────────────────────────────────────
-  // The same contract every other list gives TimelineScrubber: the live
-  // offset and the scrollable range, as shared values. `maxScroll` is written
-  // only when it CHANGES — each `sv.value =` from JS is its own job posted to
-  // the UI thread, and the content height only moves on a relayout.
+  /**
+   * ── WHERE A LETTER LANDS ─────────────────────────────────────────────
+   *
+   * Every board row reports its own y as it lays out, so pressing 'M' puts
+   * the first M-board at the top of the list EXACTLY.
+   *
+   * The rail it replaced worked in fractions — drag a third of the way down
+   * the rail, scroll a third of the way down the content — which is only the
+   * same thing when every row is the same height and the list is nothing but
+   * rows. This one is neither: a preview card, maybe a row of tiles, a search
+   * box and a Suggested section all sit above the alphabet, and all of them
+   * are in that fraction. So 'A' landed somewhere inside the preview and
+   * every letter after it was out by the same lump.
+   *
+   * A ScrollView mounts all of its children, so every row has measured by
+   * the time the rail can be touched — there is no virtualisation hole here.
+   */
   const listRef = useRef(null);
-  const listContentH = useRef(0);
-  const listLayoutH = useRef(0);
-  const scrollY = useSharedValue(0);
-  const maxScroll = useSharedValue(1);
-  const onListScroll = useCallback((e) => {
-    const ne = e && e.nativeEvent;
-    if (!ne) return;
-    if (ne.contentSize?.height) listContentH.current = ne.contentSize.height;
-    if (ne.layoutMeasurement?.height) listLayoutH.current = ne.layoutMeasurement.height;
-    scrollY.value = (ne.contentOffset && ne.contentOffset.y) || 0;
-    const next = Math.max(1, listContentH.current - listLayoutH.current);
-    if (maxScroll.value !== next) maxScroll.value = next;
-  }, [scrollY, maxScroll]);
-  // A top-down list, so the drag fraction maps straight to an offset.
-  const onScrubJump = useCallback((frac) => {
-    const f = Math.min(1, Math.max(0, frac));
-    const offset = f * Math.max(1, listContentH.current - listLayoutH.current);
-    scrollY.value = offset;
-    try { listRef.current?.scrollTo?.({ y: offset, animated: false }); }
-    catch (e) { /* mid-layout — the next jump lands */ }
-  }, [scrollY]);
+  const rowTops = useRef({});
+  const onRowLayout = useCallback((i, e) => {
+    rowTops.current[i] = e?.nativeEvent?.layout?.y ?? 0;
+  }, []);
+  // The list is moving, so no touch feedback may fire off it (STYLE-RULES §3,
+  // "a tap is not a gesture"): a thumb that brushes a board row on the way
+  // past was buzzing as though it had pressed it. Stamped on every scroll
+  // event; the gate decays on its own.
+  const onListScroll = useCallback(() => { markGesture(); }, []);
+  const onScrubJump = useCallback((key) => {
+    const y = rowTops.current[key?.index];
+    if (typeof y !== 'number') return;
+    // A few points of air above the row, so the one you asked for does not
+    // sit flush against the top edge looking like it is half off-screen.
+    try { listRef.current?.scrollTo?.({ y: Math.max(0, y - 8), animated: false }); }
+    catch (e) { /* mid-layout — the next press lands */ }
+  }, []);
 
   // ── Pick a board → hand off + dismiss ───────────────────────
   // Optimistic-by-default: we do NOT read or encode any image here. We hand the
@@ -413,27 +505,42 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // ── A single tappable destination row ───────────────────────
   // Tapping sends immediately (quick-send) — there's no confirm step.
   // Shared across the Suggested / All boards / search-results sections.
-  const renderBoard = (b) => {
+  const renderBoard = (b, onLayout) => {
     const key = `${b.kind}::${b.name}`;
     return (
       <TouchableOpacity
         key={key}
-        activeOpacity={0.75}
+        activeOpacity={0.55}
         onPressIn={() => impactHaptic('medium')}
         onPress={() => pickBoard(b)}
-        style={[
-          styles.boardRow,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.border,
-          },
-        ]}
+        onLayout={onLayout}
+        /**
+         * ── A ROW IS NOT A CARD ──────────────────────────────────────
+         *
+         * It was one: a filled, outlined, rounded box per board, eight
+         * points apart. Pinterest's rows are a cover, a name and the page
+         * behind them, and the difference is not decoration — a column of
+         * forty identical boxes makes the EDGES the thing you scan, so
+         * every board looks like a separate decision. Take the boxes away
+         * and what is left to scan is the names, which is what you came
+         * here to read.
+         *
+         * Also the app's own §8 ("a column of tappable rows is a LIST"),
+         * arrived at from the other direction. §8 asks for an `insetRule`
+         * between rows and this has none — the sheet is a black field with
+         * a lot of air in it, and a hairline between every pair of names
+         * would put the edges straight back. Rules divide REGIONS here
+         * (the section labels do that job); within a section the air is
+         * the separation, which is the one place this parts from §8 and
+         * follows the reference Mark gave instead.
+         */
+        style={styles.boardRow}
       >
-        <View style={[styles.boardIcon, { backgroundColor: theme.colors.surfaceElevated || theme.colors.surface }]}>
+        <View style={[styles.boardIcon, { backgroundColor: SHEET.tile }]}>
           <Icon
             name={KIND_ICONS[b.kind] || 'circle-outline'}
-            size={18}
-            color={theme.colors.textSecondary}
+            size={22}
+            color={SHEET.inkSecondary}
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -460,13 +567,14 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
               the pick, because it decides which route the save takes
               server-side. Renaming what is on screen must not quietly
               change where a thing lands. */}
-          <Text style={[styles.boardName, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+          <Text style={[styles.boardName, { color: SHEET.ink }]} numberOfLines={1}>
             {b.name}
           </Text>
         </View>
-        {/* Tapping hands off to the background uploader + dismisses instantly,
-            so a static chevron is the only affordance needed here. */}
-        <Icon name="chevron-right" size={22} color={theme.colors.textMuted} />
+        {/* No chevron. It said "there is more through here", and there is
+            not — the tap IS the save, it hands off to the background
+            uploader and the sheet is gone. Forty of them down the right
+            edge also drew a second column for the eye to track. */}
       </TouchableOpacity>
     );
   };
@@ -485,26 +593,26 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         activeOpacity={0.75}
         onPressIn={() => impactHaptic('medium')}
         onPress={() => pickBoard({ kind: newBoardKind, name, create: true })}
+        // The ONE row that keeps an outline, because it is the one row that
+        // is not a board you have — it is a thing that will be made. A
+        // dashed edge is what says so without a second line of label.
         style={[
           styles.boardRow,
-          {
-            backgroundColor: theme.colors.surface,
-            borderColor: theme.colors.accentSuccess,
-            borderStyle: 'dashed',
-          },
+          styles.createRow,
+          { borderColor: theme.colors.accentSuccess },
         ]}
         accessibilityRole="button"
         accessibilityLabel={`Create ${makesAlbum ? 'album' : 'board'} ${name} and send here`}
         testID="share-create-board"
       >
-        <View style={[styles.boardIcon, { backgroundColor: theme.colors.surfaceElevated || theme.colors.surface }]}>
-          <Icon name={makesAlbum ? 'image-plus' : 'plus'} size={18} color={theme.colors.accentSuccess} />
+        <View style={[styles.boardIcon, { backgroundColor: SHEET.tile }]}>
+          <Icon name={makesAlbum ? 'image-plus' : 'plus'} size={22} color={theme.colors.accentSuccess} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.boardName, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+          <Text style={[styles.boardName, { color: SHEET.ink }]} numberOfLines={1}>
             Create “{name}”
           </Text>
-          <Text style={[styles.boardKind, { color: theme.colors.textMuted }]}>
+          <Text style={[styles.boardKind, { color: SHEET.inkMuted }]}>
             {/* "New BOARD" either way. What it turns out to be is a fact
                 about what you put in it, not a kind you picked up front —
                 the row still says what will happen, which is the useful
@@ -527,14 +635,15 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // without ever configuring the server URL in the main app.
   if (!isConnected && !serverIP) {
     return (
-      <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]}>
-        <Header onDismiss={onDismiss} title="Send to Turtle" theme={theme} />
+      <SafeAreaView style={styles.root}>
+        <SheetBackdrop />
+        <Header onDismiss={onDismiss} title="Send to Turtle" />
         <View style={styles.centerState}>
-          <Icon name="server-network-off" size={48} color={theme.colors.textMuted} />
-          <Text style={[styles.centerTitle, { color: theme.colors.textPrimary }]}>
+          <Icon name="server-network-off" size={48} color={SHEET.inkMuted} />
+          <Text style={[styles.centerTitle, { color: SHEET.ink }]}>
             Turtle isn't connected
           </Text>
-          <Text style={[styles.centerBody, { color: theme.colors.textMuted }]}>
+          <Text style={[styles.centerBody, { color: SHEET.inkMuted }]}>
             Open the Turtle app and sign in to your server first, then come back to share.
           </Text>
         </View>
@@ -549,7 +658,8 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    */
   if (askMediaChoice) {
     return (
-      <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]} edges={['left', 'right']}>
+      <SafeAreaView style={styles.root} edges={['left', 'right']}>
+        <SheetBackdrop />
         <ShareMediaChoice
           theme={theme}
           onVideo={() => { setMediaChoiceDone(true); pickDownload(); }}
@@ -563,28 +673,22 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   }
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: theme.colors.background }]}>
-      <Header onDismiss={onDismiss} title="Send to Turtle" theme={theme} />
+    <SafeAreaView style={styles.root}>
+      {/* Mounted FIRST, so it is behind everything — it is paint, not a
+          surface (pointerEvents none), and it is the same backdrop every
+          state of this sheet stands on. */}
+      <SheetBackdrop />
+      <Header onDismiss={onDismiss} title="Send to Turtle" />
 
-      {/* A wash rather than a flat field. "give the backdrop a bit of a
-          gradient" — a sheet this plain reads as unfinished on a single
-          colour, and the lift has to be slight or it becomes the thing you
-          look at instead of the boards. Two stops, both inside the theme's
-          own surfaces, top-left to bottom-right so it never lines up with
-          the rows. pointerEvents none: it is paint, not a surface. */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={[theme.colors.surface, theme.colors.background]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <AnimatedScrollView
-        {...SCROLL_INDICATOR}
+      <ScrollView
+        // The bar stops short of the letter rail instead of running down
+        // underneath it — two indexes in the same 26 points, one of which
+        // you cannot grab, reads as the rail being broken.
+        {...scrollIndicator({ right: showScrub ? RAIL_WIDTH : 1 })}
         ref={listRef}
         onScroll={onListScroll}
-        scrollEventThrottle={16}
-        contentContainerStyle={styles.scrollContent}
+        scrollEventThrottle={64}
+        contentContainerStyle={[styles.scrollContent, showScrub && styles.scrollContentRailed]}
         keyboardShouldPersistTaps="handled"
       >
         {/* Preview — show what is about to be sent */}
@@ -674,21 +778,25 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
               {linkOnlyShare ? 'Save to' : 'Or file it on a board'}
             </Text>
-          <View style={[styles.searchBox, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}>
-            <Icon name="magnify" size={18} color={theme.colors.textMuted} />
+          {/* Pinterest's is a full-width outlined pill, and the outline is
+              grey rather than the accent: on black it is the only thing
+              telling you where the field is, and a tinted one at the alpha
+              a rule wants would be a smudge. */}
+          <View style={[styles.searchBox, { backgroundColor: SHEET.field, borderColor: SHEET.fieldBorder }]}>
+            <Icon name="magnify" size={18} color={SHEET.inkMuted} />
             <AppTextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Search boards, or type a new name"
-              placeholderTextColor={theme.colors.textMuted}
-              style={[styles.searchInput, { color: theme.colors.textPrimary }]}
+              placeholderTextColor={SHEET.inkMuted}
+              style={[styles.searchInput, { color: SHEET.ink }]}
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
             />
             {query.length > 0 && (
               <TouchableOpacity onPress={() => setQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                <Icon name="close-circle" size={18} color={theme.colors.textMuted} />
+                <Icon name="close-circle" size={18} color={SHEET.inkMuted} />
               </TouchableOpacity>
             )}
           </View>
@@ -745,7 +853,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
                 <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: canCreate ? 18 : 0 }]}>
                   {matches.length} result{matches.length === 1 ? '' : 's'}
                 </Text>
-                {matches.map(renderBoard)}
+                {/* Wrapped in an arrow, and never handed to map bare: map
+                    gives a callback the INDEX as its second argument, which
+                    is the slot the row's onLayout now sits in. */}
+                {matches.map((b) => renderBoard(b))}
               </>
             ) : !canCreate ? (
               <View style={styles.centerState}>
@@ -766,7 +877,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
                 <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
                   Suggested
                 </Text>
-                {pinned.map(renderBoard)}
+                {pinned.map((b) => renderBoard(b))}
               </>
             )}
             {unpinned.length > 0 && (
@@ -774,29 +885,30 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
                 <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: pinned.length > 0 ? 18 : 0 }]}>
                   All boards
                 </Text>
-                {unpinned.map(renderBoard)}
+                {/* Each row reports its own top, which is what the letter
+                    rail scrolls to. Measured rather than estimated — see
+                    the note on rowTops. */}
+                {unpinned.map((b, i) => renderBoard(b, (e) => onRowLayout(i, e)))}
               </>
             )}
           </>
         )}
-      </AnimatedScrollView>
+      </ScrollView>
 
-      {/* The A–Z rail, the same component the photo grid and the music vault
-          use — top-down here (`inverted={false}`), because this list reads
-          downwards from A. It indexes the ALPHABETICAL section only, which is
-          why it is hidden while searching: a result set is already the answer
-          to "find me this one", and an index over it indexes nothing. */}
+      {/* The A–Z rail. It indexes the ALPHABETICAL section only, which is why
+          it is hidden while searching: a result set is already the answer to
+          "find me this one", and an index over it indexes nothing. */}
       {showScrub && (
-        <TimelineScrubber
-          scrollY={scrollY}
-          maxScroll={maxScroll}
-          data={boardScrub}
+        <BoardLetterRail
+          letters={boardScrub}
           onJump={onScrubJump}
-          inverted={false}
+          // Clear of the header at the top and of the home indicator at the
+          // bottom, so the alphabet is laid out over the list and nothing
+          // else — a rail running under the title would put 'A' somewhere
+          // you cannot press it.
           topInset={8}
-          bottomInset={16}
-          accent={theme.colors.accent || theme.colors.accentInfo}
-          dark={theme.mode === 'dark'}
+          bottomInset={24}
+          ink={SHEET.inkMuted}
         />
       )}
 
@@ -870,14 +982,51 @@ function ActionTile({ theme, icon, tint, title, subtitle, onPress, busy = false,
   );
 }
 
-// ── Header ───────────────────────────────────────────────────
-function Header({ onDismiss, title, theme }) {
+// ── SheetBackdrop ────────────────────────────────────────────
+// The black gradient every state of this sheet stands on. Paint, not a
+// surface — `pointerEvents="none"`, so it never takes a touch — and mounted
+// as the first child of the root, because a backdrop mounted after the
+// content paints over it.
+function SheetBackdrop() {
   return (
-    <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
-      <Text style={[styles.headerTitle, { color: theme.colors.textPrimary }]}>{title}</Text>
-      <TouchableOpacity onPress={onDismiss} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-        <Text style={[styles.headerCancel, { color: theme.colors.primary }]}>Cancel</Text>
+    <LinearGradient
+      pointerEvents="none"
+      colors={SHEET.gradient}
+      locations={SHEET.gradientStops}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 0, y: 1 }}
+      style={StyleSheet.absoluteFill}
+    />
+  );
+}
+
+// ── Header ───────────────────────────────────────────────────
+//
+// Pinterest's: a close key on the left, the title centred, and no rule under
+// it. The rule went because there is nothing to divide — the sheet is one
+// field from the title to the last board, and a hairline across it was the
+// only horizontal line on the screen.
+//
+// The title is centred by two EQUAL SIDE SLOTS rather than by absolute
+// positioning, so it is centred on the screen and not merely on whatever is
+// left over beside the key. An absolutely-placed key reserves no room and
+// the title lays out as though it were not there — which is how "Passwords"
+// once came to be printed straight through a chevron (STYLE-RULES: a key is
+// in the row, or it is not laid out at all).
+function Header({ onDismiss, title }) {
+  return (
+    <View style={styles.header}>
+      <TouchableOpacity
+        onPress={onDismiss}
+        hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel"
+        style={styles.headerKey}
+      >
+        <Icon name="close" size={24} color={SHEET.ink} />
       </TouchableOpacity>
+      <Text style={[styles.headerTitle, { color: SHEET.ink }]} numberOfLines={1}>{title}</Text>
+      <View style={styles.headerKey} />
     </View>
   );
 }
@@ -978,18 +1127,24 @@ function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme 
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
+  // Black under the gradient, not the theme's page: the two stops have no
+  // alpha, but a root that paints the app's colour would flash it for the
+  // frame before the gradient lays out.
+  root: { flex: 1, backgroundColor: '#000000' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
     paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  headerTitle: { fontSize: 17, fontWeight: '600' },
-  headerCancel: { fontSize: 15, fontWeight: '500' },
+  // Both side slots the same width, so the title lands on the centre of the
+  // screen rather than the centre of what is left beside the key.
+  headerKey: { width: 40, alignItems: 'flex-start' },
+  headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
   scrollContent: { padding: 16, paddingBottom: 40 },
+  // Room for the letter rail, so the longest board name stops short of the
+  // alphabet instead of running under it.
+  scrollContentRailed: { paddingRight: 16 + RAIL_WIDTH },
   preview: {
     borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
@@ -1027,47 +1182,69 @@ const styles = StyleSheet.create({
   },
   actionTitle: { fontSize: 13.5, fontWeight: '700' },
   actionSubtitle: { fontSize: 10.5, fontWeight: '500' },
+  // A pill, which is Pinterest's. On a sheet with no boxes left on it the
+  // field is the only outlined thing, and a rounded rectangle among nothing
+  // else rectangular looks like a leftover.
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: 16,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 26,
+    borderWidth: 1,
+    marginBottom: 20,
   },
+  // The house metrics for a single-line field (utils/inputField), rather
+  // than the three properties written out by hand — this one predated the
+  // constant and was quietly missing Android's two.
   searchInput: {
+    ...INPUT_FIELD,
     flex: 1,
     fontSize: 15,
-    padding: 0,
   },
+  // Sentence case, not the small-caps-with-tracking the rest of the app
+  // uses for a section. Pinterest's "Top choices" / "Your boards" are
+  // written the way the board names under them are, which is what keeps
+  // them reading as somewhere you are rather than as a field label.
   sectionLabel: {
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.7,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   boardRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    marginBottom: 8,
+    gap: 14,
+    // Vertical only. A row with no fill has no edge to inset from, so side
+    // padding would just narrow the names against nothing.
+    //
+    // 5 points, which puts ~1.2 tile-heights between one cover and the next
+    // — measured off the reference rather than guessed. Looser than that and
+    // the column stops reading as one list and starts reading as a stack of
+    // separate things again, which is the whole thing taking the boxes away
+    // was meant to fix.
+    paddingVertical: 5,
   },
+  // A rounded SQUARE, which is where Pinterest puts the board's cover. Ours
+  // holds the kind glyph until a board can hand us a cover to put in it —
+  // `/boards` does not return one today.
   boardIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  boardName: { fontSize: 15, fontWeight: '500' },
-  boardKind: { fontSize: 11, marginTop: 2 },
+  createRow: {
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderStyle: 'dashed',
+    marginBottom: 8,
+  },
+  boardName: { fontSize: 16, fontWeight: '600' },
+  boardKind: { fontSize: 12, marginTop: 2 },
   errorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
