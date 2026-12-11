@@ -98,6 +98,7 @@ import {
 import { FolderPickerSheet } from './TurtleScreen/components/FilesVault/FolderSheets';
 import { scrollIndicator } from '../utils/scrollIndicator';
 import { INPUT_FIELD } from '../utils/inputField';
+import useLinkPreview from '../utils/useLinkPreview';
 import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
 import { boardAlphabet, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
@@ -699,6 +700,9 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           mediaFiles={mediaFiles}
           documentFiles={documentFiles}
           theme={theme}
+          // Where a link thumbnail resolves from — the pond returns a path,
+          // not an origin. The same base the folder picker needed.
+          base={serverOrigin(serverIP)}
         />
 
         {/* ── The three things you can do with a share ─────────────────
@@ -1031,15 +1035,86 @@ function Header({ onDismiss, title }) {
   );
 }
 
+/**
+ * ── A LINK, AS THE PAGE RATHER THAN AS AN ADDRESS ──────────────────────
+ *
+ * Mark, 2026-12-11: "any way to make a simple thumbnail for the url and
+ * give a title from metadata that is more human friendly and relevant than
+ * the uri?"
+ *
+ * Yes, and nothing new had to be built for it: `useLinkPreview` already
+ * asks the pond's cache first (`GET /share/link-preview`, instant, no
+ * remote fetch) and only unfurls for real (`POST /share/preview`) when the
+ * cache has nothing. The pond generates the thumbnail itself, so what comes
+ * back is a title, a host and a local image path — no third-party request
+ * from the phone, and nothing here that needs the server redeployed.
+ *
+ * IT DEGRADES RATHER THAN WAITS. The address is drawn the instant the sheet
+ * opens and is replaced by the title when (if) the unfurl lands. A share
+ * sheet whose first frame is a spinner has spent the thing it is for: this
+ * screen's whole design is that it paints from cache and reconciles after,
+ * and a preview that blocked the open would be the one part that didn't.
+ *
+ * A dead link, a login wall or a PDF simply never resolves, and the row
+ * stays the address — which is still true, just less friendly.
+ */
+function LinkRow({ url, base, theme }) {
+  const preview = useLinkPreview(url);
+  const title = preview?.title;
+  // The pond returns a path, not an origin ("/api/media/thumbnails/…").
+  const thumb = preview?.thumbUrl && base ? `${base}${preview.thumbUrl}` : null;
+
+  return (
+    <View style={styles.previewRow}>
+      {thumb ? (
+        <Image testID="share-link-thumb" source={{ uri: thumb }} style={styles.linkThumb} resizeMode="cover" />
+      ) : (
+        <Icon name="link-variant" size={16} color={theme.colors.textSecondary} />
+      )}
+      <View style={{ flex: 1 }}>
+        <Text
+          style={{ color: SHEET.ink, fontSize: 13, fontWeight: title ? '600' : '400' }}
+          numberOfLines={2}
+        >
+          {title || url}
+        </Text>
+        {/* The host under the title, because the title alone does not say
+            WHERE this is from and that is half of recognising it. Dropped
+            when there is no title, or it would just repeat the line above. */}
+        {!!title && !!preview?.host && (
+          <Text style={{ color: SHEET.inkMuted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
+            {preview.host}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 // ── SharePreview ─────────────────────────────────────────────
 // Compact summary of the share payload at the top of the screen, so
 // the user can confirm what they're about to send.
-function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme }) {
+function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme, base }) {
   const hasImages = imageFiles.length > 0;
   const hasMedia = mediaFiles.length > 0;
   const hasDocuments = documentFiles.length > 0;
-  const hasText = !!text;
   const hasUrl = !!url;
+  /**
+   * ── THE SAME ADDRESS, TWICE ──────────────────────────────────────────
+   *
+   * Chrome (and most iOS share sheets) put the page's URL in BOTH `text`
+   * and `webUrl`, so the card drew it on two lines with two different
+   * icons, as though two things were being sent. The text row is for text
+   * that is actually text — a quote, a note, a selection — so it stands
+   * down when it is only repeating the link.
+   *
+   * Only when the text is NOTHING BUT the link, trailing slash and case
+   * ignored. Deliberately not cleverer than that: "Here, look — <url>" is
+   * somebody's actual words and has to survive, and every rule that tries
+   * to strip a link out of a sentence eventually eats the sentence.
+   */
+  const bareUrl = (s) => String(s || '').trim().replace(/\/+$/, '').toLowerCase();
+  const hasText = !!text && !(hasUrl && bareUrl(text) === bareUrl(url));
 
   return (
     <View
@@ -1095,17 +1170,7 @@ function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme 
           </Text>
         </View>
       )}
-      {hasUrl && (
-        <View style={styles.previewRow}>
-          <Icon name="link-variant" size={16} color={theme.colors.textSecondary} />
-          <Text
-            style={{ color: theme.colors.textPrimary, flex: 1, fontSize: 13 }}
-            numberOfLines={2}
-          >
-            {url}
-          </Text>
-        </View>
-      )}
+      {hasUrl && <LinkRow url={url} base={base} theme={theme} />}
       {hasText && (
         <View style={styles.previewRow}>
           <Icon name="text" size={16} color={theme.colors.textSecondary} />
@@ -1152,7 +1217,10 @@ const styles = StyleSheet.create({
     marginBottom: 18,
     gap: 8,
   },
-  previewRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+  previewRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  // Small, and the picture's own shape inside it is the pond's business —
+  // link thumbnails arrive already cropped to a card ratio.
+  linkThumb: { width: 56, height: 42, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.06)' },
   previewCountRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   previewCount: { fontSize: 13, fontWeight: '600' },
   previewThumb: { width: 88, height: 88, borderRadius: 8, backgroundColor: '#222' },

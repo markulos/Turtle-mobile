@@ -99,6 +99,21 @@ jest.mock('../ThemeContext', () => ({
     },
   }),
 }));
+/**
+ * This suite is about what the UPLOADER does with a share, and it asserts on
+ * `api.get` / `api.post` call counts to do it. The sheet's link card asks the
+ * pond to unfurl the URL, which is two more calls on the same two mocks —
+ * `expect(mockApiPost).not.toHaveBeenCalled()` would be answering for a
+ * question this file is not asking.
+ *
+ * Stubbed to its real first frame (nothing known yet), not to a fiction. What
+ * the card does once a preview lands is `screens/__tests__/shareLinkPreview`.
+ */
+jest.mock('../../utils/useLinkPreview', () => ({
+  ...jest.requireActual('../../utils/useLinkPreview'),
+  __esModule: true,
+  default: () => null,
+}));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }) => children,
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
