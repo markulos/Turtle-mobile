@@ -172,3 +172,44 @@ describe('the wave itself', () => {
     expect(body).toMatch(/\[tile, height\]/);
   });
 });
+
+/**
+ * ── THE TWO MARKS ──────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-11: "go with recommended" — one masked shape and one looping
+ * transform each, rather than a frame sequence. A sprite sheet would be
+ * another asset to re-export at every size, and it cannot take the theme ink.
+ */
+const GLYPH = fs.readFileSync(path.join(ROOT, 'components', 'ShareChoiceGlyph.jsx'), 'utf8');
+
+describe('the choice glyphs', () => {
+  test('are ONE object with two insides — the same link, kept two ways', () => {
+    expect(GLYPH).toMatch(/borderRadius: size \/ 2/);
+    expect(GLYPH).toMatch(/overflow: 'hidden'/);
+  });
+
+  test("the audio mark IS the divider's wave, not a second drawing of one", () => {
+    // One idea seen twice, so the two can never drift apart.
+    expect(GLYPH).toMatch(/import HalftoneWave from '\.\/HalftoneWave';/);
+    expect(GLYPH).toMatch(/kind === 'audio' \? \(/);
+    expect(GLYPH).toMatch(/<HalftoneWave width=\{size\} height=\{size\}/);
+  });
+
+  test('each loop is ONE linear transform, and no asset', () => {
+    expect(GLYPH).toMatch(/withTiming\(size, \{ duration: SWEEP_MS, easing: Easing\.linear \}\)/);
+    expect(GLYPH).toMatch(/withRepeat\(/);
+    expect(GLYPH).not.toMatch(/require\(.*\.(png|gif|json)/);
+  });
+
+  test('…and they run at DIFFERENT rates, or they read as one mechanism', () => {
+    const sweep = Number(/const SWEEP_MS = (\d+);/.exec(GLYPH)[1]);
+    const motion = fs.readFileSync(path.join(ROOT, 'utils', 'halftoneWave.js'), 'utf8');
+    const drift = Number(/const DRIFT_MS = (\d+);/.exec(motion)[1]);
+    expect(sweep).not.toBe(drift);
+  });
+
+  test('both can be stood still, for reduce-motion and for a still render', () => {
+    expect(GLYPH).toMatch(/animated = true/);
+    expect(GLYPH).toMatch(/if \(!animated\) return undefined;/);
+  });
+});

@@ -22,15 +22,17 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import HalftoneWave from '../components/HalftoneWave';
+import ShareChoiceGlyph from '../components/ShareChoiceGlyph';
 import { TAP_ONLY } from '../utils/pressBehavior';
 import { impactHaptic } from '../utils/haptics';
 
-/** The space the motion graphic will occupy, held open from the start. */
+/** The lens beside each word. Was an empty slot held open for it; the mark
+ *  arrived 2026-12-11 and fits the space exactly, so nothing moved. */
 const ICON_SLOT = 44;
 /** The wave's band height. Enough for a crest and its fade, no more. */
 const WAVE_H = 132;
 
-function Half({ label, hint, onPress, theme, testID }) {
+function Half({ label, hint, onPress, theme, testID, glyph }) {
   const c = theme.colors;
   return (
     <Pressable
@@ -46,7 +48,9 @@ function Half({ label, hint, onPress, theme, testID }) {
       style={({ pressed }) => [styles.half, pressed && styles.pressed]}
     >
       <View style={styles.row}>
-        <View style={styles.iconSlot} />
+        <View style={styles.iconSlot}>
+          <ShareChoiceGlyph kind={glyph} size={ICON_SLOT} ink={c.textPrimary} />
+        </View>
         <View>
           <Text style={[styles.label, { color: c.textPrimary }]}>{label}</Text>
           <Text style={[styles.hint, { color: c.textTertiary }]}>{hint}</Text>
@@ -77,6 +81,7 @@ export default function ShareMediaChoice({ theme, onVideo, onAudio, onCancel }) 
 
       <Half
         theme={theme}
+        glyph="video"
         label="Video"
         hint="Keep the picture too"
         onPress={onVideo}
@@ -93,6 +98,7 @@ export default function ShareMediaChoice({ theme, onVideo, onAudio, onCancel }) 
 
       <Half
         theme={theme}
+        glyph="audio"
         label="Just the sound"
         hint="Into the Music Vault"
         onPress={onAudio}
