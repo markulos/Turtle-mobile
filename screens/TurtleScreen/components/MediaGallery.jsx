@@ -421,6 +421,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const [hasMoreUploads, setHasMoreUploads] = useState(true);
   const [uploadOffset, setUploadOffset] = useState(0);
   const [globalUploadsTotal, setGlobalUploadsTotal] = useState(0);
+  // Whether the server has answered yet. Until it has, 0 means "not asked",
+  // and the All Photos card must not print it as a count: on a cold open it
+  // read "0 items" over a library of 33,000 for half a second (iPhone 13,
+  // 2026-12-11).
+  const [globalUploadsTotalKnown, setGlobalUploadsTotalKnown] = useState(false);
   const LIMIT = 60; // Micro-batching for zero-stutter appends
 
   // === VIEWER STATE ===
@@ -1755,8 +1760,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       heroHiRes,
       count: globalUploadsTotal,
       metadata: formatBoardMetadata(globalUploadsTotal, 0),
+      // A blank line, not no line: the caption keeps its height, so the doors
+      // under the card do not shift when the real count lands.
+      ...(globalUploadsTotalKnown ? null : { itemLabel: ' ' }),
     };
-  }, [uploadItems, globalUploadsTotal]);
+  }, [uploadItems, globalUploadsTotal, globalUploadsTotalKnown]);
 
 
 
@@ -2500,6 +2508,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       if (response.success) {
         // Safely capture the true total count from the server response
         setGlobalUploadsTotal(response.pagination?.total || response.total || response.items?.length || 0);
+        setGlobalUploadsTotalKnown(true);
         
         if (isRefresh) {
           // Pure refresh - just set the items
@@ -2608,6 +2617,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       if (filtersRef.current !== filtersAtRequest) return;
       if (r?.success) {
         setGlobalUploadsTotal(r.pagination?.total || r.total || r.items?.length || 0);
+        setGlobalUploadsTotalKnown(true);
         // FOLDED IN, not swapped in. Most of these refetches are prompted by
         // a `media:updated` for a row that is not even in this window, and
         // the answer is the list already on screen under new object
