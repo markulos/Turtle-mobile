@@ -57,6 +57,41 @@ function MarqueeText({
   const overflow = textW - boxW;
   const runs = active && boxW > 0 && overflow > MIN_OVERFLOW;
 
+  /**
+   * ── A LINE THAT FITS IS ALIGNED BY ITS CALLER ────────────────────────
+   *
+   * Mark, 2026-12-11, of the player: "why is the title of the song not
+   * centred?" — because of the `line` style below. The text is pinned to
+   * the LEFT of the window and sized to its own glyphs, which it has to be
+   * while it is sliding: a box clamped to the window width would ellipsize
+   * at `numberOfLines={1}` and there would be nothing left to slide.
+   *
+   * But that pin applied to every title, sliding or not. A short name like
+   * "Still" sat at the left edge of a window that is the middle THIRD of
+   * the screen, so it read as a third of the way across — and the caller's
+   * own `textAlign: 'center'` could not fix it, because the Text's box was
+   * already exactly as wide as the word inside it. There is nothing to
+   * centre a word within when the box hugs the word.
+   *
+   * So a line that fits STRETCHES to the window instead, which gives
+   * `textAlign` something to act on and hands the decision back to the
+   * caller — a marquee in a left-aligned row stays left, this one centres,
+   * and neither needs a prop to say so.
+   *
+   * `textW <= boxW`, not `!runs`:
+   *   - a PAUSED long line (`active` false) must stay pinned left, or it
+   *     would jump sideways every time the music stopped;
+   *   - an overflow under MIN_OVERFLOW is deliberately left to CLIP rather
+   *     than slide, and clipping 8 points off the end shows more of the
+   *     name than stretching it into an ellipsis would.
+   *
+   * Unmeasured (`textW` 0) is NOT treated as fitting: it keeps today's
+   * pinned-left first frame. The other way round, a long name would lay
+   * out ellipsized for a frame and then expand, which is the more visible
+   * of the two flashes.
+   */
+  const fits = textW > 0 && boxW > 0 && textW <= boxW;
+
   useEffect(() => {
     shift.setValue(0);
     if (!runs) return undefined;
@@ -95,7 +130,7 @@ function MarqueeText({
           const w = Math.round(e.nativeEvent.lines?.[0]?.width || 0);
           setTextW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
         }}
-        style={[styles.line, { transform: [{ translateX: shift }] }]}
+        style={[styles.line, fits && styles.lineFits, { transform: [{ translateX: shift }] }]}
         testID={`${testID}-text`}
       >
         {children}
@@ -111,6 +146,9 @@ const styles = StyleSheet.create({
   // Wider than its box so the full name is laid out and can be slid into
   // view; the clip above is what you actually see.
   line: { alignSelf: 'flex-start' },
+  // …but a name that FITS fills the window, so the caller's own textAlign
+  // is the thing that places it. See the note on `fits`.
+  lineFits: { alignSelf: 'stretch' },
 });
 
 export default React.memo(MarqueeText);

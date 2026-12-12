@@ -105,3 +105,56 @@ describe('the line itself', () => {
     expect(shiftOf(view)).toBe(0);
   });
 });
+
+/**
+ * ── WHO PLACES A LINE THAT FITS ────────────────────────────────────────
+ *
+ * Mark, 2026-12-11, of the player: "why is the title of the song not
+ * centred?" The line was pinned to the LEFT of its window and sized to its
+ * own glyphs — which it must be while sliding — so a short name sat at the
+ * left edge of a window that is the middle third of the screen, and the
+ * caller's `textAlign: 'center'` had nothing to act on.
+ */
+describe('alignment', () => {
+  const lineStyle = (view) => {
+    const { StyleSheet } = require('react-native');
+    return StyleSheet.flatten(view.getByTestId('marquee-text').props.style);
+  };
+
+  test('A NAME THAT FITS FILLS THE WINDOW, so textAlign decides', async () => {
+    const view = await mount();
+    await measure(view, 300, 180);
+    expect(lineStyle(view).alignSelf).toBe('stretch');
+  });
+
+  test('…and one that overflows stays pinned, or it could not slide', async () => {
+    // Clamped to the window it would ellipsize at numberOfLines={1} and
+    // there would be nothing left to reveal.
+    const view = await mount();
+    await measure(view, 200, 420);
+    expect(lineStyle(view).alignSelf).toBe('flex-start');
+  });
+
+  test('a PAUSED long name does not jump sideways', async () => {
+    // The test is whether it FITS, not whether it is running — keyed on
+    // `active` instead, the title would hop every time the music stopped.
+    const view = await mount({ active: false });
+    await measure(view, 200, 420);
+    expect(lineStyle(view).alignSelf).toBe('flex-start');
+  });
+
+  test('a hair of overflow still CLIPS rather than ellipsizing', async () => {
+    // Clipping 8 points off the end shows more of the name than stretching
+    // it into an ellipsis would.
+    const view = await mount();
+    await measure(view, 300, 300 + MIN_OVERFLOW - 1);
+    expect(lineStyle(view).alignSelf).toBe('flex-start');
+  });
+
+  test('before it has been measured it is pinned, not stretched', async () => {
+    // The other way round, a long name lays out ellipsized for a frame and
+    // then expands — the more visible of the two flashes.
+    const view = await mount();
+    expect(lineStyle(view).alignSelf).toBe('flex-start');
+  });
+});
