@@ -663,9 +663,12 @@ function TabNavigator() {
         options={{
           title: 'Profile',
           // The dot is silent to a screen reader; the label is how it speaks.
+          // A label given here REPLACES the navigator's own, which is where
+          // the other four get "tab, 2 of 5" from, so this one says its place
+          // itself. Profile is the trailing tab, so its place is the count.
           tabBarAccessibilityLabel: profileAttentionLabel
-            ? `Profile, ${profileAttentionLabel}`
-            : 'Profile',
+            ? `Profile, ${profileAttentionLabel}, tab, ${tabCount} of ${tabCount}`
+            : `Profile, tab, ${tabCount} of ${tabCount}`,
         }}
       />
     </Tab.Navigator>
