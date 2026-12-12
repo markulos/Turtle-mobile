@@ -556,6 +556,7 @@ export function ShareUploadProvider({ children }) {
           board: bodyBoard(job.board),
           payload: { text: job.text || undefined, url: job.url || undefined },
           channel: channelForPlatform(),
+          ...(job.outputKind ? { outputKind: job.outputKind } : {}),
         });
         if (!ownsJob(job)) return;
         if (!res?.success) throw new Error(res?.error || 'Server rejected the share.');
@@ -718,7 +719,16 @@ export function ShareUploadProvider({ children }) {
 
   // Public: start a share. Returns immediately (fire-and-forget) so the caller
   // can dismiss the share sheet without waiting on the network.
-  const enqueueShare = useCallback(({ board, text, url, imageFiles }) => {
+  /**
+   * `outputKind` — what the pond should DO with a shared link, when the
+   * sharer was asked: 'video' fetches the file, 'audio' fetches the sound,
+   * 'inbox' (or nothing at all) keeps the address as a note.
+   *
+   * It travels separately from the board because the board is a PLACE. The
+   * server used to read the action off the board's name, which meant the
+   * two could never both be chosen — see routes/share.js `askedKind`.
+   */
+  const enqueueShare = useCallback(({ board, text, url, imageFiles, outputKind }) => {
     const files = (Array.isArray(imageFiles) ? imageFiles : [])
       .filter((file) => classifySharedFile(file) === 'image');
     if (!text && !url && files.length === 0) return null;
@@ -731,6 +741,10 @@ export function ShareUploadProvider({ children }) {
       kind: 'standard',
       groupId: id,               // stable per-share id the server groups on
       board,
+      // 'video' | 'audio' | 'inbox' | null. Only ever set for a link the
+      // sharer was asked about; omitted from the body when absent so an
+      // older pond sees exactly the request it always did.
+      outputKind: outputKind || null,
       text: text || null,
       url: url || null,
       imageFiles: files,         // original OS temp refs {path, fileName, mimeType}

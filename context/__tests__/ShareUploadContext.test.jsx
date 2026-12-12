@@ -388,25 +388,51 @@ describe('ShareTargetScreen Audio destination', () => {
     expect(mockNotifyHaptic).not.toHaveBeenCalledWith('success');
   });
 
-  test('routes URL-only Audio selection through the existing share body and accepts downloadJobId as queued', async () => {
+  /**
+   * ── THE ANSWER, THEN THE DESTINATION ─────────────────────────────────
+   *
+   * Mark, 2026-12-12: "show option of whether user wants to save as audio,
+   * video or add inbox … then follow it through with picking the board to
+   * save it under."
+   *
+   * Until then, pressing Audio posted the share on the spot with the
+   * "Audio" album — so the destination was decided for you. Now the answer
+   * is recorded, the board picker follows, and the two leave together:
+   * the chosen board, plus `outputKind` saying what to do with the link.
+   *
+   * The URL here is a media HOST with no media extension, which is what
+   * makes the sheet ask the question at all.
+   */
+  const MEDIA_URL = 'https://www.youtube.com/not-media-by-extension';
+
+  test('choosing Audio does NOT send — it waits for a board', async () => {
+    const view = await renderTarget({ webUrl: MEDIA_URL });
+    fireEvent.press(view.getByTestId('share-choose-audio'));
+
+    // The sheet is still up, nothing has been posted, nothing dismissed.
+    await waitFor(() => view.getByText('Recipes'));
+    expect(mockApiPost).not.toHaveBeenCalled();
+    expect(view.onDismiss).not.toHaveBeenCalled();
+  });
+
+  test('…and the board tap carries the answer out with it', async () => {
     const pending = deferred();
     mockApiPost.mockReturnValueOnce(pending.promise);
-    // A media HOST with no media extension — which is still the point this
-    // test is making (the body it posts, not how the URL was recognised).
-    // It was `example.com/not-media-by-extension`; since 2026-12-11 the sheet
-    // can tell a video link from an article, and by that test example.com is
-    // an article and offers no Audio key to press.
-    const view = await renderTarget({ webUrl: 'https://www.youtube.com/not-media-by-extension' });
+    const view = await renderTarget({ webUrl: MEDIA_URL });
 
-    // The chooser's half, not the sheet's tile: a media link is asked about
-    // before the sheet since 2026-12-11.
     fireEvent.press(view.getByTestId('share-choose-audio'));
+    await waitFor(() => view.getByText('Recipes'));
+    fireEvent.press(view.getByText('Recipes'));
 
     await waitFor(() =>
       expect(mockApiPost).toHaveBeenCalledWith('/share', {
-        board: { kind: 'album', name: 'Audio' },
-        payload: { text: undefined, url: 'https://www.youtube.com/not-media-by-extension' },
+        // THE BOARD THE USER PICKED, not the Audio album.
+        board: { kind: 'tag', name: 'Recipes' },
+        payload: { text: undefined, url: MEDIA_URL },
         channel: expect.stringMatching(/^(ios|android)-share$/),
+        // …and what to do with it, said separately. The server reads this
+        // instead of inferring the action from the board's name.
+        outputKind: 'audio',
       })
     );
     expect(view.onDismiss).toHaveBeenCalledTimes(1);
@@ -414,7 +440,29 @@ describe('ShareTargetScreen Audio destination', () => {
     await act(async () => {
       pending.resolve({ success: true, downloadJobId: 'download-job-1' });
     });
-    await waitFor(() => expect(latestShareUpload.jobs[0]?.status).toBe('queued'));
+    await waitFor(() => expect(latestShareUpload.jobs[0]?.status).toBe('success'));
+    await act(async () => {
+      latestShareUpload.dismissJob(latestShareUpload.jobs[0].id);
+    });
+  });
+
+  test('cancelling the question sends no outputKind at all', async () => {
+    // Answered with nothing: the link is filed on the board as a note, and
+    // the pond must not be told to fetch anything.
+    const pending = deferred();
+    mockApiPost.mockReturnValueOnce(pending.promise);
+    const view = await renderTarget({ webUrl: MEDIA_URL });
+
+    fireEvent.press(view.getByTestId('share-choice-cancel'));
+    await waitFor(() => view.getByText('Recipes'));
+    fireEvent.press(view.getByText('Recipes'));
+
+    await waitFor(() => expect(mockApiPost).toHaveBeenCalled());
+    const [, body] = mockApiPost.mock.calls[0];
+    expect(body).not.toHaveProperty('outputKind');
+
+    await act(async () => { pending.resolve({ success: true }); });
+    await waitFor(() => expect(latestShareUpload.jobs[0]?.status).toBe('success'));
     await act(async () => {
       latestShareUpload.dismissJob(latestShareUpload.jobs[0].id);
     });

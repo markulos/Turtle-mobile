@@ -35,6 +35,9 @@ import HalftoneWave from './HalftoneWave';
 /** One pass of the video sweep. Slower than the wave's drift on purpose —
  *  two loops at the same rate start to look like one mechanism. */
 const SWEEP_MS = 5200;
+/** …and the link's, slower again: three marks beside three choices must not
+ *  pulse in time, or the row reads as one animation in three places. */
+const LINK_SWEEP_MS = 6700;
 
 function VideoGlyph({ size, ink, animated }) {
   const x = useSharedValue(-size);
@@ -69,6 +72,56 @@ function VideoGlyph({ size, ink, animated }) {
   );
 }
 
+/**
+ * The third mark: a chain link, for "keep only the address".
+ *
+ * Two capsules on the same diagonal, overlapping where a link joins — drawn
+ * as outlines rather than filled, because this is the choice that fetches
+ * NOTHING and a solid mark would weigh the same as the other two.
+ *
+ * Its loop is the same light band the video mark uses, turned the other way
+ * and slower again: three marks beside three choices should not pulse in
+ * time with each other, or the row reads as one animation in three places.
+ */
+function LinkGlyph({ size, ink, animated }) {
+  const x = useSharedValue(size);
+  React.useEffect(() => {
+    cancelAnimation(x);
+    x.value = size;
+    if (!animated) return undefined;
+    x.value = withRepeat(
+      withTiming(-size, { duration: LINK_SWEEP_MS, easing: Easing.linear }),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(x);
+  }, [size, animated, x]);
+  const sweep = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { rotate: '-18deg' }] }));
+
+  // Sized off the circle, like the triangle, so the mark holds its
+  // proportions if the slot ever changes.
+  const s = size;
+  const w = s * 0.30;            // capsule length along the diagonal
+  const r = s * 0.105;           // its radius
+  const o = s * 0.085;           // how far each sits from centre
+  const cap = (dx, dy) => `M ${s / 2 - w / 2 + dx} ${s / 2 + dy}`
+    + ` a ${r} ${r} 0 0 1 ${r} ${-r} l ${w - 2 * r} 0`
+    + ` a ${r} ${r} 0 0 1 0 ${2 * r} l ${-(w - 2 * r)} 0`
+    + ` a ${r} ${r} 0 0 1 ${-r} ${-r} Z`;
+
+  return (
+    <>
+      <Reanimated.View style={[styles.sweep, { width: size * 0.5, height: size * 2 }, sweep]}>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: ink, opacity: 0.1 }]} />
+      </Reanimated.View>
+      <Svg width={size} height={size}>
+        <Path d={cap(-o, -o)} fill="none" stroke={ink} strokeWidth={s * 0.055} />
+        <Path d={cap(o, o)} fill="none" stroke={ink} strokeWidth={s * 0.055} />
+      </Svg>
+    </>
+  );
+}
+
 function ShareChoiceGlyph({ kind, size = 44, ink = '#1F2024', animated = true }) {
   return (
     <View
@@ -80,6 +133,8 @@ function ShareChoiceGlyph({ kind, size = 44, ink = '#1F2024', animated = true })
     >
       {kind === 'audio' ? (
         <HalftoneWave width={size} height={size} ink={ink} animated={animated} />
+      ) : kind === 'link' ? (
+        <LinkGlyph size={size} ink={ink} animated={animated} />
       ) : (
         <VideoGlyph size={size} ink={ink} animated={animated} />
       )}

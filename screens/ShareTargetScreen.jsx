@@ -237,7 +237,18 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    * sheet" rather than "out of the share" — and what stops the question
    * being asked twice if the screen re-renders after an answer.
    */
-  const [mediaChoiceDone, setMediaChoiceDone] = useState(false);
+  /**
+   * What the chooser was answered with: 'video' | 'audio' | 'inbox', or null
+   * while the question still stands. It replaced a plain "done" flag when
+   * the answer stopped finishing the share and started being carried into
+   * it — Mark, 2026-12-12, "then follow it through with picking the board".
+   *
+   * `''` is the third state and it matters: the question was DISMISSED
+   * (cancel), so the sheet must not ask again, and nothing was chosen, so
+   * the board tap files a plain note.
+   */
+  const [mediaChoice, setMediaChoice] = useState(null);
+  const mediaChoiceDone = mediaChoice !== null;
   const audioHandoffInFlightRef = useRef(false);
   const audioHandoffDismissedRef = useRef(false);
   const mountedRef = useRef(true);
@@ -413,7 +424,24 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const pickBoard = (board) => {
     if (!hasStandardContent) return;
     notifyHaptic('success');
-    enqueueShare({ board, text, url, imageFiles });
+    /**
+     * ── THE ACTION RIDES WITH THE DESTINATION ────────────────────────
+     *
+     * Mark, 2026-12-12: "…then follow it through with picking the board to
+     * save it under." A media link is answered twice now — what to do with
+     * it, then where it goes — and both answers leave on the same share.
+     *
+     * `outputKind` is what carries the first one. Until it existed the
+     * server read the ACTION off the board's name ("Audio" meant fetch the
+     * sound, "Download" meant fetch the file), so one field held two
+     * answers and picking a real board silently cancelled the fetch.
+     *
+     * NEEDS THE SERVER COMMIT (routes/share.js, `askedKind`). An older
+     * pond ignores the field and falls back to reading the board name —
+     * which for a board like "Egypt 2022" means no fetch at all, just a
+     * note. That is the one thing here that waits on a restart.
+     */
+    enqueueShare({ board, text, url, imageFiles, outputKind: mediaChoice });
     onDismiss?.();
   };
 
@@ -673,11 +701,22 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         <SheetBackdrop />
         <ShareMediaChoice
           theme={theme}
-          onVideo={() => { setMediaChoiceDone(true); pickDownload(); }}
-          onAudio={() => { setMediaChoiceDone(true); pickAudio(); }}
-          // Out of the question, not out of the share: the sheet behind it is
-          // still a perfectly good answer (file it on a board as a note).
-          onCancel={() => setMediaChoiceDone(true)}
+          /**
+           * NONE OF THE THREE FINISHES THE SHARE. Each records what to do
+           * with the link and falls through to the board picker, which is
+           * the only question left — Mark, 2026-12-12, "then follow it
+           * through with picking the board to save it under."
+           *
+           * Before this, Video and Audio dispatched and dismissed on the
+           * spot, so the destination was decided for you: the "Download"
+           * album or the "Audio" one, every time.
+           */
+          onPick={setMediaChoice}
+          // Out of the question, not out of the share: the sheet behind it
+          // is still a perfectly good answer (file it on a board as a
+          // note). '' rather than null — the question was answered with
+          // nothing, which must not re-ask, and must not fetch either.
+          onCancel={() => setMediaChoice('')}
         />
       </SafeAreaView>
     );

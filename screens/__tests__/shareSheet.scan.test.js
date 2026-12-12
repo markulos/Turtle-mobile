@@ -45,7 +45,7 @@ describe('a plain link', () => {
     // `enqueueShare` with the url is what the server turns into a note; its
     // thumbnail and description are patched by linkPreview.enrich at share
     // time (routes/notes). Nothing here fetches a preview itself.
-    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles \}\)/);
+    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles, outputKind: mediaChoice \}\)/);
   });
 });
 
@@ -282,19 +282,60 @@ describe('a video link asks before the sheet', () => {
 
   test('cancelling it drops to the board picker, not out of the share', () => {
     // The sheet behind it is still a perfectly good answer: file the link on
-    // a board as a note.
-    expect(code).toMatch(/onCancel=\{\(\) => setMediaChoiceDone\(true\)\}/);
+    // a board as a note. '' rather than null — answered with nothing, so it
+    // must not re-ask and must not fetch.
+    expect(code).toMatch(/onCancel=\{\(\) => setMediaChoice\(''\)\}/);
     expect(code).not.toMatch(/onCancel=\{onDismiss\}/);
+  });
+
+  /**
+   * Mark, 2026-12-12: "…then follow it through with picking the board to
+   * save it under." None of the three finishes the share — each records
+   * what to do and falls through to the picker. Before this, Video and
+   * Audio dispatched on the spot, so the destination was decided for you.
+   */
+  test('ANSWERING IT DOES NOT SEND — the board picker still follows', () => {
+    expect(code).toMatch(/onPick=\{setMediaChoice\}/);
+    // The old shape: the chooser calling the dispatchers directly.
+    expect(code).not.toMatch(/onVideo=\{\(\) =>[\s\S]{0,60}?pickDownload\(\)/);
+    expect(code).not.toMatch(/onAudio=\{\(\) =>[\s\S]{0,60}?pickAudio\(\)/);
+  });
+
+  /**
+   * THE ACTION AND THE DESTINATION LEAVE ON THE SAME SHARE. `outputKind`
+   * carries the first; until it existed the server read the action off the
+   * board's NAME, so picking a real board silently cancelled the fetch.
+   */
+  test('the answer rides out with the board', () => {
+    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles, outputKind: mediaChoice \}\)/);
   });
 });
 
 describe('the chooser', () => {
-  test('is TWO EQUAL HALVES, each its own button', () => {
+  test('is THREE EVEN PARTS, each its own button', () => {
     // flex rather than a measured height, so a notch, a focus bar or a
     // rotation never splits them unevenly.
-    expect(choiceCode).toMatch(/half: \{ flex: 1, alignItems: 'center', justifyContent: 'center'/);
-    // `\s` after the name, or <HalftoneWave counts as a third half.
-    expect((choiceCode.match(/<Half\s/g) || []).length).toBe(2);
+    expect(choiceCode).toMatch(/part: \{ flex: 1, alignItems: 'center', justifyContent: 'center'/);
+    // `\s` after the name, or <HalftoneWave counts as a fourth part.
+    expect((choiceCode.match(/<Part\s/g) || []).length).toBe(3);
+  });
+
+  test('…and the third one is the link, which fetches nothing', () => {
+    expect(choiceCode).toMatch(/onPress=\{\(\) => onPick\('inbox'\)\}/);
+    expect(choiceCode).toMatch(/onPress=\{\(\) => onPick\('audio'\)\}/);
+    expect(choiceCode).toMatch(/onPress=\{\(\) => onPick\('video'\)\}/);
+  });
+
+  /**
+   * ONE wave, on the FIRST seam. It is the audio mark, drawn where the
+   * picture stops being part of the answer; a second copy on the lower
+   * seam would turn a sign into a divider, and that seam divides keeping
+   * the media from keeping only the address.
+   */
+  test('the wave stays a sign, not a divider', () => {
+    expect((choiceCode.match(/<HalftoneWave\s/g) || []).length).toBe(1);
+    expect(choiceCode).toMatch(/top: '33\.333%'/);
+    expect(choiceCode).toMatch(/seam: \{ position: 'absolute'[^}]*top: '66\.666%'/);
   });
 
   test('is text only, with the icon slot held open beside it', () => {
@@ -311,7 +352,7 @@ describe('the chooser', () => {
     // A band that took space would make the two halves unequal, and
     // "centred vertically in each half" is the whole brief.
     expect(choiceCode).toMatch(/position: 'absolute', left: 0, right: 0/);
-    expect(choiceCode).toMatch(/top: '50%', marginTop: -WAVE_H \/ 2/);
+    expect(choiceCode).toMatch(/top: '33\.333%', marginTop: -WAVE_H \/ 2/);
     expect(choiceCode).toMatch(/<HalftoneWave width=\{width\} height=\{WAVE_H\}/);
   });
 });
@@ -435,7 +476,7 @@ describe('one kind of destination', () => {
   test('the KIND still rides on the pick, untouched', () => {
     expect(code).toMatch(/const key = `\$\{b\.kind\}::\$\{b\.name\}`;/);
     expect(code).toMatch(/onPress=\{\(\) => pickBoard\(b\)\}/);
-    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles \}\)/);
+    expect(code).toMatch(/enqueueShare\(\{ board, text, url, imageFiles, outputKind: mediaChoice \}\)/);
     // The icon still reads the kind — what a board HOLDS is a fact about it,
     // and that is the half worth keeping on screen.
     expect(code).toMatch(/KIND_ICONS\[b\.kind\]/);
