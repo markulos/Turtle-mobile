@@ -94,7 +94,6 @@ import { impactHaptic, notifyHaptic, markGesture } from '../utils/haptics';
 import {
   classifySharedFile,
   isHttpImportUrl,
-  isMediaLink,
   supportedAudioVideoFiles,
   supportedDocumentFiles,
 } from '../utils/shareMediaClassifier';
@@ -259,6 +258,24 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    */
   const [mediaChoice, setMediaChoice] = useState(null);
   const mediaChoiceDone = mediaChoice !== null;
+  /**
+   * ── THE KEYBOARD TAKES THE SCREEN, SO THE SCREEN GIVES WAY ───────────
+   *
+   * Mark, 2026-12-12: "on keyboard open make the searchbar go up and just
+   * have the list of boards under it."
+   *
+   * With the keyboard up there is about a third of the sheet left, and the
+   * sheet was spending most of it on a full-bleed hero and a row of tiles —
+   * so a search that is meant to narrow ninety boards showed two of them.
+   *
+   * Everything ABOVE the field stands down while it has focus. Not a
+   * scroll-to-offset: the content above would still be there, one flick
+   * away, and the list would still be a sliver. And not an animated
+   * height, which is the app's own rule against — the keyboard's own
+   * motion covers the change, and racing it would be the second animation
+   * nobody asked for.
+   */
+  const [searching, setSearching] = useState(false);
   const audioHandoffInFlightRef = useRef(false);
   const audioHandoffDismissedRef = useRef(false);
   const mountedRef = useRef(true);
@@ -473,39 +490,36 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const canInbox = !!url || !!text;
 
   /**
-   * ── A PLAIN LINK NEEDS NO MENU ───────────────────────────────────────
+   * ── EVERY LINK IS ASKED ABOUT ────────────────────────────────────────
    *
-   * Mark, 2026-12-11: "let the ui be more minimalist and simple, match
-   * Pinterest in simply having a board picker, then depending on medium if
-   * it's just a link of some article or similar (not strictly a video or
-   * audio link) just simply save it on board as a note, with hyperlink and a
-   * save of quickview thumbnail."
+   * Mark, 2026-12-12: "I meant always prompt first what to download as,
+   * video or audio or just link (audio/video still save link metadata) and
+   * then followed by pick board."
    *
-   * That is already what picking a board DOES with a link — `routes/notes`
-   * runs `linkPreview.enrich()` at share time and patches the note's
-   * thumbnail and description. The sheet was just hiding it: an article got
-   * a row of three tiles ("Download / Audio / Inbox") above the picker, so
-   * the thing that should be the whole interaction looked like one option of
-   * four, and two of the three were wrong for an article anyway.
+   * So the question is no longer "is this host a video site?" — it is
+   * "is there a link here?". Two earlier rules are retired by that, and
+   * both are worth naming because each was correct on its own terms:
    *
-   * So for a share that is ONLY a link or some text, there is no tile row.
-   * The board picker is the screen, and a tap on a board is the save.
+   *   `isMediaLink` decided WHETHER to ask, from a list of hosts. It was
+   *   guarding against a menu in front of an article — but the menu has an
+   *   answer for an article now ("Just the link") and no longer finishes
+   *   the share, so there is nothing left to guard against. Instagram was
+   *   added to that list this morning; the list itself has now gone.
    *
-   * Photos and media FILES keep theirs: for those the question genuinely is
-   * what to do with the bytes, and there is no sensible default to collapse
-   * to. The rule is not "fewer tiles", it is "no tile that is answering a
-   * question this payload does not raise".
+   *   `linkOnlyShare` hid the TILE ROW for an article, for the same
+   *   reason in the other direction. The tiles answered exactly the
+   *   question the chooser now asks, so for a link they would be the same
+   *   three choices offered twice, one screen apart.
+   *
+   * A share with no URL at all is not asked: there is nothing to fetch, so
+   * the only question is where the words go. The tiles stay for PHOTOS and
+   * FILES, where the question is about bytes that are already here and the
+   * chooser's three answers do not fit.
    */
-  const askMediaChoice = !mediaChoiceDone && isMediaLink(url)
-    && imageFiles.length === 0 && mediaFiles.length === 0 && documentFiles.length === 0;
-
-  const linkOnlyShare = (!!url || !!text) && imageFiles.length === 0
-    && mediaFiles.length === 0 && documentFiles.length === 0
-    // …and NOT a video or a track. A YouTube link is "url-only" too, and it
-    // is the one case where the menu is the whole point — hiding it there
-    // would take Audio away from exactly the share that needs it.
-    && !isMediaLink(url);
-  const showActionTiles = !linkOnlyShare
+  const isLinkShare = (!!url || !!text) && imageFiles.length === 0
+    && mediaFiles.length === 0 && documentFiles.length === 0;
+  const askMediaChoice = !mediaChoiceDone && isLinkShare && hasImportUrl;
+  const showActionTiles = !isLinkShare
     && (canDownload || showAudioDestination || canInbox || documentFiles.length > 0);
 
   const pickDownload = () => {
@@ -751,7 +765,11 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         contentContainerStyle={[styles.scrollContent, showScrub && styles.scrollContentRailed]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Preview — show what is about to be sent */}
+        {/* Preview — show what is about to be sent. It stands down while
+            the search field has focus: see `searching`. What is being
+            shared is already known to the person who shared it; which
+            board it goes on is the thing they are hunting for. */}
+        {!searching && (
         <SharePreview
           text={text}
           url={url}
@@ -767,13 +785,17 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           // cannot leave a hero a few points short of the edge.
           bleed={showScrub ? styles.bleedRailed : styles.bleed}
         />
+        )}
 
         {/* ── The three things you can do with a share ─────────────────
             One row, always in the same order, so the choice is read at a
             glance instead of hunted for among board rows. Anything that
             cannot work for THIS payload is not rendered - a share of loose
-            photos has no link to keep, so it shows no Inbox. */}
-        {showActionTiles && (
+            photos has no link to keep, so it shows no Inbox.
+
+            For a LINK there is no row at all: the chooser already asked
+            these three, one screen earlier. */}
+        {showActionTiles && !searching && (
           <>
             <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary, marginTop: 4 }]}>
               Save as
@@ -842,9 +864,14 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             cached, or on a hard error. */}
         {hasStandardContent && !busyEmpty && !boardsError && (
           <>
-            <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
-              {linkOnlyShare ? 'Save to' : 'Or file it on a board'}
-            </Text>
+            {/* The label goes with everything else above the field: with
+                the keyboard up, a heading over a list you are already
+                looking at is a line of the list you cannot see. */}
+            {!searching && (
+              <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
+                {showActionTiles ? 'Or file it on a board' : 'Save to'}
+              </Text>
+            )}
           {/* Pinterest's is a full-width outlined pill, and the outline is
               grey rather than the accent: on black it is the only thing
               telling you where the field is, and a tinted one at the alpha
@@ -860,6 +887,11 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
               autoCapitalize="none"
               autoCorrect={false}
               returnKeyType="search"
+              onFocus={() => setSearching(true)}
+              // NOT on blur-dismiss alone: tapping a board dismisses the
+              // keyboard and unmounts this, and restoring the preview on
+              // the way out would be a flash of the thing you just left.
+              onBlur={() => setSearching(false)}
             />
             {query.length > 0 && (
               <TouchableOpacity onPress={() => setQuery('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>

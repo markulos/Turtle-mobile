@@ -21,24 +21,40 @@ const SRC = fs.readFileSync(path.join(ROOT, 'screens', 'ShareTargetScreen.jsx'),
 const code = SRC.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
 describe('a plain link', () => {
-  test('RAISES NO MENU — the picker is the screen', () => {
-    // An article got a row of three tiles above the picker, so the thing that
-    // should be the whole interaction looked like one option of four — and
-    // two of the three ("Download", "Audio") were wrong for an article.
-    expect(code).toMatch(/const linkOnlyShare = \(!!url \|\| !!text\) && imageFiles\.length === 0/);
-    expect(code).toMatch(/const showActionTiles = !linkOnlyShare/);
-    expect(code).toMatch(/\{showActionTiles && \(/);
+  /**
+   * Mark, 2026-12-12: "always prompt first what to download as, video or
+   * audio or just link."
+   *
+   * The host list that used to decide WHETHER to ask is gone. It guarded
+   * against a menu in front of an article — but the menu has an answer for
+   * an article now ("Just the link") and no longer finishes the share, so
+   * there was nothing left to guard.
+   */
+  test('IS ASKED ABOUT, whatever site it came from', () => {
+    expect(code).toMatch(/const askMediaChoice = !mediaChoiceDone && isLinkShare && hasImportUrl;/);
+    expect(code).not.toMatch(/isMediaLink/);
+    expect(code).not.toMatch(/linkOnlyShare/);
+  });
+
+  test('…and gets NO tile row, because that asked the same three', () => {
+    // The tiles answered exactly the question the chooser now asks, so for
+    // a link they would be the same three choices offered twice, one
+    // screen apart.
+    expect(code).toMatch(/const showActionTiles = !isLinkShare/);
+    expect(code).toMatch(/\{showActionTiles && !searching && \(/);
   });
 
   test('…but photos and media files KEEP theirs', () => {
-    // The rule is not "fewer tiles", it is "no tile answering a question this
-    // payload does not raise". For bytes, what to do with them is a real
-    // question with no default to collapse to.
-    expect(code).toMatch(/&& mediaFiles\.length === 0 && documentFiles\.length === 0/);
-    // …and a VIDEO link keeps it too. A YouTube share is "url-only" as well,
-    // and it is the one case where the menu is the whole point — this is the
-    // hole the suite caught when the rule was first written without it.
-    expect(code).toMatch(/&& !isMediaLink\(url\);/);
+    // The rule is not "fewer tiles", it is "no tile answering a question
+    // this payload does not raise". For bytes already on the phone, what
+    // to do with them is a real question the chooser's three do not fit.
+    expect(code).toMatch(/const isLinkShare = \(!!url \|\| !!text\) && imageFiles\.length === 0/);
+    expect(code).toMatch(/&& mediaFiles\.length === 0 && documentFiles\.length === 0;/);
+  });
+
+  /** Nothing to fetch, so nothing to ask. */
+  test('a share with no URL is not asked at all', () => {
+    expect(code).toMatch(/askMediaChoice = !mediaChoiceDone && isLinkShare && hasImportUrl/);
   });
 
   test('the save is the board tap, and the note carries the link', () => {
@@ -263,6 +279,42 @@ describe('the shared thing', () => {
 });
 
 /**
+ * ── THE KEYBOARD TAKES THE SCREEN, SO THE SCREEN GIVES WAY ─────────────
+ *
+ * Mark, 2026-12-12: "on keyboard open make the searchbar go up and just
+ * have the list of boards under it."
+ *
+ * With the keyboard up there is about a third of the sheet left, and the
+ * sheet was spending most of it on a full-bleed hero and a row of tiles —
+ * so a search meant to narrow ninety boards showed two of them.
+ */
+describe('with the keyboard up', () => {
+  test('everything ABOVE the field stands down', () => {
+    expect(code).toMatch(/\{!searching && \(\s*\n?\s*<SharePreview/);
+    expect(code).toMatch(/\{showActionTiles && !searching && \(/);
+    expect(code).toMatch(/\{!searching && \(\s*\n?\s*<Text style=\{\[styles\.sectionLabel/);
+  });
+
+  test('…driven by the field’s own focus, both ways', () => {
+    expect(code).toMatch(/onFocus=\{\(\) => setSearching\(true\)\}/);
+    expect(code).toMatch(/onBlur=\{\(\) => setSearching\(false\)\}/);
+  });
+
+  /**
+   * NOT an animated height — the app's own rule against. The keyboard's
+   * own motion covers the change, and racing it would be a second
+   * animation nobody asked for. And not a scroll-to-offset either: the
+   * content above would still be there, one flick away, and the list
+   * would still be a sliver.
+   */
+  test('…without animating a height to do it', () => {
+    const screenHeightAnims = code.match(/withTiming\([^)]*height/g) || [];
+    expect(screenHeightAnims).toHaveLength(0);
+    expect(code).not.toMatch(/LayoutAnimation/);
+  });
+});
+
+/**
  * ── A ROW IS NOT A CARD ────────────────────────────────────────────────
  *
  * It was one: a filled, outlined, rounded box per board. Pinterest's rows
@@ -318,9 +370,9 @@ const choiceCode = CHOICE.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l
 
 describe('a video link asks before the sheet', () => {
   test('the question stands in FRONT of the picker, not inside it', () => {
-    // Two halves and a wave is the whole screen; a header and a board list
-    // under it would be three things to read before answering a yes/no.
-    expect(code).toMatch(/const askMediaChoice = !mediaChoiceDone && isMediaLink\(url\)/);
+    // Three parts is the whole screen; a header and a board list under it
+    // would be more to read before answering one question.
+    expect(code).toMatch(/const askMediaChoice = !mediaChoiceDone && isLinkShare && hasImportUrl;/);
     expect(code).toMatch(/if \(askMediaChoice\) \{[\s\S]{0,400}?<ShareMediaChoice/);
   });
 

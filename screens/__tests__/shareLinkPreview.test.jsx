@@ -76,9 +76,23 @@ function route(preview) {
   mockApiPost.mockResolvedValue({ preview: null });
 }
 
-const show = (shareIntent) => render(
-  <ShareTargetScreen shareIntent={shareIntent} onDismiss={jest.fn()} />,
-);
+/**
+ * Render, and step PAST the chooser.
+ *
+ * Since 2026-12-12 every link share is asked what to download as before
+ * the sheet appears ("always prompt first what to download as"), so the
+ * card these tests are about is one screen deeper. Cancelling is the
+ * cheapest way through and is also the state most of them want: answered
+ * with nothing, so no outputKind rides along.
+ */
+async function show(shareIntent) {
+  const view = await render(
+    <ShareTargetScreen shareIntent={shareIntent} onDismiss={jest.fn()} />,
+  );
+  const cancel = view.queryByTestId('share-choice-cancel');
+  if (cancel) await act(async () => { fireEvent.press(cancel); });
+  return view;
+}
 
 beforeEach(() => {
   jest.clearAllMocks();

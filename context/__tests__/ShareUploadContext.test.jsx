@@ -170,7 +170,17 @@ function audioDestinationOnPress(view) {
   throw new Error('Expected the Audio destination to expose an onPress handler');
 }
 
-async function renderTarget(shareIntent, { boards } = {}) {
+/**
+ * `pastChooser` — step through the "video / audio / just the link"
+ * question, which since 2026-12-12 stands in front of EVERY share that
+ * carries a URL ("always prompt first what to download as"). Cancelling is
+ * the state most of these tests want: answered with nothing, so no
+ * outputKind rides along and the board tap behaves as it always did.
+ *
+ * The tests that are ABOUT the chooser pass false and press its keys
+ * themselves.
+ */
+async function renderTarget(shareIntent, { boards, pastChooser = true } = {}) {
   mockApiGet.mockResolvedValueOnce({
     boards: boards || [
       { kind: 'album', name: 'Audio', isPinned: true },
@@ -185,6 +195,10 @@ async function renderTarget(shareIntent, { boards } = {}) {
     </ShareUploadProvider>
   );
   await waitFor(() => expect(mockApiGet).toHaveBeenCalled());
+  if (pastChooser) {
+    const cancel = view.queryByTestId('share-choice-cancel');
+    if (cancel) await act(async () => { fireEvent.press(cancel); });
+  }
   view.onDismiss = onDismiss;
   return view;
 }
@@ -234,18 +248,43 @@ describe('ShareTargetScreen Audio destination', () => {
    * `https://example.com/watch?v=7` that stood for "a link you can rip audio
    * from" back when EVERY link offered Audio.
    */
-  test('a video LINK is asked about before the sheet is reached', async () => {
-    const view = await renderTarget({ webUrl: 'https://www.youtube.com/watch?v=7' });
+  test('a LINK is asked about before the sheet is reached', async () => {
+    const view = await renderTarget(
+      { webUrl: 'https://www.youtube.com/watch?v=7' }, { pastChooser: false },
+    );
 
     view.getByTestId('share-media-choice');
     view.getByText('Video');
     view.getByText('Just the sound');
-    // Two halves and a wave is the whole screen — no board picker under it.
+    view.getByText('Just the link');
+    // Three parts is the whole screen — no board picker under it.
     expect(view.queryByText('Send to Turtle')).toBeNull();
   });
 
+  /**
+   * ALWAYS, not only for a video host. Mark, 2026-12-12: "always prompt
+   * first what to download as". The host list that used to decide this is
+   * gone — an article has a right answer now ("Just the link"), and the
+   * board picker follows whichever way it is answered.
+   */
+  test('…for an ARTICLE too, not just a video site', async () => {
+    const view = await renderTarget(
+      { webUrl: 'https://example.com/an-article' }, { pastChooser: false },
+    );
+    view.getByTestId('share-media-choice');
+  });
+
+  /** A share with no link has nothing to fetch, so nothing to ask. */
+  test('…but a text-only share is not asked at all', async () => {
+    const view = await renderTarget({ text: 'Remember the pond' }, { pastChooser: false });
+    expect(view.queryByTestId('share-media-choice')).toBeNull();
+    view.getByText('Send to Turtle');
+  });
+
   test('…and dismissing the question drops to the board picker, not out', async () => {
-    const view = await renderTarget({ webUrl: 'https://www.youtube.com/watch?v=7' });
+    const view = await renderTarget(
+      { webUrl: 'https://www.youtube.com/watch?v=7' }, { pastChooser: false },
+    );
 
     await act(async () => { fireEvent.press(view.getByTestId('share-choice-cancel')); });
 
@@ -412,7 +451,7 @@ describe('ShareTargetScreen Audio destination', () => {
   const MEDIA_URL = 'https://www.youtube.com/not-media-by-extension';
 
   test('choosing Audio does NOT send — it waits for a board', async () => {
-    const view = await renderTarget({ webUrl: MEDIA_URL });
+    const view = await renderTarget({ webUrl: MEDIA_URL }, { pastChooser: false });
     fireEvent.press(view.getByTestId('share-choose-audio'));
 
     // The sheet is still up, nothing has been posted, nothing dismissed.
@@ -424,7 +463,7 @@ describe('ShareTargetScreen Audio destination', () => {
   test('…and the board tap carries the answer out with it', async () => {
     const pending = deferred();
     mockApiPost.mockReturnValueOnce(pending.promise);
-    const view = await renderTarget({ webUrl: MEDIA_URL });
+    const view = await renderTarget({ webUrl: MEDIA_URL }, { pastChooser: false });
 
     fireEvent.press(view.getByTestId('share-choose-audio'));
     await waitFor(() => view.getByText('Recipes'));
@@ -457,7 +496,7 @@ describe('ShareTargetScreen Audio destination', () => {
     // the pond must not be told to fetch anything.
     const pending = deferred();
     mockApiPost.mockReturnValueOnce(pending.promise);
-    const view = await renderTarget({ webUrl: MEDIA_URL });
+    const view = await renderTarget({ webUrl: MEDIA_URL }, { pastChooser: false });
 
     fireEvent.press(view.getByTestId('share-choice-cancel'));
     await waitFor(() => view.getByText('Recipes'));
