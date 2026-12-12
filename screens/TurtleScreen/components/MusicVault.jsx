@@ -77,6 +77,7 @@ import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
 import { trackCoverUri } from './trackCover';
+import TrackSleeve from './TrackSleeve';
 
 /**
  * Is this media row audio?
@@ -2084,35 +2085,23 @@ export default function MusicVault({
             as well as instead of one — so a sleeve with transparency, or one
             still loading, has something behind it that belongs on this row
             rather than a hole. Same reasoning as the now-playing card's. */}
+        {/* THE SLEEVE. The tinted square is drawn either way — under a cover
+            as well as instead of one — so a sleeve with transparency, or one
+            still loading, has something behind it that belongs on this row
+            rather than a hole. Same reasoning as the now-playing card's.
+            What goes INSIDE it is shared with the search row (TrackSleeve),
+            which is how the two stopped disagreeing about whether a track
+            has art. */}
         <View style={[styles.art, trackStyles.artTint]}>
-          {cover ? (
-            <Image
-              source={{ uri: cover }}
-              style={[StyleSheet.absoluteFill, trackStyles.artImage]}
-              contentFit="cover"
-              transition={140}
-              testID={`music-cover-${item.id}`}
-            />
-          ) : null}
-          {/* The glyph stands down once there is a cover — EXCEPT on the row
-              that is playing, where it is the pause button and the only thing
-              on the row that says "tap me to stop". It keeps a scrim under it
-              so it reads over a pale sleeve as well as a dark one. */}
-          {cover && !active ? null : (
-            <>
-              {cover ? (
-                <View pointerEvents="none" style={[StyleSheet.absoluteFill, trackStyles.artScrim]} />
-              ) : null}
-              <Icon
-                name={active && isPlaying ? 'pause' : 'music-note'}
-                size={20}
-                // `glyphInk.onTile` is the ink for the ACCENT TILE, and a
-                // sleeve is not that tile — it is somebody's album art and
-                // can be any colour at all. Over the scrim, white.
-                color={cover ? '#FFFFFF' : (active ? glyphInk.onTile : c.textSecondary)}
-              />
-            </>
-          )}
+          <TrackSleeve
+            cover={cover}
+            active={active}
+            isPlaying={isPlaying}
+            size={20}
+            activeInk={glyphInk.onTile}
+            idleInk={c.textSecondary}
+            testID={`music-cover-${item.id}`}
+          />
         </View>
         <View style={trackStyles.body}>
           <Text style={active ? trackStyles.titleActive : trackStyles.titleIdle} numberOfLines={1}>
@@ -2223,6 +2212,12 @@ export default function MusicVault({
   const renderSearchRow = useCallback(({ item }) => {
     const active = String(item.id) === String(activeTrack?.mediaId);
     const playlists = tagsOf(item);
+    // THE SLEEVE, same as the library row's. Mark, 2026-12-11: "why on
+    // search for music the thumbnails dont show" — because this renderer is
+    // not that one, and when covers landed on 2026-12-10 only the library
+    // row was told. `trackCoverUri` is null for a track the pond never made
+    // a picture for, and the glyph is still the answer for those.
+    const cover = trackCoverUri(item, mediaBase);
     // Someone else's track, reached through search rather than through the
     // Shared-with-you page. It has to SAY so and it has to behave the way it
     // does over there, or search becomes a back door into a row that looks
@@ -2258,11 +2253,20 @@ export default function MusicVault({
         // rather than jumping into my library, which the player does not even
         // hold this track in.
         onPress={() => { Keyboard.dismiss(); playTrack(item, shared ? pondTracks : undefined); }}
+        // The slot already clips and rounds (VaultSearchDock's `rowCover`),
+        // so the sleeve just fills it. The TINT goes on the slot rather than
+        // inside, so a cover with transparency — or one still loading — has
+        // the row's own colour behind it instead of a hole.
+        leadingStyle={cover ? undefined : trackStyles.artTint}
         leading={(
-          <Icon
-            name={active && isPlaying ? 'pause' : 'music-note'}
+          <TrackSleeve
+            cover={cover}
+            active={active}
+            isPlaying={isPlaying}
             size={22}
-            color={active ? MUSIC_TINT(c) : c.textSecondary}
+            activeInk={MUSIC_TINT(c)}
+            idleInk={c.textSecondary}
+            testID={`search-cover-${item.id}`}
           />
         )}
         trailing={(
@@ -2297,7 +2301,10 @@ export default function MusicVault({
         />
       </View>
     );
-  }, [theme, c, activeTrack, isPlaying, playTrack, pondTracks, openSheet]);
+    // `mediaBase` and `trackStyles` are in here because the sleeve reads
+    // them: left out, a row memoised before the server base resolved would
+    // keep resolving its cover against nothing.
+  }, [theme, c, activeTrack, isPlaying, playTrack, pondTracks, openSheet, mediaBase, trackStyles]);
 
   /** One web result. Tap previews, the key downloads — see MusicWebResultRow. */
   const renderWebRow = useCallback(({ item }) => {
