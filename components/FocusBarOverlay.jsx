@@ -25,9 +25,22 @@ export default function FocusBarOverlay() {
   if (!chrome?.card) return null;
 
   return (
-    <View testID="focus-bar-overlay" style={[styles.clip, { top: chrome.hoodTop }]}>
-      <FocusTopBar card={chrome.card} onStop={chrome.stop} theme={chrome.theme} />
-    </View>
+    <>
+      {/* The hood above the band, in the band's own ground: see FocusChrome.
+          Without it a page whose rows scroll up under the status bar shows
+          them above the countdown as well as below it. */}
+      <View
+        pointerEvents="none"
+        testID="focus-bar-overlay-hood"
+        style={[
+          styles.hood,
+          { height: chrome.hoodTop, backgroundColor: chrome.theme.colors.background },
+        ]}
+      />
+      <View testID="focus-bar-overlay" style={[styles.clip, { top: chrome.hoodTop }]}>
+        <FocusTopBar card={chrome.card} onStop={chrome.stop} theme={chrome.theme} />
+      </View>
+    </>
   );
 }
 
@@ -39,6 +52,14 @@ const styles = StyleSheet.create({
     height: FOCUS_BAR_HEIGHT,
     overflow: 'hidden',
     // Over the page's own content, which fills the modal absolutely.
+    zIndex: 10,
+    elevation: 10,
+  },
+  hood: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     zIndex: 10,
     elevation: 10,
   },

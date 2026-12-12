@@ -192,6 +192,24 @@ export default function FocusChrome({ children }) {
         </SafeAreaInsetsContext.Provider>
       </FocusChromeContext.Provider>
       {mounted && (
+        // The hood. The band's ground is the page's own background, so the
+        // strip between it and the top of the screen has to be that ground
+        // too. A page whose header collapses on scroll (Profile, the vault)
+        // lets its rows run up under the status bar, which is fine on its own
+        // and wrong with the band there: rows showed ABOVE the countdown and
+        // BELOW it, and the band read as a slab floating in the middle of the
+        // list (Mark, 2026-12-11, on an iPhone 13). Fades with the band, and
+        // takes no touches: there is nothing up there to press.
+        <Animated.View
+          pointerEvents="none"
+          testID="focus-chrome-hood"
+          style={[
+            styles.hood,
+            { height: insets.top, backgroundColor: theme.colors.background, opacity: reveal },
+          ]}
+        />
+      )}
+      {mounted && (
         // The clip. The band travels out from UNDER the hood rather than over
         // it: without this the slide would draw the bar across the clock for
         // the first half of the animation.
@@ -229,6 +247,15 @@ const styles = StyleSheet.create({
     right: 0,
     height: FOCUS_BAR_HEIGHT,
     overflow: 'hidden',
+    zIndex: 10,
+    elevation: 10,
+  },
+  /** The status-bar strip above the band. Same layer as the band. */
+  hood: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
     zIndex: 10,
     elevation: 10,
   },

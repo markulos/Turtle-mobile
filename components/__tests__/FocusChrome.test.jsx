@@ -193,3 +193,45 @@ describe('the band inside a page that has its own native root', () => {
     expect(bare.toJSON()).toBeNull();
   });
 });
+
+/**
+ * Mark, 2026-12-11, on an iPhone 13: with a block running, a page whose header
+ * collapses on scroll (Profile) showed its rows in the status-bar strip ABOVE
+ * the band as well as below it, so the countdown floated in the middle of the
+ * list. The band's ground is the page's background, and so is the strip over
+ * it now, in both of the band's mounts.
+ */
+describe('the strip between the band and the top of the screen', () => {
+  const flat = (node) => Object.assign({}, ...[].concat(node.props.style).filter(Boolean));
+
+  test('it is filled, in the band\'s own ground, the height of the real hood', async () => {
+    mockView = running();
+    const view = await mount();
+    const hood = flat(view.getByTestId('focus-chrome-hood'));
+    expect(hood.top).toBe(0);
+    expect(hood.height).toBe(PHONE.top);
+    expect(hood.backgroundColor).toBe('#101010');
+  });
+
+  test('it takes no touches, and it is not there with no block', async () => {
+    const idle = await mount();
+    expect(idle.queryByTestId('focus-chrome-hood')).toBeNull();
+
+    mockView = running();
+    const live = await mount();
+    expect(live.getByTestId('focus-chrome-hood').props.pointerEvents).toBe('none');
+  });
+
+  test('a page in its own native root gets the same strip', async () => {
+    mockView = running();
+    const view = await render(
+      <SafeAreaInsetsContext.Provider value={PHONE}>
+        <FocusChrome><FocusBarOverlay /></FocusChrome>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    const hood = flat(view.getByTestId('focus-bar-overlay-hood'));
+    expect(hood.top).toBe(0);
+    expect(hood.height).toBe(PHONE.top);
+    expect(hood.backgroundColor).toBe('#101010');
+  });
+});
