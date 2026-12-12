@@ -158,6 +158,67 @@ describe('the backdrop', () => {
 });
 
 /**
+ * ── WHAT IS BEING SHARED IS THE SUBJECT, NOT A CARD ────────────────────
+ *
+ * Mark, 2026-12-11: "dont add a panel border for the about to be shared
+ * element, let the thumbnail be the full width of the screen and the header
+ * be right under and split the header with a bold <main title> |
+ * (thin)<uri>."
+ */
+describe('the shared thing', () => {
+  const preview = code.slice(code.indexOf('\n  preview: {'), code.indexOf('\n  previewRow: {'));
+
+  test('wears NO panel — no fill, no border, no radius', () => {
+    expect(preview).not.toMatch(/backgroundColor|borderWidth|borderRadius|borderColor/);
+    // …and the container does not paint one inline either, which is where
+    // it actually lived before.
+    expect(code).toMatch(/<View style=\{styles\.preview\}>/);
+  });
+
+  test('the thumbnail reaches the GLASS, both edges', () => {
+    // The scroll view pads its content, so the hero has to pay that back —
+    // and the alphabet's width too, or it stops 26 points short on the
+    // right and reads as a mistake rather than a margin.
+    expect(code).toMatch(/bleed: \{ marginLeft: -PAGE_PAD, marginRight: -PAGE_PAD \}/);
+    expect(code).toMatch(/bleedRailed: \{ marginLeft: -PAGE_PAD, marginRight: -\(PAGE_PAD \+ RAIL_WIDTH\) \}/);
+    expect(code).toMatch(/bleed=\{showScrub \? styles\.bleedRailed : styles\.bleed\}/);
+  });
+
+  /**
+   * Fix the WIDTH and take the HEIGHT from the picture — the reverse of the
+   * usual advice, and the only way to be full-bleed AND keep the app's rule
+   * that a thumbnail never crops.
+   */
+  test('…without cropping it', () => {
+    expect(code).toMatch(/aspectRatio: ratio/);
+    expect(code).toMatch(/setRatio\(s\.width \/ s\.height\)/);
+    expect(code).toMatch(/const OG_RATIO = 1200 \/ 630;/);
+  });
+
+  test('the header is SPLIT, bold name then thin address', () => {
+    expect(code).toMatch(/linkTitle: \{[^}]*fontWeight: '700'/);
+    expect(code).toMatch(/linkHost: \{[^}]*fontWeight: '300'/);
+    expect(code).toMatch(/\|  \$\{preview\.host\}/);
+  });
+
+  /**
+   * TWO SIBLING Texts, not one with spans inside it. Nested spans wrap
+   * wherever the line runs out, which stranded the divider at the end of
+   * the title with the address alone underneath. And the typeface wrapper
+   * picks a FAMILY from each Text's own weight, so a nested Text without
+   * one is Figtree Regular rather than "inherit" — it would have quietly
+   * un-bolded the title.
+   */
+  test('…on one line, with the TITLE giving way rather than the address', () => {
+    expect(code).toMatch(/linkTitle: \{[^}]*flexShrink: 1/);
+    expect(code).toMatch(/linkHeader: \{ flexDirection: 'row'/);
+    const header = code.slice(code.indexOf('<View style={[styles.linkHeader'), code.indexOf('</View>', code.indexOf('styles.linkHeader')));
+    expect(header).toMatch(/styles\.linkTitle\} numberOfLines=\{1\}/);
+    expect(header).toMatch(/styles\.linkHost\} numberOfLines=\{1\}/);
+  });
+});
+
+/**
  * ── A ROW IS NOT A CARD ────────────────────────────────────────────────
  *
  * It was one: a filled, outlined, rounded box per board. Pinterest's rows

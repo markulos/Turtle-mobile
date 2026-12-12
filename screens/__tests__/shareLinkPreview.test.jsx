@@ -94,10 +94,33 @@ describe('the link card', () => {
     expect(view.queryByText('https://architalk.ca/')).toBeNull();
   });
 
-  it('names the host under it, which is half of recognising a link', async () => {
+  /**
+   * Mark, 2026-12-11: "split the header with a bold <main title> |
+   * (thin)<uri>". One line, two weights, a divider between them.
+   */
+  it('splits the header: the name in bold, the address thin after a bar', async () => {
     route(CACHED);
     const view = await show({ webUrl: 'https://architalk.ca/' });
-    await waitFor(() => view.getByText('architalk.ca'));
+    await waitFor(() => view.getByText(/\|\s+architalk\.ca/));
+    const { StyleSheet } = require('react-native');
+    const weight = (node) => StyleSheet.flatten(node.props.style).fontWeight;
+    expect(weight(view.getByText('ArchiTALK — Toronto conversation series'))).toBe('700');
+    expect(weight(view.getByText(/\|\s+architalk\.ca/))).toBe('300');
+  });
+
+  /**
+   * The title gives way, not the address. A long name ellipsizes; the host
+   * is short and says WHERE this is from, so it is never pushed off the
+   * line — RN's default flexShrink of 0 is doing that, deliberately.
+   */
+  it('shrinks the TITLE so the address survives a long one', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => view.getByText(/\|\s+architalk\.ca/));
+    const { StyleSheet } = require('react-native');
+    const title = view.getByText('ArchiTALK — Toronto conversation series');
+    expect(StyleSheet.flatten(title.props.style).flexShrink).toBe(1);
+    expect(title.props.numberOfLines).toBe(1);
   });
 
   /**
@@ -108,7 +131,7 @@ describe('the link card', () => {
   it('resolves the thumbnail against the pond, not against nothing', async () => {
     route(CACHED);
     const view = await show({ webUrl: 'https://architalk.ca/' });
-    await waitFor(() => view.getByText('architalk.ca'));
+    await waitFor(() => view.getByText(/\|\s+architalk\.ca/));
     expect(view.getByTestId('share-link-thumb').props.source.uri)
       .toBe('https://pond.example/api/media/thumbnails/linkthumb-d32b3f3b.jpg');
   });
@@ -116,7 +139,7 @@ describe('the link card', () => {
   it('shows no empty frame when there is no thumbnail to show', async () => {
     route({ ...CACHED, thumb_url: null });
     const view = await show({ webUrl: 'https://architalk.ca/' });
-    await waitFor(() => view.getByText('architalk.ca'));
+    await waitFor(() => view.getByText(/\|\s+architalk\.ca/));
     expect(view.queryByTestId('share-link-thumb')).toBeNull();
   });
 

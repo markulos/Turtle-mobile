@@ -150,6 +150,16 @@ const SHEET = {
   info: '#60A5FA',
 };
 
+/** The sheet's gutter. Named because the hero has to pay it back to bleed. */
+const PAGE_PAD = 16;
+
+/**
+ * Open Graph's own frame, 1200×630. The ratio a link thumbnail stands at
+ * until the real one loads — right far more often than any other guess, so
+ * the correction is usually nothing at all.
+ */
+const OG_RATIO = 1200 / 630;
+
 // Local cache of the boards list so the picker renders INSTANTLY on open
 // instead of waiting on the network — we show the cached list immediately and
 // refresh /boards in the background. Bumped suffix if the row shape changes.
@@ -703,6 +713,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           // Where a link thumbnail resolves from — the pond returns a path,
           // not an origin. The same base the folder picker needed.
           base={serverOrigin(serverIP)}
+          // What the hero has to pay back to reach the glass. Derived from
+          // the same two constants the padding is, so tuning either one
+          // cannot leave a hero a few points short of the edge.
+          bleed={showScrub ? styles.bleedRailed : styles.bleed}
         />
 
         {/* ── The three things you can do with a share ─────────────────
@@ -1058,33 +1072,67 @@ function Header({ onDismiss, title }) {
  * A dead link, a login wall or a PDF simply never resolves, and the row
  * stays the address — which is still true, just less friendly.
  */
-function LinkRow({ url, base, theme }) {
+function LinkRow({ url, base, bleed }) {
   const preview = useLinkPreview(url);
   const title = preview?.title;
   // The pond returns a path, not an origin ("/api/media/thumbnails/…").
   const thumb = preview?.thumbUrl && base ? `${base}${preview.thumbUrl}` : null;
+  /**
+   * ── THE PICTURE KEEPS ITS OWN SHAPE ──────────────────────────────────
+   *
+   * Mark asked for the thumbnail at the full width of the screen, and the
+   * app's standing rule is that a thumbnail never crops the picture. Both
+   * at once means: fix the WIDTH, and take the HEIGHT from the image's own
+   * ratio — the reverse of the usual advice, which fixes the height.
+   *
+   * `onLoad` is where that ratio comes from; nothing in the preview payload
+   * carries dimensions. Until it lands the frame stands at 1.91:1, which is
+   * the Open Graph standard (1200×630) and so very nearly always right —
+   * the correction when it is not is a few points of height on a frame that
+   * has not been painted yet.
+   */
+  const [ratio, setRatio] = useState(OG_RATIO);
+  const onThumbLoad = useCallback((e) => {
+    const s = e?.nativeEvent?.source;
+    if (s?.width > 0 && s?.height > 0) setRatio(s.width / s.height);
+  }, []);
 
   return (
-    <View style={styles.previewRow}>
+    <View>
       {thumb ? (
-        <Image testID="share-link-thumb" source={{ uri: thumb }} style={styles.linkThumb} resizeMode="cover" />
-      ) : (
-        <Icon name="link-variant" size={16} color={theme.colors.textSecondary} />
-      )}
-      <View style={{ flex: 1 }}>
-        <Text
-          style={{ color: SHEET.ink, fontSize: 13, fontWeight: title ? '600' : '400' }}
-          numberOfLines={2}
-        >
-          {title || url}
-        </Text>
-        {/* The host under the title, because the title alone does not say
-            WHERE this is from and that is half of recognising it. Dropped
-            when there is no title, or it would just repeat the line above. */}
+        /* FULL BLEED. The scroll view pads its content by PAGE_PAD (and by
+           the rail's width on the right when the alphabet is up), so the
+           hero has to pay both back to reach the glass. Negative margins
+           rather than restructuring the list: the padding is what every
+           other row on this sheet is aligned to. */
+        <Image
+          testID="share-link-thumb"
+          source={{ uri: thumb }}
+          onLoad={onThumbLoad}
+          style={[styles.linkHero, bleed, { aspectRatio: ratio }]}
+          resizeMode="cover"
+        />
+      ) : null}
+      {/* THE HEADER, right under it, and split: the page's name in bold,
+          then its address thin after a divider.
+
+          A ROW OF TWO, not one Text with two spans inside it. Nested spans
+          wrap wherever the line runs out, and what that produced was the
+          divider stranded at the end of the title with the address alone
+          underneath — a bar pointing at nothing. Here the title SHRINKS
+          and ellipsizes (the app's own "nothing oversets its container"
+          rule: flexShrink plus numberOfLines, because wrapping cannot save
+          a single item that is alone too wide) and the address, which is
+          short and is half of recognising a link, is always beside it.
+
+          Two SIBLING Texts also side-steps the typeface trap: the wrapper
+          picks a font FAMILY from each Text's own weight and zeroes the
+          weight itself, so a nested Text without one is not "inherit", it
+          is Figtree Regular — it would have quietly un-bolded the title. */}
+      <View style={[styles.linkHeader, thumb ? styles.linkHeaderUnderHero : null]}>
+        <Text style={styles.linkTitle} numberOfLines={1}>{title || url}</Text>
         {!!title && !!preview?.host && (
-          <Text style={{ color: SHEET.inkMuted, fontSize: 11, marginTop: 2 }} numberOfLines={1}>
-            {preview.host}
-          </Text>
+          <Text style={styles.linkHost} numberOfLines={1}>{`  |  ${preview.host}`}</Text>
         )}
       </View>
     </View>
@@ -1094,7 +1142,7 @@ function LinkRow({ url, base, theme }) {
 // ── SharePreview ─────────────────────────────────────────────
 // Compact summary of the share payload at the top of the screen, so
 // the user can confirm what they're about to send.
-function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme, base }) {
+function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme, base, bleed }) {
   const hasImages = imageFiles.length > 0;
   const hasMedia = mediaFiles.length > 0;
   const hasDocuments = documentFiles.length > 0;
@@ -1117,15 +1165,7 @@ function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme,
   const hasText = !!text && !(hasUrl && bareUrl(text) === bareUrl(url));
 
   return (
-    <View
-      style={[
-        styles.preview,
-        {
-          backgroundColor: theme.colors.surface,
-          borderColor: theme.colors.border,
-        },
-      ]}
-    >
+    <View style={styles.preview}>
       {hasImages && (
         <>
           {/* Count header so a big multi-select reads at a glance — tapping a
@@ -1170,7 +1210,7 @@ function SharePreview({ text, url, imageFiles, mediaFiles, documentFiles, theme,
           </Text>
         </View>
       )}
-      {hasUrl && <LinkRow url={url} base={base} theme={theme} />}
+      {hasUrl && <LinkRow url={url} base={base} bleed={bleed} />}
       {hasText && (
         <View style={styles.previewRow}>
           <Icon name="text" size={16} color={theme.colors.textSecondary} />
@@ -1206,21 +1246,44 @@ const styles = StyleSheet.create({
   // screen rather than the centre of what is left beside the key.
   headerKey: { width: 40, alignItems: 'flex-start' },
   headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  scrollContent: { padding: 16, paddingBottom: 40 },
+  scrollContent: { padding: PAGE_PAD, paddingBottom: 40 },
   // Room for the letter rail, so the longest board name stops short of the
   // alphabet instead of running under it.
-  scrollContentRailed: { paddingRight: 16 + RAIL_WIDTH },
-  preview: {
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: 12,
-    marginBottom: 18,
-    gap: 8,
-  },
+  scrollContentRailed: { paddingRight: PAGE_PAD + RAIL_WIDTH },
+  /**
+   * ── NO PANEL ────────────────────────────────────────────────────────
+   *
+   * Mark, 2026-12-11: "dont add a panel border for the about to be shared
+   * element". It was a filled, outlined, rounded box — the last box on a
+   * sheet whose rows had all just lost theirs, which is what made it look
+   * like a leftover. What is being shared is the subject of the screen,
+   * not a card on it, so it is drawn directly on the black.
+   */
+  preview: { marginBottom: 18, gap: 8 },
+  // Pay back the gutter so a child reaches the glass. The railed form pays
+  // the alphabet's width back too — otherwise the hero would stop 26 points
+  // short on the right and look like a mistake rather than a margin.
+  bleed: { marginLeft: -PAGE_PAD, marginRight: -PAGE_PAD },
+  bleedRailed: { marginLeft: -PAGE_PAD, marginRight: -(PAGE_PAD + RAIL_WIDTH) },
   previewRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  // Small, and the picture's own shape inside it is the pond's business —
-  // link thumbnails arrive already cropped to a card ratio.
-  linkThumb: { width: 56, height: 42, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.06)' },
+  // Edge to edge, and the height comes from the picture — see the note on
+  // `ratio` in LinkRow. A faint fill underneath so the frame is a frame
+  // rather than a hole while the bytes are on their way.
+  linkHero: { width: undefined, backgroundColor: 'rgba(255,255,255,0.05)' },
+  // The header sits under the hero, back inside the page's gutter — the
+  // picture is the only thing that bleeds.
+  // `alignItems: 'baseline'` so the two weights sit on one line rather than
+  // on their own centres — a 300 and a 700 of the same size have different
+  // cap heights, and centred they read as half a step apart.
+  linkHeader: { flexDirection: 'row', alignItems: 'baseline' },
+  linkHeaderUnderHero: { marginTop: 12 },
+  // The title gives way: it shrinks and ellipsizes so the address, which is
+  // short and says WHERE this is from, is never pushed off the line.
+  linkTitle: { color: SHEET.ink, fontSize: 15, lineHeight: 20, fontWeight: '700', flexShrink: 1 },
+  // …and the address does not. RN's default flexShrink is 0, which is what
+  // is wanted here and is why it is not written out: the title is the one
+  // that had to be told.
+  linkHost: { color: SHEET.inkMuted, fontSize: 15, lineHeight: 20, fontWeight: '300' },
   previewCountRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   previewCount: { fontSize: 13, fontWeight: '600' },
   previewThumb: { width: 88, height: 88, borderRadius: 8, backgroundColor: '#222' },

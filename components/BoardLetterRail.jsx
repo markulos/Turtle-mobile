@@ -199,6 +199,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     textAlign: 'center',
     width: RAIL_WIDTH,
+    /**
+     * The rail is an OVERLAY, so it has no idea what is behind it. Over the
+     * sheet's black that is nothing to worry about; over the shared link's
+     * full-bleed picture at the top of the list it is the difference
+     * between an index and five grey marks on somebody's photograph. A soft
+     * dark halo costs nothing on black and carries the letters over
+     * anything bright.
+     */
+    textShadowColor: 'rgba(0,0,0,0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
 });
 
