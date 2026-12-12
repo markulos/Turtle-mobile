@@ -76,6 +76,9 @@ import {
   ActivityIndicator,
   StyleSheet,
   Image,
+  useWindowDimensions,
+  Keyboard,
+  StatusBar,
 } from 'react-native';
 import Reanimated, {
   Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
@@ -103,7 +106,7 @@ import { INPUT_FIELD } from '../utils/inputField';
 import { useLinkPreviewState } from '../utils/useLinkPreview';
 import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
-import { boardAlphabet, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
+import { boardAlphabet, sortBoardsByName, rankBoardMatches, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
 
 /**
  * ── THE SHEET IS BLACK, WHATEVER THE APP IS ────────────────────────────
@@ -156,11 +159,12 @@ const SHEET = {
 const PAGE_PAD = 16;
 
 /**
- * Open Graph's own frame, 1200×630. The ratio a link thumbnail stands at
- * until the real one loads — right far more often than any other guess, so
- * the correction is usually nothing at all.
+ * The link picture's height, as a share of the window. 2026-12-12: a portrait
+ * reel's picture used to load at 694pt and push the search field and every
+ * board off the screen. One height, from the first frame to the loaded one.
  */
-const OG_RATIO = 1200 / 630;
+const HERO_HEIGHT_FRACTION = 0.33;
+export const heroHeightFor = (windowHeight) => Math.round((windowHeight || 0) * HERO_HEIGHT_FRACTION);
 
 /**
  * The placeholder's wash. Three stops of white at very low alpha, brighter
@@ -369,9 +373,8 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const visibleBoards = hasStandardContent
     ? boards.filter((board) => !(showAudioDestination && isAudioBoard(board)))
     : [];
-  const matches = q
-    ? visibleBoards.filter((b) => String(b?.name || '').toLowerCase().includes(q))
-    : null;
+  // Ranked by relevance, not alphabet (2026-12-12): see rankBoardMatches.
+  const matches = q ? rankBoardMatches(visibleBoards, q) : null;
   const pinned = visibleBoards.filter((b) => b.isPinned);
   /**
    * A–Z, because the rail down the right only means something if it is.
@@ -432,6 +435,30 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // past was buzzing as though it had pressed it. Stamped on every scroll
   // event; the gate decays on its own.
   const onListScroll = useCallback(() => { markGesture(); }, []);
+  /**
+   * 2026-12-12: with the keyboard up the field sits at the top of the list,
+   * and it was landing ~20pt too far, its top edge under the header. Put it
+   * at its own measured y minus a small gap, once the preview has gone and
+   * once more when the keyboard has finished arriving (the OS nudges the
+   * focused field into view on its own schedule).
+   */
+  const searchBoxTop = useRef(null);
+  const onSearchBoxLayout = useCallback((e) => {
+    searchBoxTop.current = e?.nativeEvent?.layout?.y ?? null;
+  }, []);
+  const SEARCH_GAP = 10;
+  const settleSearchField = useCallback(() => {
+    const y = searchBoxTop.current;
+    if (typeof y !== 'number') return;
+    try { listRef.current?.scrollTo?.({ y: Math.max(0, y - SEARCH_GAP), animated: false }); }
+    catch (e) { /* mid-layout — the next pass lands */ }
+  }, []);
+  useEffect(() => {
+    if (!searching) return undefined;
+    const raf = requestAnimationFrame(settleSearchField);
+    const sub = Keyboard.addListener('keyboardDidShow', settleSearchField);
+    return () => { cancelAnimationFrame(raf); sub?.remove?.(); };
+  }, [searching, settleSearchField]);
   const onScrubJump = useCallback((key) => {
     const y = rowTops.current[key?.index];
     if (typeof y !== 'number') return;
@@ -577,6 +604,8 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         onPressIn={() => impactHaptic('medium')}
         onPress={() => pickBoard(b)}
         onLayout={onLayout}
+        accessibilityRole="button"
+        accessibilityLabel={b.name}
         /**
          * ── A ROW IS NOT A CARD ──────────────────────────────────────
          *
@@ -748,6 +777,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
 
   return (
     <SafeAreaView style={styles.root}>
+      {/* 2026-12-12: the sheet is black whatever the theme, so the clock
+          and the back-to-app breadcrumb have to draw light on it. The
+          component restores the previous style when this unmounts. */}
+      <StatusBar barStyle="light-content" />
       {/* Mounted FIRST, so it is behind everything — it is paint, not a
           surface (pointerEvents none), and it is the same backdrop every
           state of this sheet stands on. */}
@@ -764,6 +797,9 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         scrollEventThrottle={64}
         contentContainerStyle={[styles.scrollContent, showScrub && styles.scrollContentRailed]}
         keyboardShouldPersistTaps="handled"
+        // 2026-12-12: dragging the list closes the keyboard, so it stops
+        // covering the results. The tap on a row still lands first time.
+        keyboardDismissMode="on-drag"
       >
         {/* Preview — show what is about to be sent. It stands down while
             the search field has focus: see `searching`. What is being
@@ -876,12 +912,18 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
               grey rather than the accent: on black it is the only thing
               telling you where the field is, and a tinted one at the alpha
               a rule wants would be a smudge. */}
-          <View style={[styles.searchBox, { backgroundColor: SHEET.field, borderColor: SHEET.fieldBorder }]}>
+          <View
+            onLayout={onSearchBoxLayout}
+            style={[styles.searchBox, { backgroundColor: SHEET.field, borderColor: SHEET.fieldBorder }]}
+          >
             <Icon name="magnify" size={18} color={SHEET.inkMuted} />
             <AppTextInput
               value={query}
               onChangeText={setQuery}
               placeholder="Search boards, or type a new name"
+              // The placeholder is painted transparent under the hood, so
+              // without this VoiceOver finds a field with no name.
+              accessibilityLabel="Search boards, or type a new name"
               placeholderTextColor={SHEET.inkMuted}
               style={[styles.searchInput, { color: SHEET.ink }]}
               autoCapitalize="none"
@@ -1210,20 +1252,18 @@ function LinkRow({ url, base, bleed }) {
   // The pond returns a path, not an origin ("/api/media/thumbnails/…").
   const thumb = preview?.thumbUrl && base ? `${base}${preview.thumbUrl}` : null;
   /**
-   * ── THE PICTURE KEEPS ITS OWN SHAPE ──────────────────────────────────
+   * ── THE PICTURE HAS ONE HEIGHT ───────────────────────────────────────
    *
-   * Mark asked for the thumbnail at the full width of the screen, and the
-   * app's standing rule is that a thumbnail never crops the picture. Both
-   * at once means: fix the WIDTH, and take the HEIGHT from the image's own
-   * ratio — the reverse of the usual advice, which fixes the height.
-   *
-   * `onLoad` is where that ratio comes from; nothing in the preview payload
-   * carries dimensions. Until it lands the frame stands at 1.91:1, which is
-   * the Open Graph standard (1200×630) and so very nearly always right —
-   * the correction when it is not is a few points of height on a frame that
-   * has not been painted yet.
+   * 2026-12-12: the frame used to take its height from the image's own
+   * ratio, so a portrait reel arrived at 694pt a few seconds after the
+   * sheet opened and shoved the search field and every board off the
+   * screen, under a thumb that was reaching for one. Now the frame is a
+   * fixed share of the window from the first frame (placeholder included)
+   * to the loaded one, and the picture is cropped to fit it (cover).
+   * Nothing below it can move when it arrives.
    */
-  const [ratio, setRatio] = useState(OG_RATIO);
+  const { height: windowHeight } = useWindowDimensions();
+  const heroHeight = heroHeightFor(windowHeight);
   /**
    * TWO WAITS, ONE PLACEHOLDER. The unfurl is the first (a network round
    * trip to the pond, and a page fetch behind it); the picture's own bytes
@@ -1232,9 +1272,7 @@ function LinkRow({ url, base, bleed }) {
    * exactly as long as the image took.
    */
   const [painted, setPainted] = useState(false);
-  const onThumbLoad = useCallback((e) => {
-    const s = e?.nativeEvent?.source;
-    if (s?.width > 0 && s?.height > 0) setRatio(s.width / s.height);
+  const onThumbLoad = useCallback(() => {
     setPainted(true);
   }, []);
   // Nothing is known yet, or the picture is still arriving.
@@ -1257,10 +1295,15 @@ function LinkRow({ url, base, bleed }) {
           Drawn whenever there IS a picture or might still be one. It goes
           away only once the pond has said there is none. */}
       {(thumb || pending) ? (
-        <View style={[styles.linkHero, bleed, { aspectRatio: ratio }]}>
+        <View style={[styles.linkHero, bleed, { height: heroHeight }]}>
           {thumb ? (
             <Image
               testID="share-link-thumb"
+              // Its own image element, sized to the frame only. (VoiceOver,
+              // 2026-12-12.)
+              accessible
+              accessibilityRole="image"
+              accessibilityLabel={title ? `Preview picture: ${title}` : 'Link preview picture'}
               source={{ uri: thumb }}
               onLoad={onThumbLoad}
               style={StyleSheet.absoluteFill}
@@ -1440,8 +1483,8 @@ const styles = StyleSheet.create({
   bleed: { marginLeft: -PAGE_PAD, marginRight: -PAGE_PAD },
   bleedRailed: { marginLeft: -PAGE_PAD, marginRight: -(PAGE_PAD + RAIL_WIDTH) },
   previewRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  // Edge to edge, and the height comes from the picture — see the note on
-  // `ratio` in LinkRow. A faint fill underneath so the frame is a frame
+  // Edge to edge, and the height is fixed by LinkRow (a share of the
+  // window). A faint fill underneath so the frame is a frame
   // rather than a hole while the bytes are on their way.
   linkHero: { width: undefined, backgroundColor: 'rgba(255,255,255,0.05)' },
   // The header sits under the hero, back inside the page's gutter — the

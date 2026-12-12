@@ -1,5 +1,5 @@
 import {
-  boardLetter, boardAlphabet, sortBoardsByName, BOARD_ALPHABET, SCRUB_MIN_BOARDS,
+  boardLetter, boardAlphabet, sortBoardsByName, rankBoardMatches, BOARD_ALPHABET, SCRUB_MIN_BOARDS,
 } from '../boardIndex';
 
 /**
@@ -163,5 +163,43 @@ describe('boardAlphabet', () => {
   /** A rail over a list you can flick through in one gesture is noise. */
   it('has a threshold worth having a rail for', () => {
     expect(SCRUB_MIN_BOARDS).toBeGreaterThanOrEqual(15);
+  });
+});
+
+/**
+ * 2026-12-12: typing "tur" listed furniture and Architecture ahead of boards
+ * that START with "tur" - substring matches in alphabetical order.
+ */
+describe('rankBoardMatches', () => {
+  const nm = (list) => list.map((x) => x.name);
+  const mk = (...names) => names.map((name) => ({ kind: 'tag', name }));
+
+  it('puts names that start with the query first, then word starts, then the rest', () => {
+    const boards = mk('furniture', 'Architectural Rendering', 'Turtle', 'My Turkey', 'Architecture', 'tur notes');
+    expect(nm(rankBoardMatches(boards, 'tur'))).toEqual([
+      'tur notes', 'Turtle',          // starts with
+      'My Turkey',                   // a word starts with
+      'Architectural Rendering', 'Architecture', 'furniture', // elsewhere
+    ]);
+  });
+
+  it('is case-insensitive and trims the query', () => {
+    const boards = mk('Zed', 'zebra', 'abZ');
+    expect(nm(rankBoardMatches(boards, '  ZE '))).toEqual(['zebra', 'Zed']);
+  });
+
+  it('drops boards that do not contain the query', () => {
+    expect(nm(rankBoardMatches(mk('a', 'b'), 'c'))).toEqual([]);
+  });
+
+  it('keeps today\'s order for an empty query', () => {
+    const boards = mk('b', 'a', 'c');
+    expect(nm(rankBoardMatches(boards, ''))).toEqual(['b', 'a', 'c']);
+    expect(nm(rankBoardMatches(boards, '   '))).toEqual(['b', 'a', 'c']);
+  });
+
+  it('survives a list that is not one', () => {
+    expect(rankBoardMatches(null, 'x')).toEqual([]);
+    expect(rankBoardMatches(undefined, '')).toEqual([]);
   });
 });

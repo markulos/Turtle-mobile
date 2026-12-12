@@ -211,14 +211,38 @@ describe('while it is still loading', () => {
   /**
    * THE FRAME IS THE SAME BLOCK either way. A placeholder of a different
    * size is the layout jump it exists to prevent, just earlier.
+   *
+   * 2026-12-12: it used to be pinned at the Open Graph ratio, and a portrait
+   * reel then grew it to 694pt when the picture landed. The height is now
+   * fixed (a share of the window) and does not depend on the picture.
    */
-  it('…at the ratio the picture will have', async () => {
+  it('...at the height the picture will have, which is capped', async () => {
     const release = held();
     const view = await show({ webUrl: 'https://architalk.ca/' });
-    const { StyleSheet } = require('react-native');
+    const { StyleSheet, Dimensions } = require('react-native');
     const frame = view.getByTestId('share-link-skeleton').parent;
-    expect(StyleSheet.flatten(frame.props.style).aspectRatio).toBeCloseTo(1200 / 630, 3);
+    const flat = StyleSheet.flatten(frame.props.style);
+    const winH = Dimensions.get('window').height;
+    expect(flat.height).toBe(Math.round(winH * 0.33));
+    expect(flat.aspectRatio).toBeUndefined();
+    expect(flat.height).toBeLessThanOrEqual(winH * 0.36);
     await act(async () => { release(); });
+  });
+
+  it('keeps that height when a tall portrait picture arrives', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    const { StyleSheet } = require('react-native');
+    await waitFor(() => view.getByTestId('share-link-thumb'));
+    const heightOf = () => StyleSheet.flatten(view.getByTestId('share-link-thumb').parent.props.style).height;
+    const before = heightOf();
+    await act(async () => {
+      fireEvent(view.getByTestId('share-link-thumb'), 'load', {
+        nativeEvent: { source: { width: 1080, height: 1920 } },
+      });
+    });
+    expect(heightOf()).toBe(before);
+    expect(view.getByTestId('share-link-thumb').props.resizeMode).toBe('cover');
   });
 
   /**
@@ -277,5 +301,36 @@ describe('a share that repeats itself', () => {
     route(null);
     const view = await show({ webUrl: 'https://architalk.ca/', text: 'look at this https://architalk.ca/' });
     view.getByText('look at this https://architalk.ca/');
+  });
+});
+
+/**
+ * 2026-12-12, on a real phone: the picture, the board rows and the search
+ * field have to be reachable by VoiceOver, and the list must not hold the
+ * keyboard up over the results.
+ */
+describe('the picker, for a screen reader and a keyboard', () => {
+  it('names the picture as its own image', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => view.getByTestId('share-link-thumb'));
+    const img = view.getByTestId('share-link-thumb');
+    expect(img.props.accessibilityRole).toBe('image');
+    expect(img.props.accessible).toBe(true);
+  });
+
+  it('makes every board row a button named for the board', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => view.getByText('Reading'));
+    const row = view.getByLabelText('Reading');
+    expect(row.props.accessibilityRole).toBe('button');
+  });
+
+  it('labels the search field', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => view.getByText('Reading'));
+    view.getByLabelText('Search boards, or type a new name');
   });
 });

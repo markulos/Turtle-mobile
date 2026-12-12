@@ -205,10 +205,16 @@ describe('the shared thing', () => {
    * usual advice, and the only way to be full-bleed AND keep the app's rule
    * that a thumbnail never crops.
    */
-  test('…without cropping it', () => {
-    expect(code).toMatch(/aspectRatio: ratio/);
-    expect(code).toMatch(/setRatio\(s\.width \/ s\.height\)/);
-    expect(code).toMatch(/const OG_RATIO = 1200 \/ 630;/);
+  // 2026-12-12: CHANGED. This used to pin the frame to the picture's own
+  // ratio (no crop). A portrait reel then loaded at 694pt and pushed the
+  // whole picker off screen, so the frame now has one capped height and the
+  // picture covers it.
+  test('…in a frame of one capped height, cropped to fit', () => {
+    expect(code).not.toMatch(/aspectRatio: ratio/);
+    expect(code).not.toMatch(/setRatio/);
+    expect(code).toMatch(/const HERO_HEIGHT_FRACTION = 0\.33;/);
+    expect(code).toMatch(/useWindowDimensions\(\)/);
+    expect(code).toMatch(/resizeMode="cover"/);
   });
 
   /**
@@ -219,12 +225,12 @@ describe('the shared thing', () => {
    * SAME SIZE is the requirement. A placeholder of a different size is the
    * layout jump it exists to prevent, just earlier.
    */
-  test('a placeholder holds the hero’s space, at the picture’s ratio', () => {
+  test('a placeholder holds the hero’s space, at the picture’s height', () => {
     // One frame owns the size and both the picture and the skeleton fill
     // it — as siblings they would stack and the sheet would be twice as
     // tall for a second.
     expect(code).toMatch(/\{\(thumb \|\| pending\) \? \(/);
-    expect(code).toMatch(/<View style=\{\[styles\.linkHero, bleed, \{ aspectRatio: ratio \}\]\}>/);
+    expect(code).toMatch(/<View style=\{\[styles\.linkHero, bleed, \{ height: heroHeight \}\]\}>/);
     expect(code).toMatch(/<Skeleton testID="share-link-skeleton" style=\{StyleSheet\.absoluteFill\} \/>/);
   });
 
@@ -576,5 +582,43 @@ describe('one kind of destination', () => {
     // The icon still reads the kind — what a board HOLDS is a fact about it,
     // and that is the half worth keeping on screen.
     expect(code).toMatch(/KIND_ICONS\[b\.kind\]/);
+  });
+});
+
+describe('2026-12-12 share picker fixes', () => {
+  const CHOICE = fs.readFileSync(path.join(ROOT, 'screens', 'ShareMediaChoice.jsx'), 'utf8');
+
+  test('the chooser draws a light status bar too', () => {
+    expect(CHOICE).toMatch(/<StatusBar barStyle="light-content" \/>/);
+    expect(CHOICE).toMatch(/StatusBar[^\n]*from 'react-native'/);
+  });
+
+  test('every new identifier is imported from react-native', () => {
+    const imp = code.match(/import \{([^}]*)\} from 'react-native';/)[1];
+    for (const id of ['useWindowDimensions', 'Keyboard', 'StatusBar']) {
+      expect(imp).toMatch(new RegExp('\\b' + id + '\\b'));
+    }
+  });
+
+  test('the search field is settled just below the header, with a small gap', () => {
+    expect(code).toMatch(/const SEARCH_GAP = 10;/);
+    expect(code).toMatch(/scrollTo\?\.\(\{ y: Math\.max\(0, y - SEARCH_GAP\)/);
+  });
+
+  test('dragging the list closes the keyboard, and the first tap still lands', () => {
+    expect(code).toMatch(/keyboardDismissMode="on-drag"/);
+    expect(code).toMatch(/keyboardShouldPersistTaps="handled"/);
+  });
+
+  test('the picker draws a light status bar', () => {
+    expect(code).toMatch(/<StatusBar barStyle="light-content" \/>/);
+  });
+
+  test('every board row is a button named for the board', () => {
+    expect(code).toMatch(/accessibilityRole="button"\s+accessibilityLabel=\{b\.name\}/);
+  });
+
+  test('search is ranked by relevance, not alphabet', () => {
+    expect(code).toMatch(/rankBoardMatches\(visibleBoards, q\)/);
   });
 });

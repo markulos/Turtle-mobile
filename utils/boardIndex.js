@@ -133,6 +133,38 @@ export function boardAlphabet(sorted) {
 }
 
 /**
+ * Search results, most relevant first (2026-12-12). Typing "tur" listed
+ * "furniture" and "Architecture" ahead of boards that START with "tur",
+ * because substring matches came out in alphabetical order. Now:
+ *   1. the name starts with the query
+ *   2. some word in the name starts with the query
+ *   3. the query appears anywhere else in the name
+ * Alphabetical within each group, case-insensitive. Boards that do not
+ * contain the query are dropped. An empty query returns the list untouched,
+ * in its own order.
+ */
+export function rankBoardMatches(boards, query) {
+  const list = Array.isArray(boards) ? boards : [];
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return list.slice();
+  const scored = [];
+  list.forEach((b) => {
+    const name = String(b?.name || '').toLowerCase();
+    if (!name.includes(q)) return;
+    let tier = 2;
+    if (name.startsWith(q)) tier = 0;
+    else if (name.split(/[\s\-_./,:;()&+]+/).some((w) => w.startsWith(q))) tier = 1;
+    scored.push({ b, tier, name });
+  });
+  scored.sort((x, y) => {
+    if (x.tier !== y.tier) return x.tier - y.tier;
+    const by = String(x.b?.name || '').localeCompare(String(y.b?.name || ''), undefined, { sensitivity: 'base' });
+    return by !== 0 ? by : String(x.b?.name || '').localeCompare(String(y.b?.name || ''));
+  });
+  return scored.map((x) => x.b);
+}
+
+/**
  * Below this many boards the rail is noise.
  *
  * A rail exists to save a long drag. Over a list you can flick through in one
@@ -141,4 +173,4 @@ export function boardAlphabet(sorted) {
  */
 export const SCRUB_MIN_BOARDS = 20;
 
-export default { boardLetter, sortBoardsByName, boardAlphabet, BOARD_ALPHABET, SCRUB_MIN_BOARDS };
+export default { boardLetter, sortBoardsByName, rankBoardMatches, boardAlphabet, BOARD_ALPHABET, SCRUB_MIN_BOARDS };

@@ -40,7 +40,7 @@
  * than as something missing.
  */
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import HalftoneWave from '../components/HalftoneWave';
@@ -94,6 +94,9 @@ export default function ShareMediaChoice({ theme, onPick, onCancel }) {
     // flat-black thing on a page of lifted off-black — which reads as a seam
     // the moment you cancel out of this and land on the picker.
     <View style={styles.root} testID="share-media-choice">
+      {/* 2026-12-12: black sheet, so the clock and the back-to-app
+          breadcrumb draw light. Restored when this unmounts. */}
+      <StatusBar barStyle="light-content" />
       <Pressable
         {...TAP_ONLY}
         onPress={onCancel}
