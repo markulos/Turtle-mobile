@@ -165,6 +165,52 @@ export function rankBoardMatches(boards, query) {
 }
 
 /**
+ * One row per board NAME (2026-12-12). The same name often exists as an album,
+ * a tag and a project, and the picker listed "Turtle App" three times. Mark:
+ * "I just want them to be unified not split into three".
+ *
+ * Case and edge whitespace do not tell names apart. The merged row is the
+ * group's FIRST member (so each list keeps its order and the row key
+ * `${kind}::${name}` stays unique) plus `kinds`, every kind in the group, and
+ * `isPinned` if any member is pinned. A lone board passes through unchanged.
+ */
+export function groupBoardsByName(boards) {
+  const list = Array.isArray(boards) ? boards : [];
+  const byName = new Map();
+  const out = [];
+  list.forEach((b) => {
+    const id = String(b?.name || '').trim().toLowerCase();
+    const seen = byName.get(id);
+    if (!seen) {
+      const row = { ...b };
+      byName.set(id, row);
+      out.push(row);
+      return;
+    }
+    if (!seen.kinds) seen.kinds = [seen.kind];
+    if (!seen.kinds.includes(b.kind)) seen.kinds.push(b.kind);
+    if (b.isPinned) seen.isPinned = true;
+  });
+  return out;
+}
+
+/**
+ * The board a pick of a merged row is sent to. Every kind stores as the same
+ * tag string, so ONE request files the item under all of them; what differs
+ * is what the server does with the words: an album drops the note, a tag or
+ * project writes it (routes/share.js `wantsNote`). So with text or a link,
+ * use a note-making kind; photos alone use the album. Never two uploads.
+ */
+export function boardForShare(row, { hasWords = false } = {}) {
+  const kinds = row && Array.isArray(row.kinds) ? row.kinds : null;
+  if (!kinds || row.create) return row;
+  const kind = hasWords
+    ? (kinds.find((k) => k !== 'album') || row.kind)
+    : (kinds.includes('album') ? 'album' : row.kind);
+  return { kind, name: row.name };
+}
+
+/**
  * Below this many boards the rail is noise.
  *
  * A rail exists to save a long drag. Over a list you can flick through in one
@@ -173,4 +219,4 @@ export function rankBoardMatches(boards, query) {
  */
 export const SCRUB_MIN_BOARDS = 20;
 
-export default { boardLetter, sortBoardsByName, rankBoardMatches, boardAlphabet, BOARD_ALPHABET, SCRUB_MIN_BOARDS };
+export default { groupBoardsByName, boardForShare, boardLetter, sortBoardsByName, rankBoardMatches, boardAlphabet, BOARD_ALPHABET, SCRUB_MIN_BOARDS };

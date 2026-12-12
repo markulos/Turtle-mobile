@@ -106,7 +106,7 @@ import { INPUT_FIELD } from '../utils/inputField';
 import { useLinkPreviewState } from '../utils/useLinkPreview';
 import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
-import { boardAlphabet, sortBoardsByName, rankBoardMatches, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
+import { boardAlphabet, sortBoardsByName, rankBoardMatches, groupBoardsByName, boardForShare, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
 
 /**
  * ── THE SHEET IS BLACK, WHATEVER THE APP IS ────────────────────────────
@@ -370,8 +370,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const isAudioBoard = (board) => (
     board?.kind === 'album' && String(board?.name || '').toLowerCase() === 'audio'
   );
+  // One row per name (2026-12-12): see groupBoardsByName. A pick files it
+  // under every kind the name has, see boardForShare.
   const visibleBoards = hasStandardContent
-    ? boards.filter((board) => !(showAudioDestination && isAudioBoard(board)))
+    ? groupBoardsByName(boards.filter((board) => !(showAudioDestination && isAudioBoard(board))))
     : [];
   // Ranked by relevance, not alphabet (2026-12-12): see rankBoardMatches.
   const matches = q ? rankBoardMatches(visibleBoards, q) : null;
@@ -483,6 +485,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const pickBoard = (board) => {
     if (!hasStandardContent) return;
     notifyHaptic('success');
+    // 2026-12-12: a merged row stands for every kind of that name; one
+    // request files under all of them (no second upload). Rows made on the
+    // spot and the special destinations carry no `kinds` and pass through.
+    board = boardForShare(board, { hasWords: !!(text || url) });
     /**
      * ── THE ACTION RIDES WITH THE DESTINATION ────────────────────────
      *

@@ -629,6 +629,65 @@ describe('ShareTargetScreen creating a new board', () => {
   });
 });
 
+describe('ShareTargetScreen one row per board name', () => {
+  beforeEach(() => {
+    latestShareUpload = null;
+    mockAuth = {
+      isAuthenticated: true,
+      token: 'token-7',
+      authIdentity: 'sub:account-a',
+      authGeneration: 'generation-a',
+    };
+    jest.clearAllMocks();
+    mockRandomUUID.mockReturnValue('client-import-merged');
+    mockStreamMultipartUpload.mockReset();
+    mockStreamMultipartUpload.mockResolvedValue({
+      status: 200,
+      body: JSON.stringify({ success: true, mediaIds: ['media-1'] }),
+    });
+    mockGetInfoAsync.mockResolvedValue({ exists: true });
+    mockMakeDirectoryAsync.mockResolvedValue(undefined);
+    mockCopyAsync.mockResolvedValue(undefined);
+    mockDeleteAsync.mockResolvedValue(undefined);
+    mockReadAsStringAsync.mockResolvedValue('base64-image');
+    mockWriteAsStringAsync.mockResolvedValue(undefined);
+    mockReadDirectoryAsync.mockResolvedValue([]);
+    mockGetFreeDiskStorageAsync.mockResolvedValue(10 * 1024 * 1024 * 1024);
+  });
+
+  const boards = [
+    { kind: 'project', name: 'Turtle App', isPinned: true },
+    { kind: 'tag', name: 'Turtle App', isPinned: true },
+    { kind: 'album', name: 'Turtle App', isPinned: true },
+  ];
+
+  test('a link shows the name once and files once, as a note-making kind', async () => {
+    mockApiPost.mockResolvedValue({ success: true });
+    const view = await renderTarget({ webUrl: 'https://example.com/a' }, { boards });
+
+    expect(view.getAllByLabelText('Turtle App')).toHaveLength(1);
+    fireEvent.press(view.getByLabelText('Turtle App'));
+
+    await waitFor(() => expect(mockApiPost).toHaveBeenCalledWith('/share', expect.objectContaining({
+      board: { kind: 'project', name: 'Turtle App' },
+    })));
+    expect(mockApiPost.mock.calls.filter((c) => c[0] === '/share')).toHaveLength(1);
+    await act(async () => { latestShareUpload.dismissJob(latestShareUpload.jobs[0].id); });
+  });
+
+  test('a photo uploads once, under the album kind', async () => {
+    const view = await renderTarget({ files: [{ path: 'file:///os/a.png', fileName: 'a.png', mimeType: 'image/png' }] }, { boards });
+
+    fireEvent.press(view.getByLabelText('Turtle App'));
+
+    await waitFor(() => expect(mockStreamMultipartUpload).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(mockStreamMultipartUpload.mock.calls[0][0].parameters.board))
+      .toEqual({ kind: 'album', name: 'Turtle App' });
+    await waitFor(() => expect(latestShareUpload.jobs[0]?.status).toBe('success'));
+    await act(async () => { latestShareUpload.dismissJob(latestShareUpload.jobs[0].id); });
+  });
+});
+
 describe('ShareUploadProvider audio imports', () => {
   beforeEach(() => {
     latestShareUpload = null;
