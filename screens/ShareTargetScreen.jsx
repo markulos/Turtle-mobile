@@ -443,21 +443,26 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
    * focused field into view on its own schedule).
    */
   const searchBoxTop = useRef(null);
-  const onSearchBoxLayout = useCallback((e) => {
-    searchBoxTop.current = e?.nativeEvent?.layout?.y ?? null;
-  }, []);
+  const searchingRef = useRef(false);
+  searchingRef.current = searching;
   const SEARCH_GAP = 10;
   const settleSearchField = useCallback(() => {
     const y = searchBoxTop.current;
     if (typeof y !== 'number') return;
     try { listRef.current?.scrollTo?.({ y: Math.max(0, y - SEARCH_GAP), animated: false }); }
-    catch (e) { /* mid-layout — the next pass lands */ }
+    catch (e) { /* mid-layout: the next pass lands */ }
   }, []);
+  // Settled from the field's OWN layout pass, not a frame after focus: the
+  // preview above it leaves in the same commit, so a y read one frame early
+  // is the old one, and scrolling to it throws the field off the top.
+  const onSearchBoxLayout = useCallback((e) => {
+    searchBoxTop.current = e?.nativeEvent?.layout?.y ?? null;
+    if (searchingRef.current) settleSearchField();
+  }, [settleSearchField]);
   useEffect(() => {
     if (!searching) return undefined;
-    const raf = requestAnimationFrame(settleSearchField);
     const sub = Keyboard.addListener('keyboardDidShow', settleSearchField);
-    return () => { cancelAnimationFrame(raf); sub?.remove?.(); };
+    return () => { sub?.remove?.(); };
   }, [searching, settleSearchField]);
   const onScrubJump = useCallback((key) => {
     const y = rowTops.current[key?.index];
