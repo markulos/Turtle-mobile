@@ -153,16 +153,52 @@ describe('isMediaLink', () => {
   });
 
   /**
-   * The cost of being wrong is asymmetric, so the ambiguous hosts are OUT: a
-   * media link mistaken for an article still saves perfectly as a note with
-   * its preview, while an article mistaken for a video puts a menu in front
-   * of somebody who wanted one tap.
+   * ── INSTAGRAM IS JUDGED BY ITS PATH ──────────────────────────────────
+   *
+   * Mark, 2026-12-12, sharing a reel: "why does send to turtle not ask
+   * first if user wants to save it as video or audio or inbox??" Because
+   * the whole host was excluded — right when it was written, half-right
+   * now that the chooser has a third answer and no longer finishes the
+   * share. A reel is a piece of media by the shape of its URL.
+   */
+  it('knows an Instagram reel or post IS media', () => {
+    for (const u of [
+      'https://www.instagram.com/reel/DAbc123/',
+      'https://instagram.com/reels/DAbc123/',
+      'https://www.instagram.com/p/abc/',
+      'https://www.instagram.com/tv/abc/',
+      'https://instagram.com/reel/x/?igsh=abc',
+      // What Instagram's own share sheet hands out now: opaque, and a
+      // share of a THING by construction.
+      'https://www.instagram.com/share/_kYbQ3xQ1/',
+      'https://www.instagram.com/share/reel/abc/',
+    ]) {
+      expect([u, isMediaLink(u)]).toEqual([u, true]);
+    }
+  });
+
+  /** …but a PERSON is not a piece of media. */
+  it('…and that a profile is not', () => {
+    for (const u of [
+      'https://www.instagram.com/vintagevoyage/',
+      'https://instagram.com/',
+      'https://www.instagram.com/explore/tags/architecture/',
+    ]) {
+      expect([u, isMediaLink(u)]).toEqual([u, false]);
+    }
+  });
+
+  /**
+   * The cost of being wrong is asymmetric, so the still-ambiguous hosts
+   * stay OUT: a media link mistaken for an article still saves perfectly
+   * as a note with its preview, while an article mistaken for a video puts
+   * a menu in front of somebody who wanted one tap.
    */
   it('does not guess at hosts whose links are usually a post', () => {
     for (const u of [
-      'https://www.instagram.com/p/abc/',
       'https://x.com/someone/status/1',
       'https://www.reddit.com/r/a/comments/b/c/',
+      'https://www.facebook.com/someone/posts/1',
     ]) {
       expect([u, isMediaLink(u)]).toEqual([u, false]);
     }

@@ -156,11 +156,31 @@ export function isHttpImportUrl(value) {
  * Plus a direct file: a link ENDING in .mp4 or .mp3 is media whoever serves
  * it, and that is a fact about the URL rather than a guess about the site.
  *
- * Deliberately NOT here: instagram, x/twitter, facebook, reddit. Their links
- * are sometimes a video and far more often a post with text — and the cost of
+ * Deliberately NOT here: x/twitter, facebook, reddit. Their links are
+ * sometimes a video and far more often a post with text — and the cost of
  * being wrong is asymmetric. A media link mistaken for an article still saves
  * perfectly as a note with its preview; an article mistaken for a video puts
  * a menu in front of somebody who wanted one tap.
+ *
+ * ── Instagram is in, BY PATH ────────────────────────────────────────────
+ *
+ * Mark, 2026-12-12, sharing a reel: "why does send to turtle not ask first
+ * if user wants to save it as video or audio or inbox??"
+ *
+ * It did not because instagram.com was on the excluded list above, for the
+ * reason above — which was right when it was written and is half-right now.
+ * What changed underneath it: the chooser grew a third answer ("Just the
+ * link"), and it stopped finishing the share. So a menu in front of a text
+ * post is no longer a wrong turn — it has a correct answer and the board
+ * picker follows either way. The asymmetry that justified leaving the whole
+ * host out is mostly spent.
+ *
+ * Mostly, not entirely: a profile link is still not media, and raising the
+ * question over one would be the old mistake in a new place. So Instagram
+ * is judged by its PATH, which says plainly which kind of link it is —
+ * /reel/, /reels/, /tv/ and /p/ are a piece of media, /username is a
+ * person. Same rule as the direct-file test: a fact about the URL rather
+ * than a guess about the page.
  */
 const MEDIA_HOSTS = [
   'youtube.com', 'youtu.be', 'music.youtube.com',
@@ -171,6 +191,24 @@ const MEDIA_HOSTS = [
 
 const MEDIA_PATH_RE = /\.(mp4|m4v|mov|webm|mkv|avi|mp3|m4a|aac|wav|flac|ogg|opus)(\?|#|$)/i;
 
+/**
+ * Hosts whose links are media only on certain paths. The host alone says
+ * nothing; the first path segment says everything.
+ *
+ * Instagram: a reel, an IGTV video or a post is a piece of media. A bare
+ * `/username` is a person, and asking "video or audio?" about a person is
+ * the mistake this map exists to avoid.
+ *
+ * `/share/` is in because that is what the app's own share sheet hands out
+ * now — an opaque link that redirects to the content. It is a SHARE of a
+ * thing by construction, which is as much as can be known without
+ * following it, and following it on this screen is a spinner in front of
+ * somebody three taps into saving something.
+ */
+const MEDIA_PATHS_BY_HOST = {
+  'instagram.com': /^\/(reel|reels|tv|p|share)\//i,
+};
+
 export function isMediaLink(value) {
   if (!isHttpImportUrl(value)) return false;
   let parsed;
@@ -179,5 +217,9 @@ export function isMediaLink(value) {
   // `endsWith` on a dotted suffix, so `m.youtube.com` matches and
   // `notyoutube.com` does not.
   const known = MEDIA_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
-  return known || MEDIA_PATH_RE.test(parsed.pathname + parsed.search);
+  if (known) return true;
+  const byPath = Object.entries(MEDIA_PATHS_BY_HOST)
+    .find(([h]) => host === h || host.endsWith(`.${h}`));
+  if (byPath && byPath[1].test(parsed.pathname)) return true;
+  return MEDIA_PATH_RE.test(parsed.pathname + parsed.search);
 }
