@@ -113,6 +113,12 @@ jest.mock('../../utils/useLinkPreview', () => ({
   ...jest.requireActual('../../utils/useLinkPreview'),
   __esModule: true,
   default: () => null,
+  // BOTH SHAPES. The screen moved to the state-carrying one when the card
+  // grew a placeholder, and stubbing only the old name let the real hook
+  // run again — its GET ate the `mockResolvedValueOnce` queued for the
+  // boards, and its POST showed up as the share this file was asserting
+  // had not been sent. Neither failure named the mock.
+  useLinkPreviewState: () => ({ preview: null, pending: false }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }) => children,

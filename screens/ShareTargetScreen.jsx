@@ -77,6 +77,9 @@ import {
   StyleSheet,
   Image,
 } from 'react-native';
+import Reanimated, {
+  Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
+} from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import AppTextInput from '../components/AppTextInput';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -98,7 +101,7 @@ import {
 import { FolderPickerSheet } from './TurtleScreen/components/FilesVault/FolderSheets';
 import { scrollIndicator } from '../utils/scrollIndicator';
 import { INPUT_FIELD } from '../utils/inputField';
-import useLinkPreview from '../utils/useLinkPreview';
+import { useLinkPreviewState } from '../utils/useLinkPreview';
 import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
 import { boardAlphabet, sortBoardsByName, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
@@ -159,6 +162,13 @@ const PAGE_PAD = 16;
  * the correction is usually nothing at all.
  */
 const OG_RATIO = 1200 / 630;
+
+/**
+ * The placeholder's wash. Three stops of white at very low alpha, brighter
+ * through the middle — enough that the block has soft lighting instead of
+ * one flat tone, and nowhere near enough to read as content.
+ */
+const SKELETON_WASH = ['rgba(255,255,255,0.03)', 'rgba(255,255,255,0.10)', 'rgba(255,255,255,0.03)'];
 
 // Local cache of the boards list so the picker renders INSTANTLY on open
 // instead of waiting on the network — we show the cached list immediately and
@@ -1111,8 +1121,59 @@ function Header({ onDismiss, title }) {
  * A dead link, a login wall or a PDF simply never resolves, and the row
  * stays the address — which is still true, just less friendly.
  */
+/**
+ * ── THE SHAPE ARRIVES BEFORE THE CONTENT ───────────────────────────────
+ *
+ * Mark, 2026-12-12: "make the thumbnail have a placeholder on load as
+ * blurry lazy loading that would be the same size and animation of where
+ * the thumbnail and the header text would be — lazy load it."
+ *
+ * The point is the SIZE. A share sheet opens on a link whose picture is
+ * still a second away, and what the sheet did was draw nothing, then put
+ * a 200pt hero in — shoving the search box and the first three boards
+ * down the screen just as a thumb was reaching for them. The skeleton is
+ * the same block at the same ratio, so when the picture lands it lands
+ * INTO the space rather than taking it from something else.
+ *
+ * A slow pulse rather than a travelling sheen: a sheen is a second
+ * animation crossing the screen on a sheet that already has a wave on its
+ * other state, and the thing being said here is only "not yet".
+ *
+ * On the UI thread (Reanimated) and NOT RN's Animated: a native-driver
+ * `Animated.loop` takes the whole jest worker down, and two suites mount
+ * this screen.
+ */
+function Skeleton({ style, testID = 'share-skeleton' }) {
+  const t = useSharedValue(0);
+  useEffect(() => {
+    t.value = withRepeat(
+      withTiming(1, { duration: 900, easing: Easing.inOut(Easing.quad) }),
+      -1,
+      true,   // …and back, so there is no jump at the loop point
+    );
+    return () => cancelAnimation(t);
+  }, [t]);
+  const pulse = useAnimatedStyle(() => ({ opacity: 0.4 + t.value * 0.45 }));
+  return (
+    <Reanimated.View testID={testID} pointerEvents="none" style={[styles.skeleton, style, pulse]}>
+      {/* A soft gradient rather than a flat fill — "blurry", as asked.
+          A single-colour rectangle on a black page reads as a thing that
+          has loaded and happens to be grey, which is the one impression a
+          placeholder must not give; a block with no edge to its lighting
+          reads as something not yet in focus. Diagonal, so it never lines
+          up with the header bars underneath it. */}
+      <LinearGradient
+        colors={SKELETON_WASH}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[StyleSheet.absoluteFill, styles.skeletonWash]}
+      />
+    </Reanimated.View>
+  );
+}
+
 function LinkRow({ url, base, bleed }) {
-  const preview = useLinkPreview(url);
+  const { preview, pending } = useLinkPreviewState(url);
   const title = preview?.title;
   // The pond returns a path, not an origin ("/api/media/thumbnails/…").
   const thumb = preview?.thumbUrl && base ? `${base}${preview.thumbUrl}` : null;
@@ -1131,26 +1192,55 @@ function LinkRow({ url, base, bleed }) {
    * has not been painted yet.
    */
   const [ratio, setRatio] = useState(OG_RATIO);
+  /**
+   * TWO WAITS, ONE PLACEHOLDER. The unfurl is the first (a network round
+   * trip to the pond, and a page fetch behind it); the picture's own bytes
+   * are the second. A skeleton that stopped at the end of the first would
+   * hand over to an empty frame and the sheet would look broken for
+   * exactly as long as the image took.
+   */
+  const [painted, setPainted] = useState(false);
   const onThumbLoad = useCallback((e) => {
     const s = e?.nativeEvent?.source;
     if (s?.width > 0 && s?.height > 0) setRatio(s.width / s.height);
+    setPainted(true);
   }, []);
+  // Nothing is known yet, or the picture is still arriving.
+  const heroLoading = pending || (!!thumb && !painted);
 
   return (
     <View>
-      {thumb ? (
-        /* FULL BLEED. The scroll view pads its content by PAGE_PAD (and by
-           the rail's width on the right when the alphabet is up), so the
-           hero has to pay both back to reach the glass. Negative margins
-           rather than restructuring the list: the padding is what every
-           other row on this sheet is aligned to. */
-        <Image
-          testID="share-link-thumb"
-          source={{ uri: thumb }}
-          onLoad={onThumbLoad}
-          style={[styles.linkHero, bleed, { aspectRatio: ratio }]}
-          resizeMode="cover"
-        />
+      {/* ── THE FRAME HOLDS THE SPACE ──────────────────────────────────
+          ONE box owns the hero's size and both the picture and the
+          skeleton fill it, rather than the two being siblings that each
+          take a turn at taking layout room — as siblings they would stack
+          and the sheet would be twice as tall for a second.
+
+          FULL BLEED: the scroll view pads its content by PAGE_PAD (and by
+          the rail's width on the right when the alphabet is up), so the
+          frame pays both back to reach the glass. Negative margins rather
+          than restructuring the list: the padding is what every other row
+          on this sheet is aligned to.
+
+          Drawn whenever there IS a picture or might still be one. It goes
+          away only once the pond has said there is none. */}
+      {(thumb || pending) ? (
+        <View style={[styles.linkHero, bleed, { aspectRatio: ratio }]}>
+          {thumb ? (
+            <Image
+              testID="share-link-thumb"
+              source={{ uri: thumb }}
+              onLoad={onThumbLoad}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+          ) : null}
+          {/* Over the picture, not instead of it, so the frame is never
+              empty between the two. */}
+          {heroLoading ? (
+            <Skeleton testID="share-link-skeleton" style={StyleSheet.absoluteFill} />
+          ) : null}
+        </View>
       ) : null}
       {/* THE HEADER, right under it, and split: the page's name in bold,
           then its address thin after a divider.
@@ -1168,10 +1258,23 @@ function LinkRow({ url, base, bleed }) {
           picks a font FAMILY from each Text's own weight and zeroes the
           weight itself, so a nested Text without one is not "inherit", it
           is Figtree Regular — it would have quietly un-bolded the title. */}
-      <View style={[styles.linkHeader, thumb ? styles.linkHeaderUnderHero : null]}>
-        <Text style={styles.linkTitle} numberOfLines={1}>{title || url}</Text>
-        {!!title && !!preview?.host && (
-          <Text style={styles.linkHost} numberOfLines={1}>{`  |  ${preview.host}`}</Text>
+      <View style={[styles.linkHeader, (thumb || pending) ? styles.linkHeaderUnderHero : null]}>
+        {pending ? (
+          /* The header's own footprint: one line at the line-height the
+             text will have, so the search box below it does not move when
+             the name arrives. Two bars, because the line is two things —
+             a long one for the name and a short one for the address. */
+          <>
+            <Skeleton style={styles.skeletonTitle} />
+            <Skeleton style={styles.skeletonHost} />
+          </>
+        ) : (
+          <>
+            <Text style={styles.linkTitle} numberOfLines={1}>{title || url}</Text>
+            {!!title && !!preview?.host && (
+              <Text style={styles.linkHost} numberOfLines={1}>{`  |  ${preview.host}`}</Text>
+            )}
+          </>
         )}
       </View>
     </View>
@@ -1314,7 +1417,12 @@ const styles = StyleSheet.create({
   // `alignItems: 'baseline'` so the two weights sit on one line rather than
   // on their own centres — a 300 and a 700 of the same size have different
   // cap heights, and centred they read as half a step apart.
-  linkHeader: { flexDirection: 'row', alignItems: 'baseline' },
+  // `minHeight` is the TEXT's line box, so the row is exactly as tall with
+  // two placeholder bars in it as with the two lines of type they stand
+  // for. Without it the header was 13pt while loading and 20pt after, and
+  // everything below it stepped down by seven — a small jump, but the whole
+  // point of a placeholder is that there is not one.
+  linkHeader: { flexDirection: 'row', alignItems: 'baseline', minHeight: 20 },
   linkHeaderUnderHero: { marginTop: 12 },
   // The title gives way: it shrinks and ellipsizes so the address, which is
   // short and says WHERE this is from, is never pushed off the line.
@@ -1323,6 +1431,18 @@ const styles = StyleSheet.create({
   // is wanted here and is why it is not written out: the title is the one
   // that had to be told.
   linkHost: { color: SHEET.inkMuted, fontSize: 15, lineHeight: 20, fontWeight: '300' },
+  /**
+   * The placeholder's own colour. A LIFT off the sheet rather than a grey
+   * block: on a black page a mid-grey rectangle reads as a thing that has
+   * loaded and is simply grey, which is the one impression a placeholder
+   * must not give. The pulse does the rest.
+   */
+  skeleton: { backgroundColor: 'rgba(255,255,255,0.06)', borderRadius: 6, overflow: 'hidden' },
+  skeletonWash: { borderRadius: 6 },
+  // 13 of the header's 20pt line, the height of the lettering rather than
+  // of the line — a bar as tall as the line box reads as a button.
+  skeletonTitle: { flexShrink: 1, flexGrow: 1, maxWidth: 220, height: 13 },
+  skeletonHost: { width: 72, height: 13, marginLeft: 12 },
   previewCountRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   previewCount: { fontSize: 13, fontWeight: '600' },
   previewThumb: { width: 88, height: 88, borderRadius: 8, backgroundColor: '#222' },

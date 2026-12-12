@@ -55,32 +55,68 @@ async function fetchPreview(api, url) {
  * The preview for `url`, or null while it is unknown / not unfurlable.
  * Pass null to ask for nothing (a message with no link).
  */
-export default function useLinkPreview(url) {
+export function useLinkPreviewState(url) {
   const { api } = useServer();
   // Seeded from the cache so a bubble scrolled back into view draws its card
   // on the FIRST frame instead of flashing without one.
   const [preview, setPreview] = useState(() => (url ? cache.get(url)?.preview ?? null : null));
+  /**
+   * ── "NOT YET" IS NOT "NO" ────────────────────────────────────────────
+   *
+   * `preview` is null both while the unfurl is in flight and when the page
+   * turned out to have nothing to unfurl, and for a long time nothing
+   * needed to tell those apart — a chat bubble with no card looks the same
+   * either way.
+   *
+   * A PLACEHOLDER does need to. One that cannot see the difference either
+   * never appears (and the card pops in) or never leaves (and a dead link
+   * shimmers for ever). So the state is tracked beside the value.
+   *
+   * A fresh cache hit is NOT pending: it is already the answer, and a
+   * skeleton for a value you are about to paint on the same frame is a
+   * flash of loading that never loaded anything.
+   */
+  const [pending, setPending] = useState(
+    () => !!url && !isFreshEntry(cache.get(url), Date.now()),
+  );
 
   useEffect(() => {
-    if (!url) { setPreview(null); return undefined; }
+    if (!url) { setPreview(null); setPending(false); return undefined; }
     const hit = cache.get(url);
     if (isFreshEntry(hit, Date.now())) {
       setPreview(hit.preview);
+      setPending(false);
       return undefined;
     }
     let cancelled = false;
-    let pending = inFlight.get(url);
-    if (!pending) {
-      pending = fetchPreview(api, url).then((result) => {
+    setPending(true);
+    let inflight = inFlight.get(url);
+    if (!inflight) {
+      inflight = fetchPreview(api, url).then((result) => {
         cache.set(url, { preview: result, at: Date.now() });
         inFlight.delete(url);
         return result;
       });
-      inFlight.set(url, pending);
+      inFlight.set(url, inflight);
     }
-    pending.then((result) => { if (!cancelled) setPreview(result); });
+    inflight.then((result) => {
+      if (cancelled) return;
+      setPreview(result);
+      // Settled either way — a link that cannot be unfurled has finished
+      // being unknown, which is the whole point of this flag.
+      setPending(false);
+    });
     return () => { cancelled = true; };
   }, [api, url]);
 
-  return preview;
+  return { preview, pending };
+}
+
+/**
+ * The preview alone, for the callers that only ever wanted the value —
+ * every chat bubble in the app. One implementation, two shapes, so the
+ * cache and the de-duplication cannot drift between them.
+ */
+export default function useLinkPreview(url) {
+  return useLinkPreviewState(url).preview;
 }

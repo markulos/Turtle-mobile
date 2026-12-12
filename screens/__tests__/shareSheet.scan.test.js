@@ -195,6 +195,50 @@ describe('the shared thing', () => {
     expect(code).toMatch(/const OG_RATIO = 1200 \/ 630;/);
   });
 
+  /**
+   * Mark, 2026-12-12: "make the thumbnail have a placeholder on load …
+   * that would be the same size and animation of where the thumbnail and
+   * the header text would be."
+   *
+   * SAME SIZE is the requirement. A placeholder of a different size is the
+   * layout jump it exists to prevent, just earlier.
+   */
+  test('a placeholder holds the hero’s space, at the picture’s ratio', () => {
+    // One frame owns the size and both the picture and the skeleton fill
+    // it — as siblings they would stack and the sheet would be twice as
+    // tall for a second.
+    expect(code).toMatch(/\{\(thumb \|\| pending\) \? \(/);
+    expect(code).toMatch(/<View style=\{\[styles\.linkHero, bleed, \{ aspectRatio: ratio \}\]\}>/);
+    expect(code).toMatch(/<Skeleton testID="share-link-skeleton" style=\{StyleSheet\.absoluteFill\} \/>/);
+  });
+
+  test('…and holds the HEADER’s line box too', () => {
+    expect(code).toMatch(/linkHeader: \{[^}]*minHeight: 20/);
+    expect(code).toMatch(/<Skeleton style=\{styles\.skeletonTitle\} \/>/);
+    expect(code).toMatch(/<Skeleton style=\{styles\.skeletonHost\} \/>/);
+  });
+
+  /**
+   * TWO WAITS, ONE PLACEHOLDER — the unfurl, then the picture's own bytes.
+   * Stopping at the first hands over to an empty frame for exactly as long
+   * as the image takes.
+   */
+  test('it covers BOTH waits, and gives up on a dead link', () => {
+    expect(code).toMatch(/const heroLoading = pending \|\| \(!!thumb && !painted\);/);
+    // `pending` is what tells "not yet" from "no" — null answered both
+    // until useLinkPreviewState separated them.
+    expect(code).toMatch(/const \{ preview, pending \} = useLinkPreviewState\(url\);/);
+  });
+
+  /**
+   * ON THE UI THREAD. A native-driver `Animated.loop` takes the whole jest
+   * worker down, and two suites mount this screen.
+   */
+  test('the pulse is Reanimated, not RN Animated', () => {
+    expect(code).toMatch(/withRepeat\(\s*withTiming\(1, \{ duration: 900/);
+    expect(code).toMatch(/return \(\) => cancelAnimation\(t\);/);
+  });
+
   test('the header is SPLIT, bold name then thin address', () => {
     expect(code).toMatch(/linkTitle: \{[^}]*fontWeight: '700'/);
     expect(code).toMatch(/linkHost: \{[^}]*fontWeight: '300'/);

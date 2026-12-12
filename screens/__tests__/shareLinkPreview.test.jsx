@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import ShareTargetScreen from '../ShareTargetScreen';
 import { __resetLinkPreviewCache } from '../../utils/useLinkPreview';
 
@@ -158,6 +158,80 @@ describe('the link card', () => {
     route(null);
     const view = await show({ webUrl: 'https://architalk.ca/' });
     await waitFor(() => expect(mockApiPost).toHaveBeenCalledWith('/share/preview', { url: 'https://architalk.ca/' }));
+    view.getByText('https://architalk.ca/');
+  });
+});
+
+/**
+ * ── THE SHAPE ARRIVES BEFORE THE CONTENT ───────────────────────────────
+ *
+ * Mark, 2026-12-12: "make the thumbnail have a placeholder on load as
+ * blurry lazy loading that would be the same size and animation of where
+ * the thumbnail and the header text would be — lazy load it."
+ *
+ * The point is the SIZE. Without it the sheet drew nothing, then put a
+ * 200pt hero in, shoving the search box and the first three boards down
+ * the screen just as a thumb was reaching for them.
+ */
+describe('while it is still loading', () => {
+  /** A fetch held open, so the pending frame can actually be looked at. */
+  function held() {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    mockApiGet.mockImplementation(async (path) => {
+      if (String(path).startsWith('/boards')) return { boards: BOARDS };
+      if (String(path).startsWith('/share/link-preview')) { await gate; return { preview: CACHED }; }
+      return {};
+    });
+    mockApiPost.mockResolvedValue({ preview: null });
+    return () => release();
+  }
+
+  it('holds the place with a placeholder instead of nothing', async () => {
+    const release = held();
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    expect(view.queryAllByTestId('share-link-skeleton').length).toBeGreaterThan(0);
+    await act(async () => { release(); });
+  });
+
+  /**
+   * THE FRAME IS THE SAME BLOCK either way. A placeholder of a different
+   * size is the layout jump it exists to prevent, just earlier.
+   */
+  it('…at the ratio the picture will have', async () => {
+    const release = held();
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    const { StyleSheet } = require('react-native');
+    const frame = view.getByTestId('share-link-skeleton').parent;
+    expect(StyleSheet.flatten(frame.props.style).aspectRatio).toBeCloseTo(1200 / 630, 3);
+    await act(async () => { release(); });
+  });
+
+  /**
+   * TWO WAITS, ONE PLACEHOLDER: the unfurl, then the picture's own bytes.
+   * A skeleton that stopped at the end of the first would hand over to an
+   * empty frame for exactly as long as the image took.
+   */
+  it('stays up until the picture itself has painted', async () => {
+    route(CACHED);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => view.getByTestId('share-link-thumb'));
+    // Unfurled, but the bytes have not landed — still covered.
+    expect(view.queryAllByTestId('share-link-skeleton').length).toBeGreaterThan(0);
+
+    await act(async () => {
+      fireEvent(view.getByTestId('share-link-thumb'), 'load', {
+        nativeEvent: { source: { width: 1200, height: 630 } },
+      });
+    });
+    expect(view.queryByTestId('share-link-skeleton')).toBeNull();
+  });
+
+  /** A dead link has finished being unknown — it must not shimmer for ever. */
+  it('gives up when there is nothing to unfurl', async () => {
+    route(null);
+    const view = await show({ webUrl: 'https://architalk.ca/' });
+    await waitFor(() => expect(view.queryByTestId('share-link-skeleton')).toBeNull());
     view.getByText('https://architalk.ca/');
   });
 });
