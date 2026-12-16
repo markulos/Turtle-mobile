@@ -14,7 +14,8 @@ import {
   chipSlideMs,
 } from './dockMotion';
 import {
-  currentTabIndex, holdPageUntil, requestTabWhenClear, useDockSettle,
+  currentTabIndex, gestureOwnsTaps, holdPageUntil, releaseTapOwnership,
+  requestTabWhenClear, useDockSettle,
 } from './dockNav';
 import { holdEdgeSwipe } from '../utils/edgeSwipeGuard';
 
@@ -358,7 +359,7 @@ export default function DockTabBar({
   // A handle leaked by an unmount mid-drag would stall every deferred mount in
   // the app for the rest of the session. `release` clears the pending timer
   // too, so an unmount cannot leave one running against a dead component.
-  useEffect(() => () => { release(); }, [release]);
+  useEffect(() => () => { release(); releaseTapOwnership(); }, [release]);
 
   // ── WHAT THIS TOUCH TURNED OUT TO BE ───────────────────────────────────
   //
@@ -382,9 +383,26 @@ export default function DockTabBar({
   // not become a drag is a tap) rather than to a dock that ignores taps.
   // Sticky for the session — it describes the build, not the touch.
   const touchEvents = useSharedValue(0);
+  // 1 once a SECOND finger has landed during this touch. See "TWO THUMBS".
+  const many = useSharedValue(0);
 
   const pan = useMemo(() => Gesture.Pan()
-    .maxPointers(1)
+    // ── TWO THUMBS ──────────────────────────────────────────────────────
+    //
+    // This was `.maxPointers(1)`, and that was the bug Mark kept hitting at
+    // the two ends of the dock: "it isn't on latest tab press but on first
+    // tab press". Working the dock with two thumbs, the second lands before
+    // the first has lifted. One pointer allowed means the gesture FAILS on
+    // the second finger: that touch is thrown away, RN's single responder
+    // still belongs to the first finger, and the tab the user actually asked
+    // for last is never requested. Measured on the phone, 2026-12-16: two
+    // synthetic fingers 20ms and 60ms apart, the second tab was missed every
+    // time.
+    //
+    // So the gesture stays alive for every finger, and THE NEWEST FINGER DOWN
+    // IS THE AIM (onTouchesDown). The touch is decided once, when the last
+    // finger leaves, exactly as a one-finger tap is. Two fingers are never a
+    // scrub: the pan's position is their centroid, which is nobody's thumb.
     .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
     // THE TOUCH LANDING — before the pan has decided whether it is a drag, and
     // therefore for a tap too. A worklet, so the chip and the wash are on
@@ -410,6 +428,7 @@ export default function DockTabBar({
       lead.value = s;
       dragged.value = 0;
       lifted.value = 0;
+      many.value = 0;
       // For the READOUT only. `slotUnderTouch` is -1 when there was no button
       // under the finger. See dockMotionProbe.
       if (probe) {
@@ -433,8 +452,23 @@ export default function DockTabBar({
     // finger came up or iOS took the touch for a system gesture, so the
     // gesture's own state cannot tell a tap from a swipe home. These can:
     // a lift is an Up, and a touch that is taken away is a Cancelled.
-    .onTouchesDown(() => {
+    .onTouchesDown((e) => {
       touchEvents.value = 1;
+      // A second finger, on a touch that is not already a scrub: it takes the
+      // aim. The chip leaves for it on this frame, as it does for a first one.
+      if (e && e.numberOfTouches > 1 && dragged.value !== 1) {
+        const all = e.changedTouches;
+        const t = all && all[all.length - 1];
+        if (t && typeof t.absoluteX === 'number') {
+          const s = Math.round(slotAtX(t.absoluteX, width, count));
+          if (many.value !== 1) runOnJS(gestureOwnsTaps)(true);
+          many.value = 1;
+          aimed.value = s;
+          lead.value = s;
+          const from = nav.value >= 0 ? nav.value : s;
+          runOnJS(hold)(Date.now() + PAGE_FOLLOWS_AT * chipSlideMs(s - from));
+        }
+      }
     })
     .onTouchesUp((e) => {
       touchEvents.value = 1;
@@ -455,6 +489,8 @@ export default function DockTabBar({
     // things that genuinely need JS (the navigate, and the interaction hold)
     // are hopped over with runOnJS and do not block the tracking.
     .onStart((e) => {
+      // Two fingers are taps, never a scrub (see "TWO THUMBS").
+      if (many.value === 1) return;
       slot.value = slotAtX(e.absoluteX, width, count);
       dragged.value = 1;
       if (probe) probe.panActivated.value = 1;
@@ -464,6 +500,7 @@ export default function DockTabBar({
     // colour under a thumb that has not decided yet. A drag is a question, and
     // the answer is given on release.
     .onUpdate((e) => {
+      if (dragged.value !== 1) return;
       slot.value = slotAtX(e.absoluteX, width, count);
     })
     // THE SCRUB'S DECISION: the nearest tab to where the thumb let go. Plain
@@ -480,6 +517,9 @@ export default function DockTabBar({
     // onFinalize, which runs on both.
     .onEnd((_e, success) => {
       if (!success) return;
+      // A pan that activated under two fingers never became a scrub: the
+      // touch is decided as a tap, in onFinalize.
+      if (dragged.value !== 1) return;
       const chosen = Math.round(slot.value);
       // Set BEFORE the chip is released in onFinalize, so the frame that
       // starts the chip's settle already knows where it is going.
@@ -496,6 +536,8 @@ export default function DockTabBar({
       slot.value = -1;
       press.value = withTiming(0, PRESS_OUT);
       runOnJS(releaseAfterSlide)();
+      // Hand the taps back to the button, a moment from now (dockNav).
+      if (many.value === 1) runOnJS(gestureOwnsTaps)(false);
 
       if (wasDrag) {
         // A real lift already chose, in onEnd. A scrub the system cancelled
@@ -518,8 +560,9 @@ export default function DockTabBar({
       }
       dragged.value = 0;
       lifted.value = 0;
+      many.value = 0;
     }),
-  [aimed, asked, chooseTab, count, dragged, hold, lead, lifted, ms, nav, press, probe,
+  [aimed, asked, chooseTab, count, dragged, hold, lead, lifted, many, ms, nav, press, probe,
     releaseAfterSlide, slot, touchEvents, width]);
 
   return (

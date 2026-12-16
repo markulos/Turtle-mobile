@@ -723,3 +723,126 @@ describe('the dock answers the touch', () => {
     expect(SRC).toMatch(/const PRESS_OUT = \{[^}]*easing: Easing\.bezier/);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TWO THUMBS
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Mark, 2026-12-16: "the navbar still has the bug: it isn't on latest tab
+// press but on first tab press". Measured on the phone with two synthetic
+// fingers 20ms and 60ms apart: the second tab was missed every time, because
+// the gesture allowed one pointer and failed on the second.
+
+/** A second finger lands while the first is still on the glass. */
+const secondFingerDown = async (x, y = MID) => {
+  await act(() => {
+    mockPan.onTouchesDown({ numberOfTouches: 2, changedTouches: [{ x, y, absoluteX: x }] });
+  });
+};
+/** One of two fingers lifts: an Up, and the gesture carries on. */
+const oneFingerUp = async (y = MID) => {
+  await act(() => { mockPan.onTouchesUp({ numberOfTouches: 1, changedTouches: [{ y }] }); });
+};
+
+describe('two thumbs', () => {
+  afterEach(() => { require('../dockNav').releaseTapOwnership(); });
+
+  test('the gesture does not stop at one finger', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'DockTabBar.jsx'), 'utf8');
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    expect(code).not.toMatch(/\.maxPointers\(/);
+  });
+
+  test('the SECOND thumb down is the tab that is chosen, and the chip aims at it on the touch', async () => {
+    const props = buildProps(2);
+    const leadSlot = { value: -1 };
+    const navSlot = { value: 2 };
+    await mount(<DockTabBar {...props} leadSlot={leadSlot} navSlot={navSlot} />);
+
+    await touchDown(onIcon(0));
+    expect(leadSlot.value).toBe(0);
+    await secondFingerDown(onIcon(5));
+    expect(leadSlot.value).toBe(5);
+    await oneFingerUp();
+    // Nothing is decided while a finger is still down.
+    expect(navigatedTo(props.navigation.dispatch)).toEqual([]);
+    await liftTap();
+
+    expect(navigatedTo(props.navigation.dispatch)).toEqual(['Profile-5']);
+    expect(navSlot.value).toBe(5);
+    expect(leadSlot.value).toBe(-1);
+  });
+
+  test('the first thumb\'s BUTTON does not take the tab back, during the touch or just after it', async () => {
+    const { buttonMayAsk } = require('../dockNav');
+    const props = buildProps(2);
+    await mount(<DockTabBar {...props} />);
+
+    expect(buttonMayAsk()).toBe(true);
+    await touchDown(onIcon(0));
+    expect(buttonMayAsk()).toBe(true);
+    await secondFingerDown(onIcon(5));
+    expect(buttonMayAsk()).toBe(false);
+    await oneFingerUp();
+    await liftTapNow();
+    // The press for the first finger can arrive after the gesture's request.
+    expect(buttonMayAsk()).toBe(false);
+    await act(() => { jest.advanceTimersByTime(400); });
+    expect(buttonMayAsk()).toBe(true);
+  });
+
+  test('one finger never takes the taps from the button', async () => {
+    const { buttonMayAsk } = require('../dockNav');
+    const props = buildProps(0);
+    await mount(<DockTabBar {...props} />);
+    await touchDown(onIcon(3));
+    await liftTap();
+    expect(buttonMayAsk()).toBe(true);
+  });
+
+  test('two fingers are never a scrub: a pan that activates under them chooses the newest finger\'s tab', async () => {
+    const props = buildProps(2);
+    const dragSlot = { value: -1 };
+    await mount(<DockTabBar {...props} dragSlot={dragSlot} />);
+
+    await touchDown(onIcon(0));
+    await secondFingerDown(onIcon(5));
+    await act(() => {
+      mockPan.onStart({ absoluteX: onIcon(3) });
+      mockPan.onUpdate({ absoluteX: onIcon(3) });
+    });
+    expect(dragSlot.value).toBe(-1);
+    await oneFingerUp();
+    await act(() => { jest.advanceTimersByTime(CHIP_LANDS_MS); });
+    await act(() => {
+      mockPan.onTouchesUp({ changedTouches: [{ y: MID }] });
+      mockPan.onEnd({}, true);
+      mockPan.onFinalize({}, true);
+    });
+    expect(navigatedTo(props.navigation.dispatch)).toEqual(['Profile-5']);
+  });
+
+  test('a second finger on a scrub already under way changes nothing', async () => {
+    const props = buildProps(0);
+    const dragSlot = { value: -1 };
+    await mount(<DockTabBar {...props} dragSlot={dragSlot} />);
+
+    await touchDown(onIcon(0));
+    await act(() => { mockPan.onStart({ absoluteX: onIcon(1) }); });
+    await secondFingerDown(onIcon(5));
+    await act(() => { mockPan.onUpdate({ absoluteX: onIcon(2) }); });
+    await liftDrag();
+    expect(navigatedTo(props.navigation.dispatch)).toEqual(['Photos-2']);
+  });
+
+  test('the system taking BOTH fingers chooses nothing', async () => {
+    const props = buildProps(2);
+    const leadSlot = { value: -1 };
+    await mount(<DockTabBar {...props} leadSlot={leadSlot} />);
+    await touchDown(onIcon(0));
+    await secondFingerDown(onIcon(5));
+    await systemCancel();
+    expect(navigatedTo(props.navigation.dispatch)).toEqual([]);
+    expect(leadSlot.value).toBe(-1);
+  });
+});

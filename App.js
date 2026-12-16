@@ -80,7 +80,7 @@ import { buildNavTheme } from './utils/navTheme';
 import { resolveDockSkin } from './components/dockThemes';
 import DockTabBar from './components/DockTabBar';
 import { CHIP_SLIDE_BASE_MS, TAB_SWITCH_SPEC, forTabTurn } from './components/dockMotion';
-import { requestTabWhenClear, useDockSettle } from './components/dockNav';
+import { buttonMayAsk, requestTabWhenClear, useDockSettle } from './components/dockNav';
 import { useDockMotionProbe } from './components/dockMotionProbe';
 import { clusterPadding, BAR_CONTENT_HEIGHT, BAR_VERTICAL_PAD, CARD_MARGIN_H, CARD_GAP_BOTTOM, DOCK_CONTENT_Y_NUDGE } from './components/tabBarLayout';
 import { AnimalGlyph } from './components/AnimalAvatar';
@@ -342,6 +342,9 @@ function TabNavigator() {
           const st = navigation.getState();
           const i = st?.routes?.findIndex((r) => r.key === route.key);
           if (i == null || i < 0) return;
+          // Two thumbs on the dock: this button belongs to the FIRST finger,
+          // and the gesture is following the newest one (dockNav).
+          if (!buttonMayAsk()) return;
           // …when the chip has landed: the same gate the dock's own
           // request waits out (dockNav), so neither turns the page early.
           requestTabWhenClear(navigation, i, settleDock, st);

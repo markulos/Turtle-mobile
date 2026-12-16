@@ -181,6 +181,39 @@ export function requestTabWhenClear(navigation, i, settle, fallbackState) {
 }
 
 /**
+ * TWO THUMBS (2026-12-16).
+ *
+ * Mark, after the newest-tap fix: "the navbar still has the bug: it isn't on
+ * latest tab press but on first tab press". Reproduced on the phone: a second
+ * thumb landing before the first has lifted, which is how two ends of the
+ * dock are worked quickly. The dock's gesture now follows the newest finger
+ * (DockTabBar), but react-navigation's button still belongs to the FIRST one:
+ * RN has one responder at a time, so its press is for the tab the user has
+ * already moved on from, and it can arrive after the gesture's own request.
+ *
+ * So while more than one finger is on the dock, and for a moment after they
+ * leave, the gesture owns the taps and the button's report is not acted on.
+ * A clock comparison, not a timer: nothing fires later. The button stays the
+ * whole path for what is not a touch (VoiceOver, a keyboard), which never
+ * has two fingers down.
+ */
+const BUTTON_QUIET_MS = 350;
+let gestureOwnsUntil = 0;
+
+/** true: fingers are down, the gesture decides. false: they left just now. */
+export function gestureOwnsTaps(on) {
+  gestureOwnsUntil = on ? Infinity : Date.now() + BUTTON_QUIET_MS;
+}
+
+/** Give the taps back at once (an unmount mid-touch must not strand them). */
+export function releaseTapOwnership() {
+  gestureOwnsUntil = 0;
+}
+
+/** May react-navigation's button act on a press right now? */
+export const buttonMayAsk = () => Date.now() >= gestureOwnsUntil;
+
+/**
  * `settle(requested, current)` for a pair of shared values: the chip's lead,
  * and its copy of the navigator's index. One UI-thread job, index first — the
  * chip's driver must never see a spent lead beside a stale index, which is a
