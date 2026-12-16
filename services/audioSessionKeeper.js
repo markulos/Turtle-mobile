@@ -37,12 +37,29 @@
  * REMOVES `.mixWithOthers` instead of inserting it, whatever the grid or the
  * viewer is doing.
  *
- * The keeper is muted (it is never heard), plays the focus chime's file on a
- * loop because that asset is already in the bundle, has no view, and keeps
- * going in the background, which is where the lock screen is. It runs only
- * while Turtle's own music is playing: that is exactly when Turtle already
- * owns the audio, so it takes nothing from any other app, and it costs a
- * muted two-second loop.
+ * The keeper is muted (it is never heard), has no view, and keeps going in
+ * the background, which is where the lock screen is.
+ *
+ * --- It must never reach the end of its file ---------------------------------
+ *
+ * The first version looped the two-second focus chime. Mark, the same day:
+ * "the music widget outside the app keeps popping up and then popping out in a
+ * loop". At the end of an item AVPlayer pauses, expo-video sees `isPlaying`
+ * go false and recomputes the session with no `doNotMix` player playing, so
+ * `.mixWithOthers` goes back in; its loop then seeks to zero and plays, and
+ * it comes back out. Once per lap of the file, the card left and returned.
+ *
+ * So the file is an hour of silence (assets/silence-hour.m4a, 8 kHz mono AAC,
+ * about 220 KB) and it is played at a twentieth of its speed: one lap is
+ * twenty hours. A muted player's rate is nobody's business but the clock's.
+ *
+ * --- A pause is not the end ---------------------------------------------------
+ *
+ * Letting go the instant the music pauses hands the session straight back to
+ * the video players, and the paused card goes with it. So a pause LINGERS:
+ * the keeper holds for a while longer (`lingerAudioSession`) and lets go only
+ * if the music has not come back. Music that stops for good (no track) lets
+ * go at once.
  *
  * It must NOT set `showNowPlayingNotification`: assigning that property, even
  * to false, makes expo-video's NowPlayingManager clear the system's Now
@@ -60,14 +77,24 @@ try {
   VideoModule = null;
 }
 
+// One lap of the file = an hour / KEEPER_RATE. See "never reach the end".
+export const KEEPER_RATE = 0.05;
+// How long a paused track keeps the session before the keeper lets go.
+export const LINGER_MS = 10 * 60 * 1000;
+
 let player = null;
 let broken = false;
 let holding = false;
+let lingerTimer = null;
+
+const clearLinger = () => {
+  if (lingerTimer != null) { clearTimeout(lingerTimer); lingerTimer = null; }
+};
 
 /** The source, required lazily so a bundler without the asset cannot throw at import. */
 function source() {
   // eslint-disable-next-line global-require, import/no-unresolved
-  return require('../assets/focus-complete.wav');
+  return require('../assets/silence-hour.m4a');
 }
 
 function ensurePlayer() {
@@ -79,6 +106,7 @@ function ensurePlayer() {
     p.loop = true;
     p.audioMixingMode = 'doNotMix';
     p.staysActiveInBackground = true;
+    p.playbackRate = KEEPER_RATE;
     player = p;
     return p;
   } catch {
@@ -88,12 +116,18 @@ function ensurePlayer() {
 }
 
 /**
- * Hold the session for the music (true) or let it go (false). Idempotent, and
- * safe to call from a render effect: it never throws.
+ * Hold the session for the music (true) or let it go (false). Safe to call
+ * from a render effect: it never throws.
+ *
+ * Holding again while already holding plays the keeper AGAIN on purpose: the
+ * system pauses it when another app interrupts (a call, another player), and
+ * nothing tells this module. The music coming back is the moment to put it
+ * back, and `play()` on a playing player is nothing.
  */
 export function holdAudioSession(on) {
   const want = !!on;
-  if (want === holding && (player || broken)) return;
+  clearLinger();
+  if (!want && !holding) return;
   holding = want;
   const p = want ? ensurePlayer() : player;
   if (!p) return;
@@ -106,11 +140,25 @@ export function holdAudioSession(on) {
   }
 }
 
+/**
+ * The music paused with a track still loaded: keep holding for `ms`, then let
+ * go. Asking again while already lingering does not restart the clock, and a
+ * hold in between cancels it.
+ */
+export function lingerAudioSession(ms = LINGER_MS) {
+  if (!holding || lingerTimer != null) return;
+  lingerTimer = setTimeout(() => {
+    lingerTimer = null;
+    holdAudioSession(false);
+  }, ms);
+}
+
 /** Whether the keeper is currently asked to hold. For tests and diagnostics. */
 export const isHoldingAudioSession = () => holding;
 
 /** Test seam: forget the player and the flags. */
 export function _resetAudioSessionKeeper() {
+  clearLinger();
   player = null;
   broken = false;
   holding = false;

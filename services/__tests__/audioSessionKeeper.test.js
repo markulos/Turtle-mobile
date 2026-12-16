@@ -19,7 +19,7 @@ const mockCreate = jest.fn(() => {
   return proxy;
 });
 jest.mock('expo-video', () => ({ createVideoPlayer: (...a) => mockCreate(...a) }), { virtual: true });
-jest.mock('../../assets/focus-complete.wav', () => 1, { virtual: true });
+jest.mock('../../assets/silence-hour.m4a', () => 1, { virtual: true });
 
 const load = () => {
   let mod;
@@ -64,15 +64,71 @@ test('letting go pauses the same player; holding again reuses it', () => {
   expect(made[0].play).toHaveBeenCalledTimes(2);
 });
 
-test('asking for what it is already doing does nothing', () => {
+/**
+ * The system pauses the keeper when another app interrupts, and tells nobody.
+ * The music coming back is when it is put back.
+ */
+test('holding again plays the keeper again; letting go twice pauses once', () => {
   const { holdAudioSession } = load();
   holdAudioSession(true);
   holdAudioSession(true);
-  holdAudioSession(true);
-  expect(made[0].play).toHaveBeenCalledTimes(1);
+  expect(made[0].play).toHaveBeenCalledTimes(2);
   holdAudioSession(false);
   holdAudioSession(false);
   expect(made[0].pause).toHaveBeenCalledTimes(1);
+});
+
+/**
+ * Mark, 2026-12-16: "the music widget outside the app keeps popping up and
+ * then popping out in a loop". A keeper that reaches the end of its file
+ * pauses for an instant, and the card leaves with it. An hour of silence at a
+ * twentieth of its speed does not reach the end.
+ */
+test('it plays slowly enough that one lap of the file is most of a day', () => {
+  const { holdAudioSession, KEEPER_RATE } = load();
+  holdAudioSession(true);
+  expect(made[0].playbackRate).toBe(KEEPER_RATE);
+  expect(3600 / KEEPER_RATE).toBeGreaterThanOrEqual(12 * 3600);
+});
+
+describe('a pause lingers', () => {
+  beforeEach(() => { jest.useFakeTimers(); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test('lingering keeps holding, then lets go', () => {
+    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
+    holdAudioSession(true);
+    lingerAudioSession();
+    jest.advanceTimersByTime(LINGER_MS - 1);
+    expect(isHoldingAudioSession()).toBe(true);
+    expect(made[0].pause).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(isHoldingAudioSession()).toBe(false);
+    expect(made[0].pause).toHaveBeenCalledTimes(1);
+  });
+
+  test('the music coming back cancels the linger', () => {
+    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
+    holdAudioSession(true);
+    lingerAudioSession();
+    holdAudioSession(true);
+    jest.advanceTimersByTime(LINGER_MS * 2);
+    expect(isHoldingAudioSession()).toBe(true);
+    expect(made[0].pause).not.toHaveBeenCalled();
+  });
+
+  test('lingering again does not restart the clock; lingering unheld does nothing', () => {
+    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
+    lingerAudioSession();
+    jest.advanceTimersByTime(LINGER_MS);
+    expect(mockCreate).not.toHaveBeenCalled();
+    holdAudioSession(true);
+    lingerAudioSession();
+    jest.advanceTimersByTime(LINGER_MS - 10);
+    lingerAudioSession();
+    jest.advanceTimersByTime(10);
+    expect(isHoldingAudioSession()).toBe(false);
+  });
 });
 
 test('letting go before ever holding builds nothing', () => {

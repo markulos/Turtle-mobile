@@ -25,7 +25,7 @@ import {
 } from '../services/musicPlayerService';
 import { musicOfflineStore } from '../services/musicOfflineStore';
 import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
-import { holdAudioSession } from '../services/audioSessionKeeper';
+import { holdAudioSession, lingerAudioSession } from '../services/audioSessionKeeper';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
 const MusicPlayerContext = createContext(null);
@@ -205,9 +205,14 @@ export function MusicPlayerProvider({ children }) {
    * services/audioSessionKeeper.
    */
   const holdsSession = !!activeTrack && (isPlaying || preparing);
+  // Paused with a track still loaded: the keeper lingers, so the paused card
+  // stays on the lock screen. No track at all: it lets go at once.
+  const hasTrack = !!activeTrack;
   useEffect(() => {
-    holdAudioSession(holdsSession);
-  }, [holdsSession]);
+    if (holdsSession) holdAudioSession(true);
+    else if (hasTrack) lingerAudioSession();
+    else holdAudioSession(false);
+  }, [holdsSession, hasTrack]);
   useEffect(() => () => { holdAudioSession(false); }, []);
 
   /**
