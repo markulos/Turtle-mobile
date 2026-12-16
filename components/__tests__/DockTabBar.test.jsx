@@ -846,3 +846,23 @@ describe('two thumbs', () => {
     expect(leadSlot.value).toBe(-1);
   });
 });
+
+/**
+ * Measured on the phone, 2026-12-16: every tap below the capsule did nothing,
+ * because the wrapper is `box-none` and there was no view under the finger.
+ * The gesture can only be driven by hand in here, so what is pinned is the
+ * thing the phone was missing: a real view filling exactly that strip.
+ */
+test('there is a view under a thumb that lands below the capsule', async () => {
+  const { StyleSheet } = require('react-native');
+  const { dockOccupied } = require('../tabBarLayout');
+  const props = buildProps(0);
+  const { getByTestId } = await mount(<DockTabBar {...props} />);
+  const strip = getByTestId('dock-low-strip');
+  const style = StyleSheet.flatten(strip.props.style);
+  expect(style.height).toBe(dockOccupied(34) - BAR_CONTENT_HEIGHT);
+  expect(style.height).toBeGreaterThan(30);
+  expect(style).toMatchObject({ position: 'absolute', left: 0, right: 0, bottom: 0 });
+  expect(strip.props.collapsable).toBe(false);
+  expect(strip.props.pointerEvents).toBeUndefined();
+});

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
-import { InteractionManager, StyleSheet, useWindowDimensions } from 'react-native';
+import { InteractionManager, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useMusicBallActions } from '../context/MusicBallContext';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
@@ -8,7 +8,9 @@ import Reanimated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBar } from '@react-navigation/bottom-tabs';
 
-import { dockOccupied, slotAtX, slotUnderTouch , slotCenterX } from './tabBarLayout';
+import {
+  BAR_CONTENT_HEIGHT, dockOccupied, slotAtX, slotUnderTouch, slotCenterX,
+} from './tabBarLayout';
 import {
   CHIP_SLIDE_BASE_MS, CHIP_SLIDE_MAX_MS, PAGE_FOLLOWS_AT, PRESS_BEZIER, PRESS_IN_MS, PRESS_OUT_MS,
   chipSlideMs,
@@ -70,6 +72,19 @@ import { holdEdgeSwipe } from '../utils/edgeSwipeGuard';
  *
  * A gesture recogniser attached here still sees touches that land on the tab
  * buttons inside it, which is the whole point.
+ *
+ * …AND ON THE STRIP BELOW THE CAPSULE (2026-12-16). "A tap is the dock's"
+ * below says a thumb landing low changes tabs, on the belief that v7's bar
+ * container fills the home-indicator inset and so gives the touch something
+ * to land on. Measured on the phone it does not: every tap from the capsule's
+ * bottom edge down (13pt and lower) did nothing, at either end of the dock,
+ * because `box-none` makes the wrapper itself invisible to touch and nothing
+ * was under the finger. A thumb reaching for an end tab lands low, and that
+ * was one more way for a first press to be lost. So the strip gets a view of
+ * its own (`dock-low-strip`): exactly the wrapper minus the capsule's
+ * height, full width, drawn first so the bar stays above it. The 10pt margins
+ * beside the capsule stay transparent, as before. The swipe home still starts
+ * here and is still not a tap: the system cancels that touch.
  *
  * ── A TAP IS THE DOCK'S, TOO ───────────────────────────────────────────────
  *
@@ -575,6 +590,13 @@ export default function DockTabBar({
         testID="dock-press-layer"
         style={[styles.dock, { height: dockOccupied(insets.bottom) }]}
       >
+        <View
+          // No props of its own would let Fabric flatten it away, and then
+          // there is nothing under a low thumb again.
+          collapsable={false}
+          testID="dock-low-strip"
+          style={[styles.lowStrip, { height: Math.max(0, dockOccupied(insets.bottom) - BAR_CONTENT_HEIGHT) }]}
+        />
         <BottomTabBar {...props} />
       </Reanimated.View>
     </GestureDetector>
@@ -583,6 +605,12 @@ export default function DockTabBar({
 
 const styles = StyleSheet.create({
   dock: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  lowStrip: {
     position: 'absolute',
     left: 0,
     right: 0,
