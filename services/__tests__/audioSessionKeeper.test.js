@@ -19,7 +19,7 @@ const mockCreate = jest.fn(() => {
   return proxy;
 });
 jest.mock('expo-video', () => ({ createVideoPlayer: (...a) => mockCreate(...a) }), { virtual: true });
-jest.mock('../../assets/silence-hour.m4a', () => 1, { virtual: true });
+jest.mock('../../assets/silence-long.m4a', () => 1, { virtual: true });
 
 const load = () => {
   let mod;
@@ -81,14 +81,16 @@ test('holding again plays the keeper again; letting go twice pauses once', () =>
 /**
  * Mark, 2026-12-16: "the music widget outside the app keeps popping up and
  * then popping out in a loop". A keeper that reaches the end of its file
- * pauses for an instant, and the card leaves with it. An hour of silence at a
- * twentieth of its speed does not reach the end.
+ * pauses for an instant, and the card leaves with it. So its file is hours
+ * long. And it plays at normal speed: slowed to a twentieth, the card never
+ * appeared on the phone at all, so the rate is never assigned.
  */
-test('it plays slowly enough that one lap of the file is most of a day', () => {
-  const { holdAudioSession, KEEPER_RATE } = load();
+test('one lap of the file is hours, and it is played at normal speed', () => {
+  const { holdAudioSession, KEEPER_LAP_S } = load();
   holdAudioSession(true);
-  expect(made[0].playbackRate).toBe(KEEPER_RATE);
-  expect(3600 / KEEPER_RATE).toBeGreaterThanOrEqual(12 * 3600);
+  expect(KEEPER_LAP_S).toBeGreaterThanOrEqual(4 * 3600);
+  expect(made[0].assigned).not.toContain('playbackRate');
+  expect(mockCreate).toHaveBeenCalledWith(1);
 });
 
 describe('a pause lingers', () => {

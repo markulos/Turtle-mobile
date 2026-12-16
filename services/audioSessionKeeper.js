@@ -49,9 +49,16 @@
  * `.mixWithOthers` goes back in; its loop then seeks to zero and plays, and
  * it comes back out. Once per lap of the file, the card left and returned.
  *
- * So the file is an hour of silence (assets/silence-hour.m4a, 8 kHz mono AAC,
- * about 220 KB) and it is played at a twentieth of its speed: one lap is
- * twenty hours. A muted player's rate is nobody's business but the clock's.
+ * So the file is four hours of silence (assets/silence-long.m4a, 8 kHz mono
+ * AAC, under 1 MB): one lap is four hours of unbroken music, and the worst
+ * that is left is a single blink at the end of it.
+ *
+ * It is played at NORMAL speed, and that is measured too. The second version
+ * played an hour of silence at a twentieth of its speed to stretch the lap to
+ * twenty hours; on the phone the card then never appeared at all (lock screen
+ * checked with a track playing, 2026-12-16). A player crawling at that rate
+ * is not one iOS, or expo-video's `isPlaying`, counts as playing. So the
+ * rate is never assigned.
  *
  * --- A pause is not the end ---------------------------------------------------
  *
@@ -77,8 +84,8 @@ try {
   VideoModule = null;
 }
 
-// One lap of the file = an hour / KEEPER_RATE. See "never reach the end".
-export const KEEPER_RATE = 0.05;
+// One lap of the keeper's file, in seconds. See "never reach the end".
+export const KEEPER_LAP_S = 4 * 3600;
 // How long a paused track keeps the session before the keeper lets go.
 export const LINGER_MS = 10 * 60 * 1000;
 
@@ -94,7 +101,7 @@ const clearLinger = () => {
 /** The source, required lazily so a bundler without the asset cannot throw at import. */
 function source() {
   // eslint-disable-next-line global-require, import/no-unresolved
-  return require('../assets/silence-hour.m4a');
+  return require('../assets/silence-long.m4a');
 }
 
 function ensurePlayer() {
@@ -106,7 +113,6 @@ function ensurePlayer() {
     p.loop = true;
     p.audioMixingMode = 'doNotMix';
     p.staysActiveInBackground = true;
-    p.playbackRate = KEEPER_RATE;
     player = p;
     return p;
   } catch {
