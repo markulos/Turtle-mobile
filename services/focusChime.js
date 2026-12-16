@@ -67,7 +67,11 @@ function ensurePlayer() {
     // Over the music, not instead of it. Also puts iOS on the ambient session,
     // so the ringer switch silences the chime.
     p.audioMixingMode = 'mixWithOthers';
-    p.showNowPlayingNotification = false;
+    // NOT assigned, on purpose (2026-12-16): `showNowPlayingNotification` is
+    // false by default, and ASSIGNING it, even to false, makes expo-video
+    // clear the system's Now Playing info when its own list is empty
+    // (ios/NowPlayingManager.swift `unregisterPlayer`). That is the music's
+    // lock-screen card, wiped by the first chime of every session.
     p.loop = false;
     p.muted = false;
     p.volume = 1;

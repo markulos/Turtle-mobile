@@ -25,6 +25,7 @@ import {
 } from '../services/musicPlayerService';
 import { musicOfflineStore } from '../services/musicOfflineStore';
 import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
+import { holdAudioSession } from '../services/audioSessionKeeper';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
 const MusicPlayerContext = createContext(null);
@@ -195,6 +196,19 @@ export function MusicPlayerProvider({ children }) {
    * a position of zero makes it worth different words.
    */
   const preparing = !!activeTrack && !isPlaying && playbackState === PlaybackState.Buffering;
+
+  /**
+   * THE LOCK-SCREEN CONTROLLER (2026-12-16). While music is sounding, or is
+   * about to (a web result still resolving), hold the audio session so the
+   * video players elsewhere in the app cannot switch it to a mixable one,
+   * which is what removed the lock-screen card. The why is at the top of
+   * services/audioSessionKeeper.
+   */
+  const holdsSession = !!activeTrack && (isPlaying || preparing);
+  useEffect(() => {
+    holdAudioSession(holdsSession);
+  }, [holdsSession]);
+  useEffect(() => () => { holdAudioSession(false); }, []);
 
   /**
    * …and how far along that wait is, 0-99.
