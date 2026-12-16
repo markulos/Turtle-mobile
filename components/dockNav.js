@@ -107,9 +107,10 @@ export function requestTab(navigation, i, settle, fallbackState) {
  * The dock says, at touch-down, when its chip will have visually landed; a
  * tab request that arrives before then is held until that moment and then
  * made exactly as it would have been. This delays a request — it never
- * decides one: nothing is dropped, reordered or guessed, and `requestTab`
- * is idempotent, so the gesture's request and the button's can both wait
- * out the same gate and the tab still changes once.
+ * decides one: nothing is reordered or guessed, and `requestTab` is
+ * idempotent, so the gesture's request and the button's can both wait out
+ * the same gate and the tab still changes once. The one thing that ends a
+ * held request early is a NEWER request for a different tab (below).
  *
  * Module state, because there is one dock and two callers (the gesture in
  * DockTabBar, the button's listener in App.js) that must see the same gate.
@@ -124,18 +125,56 @@ export function holdPageUntil(timestamp) {
   pageClearAt = Number.isFinite(timestamp) ? timestamp : 0;
 }
 
+/**
+ * THE NEWEST TAP WINS (2026-12-16).
+ *
+ * Mark: "when navigating the navbar tabs a lot especially the two ends of
+ * the navbar, it sometimes only registers on the second tap and not the
+ * first."
+ *
+ * A held request used to fire whatever had happened since. Tap the far end:
+ * the request is held ~a quarter second for the chip. Tap back to where you
+ * were before it fires: that second request is not held (the chip has no
+ * distance to go), runs at once, finds the navigator still on that tab and
+ * does nothing. THEN the first one fires and takes you to the far end. The
+ * last thing you touched was ignored, and the second tap "worked".
+ *
+ * So a request for a DIFFERENT tab retires every request still being held.
+ * Requests for the SAME tab are left alone: one tap asks twice (the gesture
+ * and the button), each with its own answer to give. A retired request is
+ * still ANSWERED, with where the navigator actually is (the chip is owed an
+ * answer per request, see requestTab's finally), and never dispatched.
+ */
+let held = [];
+
+const retireHeldExcept = (i, navigation, fallbackState) => {
+  if (!held.length) return;
+  const stale = held.filter((h) => h.i !== i);
+  if (!stale.length) return;
+  held = held.filter((h) => h.i === i);
+  stale.forEach((h) => {
+    clearTimeout(h.timer);
+    try { h.settle?.(h.i, currentTabIndex(navigation, fallbackState)); } catch { /* the chip only */ }
+  });
+};
+
 export function requestTabWhenClear(navigation, i, settle, fallbackState) {
+  retireHeldExcept(i, navigation, fallbackState);
   const wait = pageClearAt - Date.now();
   if (wait > PAGE_WAIT_MIN_MS && wait <= PAGE_WAIT_MAX_MS) {
-    setTimeout(() => {
+    const mine = { i, settle, timer: null };
+    mine.timer = setTimeout(() => {
       try {
         requestTab(navigation, i, settle, fallbackState);
       } catch {
         // A navigator that went away while the chip was landing. requestTab
         // has already answered the chip (its finally), which is all that is
         // owed.
+      } finally {
+        held = held.filter((h) => h !== mine);
       }
     }, wait);
+    held.push(mine);
     return -1;
   }
   return requestTab(navigation, i, settle, fallbackState);

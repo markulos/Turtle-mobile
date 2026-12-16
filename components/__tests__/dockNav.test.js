@@ -414,6 +414,49 @@ describe('a tab request waits for the chip to land', () => {
     expect(settle.mock.calls).toEqual([[3, 3], [3, 3]]);
   });
 
+  /**
+   * Mark, 2026-12-16: going back and forth between the two ends of the dock,
+   * a tap "sometimes only registers on the second tap". The far tab's request
+   * was held for the chip; the tap back was not (no distance to travel), ran
+   * first, found nothing to do, and then the held one fired and undid it.
+   */
+  test('a tap back before the held request fires is the one that stands', () => {
+    const { navigation, dispatch } = harness();
+    const far = jest.fn();
+    const back = jest.fn();
+    // On tab 0. Tap the far end: held for the chip.
+    holdPageUntil(Date.now() + 250);
+    requestTabWhenClear(navigation, 5, far);
+    expect(dispatch).not.toHaveBeenCalled();
+    // 200 ms later, tap tab 0 again. Nothing to wait for.
+    jest.advanceTimersByTime(200);
+    holdPageUntil(Date.now());
+    requestTabWhenClear(navigation, 0, back);
+    // The held request is retired and answered with where the navigator is...
+    expect(far.mock.calls).toEqual([[5, 0]]);
+    expect(back.mock.calls).toEqual([[0, 0]]);
+    // ...and never fires afterwards.
+    jest.advanceTimersByTime(500);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(navigation.getState().index).toBe(0);
+  });
+
+  test('two held requests for different tabs: only the newer one is made', () => {
+    const { navigation, dispatch } = harness();
+    const first = jest.fn();
+    const second = jest.fn();
+    holdPageUntil(Date.now() + 200);
+    requestTabWhenClear(navigation, 5, first);
+    jest.advanceTimersByTime(50);
+    holdPageUntil(Date.now() + 200);
+    requestTabWhenClear(navigation, 3, second);
+    jest.advanceTimersByTime(400);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(navigation.getState().index).toBe(3);
+    expect(first.mock.calls).toEqual([[5, 0]]);
+    expect(second.mock.calls).toEqual([[3, 3]]);
+  });
+
   test('a gate that has passed, or was never set, does not delay anything', () => {
     const { navigation, dispatch } = harness();
     requestTabWhenClear(navigation, 2, jest.fn());
