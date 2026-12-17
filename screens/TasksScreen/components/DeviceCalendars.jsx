@@ -19,7 +19,8 @@ import {
  *
  * The phone's calendars are listed by account, each with a switch. A chosen
  * calendar's events are copied to the pond (read-only, for this person only),
- * which is what shows them on the planner here and on every other device.
+ * and the planner reads them from there. The web planner does not draw them
+ * yet, which is why the words on the page do not promise other devices.
  * Unchoosing one removes its copy.
  *
  * The system's permission question is asked from the button here and nowhere
@@ -137,7 +138,7 @@ export default function DeviceCalendars() {
         <View style={styles.settingInfo}>
           <Text style={styles.settingLabel}>Calendars from this phone</Text>
           <Text style={styles.settingDescription}>
-            Show the calendars this phone already has (iCloud, Google, work) on your planner. Turtle keeps a read-only copy on your pond, so your other devices show them too. Nothing is changed in those calendars.
+            Show the calendars this phone already has (iCloud, Google, work) on your planner. Turtle keeps a read-only copy on your pond. Nothing is changed in those calendars.
           </Text>
         </View>
       </View>
