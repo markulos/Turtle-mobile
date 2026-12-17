@@ -54,7 +54,11 @@
         "android.permission.USE_FINGERPRINT",
         "android.permission.READ_CONTACTS",
         "android.permission.WRITE_CONTACTS",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.READ_CALENDAR"
+      ],
+      "blockedPermissions": [
+        "android.permission.WRITE_CALENDAR"
       ],
       "versionCode": 3
     },
@@ -91,6 +95,13 @@
         "expo-contacts",
         {
           "contactsPermission": "Allow $(PRODUCT_NAME) to access your contacts so you can invite friends by phone."
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Turtle shows the calendars you choose on your planner. It only reads them and never changes them.",
+          "remindersPermission": false
         }
       ],
       [
