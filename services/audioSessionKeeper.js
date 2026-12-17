@@ -31,34 +31,45 @@
  * adding one is a native dependency and cannot ship over the air), and the
  * music library has no call that re-sets the category short of tearing the
  * player down. The only hand on the session reachable from JS is expo-video's
- * own rule, so this uses it: while music is playing, one expo-video player of
- * our own is kept playing with `audioMixingMode: 'doNotMix'`. That mode
+ * own rule, so this uses it: while music is playing, expo-video players of
+ * our own are kept playing with `audioMixingMode: 'doNotMix'`. That mode
  * outranks every other player's, so each of expo-video's recomputes now
  * REMOVES `.mixWithOthers` instead of inserting it, whatever the grid or the
  * viewer is doing.
  *
- * The keeper is muted (it is never heard), has no view, and keeps going in
- * the background, which is where the lock screen is.
+ * The keepers are muted (never heard), have no view, and keep going in the
+ * background, which is where the lock screen is.
  *
- * --- It must never reach the end of its file ---------------------------------
+ * --- TWO players, half a lap apart, and what was tried first -----------------
  *
- * The first version looped the two-second focus chime. Mark, the same day:
- * "the music widget outside the app keeps popping up and then popping out in a
- * loop". At the end of an item AVPlayer pauses, expo-video sees `isPlaying`
- * go false and recomputes the session with no `doNotMix` player playing, so
- * `.mixWithOthers` goes back in; its loop then seeks to zero and plays, and
- * it comes back out. Once per lap of the file, the card left and returned.
+ * Each of these was judged on the phone, with a track playing:
  *
- * So the file is four hours of silence (assets/silence-long.m4a, 8 kHz mono
- * AAC, under 1 MB): one lap is four hours of unbroken music, and the worst
- * that is left is a single blink at the end of it.
+ *   1. ONE player looping the two-second focus chime. Mark: "the music widget
+ *      outside the app keeps popping up and then popping out in a loop". At
+ *      the end of an item AVPlayer pauses, expo-video sees `isPlaying` go
+ *      false and recomputes the session with no `doNotMix` player playing, so
+ *      `.mixWithOthers` goes back in; the loop then seeks to zero and plays,
+ *      and it comes back out. Once per lap, the card left and returned. But
+ *      between the blinks the card WAS there: this file, played like this,
+ *      holds the session.
+ *   2. An hour of silence (8 kHz AAC) at a twentieth of its speed: no card at
+ *      all on the lock screen.
+ *   3. Four hours of the same silence at normal speed: Control Center said
+ *      "Not Playing" with the track playing. So it was never the rate. That
+ *      file does not count as playing at all (a 254 bit/s AAC stream; why
+ *      iOS will not run it was not chased).
  *
- * It is played at NORMAL speed, and that is measured too. The second version
- * played an hour of silence at a twentieth of its speed to stretch the lap to
- * twenty hours; on the phone the card then never appeared at all (lock screen
- * checked with a track playing, 2026-12-16). A player crawling at that rate
- * is not one iOS, or expo-video's `isPlaying`, counts as playing. So the
- * rate is never assigned.
+ * So the file is the chime again, the one thing seen to work, and the blink
+ * is closed the direct way: there are TWO keepers on the same file, started
+ * half a lap apart. When one reaches its end and pauses for an instant, the
+ * other is in the middle of its lap, still playing, still `doNotMix`, and
+ * expo-video's recompute finds it.
+ *
+ * They can drift toward each other (each lap's restart costs a few
+ * milliseconds, not the same few for both), so the gap is checked every few
+ * minutes and the second player is moved back to half a lap when it has
+ * closed up. Moving it is a seek, which is itself an instant of not playing,
+ * so it is only done while the first is safely inside its lap.
  *
  * --- A pause is not the end ---------------------------------------------------
  *
@@ -71,7 +82,8 @@
  * It must NOT set `showNowPlayingNotification`: assigning that property, even
  * to false, makes expo-video's NowPlayingManager clear the system's Now
  * Playing info when its own list is empty (ios/NowPlayingManager.swift
- * `unregisterPlayer`), which is the music's card.
+ * `unregisterPlayer`), which is the music's card. And it never assigns
+ * `playbackRate`.
  */
 
 // Guarded like focusChime: expo-video is native, absent under jest. Every
@@ -84,40 +96,146 @@ try {
   VideoModule = null;
 }
 
-// One lap of the keeper's file, in seconds. See "never reach the end".
-export const KEEPER_LAP_S = 4 * 3600;
+// One lap of the keeper's file (assets/focus-complete.wav), in seconds.
+export const KEEPER_LAP_S = 1.8;
+// How far behind the first keeper the second one starts: half a lap.
+export const STAGGER_MS = (KEEPER_LAP_S * 1000) / 2;
+// How often the gap between the two is checked while holding.
+export const GAP_CHECK_MS = 3 * 60 * 1000;
+// When the gap needs mending but the first keeper is near an end of its lap.
+export const GAP_RETRY_MS = 300;
+// Closer than this to each other (either way round the lap) and the second
+// keeper is put back to half a lap.
+export const GAP_MIN_S = 0.45;
 // How long a paused track keeps the session before the keeper lets go.
 export const LINGER_MS = 10 * 60 * 1000;
 
-let player = null;
+let first = null;
+let second = null;
 let broken = false;
 let holding = false;
+// Has the second keeper been started half a lap behind the first?
+let staggered = false;
+let staggerTimer = null;
+let gapTimer = null;
 let lingerTimer = null;
 
-const clearLinger = () => {
-  if (lingerTimer != null) { clearTimeout(lingerTimer); lingerTimer = null; }
-};
+const clearTimer = (t) => { if (t != null) clearTimeout(t); return null; };
 
 /** The source, required lazily so a bundler without the asset cannot throw at import. */
 function source() {
   // eslint-disable-next-line global-require, import/no-unresolved
-  return require('../assets/silence-long.m4a');
+  return require('../assets/focus-complete.wav');
 }
 
-function ensurePlayer() {
-  if (player || broken) return player;
-  if (!VideoModule?.createVideoPlayer) { broken = true; return null; }
+function build() {
+  const p = VideoModule.createVideoPlayer(source());
+  p.muted = true;
+  p.loop = true;
+  p.audioMixingMode = 'doNotMix';
+  p.staysActiveInBackground = true;
+  return p;
+}
+
+function ensurePlayers() {
+  if (first && second) return true;
+  if (broken) return false;
+  if (!VideoModule?.createVideoPlayer) { broken = true; return false; }
   try {
-    const p = VideoModule.createVideoPlayer(source());
-    p.muted = true;
-    p.loop = true;
-    p.audioMixingMode = 'doNotMix';
-    p.staysActiveInBackground = true;
-    player = p;
-    return p;
+    first = build();
+    second = build();
+    staggered = false;
+    return true;
   } catch {
+    first = null;
+    second = null;
     broken = true;
-    return null;
+    return false;
+  }
+}
+
+/** Players the system took back: forget them, build fresh ones next time. */
+function drop() {
+  first = null;
+  second = null;
+  staggered = false;
+  staggerTimer = clearTimer(staggerTimer);
+  gapTimer = clearTimer(gapTimer);
+}
+
+/** How far apart two positions are, round the lap: 0 to half a lap. */
+export const lapGap = (a, b, lap = KEEPER_LAP_S) => {
+  const d = (((b - a) % lap) + lap) % lap;
+  return Math.min(d, lap - d);
+};
+
+/** Look at the gap in `delay` ms, mend it if it has closed, and look again. */
+function watchGap(delay = GAP_CHECK_MS) {
+  gapTimer = clearTimer(gapTimer);
+  if (!holding) return;
+  gapTimer = setTimeout(() => {
+    gapTimer = null;
+    if (!holding || !first || !second || !staggered) { watchGap(); return; }
+    let next = GAP_CHECK_MS;
+    try {
+      const a = Number(first.currentTime);
+      const b = Number(second.currentTime);
+      if (Number.isFinite(a) && Number.isFinite(b) && lapGap(a, b) < GAP_MIN_S) {
+        // Only while the first is well inside its lap: the seek is an instant
+        // of the second not playing, and the first has to cover it.
+        if (a > 0.2 && a < KEEPER_LAP_S / 2 - 0.2) second.currentTime = a + KEEPER_LAP_S / 2;
+        else next = GAP_RETRY_MS;
+      }
+    } catch {
+      drop();
+      return;
+    }
+    watchGap(next);
+  }, delay);
+}
+
+function start() {
+  if (!ensurePlayers()) return;
+  try {
+    if (staggered) {
+      // Paused together, so the half lap between them was kept: play both.
+      first.play();
+      second.play();
+    } else if (staggerTimer == null) {
+      // From the top, so the half lap is measured from a known place.
+      try { first.currentTime = 0; second.currentTime = 0; } catch { /* not loaded yet: already at 0 */ }
+      first.play();
+      staggerTimer = setTimeout(() => {
+        staggerTimer = null;
+        if (!holding || !second) return;
+        try {
+          second.play();
+          staggered = true;
+        } catch {
+          drop();
+        }
+      }, STAGGER_MS);
+    } else {
+      // Asked again inside the half lap before the second has started.
+      first.play();
+    }
+    if (gapTimer == null) watchGap();
+  } catch {
+    // Players the system took back. Fresh ones next time they are wanted.
+    drop();
+  }
+}
+
+function stop() {
+  // A stagger that never completed is started over next time.
+  staggerTimer = clearTimer(staggerTimer);
+  gapTimer = clearTimer(gapTimer);
+  if (!first || !second) return;
+  try {
+    first.pause();
+    second.pause();
+  } catch {
+    drop();
   }
 }
 
@@ -125,25 +243,18 @@ function ensurePlayer() {
  * Hold the session for the music (true) or let it go (false). Safe to call
  * from a render effect: it never throws.
  *
- * Holding again while already holding plays the keeper AGAIN on purpose: the
- * system pauses it when another app interrupts (a call, another player), and
- * nothing tells this module. The music coming back is the moment to put it
- * back, and `play()` on a playing player is nothing.
+ * Holding again while already holding plays the keepers AGAIN on purpose: the
+ * system pauses them when another app interrupts (a call, another player),
+ * and nothing tells this module. The music coming back is the moment to put
+ * them back, and `play()` on a playing player is nothing.
  */
 export function holdAudioSession(on) {
   const want = !!on;
-  clearLinger();
+  lingerTimer = clearTimer(lingerTimer);
   if (!want && !holding) return;
   holding = want;
-  const p = want ? ensurePlayer() : player;
-  if (!p) return;
-  try {
-    if (want) p.play();
-    else p.pause();
-  } catch {
-    // A player the system took back. Try a fresh one next time it is wanted.
-    player = null;
-  }
+  if (want) start();
+  else stop();
 }
 
 /**
@@ -162,10 +273,10 @@ export function lingerAudioSession(ms = LINGER_MS) {
 /** Whether the keeper is currently asked to hold. For tests and diagnostics. */
 export const isHoldingAudioSession = () => holding;
 
-/** Test seam: forget the player and the flags. */
+/** Test seam: forget the players and the flags. */
 export function _resetAudioSessionKeeper() {
-  clearLinger();
-  player = null;
+  lingerTimer = clearTimer(lingerTimer);
+  drop();
   broken = false;
   holding = false;
 }

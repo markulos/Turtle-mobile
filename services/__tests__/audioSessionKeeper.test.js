@@ -1,15 +1,17 @@
 /**
  * The lock-screen music controller went missing "sometimes" (Mark, 2026-12-16).
  * The cause is in two libraries' native code and cannot be exercised here; what
- * CAN be pinned is the one lever this app has on it: while music plays, a
- * muted expo-video player is kept playing in `doNotMix`, and it never touches
- * `showNowPlayingNotification`. See services/audioSessionKeeper for the why.
+ * CAN be pinned is the one lever this app has on it: while music plays, muted
+ * expo-video players are kept playing in `doNotMix`, half a lap apart, and
+ * they never touch `showNowPlayingNotification`. See services/audioSessionKeeper
+ * for the why, and for the three versions the phone rejected.
  */
 const made = [];
 const mockCreate = jest.fn(() => {
   const p = {
     play: jest.fn(),
     pause: jest.fn(),
+    currentTime: 0,
     assigned: [],
   };
   const proxy = new Proxy(p, {
@@ -19,7 +21,7 @@ const mockCreate = jest.fn(() => {
   return proxy;
 });
 jest.mock('expo-video', () => ({ createVideoPlayer: (...a) => mockCreate(...a) }), { virtual: true });
-jest.mock('../../assets/silence-long.m4a', () => 1, { virtual: true });
+jest.mock('../../assets/focus-complete.wav', () => 7, { virtual: true });
 
 const load = () => {
   let mod;
@@ -27,19 +29,51 @@ const load = () => {
   return mod;
 };
 
-beforeEach(() => { made.length = 0; mockCreate.mockClear(); });
+beforeEach(() => { made.length = 0; mockCreate.mockClear(); jest.useFakeTimers(); });
+afterEach(() => { jest.useRealTimers(); });
 
-test('holding builds one muted, looping, doNotMix player that survives the background, and plays it', () => {
+test('holding builds two muted, looping, doNotMix players that survive the background', () => {
   const { holdAudioSession, isHoldingAudioSession } = load();
   holdAudioSession(true);
-  expect(mockCreate).toHaveBeenCalledTimes(1);
-  const p = made[0];
-  expect(p.muted).toBe(true);
-  expect(p.loop).toBe(true);
-  expect(p.audioMixingMode).toBe('doNotMix');
-  expect(p.staysActiveInBackground).toBe(true);
-  expect(p.play).toHaveBeenCalledTimes(1);
+  expect(mockCreate).toHaveBeenCalledTimes(2);
+  made.forEach((p) => {
+    expect(p.muted).toBe(true);
+    expect(p.loop).toBe(true);
+    expect(p.audioMixingMode).toBe('doNotMix');
+    expect(p.staysActiveInBackground).toBe(true);
+  });
   expect(isHoldingAudioSession()).toBe(true);
+});
+
+/**
+ * Mark, 2026-12-16: "the music widget outside the app keeps popping up and
+ * then popping out in a loop". One looping player pauses for an instant at
+ * the end of each lap and the card leaves with it. The second player is
+ * there to be mid-lap at that instant, so it starts half a lap later.
+ */
+test('the second player starts half a lap after the first', () => {
+  const { holdAudioSession, STAGGER_MS, KEEPER_LAP_S } = load();
+  expect(STAGGER_MS).toBe((KEEPER_LAP_S * 1000) / 2);
+  holdAudioSession(true);
+  expect(made[0].play).toHaveBeenCalledTimes(1);
+  expect(made[1].play).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(STAGGER_MS - 1);
+  expect(made[1].play).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(1);
+  expect(made[1].play).toHaveBeenCalledTimes(1);
+});
+
+/**
+ * The file is the focus chime: the only one the phone has shown to hold the
+ * session. Two silence files (8 kHz AAC) never counted as playing, at a
+ * twentieth of the speed or at normal speed, so the rate is never assigned.
+ */
+test('both play the chime file, at normal speed', () => {
+  const { holdAudioSession } = load();
+  holdAudioSession(true);
+  expect(mockCreate).toHaveBeenNthCalledWith(1, 7);
+  expect(mockCreate).toHaveBeenNthCalledWith(2, 7);
+  made.forEach((p) => expect(p.assigned).not.toContain('playbackRate'));
 });
 
 /**
@@ -47,56 +81,129 @@ test('holding builds one muted, looping, doNotMix player that survives the backg
  * info (NowPlayingManager.unregisterPlayer), which is the music's own card.
  */
 test('it never assigns showNowPlayingNotification', () => {
-  const { holdAudioSession } = load();
+  const { holdAudioSession, STAGGER_MS } = load();
   holdAudioSession(true);
+  jest.advanceTimersByTime(STAGGER_MS);
   holdAudioSession(false);
-  expect(made[0].assigned).not.toContain('showNowPlayingNotification');
+  made.forEach((p) => expect(p.assigned).not.toContain('showNowPlayingNotification'));
 });
 
-test('letting go pauses the same player; holding again reuses it', () => {
-  const { holdAudioSession, isHoldingAudioSession } = load();
+test('letting go pauses both; holding again reuses them and plays both at once', () => {
+  const { holdAudioSession, isHoldingAudioSession, STAGGER_MS } = load();
   holdAudioSession(true);
+  jest.advanceTimersByTime(STAGGER_MS);
   holdAudioSession(false);
   expect(made[0].pause).toHaveBeenCalledTimes(1);
+  expect(made[1].pause).toHaveBeenCalledTimes(1);
   expect(isHoldingAudioSession()).toBe(false);
   holdAudioSession(true);
-  expect(mockCreate).toHaveBeenCalledTimes(1);
+  expect(mockCreate).toHaveBeenCalledTimes(2);
+  // Paused together, so their half lap was kept: no second stagger.
   expect(made[0].play).toHaveBeenCalledTimes(2);
+  expect(made[1].play).toHaveBeenCalledTimes(2);
+});
+
+test('let go before the second had started: the stagger starts over from the top', () => {
+  const { holdAudioSession, STAGGER_MS } = load();
+  holdAudioSession(true);
+  jest.advanceTimersByTime(STAGGER_MS / 2);
+  holdAudioSession(false);
+  jest.advanceTimersByTime(STAGGER_MS * 4);
+  expect(made[1].play).not.toHaveBeenCalled();
+  made[0].currentTime = 0.4;
+  holdAudioSession(true);
+  expect(made[0].currentTime).toBe(0);
+  expect(made[1].play).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(STAGGER_MS);
+  expect(made[1].play).toHaveBeenCalledTimes(1);
 });
 
 /**
- * The system pauses the keeper when another app interrupts, and tells nobody.
- * The music coming back is when it is put back.
+ * The system pauses the keepers when another app interrupts, and tells
+ * nobody. The music coming back is when they are put back.
  */
-test('holding again plays the keeper again; letting go twice pauses once', () => {
-  const { holdAudioSession } = load();
+test('holding again plays the keepers again; letting go twice pauses once', () => {
+  const { holdAudioSession, STAGGER_MS } = load();
   holdAudioSession(true);
+  jest.advanceTimersByTime(STAGGER_MS);
   holdAudioSession(true);
   expect(made[0].play).toHaveBeenCalledTimes(2);
+  expect(made[1].play).toHaveBeenCalledTimes(2);
   holdAudioSession(false);
   holdAudioSession(false);
   expect(made[0].pause).toHaveBeenCalledTimes(1);
 });
 
-/**
- * Mark, 2026-12-16: "the music widget outside the app keeps popping up and
- * then popping out in a loop". A keeper that reaches the end of its file
- * pauses for an instant, and the card leaves with it. So its file is hours
- * long. And it plays at normal speed: slowed to a twentieth, the card never
- * appeared on the phone at all, so the rate is never assigned.
- */
-test('one lap of the file is hours, and it is played at normal speed', () => {
-  const { holdAudioSession, KEEPER_LAP_S } = load();
+test('holding again inside the first half lap does not start the second early', () => {
+  const { holdAudioSession, STAGGER_MS } = load();
   holdAudioSession(true);
-  expect(KEEPER_LAP_S).toBeGreaterThanOrEqual(4 * 3600);
-  expect(made[0].assigned).not.toContain('playbackRate');
-  expect(mockCreate).toHaveBeenCalledWith(1);
+  jest.advanceTimersByTime(STAGGER_MS / 2);
+  holdAudioSession(true);
+  expect(made[1].play).not.toHaveBeenCalled();
+  jest.advanceTimersByTime(STAGGER_MS / 2);
+  expect(made[1].play).toHaveBeenCalledTimes(1);
+});
+
+describe('the two drift, and the gap is mended', () => {
+  test('lapGap is the distance round the lap', () => {
+    const { lapGap } = load();
+    expect(lapGap(0, 0.9)).toBeCloseTo(0.9);
+    expect(lapGap(1.7, 0.1)).toBeCloseTo(0.2);
+    expect(lapGap(0.1, 1.7)).toBeCloseTo(0.2);
+    expect(lapGap(0.5, 0.5)).toBe(0);
+  });
+
+  test('a healthy gap is left alone', () => {
+    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS } = load();
+    holdAudioSession(true);
+    jest.advanceTimersByTime(STAGGER_MS);
+    made[0].currentTime = 0.4;
+    made[1].currentTime = 1.3;
+    made[1].assigned.length = 0;
+    jest.advanceTimersByTime(GAP_CHECK_MS);
+    expect(made[1].assigned).not.toContain('currentTime');
+  });
+
+  test('a closed gap is mended while the first is inside its lap', () => {
+    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS, KEEPER_LAP_S } = load();
+    holdAudioSession(true);
+    jest.advanceTimersByTime(STAGGER_MS);
+    made[0].currentTime = 0.4;
+    made[1].currentTime = 0.5;
+    jest.advanceTimersByTime(GAP_CHECK_MS);
+    expect(made[1].currentTime).toBeCloseTo(0.4 + KEEPER_LAP_S / 2);
+  });
+
+  test('near an end of the lap it waits, then mends', () => {
+    const {
+      holdAudioSession, STAGGER_MS, GAP_CHECK_MS, GAP_RETRY_MS, KEEPER_LAP_S,
+    } = load();
+    holdAudioSession(true);
+    jest.advanceTimersByTime(STAGGER_MS);
+    made[0].currentTime = 1.75;
+    made[1].currentTime = 1.7;
+    jest.advanceTimersByTime(GAP_CHECK_MS);
+    expect(made[1].currentTime).toBe(1.7);
+    made[0].currentTime = 0.3;
+    made[1].currentTime = 0.25;
+    jest.advanceTimersByTime(GAP_RETRY_MS);
+    expect(made[1].currentTime).toBeCloseTo(0.3 + KEEPER_LAP_S / 2);
+  });
+
+  test('nothing is checked once let go', () => {
+    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS } = load();
+    holdAudioSession(true);
+    jest.advanceTimersByTime(STAGGER_MS);
+    holdAudioSession(false);
+    made[0].currentTime = 0.4;
+    made[1].currentTime = 0.5;
+    jest.advanceTimersByTime(GAP_CHECK_MS * 3);
+    expect(made[1].currentTime).toBe(0.5);
+    expect(jest.getTimerCount()).toBe(0);
+  });
 });
 
 describe('a pause lingers', () => {
-  beforeEach(() => { jest.useFakeTimers(); });
-  afterEach(() => { jest.useRealTimers(); });
-
   test('lingering keeps holding, then lets go', () => {
     const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
     holdAudioSession(true);
@@ -107,6 +214,7 @@ describe('a pause lingers', () => {
     jest.advanceTimersByTime(1);
     expect(isHoldingAudioSession()).toBe(false);
     expect(made[0].pause).toHaveBeenCalledTimes(1);
+    expect(made[1].pause).toHaveBeenCalledTimes(1);
   });
 
   test('the music coming back cancels the linger', () => {
@@ -139,7 +247,7 @@ test('letting go before ever holding builds nothing', () => {
   expect(mockCreate).not.toHaveBeenCalled();
 });
 
-test('a player that cannot be built never throws, and is not retried on every call', () => {
+test('players that cannot be built never throw, and are not retried on every call', () => {
   mockCreate.mockImplementationOnce(() => { throw new Error('no native module'); });
   const { holdAudioSession } = load();
   expect(() => holdAudioSession(true)).not.toThrow();
@@ -147,7 +255,7 @@ test('a player that cannot be built never throws, and is not retried on every ca
   expect(mockCreate).toHaveBeenCalledTimes(1);
 });
 
-test('a player that throws on play is dropped, and the next hold builds a fresh one', () => {
+test('players that throw on play are dropped, and the next hold builds fresh ones', () => {
   const { holdAudioSession } = load();
   holdAudioSession(true);
   made[0].play.mockImplementation(() => { throw new Error('released'); });
@@ -155,5 +263,5 @@ test('a player that throws on play is dropped, and the next hold builds a fresh 
   holdAudioSession(true);
   holdAudioSession(false);
   holdAudioSession(true);
-  expect(mockCreate.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(mockCreate.mock.calls.length).toBeGreaterThanOrEqual(4);
 });
