@@ -574,29 +574,32 @@ const HANDLE_FADE = { duration: 120 };
  * the start and end points are not at the end but remain where they
  * currently are with indicators."
  * Mark, 2026-12-17: "make the timeline part be more like 90% of width."
+ * Mark, 2026-12-17, having seen it: "make the timeline be 75% instead of
+ * the current 90%."
  *
  * Two different things, still. The RULE runs the width of the screen: that
  * is the look. The MUSIC is the stretch between the two ticks — and that
- * stretch is now NINE TENTHS of the screen, not the 86 points in from each
+ * stretch is THREE QUARTERS of the screen, not the 86 points in from each
  * side it inherited from the days when a clock sat at each end of the line.
  *
  * A FRACTION, not a number of points. 86 was a sum of four fixed paddings,
  * which is 56% of a 390pt phone and 60% of a 430pt one — the same line
- * reading as a different proportion on every device. A tenth of the screen,
- * split between the two ends, is the same picture everywhere.
+ * reading as a different proportion on every device. A quarter of the
+ * screen, split between the two ends, is the same picture everywhere.
  *
- * What is left over — a twentieth of the screen at each end — is the RUN-OUT:
+ * What is left over — an EIGHTH of the screen at each end — is the RUN-OUT:
  * rule, but not music. It is what fades (see `RUN_OUT_FADE`), and a finger
  * out on it is at the nearest tick.
  *
  * THE RUN-OUT IS THE CONSTANT AND THE SPAN IS DERIVED, which is the opposite
- * of how it reads and is not a style choice. `390 * (1 - 0.9) / 2` is
- * 19.499999999999996 in doubles, so the inset rounds DOWN to 19 and the
- * start tick lands half a point inside where the gesture thinks 0:00 is. A
- * twentieth multiplied straight out is 19.5, which rounds where it looks
- * like it should; and `1 - 2 * 0.05` is exactly 0.9 going the other way.
+ * of how it reads and is not a style choice. At 90% it mattered and it will
+ * matter again: `390 * (1 - 0.9) / 2` is 19.499999999999996 in doubles, so
+ * the inset rounded DOWN to 19 and the start tick landed half a point inside
+ * where the gesture thought 0:00 was. The share multiplied straight out
+ * rounds where it looks like it should, and `1 - 2 * share` is exact going
+ * the other way. Change the SHARE here, never the span.
  */
-const RUN_OUT_SHARE = 0.05;
+const RUN_OUT_SHARE = 0.125;
 export const TRACK_SPAN = 1 - 2 * RUN_OUT_SHARE;
 
 /**
@@ -961,9 +964,9 @@ function Slider({
    *
    * ITS TRAVEL IS THE STRETCH BETWEEN THE TWO TICKS, and it is centred on
    * where the music is: at 0:00 it sits on the start tick, at the last
-   * second on the end one. Each is one run-out in from the glass — a
-   * twentieth of the screen, about 20 points on a phone — so half a handle
-   * past a tick is still a handle's width clear of the edge.
+   * second on the end one. Each is one run-out in from the glass — an
+   * eighth of the screen, about 49 points on a phone — so half a handle
+   * past a tick is nowhere near the edge of the phone.
    */
   const thumbStyle = useAnimatedStyle(() => ({
     opacity: Math.max(grip.value, handle.value),
@@ -3043,9 +3046,9 @@ const styles = StyleSheet.create({
    * Mark asked for a margin on these twice — "not be at the complete edge",
    * then "for the timestamps add more left and right margin" — and what was
    * wrong both times was that they were six points off the glass. Following
-   * the ticks out to a twentieth of the screen leaves about twenty: still a
-   * margin anybody would call one, and still the ONE rule, which is that a
-   * tick and its clock are read as a single mark.
+   * the ticks out to an eighth of the screen leaves about fifty: comfortably
+   * more than he asked for, and still the ONE rule, which is that a tick and
+   * its clock are read as a single mark.
    *
    * `top` is clear of the rule by four and a half points: the line is at
    * the hit area's centre (18) and is 3 tall.

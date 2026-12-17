@@ -59,6 +59,39 @@
  * `.mixWithOthers` for it without being asked, and nothing says the app
  * "doesn't actually play".
  *
+ * --- THE HALF LAP IS MEASURED, NOT TIMED (2026-12-17) -----------------------
+ *
+ * Mark, having run the two keepers for a day: "make the music notifier widget
+ * outside of the app not jump in and out of notification every few seconds".
+ *
+ * With the screen off the keepers are the ONLY expo-video players alive —
+ * every other one in this app belongs to a grid cell, a viewer page or a
+ * lightbox — so the only thing that can call `setAudioSession` at all is a
+ * keeper reaching the end of its own lap. If the two are properly half a lap
+ * apart that recompute always finds the other one playing and nothing moves.
+ * The card blinking means the half lap was not there. Two reasons it was not:
+ *
+ *   THE OFFSET WAS TAKEN FROM A WALL CLOCK. `start()` played the first, waited
+ *   STAGGER_MS on a JS timer, and played the second. But `play()` on a player
+ *   whose item has not finished loading returns at once and begins LATER, when
+ *   it is ready — and the two load at different moments. The real offset is
+ *   between the two instants they actually began, which could be anything,
+ *   including nothing. Landing near zero means both pause at the same lap end,
+ *   for ever, and the card leaves at every one of them.
+ *
+ *   AND NOTHING NOTICED FOR THREE MINUTES. `GAP_CHECK_MS` was three minutes,
+ *   so even when the drift watcher did its job the card could blink ninety
+ *   times first.
+ *
+ * So the offset is now read off the PLAYERS: both are played, and once both
+ * are actually advancing the second is seeked to half a lap ahead of where the
+ * first has got to. The gap is then looked at about once a lap rather than
+ * once every ninety of them. And the lap itself is ten seconds instead of two
+ * (assets/keeper-silence.wav, the same 22050 Hz mono 16-bit PCM, just longer),
+ * which is five times fewer ends to cover, five times less drift between
+ * checks, and — if one is ever missed anyway — a blink a minute instead of
+ * thirty.
+ *
  * --- TWO players, half a lap apart, and what was tried first -----------------
  *
  * Each of these was judged on the phone, with a track playing:
@@ -117,16 +150,23 @@ try {
 }
 
 // One lap of the keeper's file (assets/keeper-silence.wav), in seconds.
-export const KEEPER_LAP_S = 2;
-// How far behind the first keeper the second one starts: half a lap.
-export const STAGGER_MS = (KEEPER_LAP_S * 1000) / 2;
-// How often the gap between the two is checked while holding.
-export const GAP_CHECK_MS = 3 * 60 * 1000;
+export const KEEPER_LAP_S = 10;
+// Where the second keeper rides: half a lap ahead of the first, so it is in
+// the middle of its own lap whenever the first reaches an end.
+export const STAGGER_S = KEEPER_LAP_S / 2;
+// How often the gap between the two is checked while holding: about a lap.
+export const GAP_CHECK_MS = KEEPER_LAP_S * 1000;
 // When the gap needs mending but the first keeper is near an end of its lap.
 export const GAP_RETRY_MS = 300;
 // Closer than this to each other (either way round the lap) and the second
 // keeper is put back to half a lap.
-export const GAP_MIN_S = 0.45;
+export const GAP_MIN_S = 1;
+// How often the pair is looked at while waiting for both to start moving.
+export const START_POLL_MS = 150;
+// …and how many of those looks before the offset is set on trust anyway. A
+// player that never reports a position is a player this cannot help; setting
+// the offset blind is what the old wall clock did, and is no worse.
+export const START_TRIES = 20;
 // How long a paused track keeps the session before the keeper lets go.
 export const LINGER_MS = 10 * 60 * 1000;
 
@@ -205,7 +245,7 @@ function watchGap(delay = GAP_CHECK_MS) {
       if (Number.isFinite(a) && Number.isFinite(b) && lapGap(a, b) < GAP_MIN_S) {
         // Only while the first is well inside its lap: the seek is an instant
         // of the second not playing, and the first has to cover it.
-        if (a > 0.2 && a < KEEPER_LAP_S / 2 - 0.2) second.currentTime = a + KEEPER_LAP_S / 2;
+        if (a > 0.2 && a < STAGGER_S - 0.2) second.currentTime = a + STAGGER_S;
         else next = GAP_RETRY_MS;
       }
     } catch {
@@ -216,36 +256,63 @@ function watchGap(delay = GAP_CHECK_MS) {
   }, delay);
 }
 
+/**
+ * Put the second keeper half a lap ahead of the first, ONCE BOTH ARE MOVING.
+ *
+ * The waiting is the point. `play()` on a player whose item is still loading
+ * returns immediately and begins when it is ready, so an offset applied at
+ * that moment is an offset between two things that have not started. This
+ * polls until both report a position, and only then seeks — at which point
+ * `first` is a fraction of a second into a ten-second lap, which is as safe a
+ * moment as there is to have `second` not playing for an instant.
+ */
+function beginStagger() {
+  if (staggerTimer != null) return;
+  let tries = 0;
+  const look = () => {
+    staggerTimer = null;
+    if (!holding || !first || !second || staggered) return;
+    tries += 1;
+    let a;
+    let b;
+    try {
+      a = Number(first.currentTime);
+      b = Number(second.currentTime);
+    } catch {
+      drop();
+      return;
+    }
+    const moving = Number.isFinite(a) && Number.isFinite(b) && a > 0 && b > 0;
+    if (!moving && tries < START_TRIES) {
+      staggerTimer = setTimeout(look, START_POLL_MS);
+      return;
+    }
+    try {
+      second.currentTime = (a + STAGGER_S) % KEEPER_LAP_S;
+      staggered = true;
+    } catch {
+      drop();
+    }
+  };
+  staggerTimer = setTimeout(look, START_POLL_MS);
+}
+
 function start() {
   if (!ensurePlayers()) return;
   try {
-    if (staggered) {
-      // Paused together, so the half lap between them was kept: play both.
-      first.play();
-      second.play();
-    } else if (staggerTimer == null) {
-      // From the top, so the half lap is measured from a known place.
-      try { first.currentTime = 0; second.currentTime = 0; } catch { /* not loaded yet: already at 0 */ }
-      first.play();
-      staggerTimer = setTimeout(() => {
-        staggerTimer = null;
-        if (!holding || !second) return;
-        try {
-          second.play();
-          staggered = true;
-        } catch {
-          drop();
-        }
-      }, STAGGER_MS);
-    } else {
-      // Asked again inside the half lap before the second has started.
-      first.play();
-    }
-    if (gapTimer == null) watchGap();
+    // BOTH, always. They begin together and are moved apart once they are
+    // both really playing; starting them apart is what could not be trusted.
+    // Already half a lap apart (paused together and held again) and this
+    // simply resumes them where they were.
+    first.play();
+    second.play();
   } catch {
     // Players the system took back. Fresh ones next time they are wanted.
     drop();
+    return;
   }
+  if (!staggered) beginStagger();
+  if (gapTimer == null) watchGap();
 }
 
 function stop() {

@@ -33,6 +33,16 @@ beforeEach(() => { made.length = 0; mockCreate.mockClear(); jest.useFakeTimers()
 afterEach(() => { jest.useRealTimers(); });
 
 /**
+ * Get past the measuring: report both players advancing and let one poll run,
+ * which is what puts the second half a lap ahead and sets `staggered`.
+ */
+const settled = ({ START_POLL_MS }) => {
+  made[0].currentTime = 0.4;
+  made[1].currentTime = 0.4;
+  jest.advanceTimersByTime(START_POLL_MS);
+};
+
+/**
  * Muted was the bug, four times: iOS marks a muted playing player "doesn't
  * actually play audio" and then names nobody as Now Playing, music or not
  * (phone log, 2026-12-16). The keepers play a silent file out loud instead.
@@ -55,18 +65,74 @@ test('holding builds two UNMUTED, looping, doNotMix players that survive the bac
  * Mark, 2026-12-16: "the music widget outside the app keeps popping up and
  * then popping out in a loop". One looping player pauses for an instant at
  * the end of each lap and the card leaves with it. The second player is
- * there to be mid-lap at that instant, so it starts half a lap later.
+ * there to be mid-lap at that instant.
+ *
+ * Mark, 2026-12-17, with two of them running: it still jumps in and out every
+ * few seconds. THE HALF LAP WAS TIMED AND NOT MEASURED — `play()` on a player
+ * whose item is still loading begins when it is ready, not when it is asked,
+ * so the gap between two wall-clock-spaced `play()` calls could be anything.
+ * These three tests are over the measuring.
  */
-test('the second player starts half a lap after the first', () => {
-  const { holdAudioSession, STAGGER_MS, KEEPER_LAP_S } = load();
-  expect(STAGGER_MS).toBe((KEEPER_LAP_S * 1000) / 2);
-  holdAudioSession(true);
-  expect(made[0].play).toHaveBeenCalledTimes(1);
-  expect(made[1].play).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(STAGGER_MS - 1);
-  expect(made[1].play).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(1);
-  expect(made[1].play).toHaveBeenCalledTimes(1);
+describe('the half lap is measured off the players, not timed', () => {
+  const settle = (a, b) => { made[0].currentTime = a; made[1].currentTime = b; };
+
+  test('both are played at once, and moved apart once both are really moving', () => {
+    const { holdAudioSession, START_POLL_MS, STAGGER_S } = load();
+    holdAudioSession(true);
+    // Together, so neither is sitting silent while the other loads.
+    expect(made[0].play).toHaveBeenCalledTimes(1);
+    expect(made[1].play).toHaveBeenCalledTimes(1);
+    // Still loading: nothing is moved, because an offset from a standstill is
+    // the bug this replaces. (The positions are set first and the record of
+    // assignments cleared after, since writing them is itself an assignment.)
+    settle(0, 0);
+    made[1].assigned.length = 0;
+    jest.advanceTimersByTime(START_POLL_MS * 3);
+    expect(made[1].assigned).not.toContain('currentTime');
+    // Both advancing: the second goes half a lap ahead of where the FIRST has
+    // actually got to.
+    settle(0.42, 0.4);
+    jest.advanceTimersByTime(START_POLL_MS);
+    expect(made[1].currentTime).toBeCloseTo(0.42 + STAGGER_S);
+  });
+
+  test('…and it wraps round the lap rather than running off the end', () => {
+    const { holdAudioSession, START_POLL_MS, STAGGER_S, KEEPER_LAP_S } = load();
+    holdAudioSession(true);
+    settle(KEEPER_LAP_S - 1, 0.3);
+    jest.advanceTimersByTime(START_POLL_MS);
+    expect(made[1].currentTime).toBeCloseTo(STAGGER_S - 1);
+    expect(made[1].currentTime).toBeLessThan(KEEPER_LAP_S);
+  });
+
+  test('a player that never reports a position is offset on trust and given up on', () => {
+    const { holdAudioSession, START_POLL_MS, START_TRIES } = load();
+    holdAudioSession(true);
+    settle(0, 0);
+    made[1].assigned.length = 0;
+    jest.advanceTimersByTime(START_POLL_MS * (START_TRIES - 1));
+    expect(made[1].assigned).not.toContain('currentTime');
+    jest.advanceTimersByTime(START_POLL_MS);
+    expect(made[1].assigned).toContain('currentTime');
+    // …and it stops looking: a poll that never ends is a timer for the life
+    // of the track.
+    made[1].assigned.length = 0;
+    jest.advanceTimersByTime(START_POLL_MS * 10);
+    expect(made[1].assigned).not.toContain('currentTime');
+  });
+});
+
+/**
+ * A lap end is the only moment the card can be dropped, so there should be as
+ * few of them as the asset allows. Ten seconds is five times fewer than the
+ * two it shipped with, five times less drift between checks, and the gap is
+ * now looked at about once a lap instead of once every ninety of them.
+ */
+test('the lap is long and the gap is checked about once a lap', () => {
+  const { KEEPER_LAP_S, STAGGER_S, GAP_CHECK_MS } = load();
+  expect(KEEPER_LAP_S).toBe(10);
+  expect(STAGGER_S).toBe(5);
+  expect(GAP_CHECK_MS).toBe(KEEPER_LAP_S * 1000);
 });
 
 /**
@@ -85,17 +151,19 @@ test('both play the silence file, at normal speed', () => {
  * info (NowPlayingManager.unregisterPlayer), which is the music's own card.
  */
 test('it never assigns showNowPlayingNotification', () => {
-  const { holdAudioSession, STAGGER_MS } = load();
+  const mod = load();
+  const { holdAudioSession } = mod;
   holdAudioSession(true);
-  jest.advanceTimersByTime(STAGGER_MS);
+  settled(mod);
   holdAudioSession(false);
   made.forEach((p) => expect(p.assigned).not.toContain('showNowPlayingNotification'));
 });
 
 test('letting go pauses both; holding again reuses them and plays both at once', () => {
-  const { holdAudioSession, isHoldingAudioSession, STAGGER_MS } = load();
+  const mod = load();
+  const { holdAudioSession, isHoldingAudioSession } = mod;
   holdAudioSession(true);
-  jest.advanceTimersByTime(STAGGER_MS);
+  settled(mod);
   holdAudioSession(false);
   expect(made[0].pause).toHaveBeenCalledTimes(1);
   expect(made[1].pause).toHaveBeenCalledTimes(1);
@@ -107,19 +175,23 @@ test('letting go pauses both; holding again reuses them and plays both at once',
   expect(made[1].play).toHaveBeenCalledTimes(2);
 });
 
-test('let go before the second had started: the stagger starts over from the top', () => {
-  const { holdAudioSession, STAGGER_MS } = load();
+test('let go before the offset was measured: the next hold measures again', () => {
+  const mod = load();
+  const { holdAudioSession, START_POLL_MS, STAGGER_S } = mod;
   holdAudioSession(true);
-  jest.advanceTimersByTime(STAGGER_MS / 2);
   holdAudioSession(false);
-  jest.advanceTimersByTime(STAGGER_MS * 4);
-  expect(made[1].play).not.toHaveBeenCalled();
+  // Nothing is measured once let go, however long the timers run.
   made[0].currentTime = 0.4;
+  made[1].currentTime = 0.4;
+  made[1].assigned.length = 0;
+  jest.advanceTimersByTime(START_POLL_MS * 20);
+  expect(made[1].assigned).not.toContain('currentTime');
+  // …and the next hold starts the measuring over.
   holdAudioSession(true);
-  expect(made[0].currentTime).toBe(0);
-  expect(made[1].play).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(STAGGER_MS);
-  expect(made[1].play).toHaveBeenCalledTimes(1);
+  made[0].currentTime = 0.7;
+  made[1].currentTime = 0.7;
+  jest.advanceTimersByTime(START_POLL_MS);
+  expect(made[1].currentTime).toBeCloseTo(0.7 + STAGGER_S);
 });
 
 /**
@@ -127,9 +199,10 @@ test('let go before the second had started: the stagger starts over from the top
  * nobody. The music coming back is when they are put back.
  */
 test('holding again plays the keepers again; letting go twice pauses once', () => {
-  const { holdAudioSession, STAGGER_MS } = load();
+  const mod = load();
+  const { holdAudioSession } = mod;
   holdAudioSession(true);
-  jest.advanceTimersByTime(STAGGER_MS);
+  settled(mod);
   holdAudioSession(true);
   expect(made[0].play).toHaveBeenCalledTimes(2);
   expect(made[1].play).toHaveBeenCalledTimes(2);
@@ -138,66 +211,75 @@ test('holding again plays the keepers again; letting go twice pauses once', () =
   expect(made[0].pause).toHaveBeenCalledTimes(1);
 });
 
-test('holding again inside the first half lap does not start the second early', () => {
-  const { holdAudioSession, STAGGER_MS } = load();
+test('holding again while the measuring is pending does not measure twice', () => {
+  const mod = load();
+  const { holdAudioSession, START_POLL_MS, STAGGER_S } = mod;
   holdAudioSession(true);
-  jest.advanceTimersByTime(STAGGER_MS / 2);
   holdAudioSession(true);
-  expect(made[1].play).not.toHaveBeenCalled();
-  jest.advanceTimersByTime(STAGGER_MS / 2);
-  expect(made[1].play).toHaveBeenCalledTimes(1);
+  holdAudioSession(true);
+  made[0].currentTime = 0.5;
+  made[1].currentTime = 0.5;
+  jest.advanceTimersByTime(START_POLL_MS);
+  expect(made[1].currentTime).toBeCloseTo(0.5 + STAGGER_S);
+  // One offset, and then the poll is done: a second one would seek a player
+  // that is already where it belongs, which is an instant of it not playing.
+  made[1].assigned.length = 0;
+  jest.advanceTimersByTime(START_POLL_MS * 5);
+  expect(made[1].assigned).not.toContain('currentTime');
 });
 
 describe('the two drift, and the gap is mended', () => {
   test('lapGap is the distance round the lap', () => {
     const { lapGap } = load();
-    expect(lapGap(0, 1)).toBeCloseTo(1);
-    expect(lapGap(1.9, 0.1)).toBeCloseTo(0.2);
-    expect(lapGap(0.1, 1.9)).toBeCloseTo(0.2);
+    expect(lapGap(0, 5)).toBeCloseTo(5);
+    expect(lapGap(9.9, 0.1)).toBeCloseTo(0.2);
+    expect(lapGap(0.1, 9.9)).toBeCloseTo(0.2);
     expect(lapGap(0.5, 0.5)).toBe(0);
   });
 
   test('a healthy gap is left alone', () => {
-    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS } = load();
+    const mod = load();
+    const { holdAudioSession, GAP_CHECK_MS, STAGGER_S } = mod;
     holdAudioSession(true);
-    jest.advanceTimersByTime(STAGGER_MS);
+    settled(mod);
     made[0].currentTime = 0.4;
-    made[1].currentTime = 1.4;
+    made[1].currentTime = 0.4 + STAGGER_S;
     made[1].assigned.length = 0;
     jest.advanceTimersByTime(GAP_CHECK_MS);
     expect(made[1].assigned).not.toContain('currentTime');
   });
 
   test('a closed gap is mended while the first is inside its lap', () => {
-    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS, KEEPER_LAP_S } = load();
+    const mod = load();
+    const { holdAudioSession, GAP_CHECK_MS, STAGGER_S } = mod;
     holdAudioSession(true);
-    jest.advanceTimersByTime(STAGGER_MS);
+    settled(mod);
     made[0].currentTime = 0.4;
     made[1].currentTime = 0.5;
     jest.advanceTimersByTime(GAP_CHECK_MS);
-    expect(made[1].currentTime).toBeCloseTo(0.4 + KEEPER_LAP_S / 2);
+    expect(made[1].currentTime).toBeCloseTo(0.4 + STAGGER_S);
   });
 
   test('near an end of the lap it waits, then mends', () => {
-    const {
-      holdAudioSession, STAGGER_MS, GAP_CHECK_MS, GAP_RETRY_MS, KEEPER_LAP_S,
-    } = load();
+    const mod = load();
+    const { holdAudioSession, GAP_CHECK_MS, GAP_RETRY_MS, STAGGER_S } = mod;
     holdAudioSession(true);
-    jest.advanceTimersByTime(STAGGER_MS);
-    made[0].currentTime = 1.95;
-    made[1].currentTime = 1.9;
+    settled(mod);
+    made[0].currentTime = 9.95;
+    made[1].currentTime = 9.9;
     jest.advanceTimersByTime(GAP_CHECK_MS);
-    expect(made[1].currentTime).toBe(1.9);
+    expect(made[1].currentTime).toBe(9.9);
     made[0].currentTime = 0.3;
     made[1].currentTime = 0.25;
     jest.advanceTimersByTime(GAP_RETRY_MS);
-    expect(made[1].currentTime).toBeCloseTo(0.3 + KEEPER_LAP_S / 2);
+    expect(made[1].currentTime).toBeCloseTo(0.3 + STAGGER_S);
   });
 
   test('nothing is checked once let go', () => {
-    const { holdAudioSession, STAGGER_MS, GAP_CHECK_MS } = load();
+    const mod = load();
+    const { holdAudioSession, GAP_CHECK_MS } = mod;
     holdAudioSession(true);
-    jest.advanceTimersByTime(STAGGER_MS);
+    settled(mod);
     holdAudioSession(false);
     made[0].currentTime = 0.4;
     made[1].currentTime = 0.5;

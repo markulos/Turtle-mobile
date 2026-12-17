@@ -563,11 +563,12 @@ describe('the card', () => {
    *
    * Mark, 2026-12-17: "make the timeline part be more like 90% of width and
    * make the edge extending further on both sides past the controllable
-   * timeline edge gradient fade out on that extended timeline part."
+   * timeline edge gradient fade out on that extended timeline part." Then,
+   * having seen it: "make the timeline be 75% instead of the current 90%."
    *
    * Two things, and the tests below keep them apart: the RULE is the width
    * of the screen (the look) and fades out past each tick, and the MUSIC is
-   * the nine tenths between those ticks.
+   * the three quarters between those ticks.
    */
   const tree = (view) => {
     const flat = [];
@@ -633,8 +634,8 @@ describe('the card', () => {
     expect([alphaOf(outL), alphaOf(outR)]).toEqual([0, 0]);
     expect(alphaOf(inL)).toBeCloseTo(0.22, 2);
     expect(inR).toBe(inL);
-    // The fall-off begins exactly at the marks: 20 of 390 is a twentieth.
-    expect(fade.props.locations).toEqual([0, 20 / 390, 1 - 20 / 390, 1]);
+    // The fall-off begins exactly at the marks: 49 of 390 is an eighth.
+    expect(fade.props.locations).toEqual([0, 49 / 390, 1 - 49 / 390, 1]);
     // THE SAME WHITE AT BOTH ENDS OF THE FADE. `transparent` is transparent
     // BLACK, and a white line fading to that travels through grey — a dirty
     // smudge at each edge of the screen rather than a line running out.
@@ -647,22 +648,22 @@ describe('the card', () => {
     ).overflow).toBe('hidden');
   });
 
-  test('THE MUSIC IS NINE TENTHS OF THE SCREEN, between two marks', async () => {
-    // Mark, 2026-12-17: "make the timeline part be more like 90% of width."
-    // A fraction and not a count of points, so the same picture comes out on
-    // a 390pt phone and a 430pt one — 20 points of run-out at each end here.
-    expect(TRACK_SPAN).toBe(0.9);
-    expect(trackInsetOf(390)).toBe(20);
-    expect(trackInsetOf(430)).toBe(22);
-    // …and the stretch that leaves really is nine tenths, on both.
-    expect((390 - 2 * trackInsetOf(390)) / 390).toBeCloseTo(0.9, 2);
-    expect((430 - 2 * trackInsetOf(430)) / 430).toBeCloseTo(0.9, 2);
+  test('THE MUSIC IS THREE QUARTERS OF THE SCREEN, between two marks', async () => {
+    // Mark, 2026-12-17: "make the timeline be 75% instead of the current
+    // 90%." A fraction and not a count of points, so the same picture comes
+    // out on a 390pt phone and a 430pt one — 49 points of run-out each end.
+    expect(TRACK_SPAN).toBe(0.75);
+    expect(trackInsetOf(390)).toBe(49);
+    expect(trackInsetOf(430)).toBe(54);
+    // …and the stretch that leaves really is three quarters, on both.
+    expect((390 - 2 * trackInsetOf(390)) / 390).toBeCloseTo(0.75, 2);
+    expect((430 - 2 * trackInsetOf(430)) / 430).toBeCloseTo(0.75, 2);
     // A width it cannot measure is not a reason to lay out at NaN.
     expect(trackInsetOf(undefined)).toBe(0);
     const view = await open();
     const { flat, parent, styleOf } = tree(view);
     const range = styleOf('now-playing-range');
-    expect([range.position, range.left, range.right]).toEqual(['absolute', 20, 20]);
+    expect([range.position, range.left, range.right]).toEqual(['absolute', 49, 49]);
     // A mark at each end of that stretch, and inside it: they move with the
     // music's ends, not with the rule.
     for (const id of ['now-playing-start-mark', 'now-playing-end-mark']) {
@@ -1039,14 +1040,14 @@ describe('the card', () => {
     await act(async () => {
       fireEvent(line, 'layout', { nativeEvent: { layout: { width: 390, height: 36 } } });
     });
-    // The music is the stretch between the two marks: 20 in from each side
-    // of a 390 target, so 350 points. 300 is four fifths of the way along it.
+    // The music is the stretch between the two marks: 49 in from each side
+    // of a 390 target, so 292 points. 282.6 is four fifths along it.
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 90 },
+        { state: 2, x: 107.4 },
         { state: 4, x: 195 },
-        { state: 4, x: 300 },
-        { state: 5, x: 300 },
+        { state: 4, x: 282.6 },
+        { state: 5, x: 282.6 },
       ]);
     });
     // Four fifths of a five-minute track.
@@ -1064,7 +1065,7 @@ describe('the card', () => {
     });
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 300 }, { state: 4, x: 200 }, { state: 4, x: 90 }, { state: 5, x: 90 },
+        { state: 2, x: 282.6 }, { state: 4, x: 200 }, { state: 4, x: 107.4 }, { state: 5, x: 107.4 },
       ]);
     });
     expect(onSeek.mock.calls[0][0]).toBeCloseTo(60, 5);
@@ -1091,8 +1092,8 @@ describe('the card', () => {
       return onSeek.mock.calls[0][0];
     };
     expect(await drag(4)).toBeCloseTo(0, 5);          // out on the left run-out
-    expect(await drag(20)).toBeCloseTo(0, 5);         // exactly on the start mark
-    expect(await drag(370)).toBeCloseTo(300, 5);      // exactly on the end mark
+    expect(await drag(49)).toBeCloseTo(0, 5);         // exactly on the start mark
+    expect(await drag(341)).toBeCloseTo(300, 5);      // exactly on the end mark
     expect(await drag(388)).toBeCloseTo(300, 5);      // out on the right run-out
     expect(await drag(195)).toBeCloseTo(150, 5);      // the middle is still the middle
   });
