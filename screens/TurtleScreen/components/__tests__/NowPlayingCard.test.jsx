@@ -26,7 +26,7 @@ import NowPlayingCard, {
   BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, STRIP,
   bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
   sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
-  dockOwnsTouch,
+  dockOwnsTouch, TRACK_INSET,
 } from '../NowPlayingCard';
 
 /**
@@ -555,19 +555,17 @@ describe('the card', () => {
     expect(at('now-playing-toggle')).toBeGreaterThan(at('now-playing-slider'));
   });
 
-  test('THE TRACK IS THE WIDTH OF THE SCREEN — nothing between may inset it', async () => {
-    // Mark, 2026-12-16: "make the timeline bar full screen width … just make
-    // it full width as part of the music player's aesthetic on mobile."
-    //
-    // This REPLACES "the times flank the track", which was the right shape
-    // only while the line stopped short of the screen — the 86 points the
-    // two labels took off each end of that row are the points being asked
-    // for back here.
-    //
-    // Walked the whole chain from the track up to the card, because a full
-    // width is the sort of claim one padding anywhere above it quietly
-    // breaks, and checking only the slider's own box would not notice.
-    const view = await open();
+  /**
+   * Mark, 2026-12-16: "make the timeline bar full screen width even though
+   * the start and end points are not at the end but remain where they
+   * currently are with indicators. just make it full width as part of the
+   * music players aesthetic on mobile."
+   *
+   * Two things, and the four tests below keep them apart: the RULE is the
+   * width of the screen (the look), and the MUSIC still starts and ends
+   * where it did, at two ticks, 86 points in from each side.
+   */
+  const tree = (view) => {
     const flat = [];
     const parent = new Map();
     const walk = (n) => {
@@ -580,7 +578,16 @@ describe('the card', () => {
     };
     const card = view.getByTestId('now-playing-card');
     walk(card);
+    const styleOf = (id) => StyleSheet.flatten(flat.find((n) => n.props?.testID === id)?.props?.style) || {};
+    return { flat, parent, card, styleOf };
+  };
 
+  test('THE RULE IS THE WIDTH OF THE SCREEN: nothing above it insets it, and it has no inset of its own', async () => {
+    // Walked the whole chain from the target up to the card, because a full
+    // width is the sort of claim one padding anywhere above it quietly
+    // breaks, and checking only the slider's own box would not notice.
+    const view = await open();
+    const { flat, parent, card, styleOf } = tree(view);
     let node = flat.find((n) => n.props?.testID === 'now-playing-slider');
     const insets = [];
     while (node && node !== card) {
@@ -592,29 +599,41 @@ describe('the card', () => {
       node = parent.get(node);
     }
     expect(insets).toEqual([]);
+    // The rule itself: edge to edge of that target.
+    const rule = styleOf('now-playing-rule');
+    expect([rule.position, rule.left, rule.right]).toEqual(['absolute', 0, 0]);
   });
 
-  test('…and THE CLOCKS KEEP THEIR MARGIN, under its two ends', async () => {
-    // "the start and end points are not at the end but remain where they
-    // currently are with indicators" — so the two labels do not move
-    // sideways at all. They are the margin Mark asked for twice (BAR_INSET,
-    // then TIME_MARGIN on top of it), and only their LINE changed.
+  test('THE MUSIC STARTS AND ENDS WHERE IT DID: between two marks, 86 points in', async () => {
+    // 10 (the card's inset) + 20 (the clocks' margin) + 50 (a clock) + 6 (the
+    // gap): where the line began and ended when it sat between the clocks.
+    expect(TRACK_INSET).toBe(86);
     const view = await open();
-    const flat = [];
-    const parent = new Map();
-    const walk = (n) => {
-      flat.push(n);
-      (n.children || []).forEach((c) => {
-        if (typeof c !== 'object') return;
-        parent.set(c, n);
-        walk(c);
-      });
-    };
-    walk(view.getByTestId('now-playing-card'));
+    const { flat, parent, styleOf } = tree(view);
+    const range = styleOf('now-playing-range');
+    expect([range.position, range.left, range.right]).toEqual(['absolute', 86, 86]);
+    // A mark at each end of that stretch, and inside it: they move with the
+    // music's ends, not with the rule.
+    for (const id of ['now-playing-start-mark', 'now-playing-end-mark']) {
+      const mark = flat.find((n) => n.props?.testID === id);
+      expect([id, !!mark]).toEqual([id, true]);
+      let up = parent.get(mark);
+      while (up && up.props?.testID !== 'now-playing-range') up = parent.get(up);
+      expect([id, !!up]).toEqual([id, true]);
+    }
+    expect(styleOf('now-playing-start-mark').left).toBe(-1);
+    expect(styleOf('now-playing-end-mark').right).toBe(-1);
+    // Neither the target nor the marked stretch takes a touch of its own:
+    // the gesture is on the whole row, so a finger anywhere on it scrubs.
+    expect(flat.find((n) => n.props?.testID === 'now-playing-range').props.pointerEvents).toBe('none');
+  });
 
-    // The row that holds them: a row still, so elapsed is at the left end
-    // and what-is-left at the right, but POSITIONED — a second row in the
-    // flow would add its height to the block the card's whole geometry is
+  test('THE CLOCKS HANG UNDER THE TWO MARKS', async () => {
+    const view = await open();
+    const { flat, parent } = tree(view);
+    // The row that holds them: a row still, so elapsed is at the start and
+    // what-is-left at the end, but POSITIONED. A second row in the flow
+    // would add its height to the block the card's whole geometry is
     // measured from, pushing the track off the bar's centre line.
     let node = flat.find((n) => n.props?.testID === 'now-playing-elapsed');
     let box;
@@ -626,28 +645,27 @@ describe('the card', () => {
     expect(box).toBeTruthy();
     expect(box.position).toBe('absolute');
     expect(box.justifyContent).toBe('space-between');
-    // 10 + 20 — the card's own inset, then the margin that is visible.
-    expect(box.left).toBe(30);
-    expect(box.right).toBe(30);
+    // Elapsed begins at the start mark, what is left ends at the end mark.
+    expect(box.left).toBe(TRACK_INSET);
+    expect(box.right).toBe(TRACK_INSET);
     // …and UNDER the rule, which sits at the 36pt target's centre and is
     // 3 tall. Anything below 19.5 would strike through the digits.
     expect(box.top).toBeGreaterThanOrEqual(20);
   });
 
-  test('THE HANDLE STAYS ON SCREEN AT BOTH ENDS of a full-bleed track', async () => {
-    // What a full-width line costs. The dot used to sit at `left: frac%`
-    // with a half-width negative margin, which is correct on a track inset
-    // 86 points and is half a handle off the edge of the phone on one that
-    // runs to it. Its travel is the line LESS its own width now, so the
-    // whole dot is visible at 0:00 and at the last second.
+  test('THE HANDLE RIDES THE MARKED STRETCH, centred on where the music is', async () => {
+    // At 0:00 it sits on the start mark and at the last second on the end
+    // one. Its travel is the target's width less the two insets, not the
+    // screen: a handle that ran to the edges would say the song is somewhere
+    // the song cannot be.
     const src = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
     const at = src.indexOf('const thumbStyle = useAnimatedStyle(');
     expect(at).toBeGreaterThan(-1);
-    const body = src.slice(at, src.indexOf('\n  }));', at));
-    expect(body).toContain('translateX: frac.value * Math.max(0, width.value - THUMB)');
-    expect(body).not.toMatch(/left:/);
-    const thumb = src.slice(src.indexOf('\n  thumb: {'), src.indexOf('\n  },', src.indexOf('\n  thumb: {')));
-    expect(thumb).not.toMatch(/marginLeft/);
+    const body = src.slice(at, at + 400);
+    expect(body).toContain('translateX: frac.value * Math.max(0, width.value - 2 * TRACK_INSET) - THUMB / 2');
+    // …and a touch is measured against the same stretch.
+    expect(src.split('fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET)').length - 1).toBe(2);
+    expect(src).not.toContain('fractionAt(e.x, width.value)');
   });
 
   test('A NEW TRACK ARRIVES FROM THE SIDE YOU ASKED FOR', async () => {
@@ -962,15 +980,17 @@ describe('the card', () => {
     await act(async () => {
       fireEvent(line, 'layout', { nativeEvent: { layout: { width: 390, height: 36 } } });
     });
+    // The music is the stretch between the two marks: 86 in from each side
+    // of a 390 target, so 218 points. 260.4 is four fifths of the way along it.
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 39 },
+        { state: 2, x: 107.8 },
         { state: 4, x: 195 },
-        { state: 4, x: 312 },
-        { state: 5, x: 312 },
+        { state: 4, x: 260.4 },
+        { state: 5, x: 260.4 },
       ]);
     });
-    // 312/390 of a five-minute track.
+    // Four fifths of a five-minute track.
     expect(onSeek).toHaveBeenCalledTimes(1);
     expect(onSeek.mock.calls[0][0]).toBeCloseTo(240, 5);
   });
@@ -985,10 +1005,37 @@ describe('the card', () => {
     });
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 312 }, { state: 4, x: 200 }, { state: 4, x: 78 }, { state: 5, x: 78 },
+        { state: 2, x: 260.4 }, { state: 4, x: 200 }, { state: 4, x: 129.6 }, { state: 5, x: 129.6 },
       ]);
     });
     expect(onSeek.mock.calls[0][0]).toBeCloseTo(60, 5);
+  });
+
+  test('…and A FINGER PAST A MARK IS AT THAT MARK: the run-out either side is not music', async () => {
+    // The rule runs to the edges of the screen for the look of it. A drag
+    // that ends out there has gone to the start or to the end of the song,
+    // not to somewhere before 0:00 or after the last second.
+    const drag = async (to) => {
+      const onSeek = jest.fn();
+      const view = await open({ position: 150, duration: 300, onSeek });
+      await act(async () => {
+        fireEvent(view.getByTestId('now-playing-slider'), 'layout', {
+          nativeEvent: { layout: { width: 390, height: 36 } },
+        });
+      });
+      await act(async () => {
+        fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
+          { state: 2, x: 195 }, { state: 4, x: (195 + to) / 2 }, { state: 4, x: to }, { state: 5, x: to },
+        ]);
+      });
+      await view.unmount();
+      return onSeek.mock.calls[0][0];
+    };
+    expect(await drag(4)).toBeCloseTo(0, 5);          // out on the left run-out
+    expect(await drag(86)).toBeCloseTo(0, 5);         // exactly on the start mark
+    expect(await drag(304)).toBeCloseTo(300, 5);      // exactly on the end mark
+    expect(await drag(388)).toBeCloseTo(300, 5);      // out on the right run-out
+    expect(await drag(195)).toBeCloseTo(150, 5);      // the middle is still the middle
   });
 
   test('THE CARD’S PULL STANDS DOWN WHILE A FINGER IS ON THE TRACK', async () => {

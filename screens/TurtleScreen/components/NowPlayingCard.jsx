@@ -564,6 +564,26 @@ const BUDDY_W = 84;
 const THUMB = 12;
 
 /**
+ * ── WHERE THE MUSIC STARTS AND ENDS ON THE LINE ─────────────────────────
+ *
+ * Mark, 2026-12-16: "make the timeline bar full screen width even though
+ * the start and end points are not at the end but remain where they
+ * currently are with indicators."
+ *
+ * Two different things, then. The RULE runs the width of the screen: that is
+ * the look. The MUSIC does not: 0:00 and the last second stay exactly where
+ * they were when the line sat between the two clocks, each marked with a
+ * tick, and only the stretch between the ticks is the track.
+ *
+ * 86 is that old position, spelled out so it cannot drift: the card's inset,
+ * the clocks' margin, a clock's width, and the gap the row had (10 + 20 + 50
+ * + 6). It is also what keeps the two ends of a song off the edges of the
+ * phone, where the system's own edge swipes live and where a thumb cannot
+ * land on 0:00 without leaving the glass.
+ */
+export const TRACK_INSET = BAR_INSET + TIME_MARGIN + 50 + 6;
+
+/**
  * ── THE PLAY/PAUSE KEY ───────────────────────────────────────────────────
  *
  * Mark, 2026-11-26: "make the play and pause sync so it is snappy and smooth
@@ -748,13 +768,13 @@ function Slider({
       // card's pull looks at it — that is the end with the whole story on
       // it, see `pan`'s onTouchesMove.
       scrubbing.value = 1;
-      frac.value = fractionAt(e.x, width.value);
+      frac.value = fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET);
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
       runOnJS(grab)();
     })
     .onUpdate((e) => {
-      frac.value = fractionAt(e.x, width.value);
+      frac.value = fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET);
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
     })
@@ -770,13 +790,16 @@ function Slider({
 
   const fillStyle = useAnimatedStyle(() => ({ width: `${frac.value * 100}%` }));
   /**
-   * ── THE LINE IS THE WIDTH OF THE SCREEN ────────────────────────────────
+   * ── THE RULE IS THE WIDTH OF THE SCREEN ────────────────────────────────
    *
    * Mark, 2026-12-16: "make the timeline bar full screen width … just make
    * it full width as part of the music player's aesthetic on mobile."
    *
-   * Open, the card IS the screen, so the row's own box — which has no
-   * horizontal padding any more — is already the full width and this is 1.
+   * The RULE, which is the look, and not the track, which is the music:
+   * the song still starts and ends at the two ticks (see TRACK_INSET).
+   *
+   * Open, the card IS the screen, so the row's own box, which has no
+   * horizontal padding any more, is already the full width and this is 1.
    *
    * COLLAPSED it is not: the strip is the full surface, but the glass under
    * it is inset BAR_INSET with a 28pt corner, so a full-bleed line would
@@ -785,9 +808,10 @@ function Slider({
    * padding: this re-runs on every frame of the morph, and a box that
    * re-lays-out per frame is the thing this card is built to avoid.
    *
-   * On the LINE, not on the hit area. The target stays the full width in
-   * both states — `fractionAt` measures against it and a scrubber you can
-   * miss is a scrubber that moves the music by accident.
+   * On the rule ALONE. The ticks, the played part and the handle are not
+   * scaled, so where the finger is and where the music goes stay the same
+   * place in both states; and the target stays the full width, because a
+   * scrubber you can miss is a scrubber that moves the music by accident.
    */
   const lineStyle = useAnimatedStyle(() => ({
     transform: [{
@@ -799,18 +823,15 @@ function Slider({
    * 0→1, so the thumb grows out of the line as the card opens instead of
    * sitting on a 4pt strip where it would be the biggest thing in the bar.
    *
-   * ITS TRAVEL IS THE LINE LESS ITS OWN WIDTH, which is new and is what a
-   * full-bleed track costs: on a line that stopped 86 points short of the
-   * screen there was room for a dot centred on 0% to hang half of itself
-   * past the end, and now there is not — at 0:00 and at the last second half
-   * the handle would have been off the edge of the phone. Offsetting the
-   * travel instead keeps the whole dot on screen at both ends and moves it
-   * by at most 6 points anywhere in between.
+   * ITS TRAVEL IS THE STRETCH BETWEEN THE TWO TICKS, and it is centred on
+   * where the music is: at 0:00 it sits on the start tick, at the last
+   * second on the end one. Both are 86 points in from the glass, so half a
+   * handle past a tick is nowhere near the edge of the phone.
    */
   const thumbStyle = useAnimatedStyle(() => ({
     opacity: grip.value,
     transform: [
-      { translateX: frac.value * Math.max(0, width.value - THUMB) },
+      { translateX: frac.value * Math.max(0, width.value - 2 * TRACK_INSET) - THUMB / 2 },
       { scale: grip.value * (dragging.value ? 1.25 : 1) },
     ],
   }));
@@ -818,19 +839,14 @@ function Slider({
   const leftProps = useAnimatedProps(() => ({ text: left.value }));
 
   /**
-   * ── THE TIMES SIT UNDER THE TRACK, AT ITS TWO ENDS ───────────────────
+   * ── THE TIMES HANG UNDER THE TWO TICKS ───────────────────────────────
    *
-   * They used to FLANK it, one on each side of the line, and that was the
-   * right shape for as long as the line stopped short of the screen. It
-   * cannot survive a full-width track: the 86 points the two labels took
-   * off each end of the row are precisely the points Mark asked for back.
-   *
-   * Mark, 2026-12-16: "the start and end points are not at the end but
-   * remain where they currently are with indicators". So they keep the
-   * margin they have — BAR_INSET + TIME_MARGIN, the one he asked for twice
-   * (see `sliderTimes`) — and only their line changes. Left end and right
-   * end of the track, under it, which is every mobile music player there
-   * is.
+   * They used to FLANK the line, one on each side, which cannot survive a
+   * rule that runs the width of the screen: it would run straight through
+   * them. So they drop under it, and each sits at its own end of the music:
+   * elapsed begins at the start tick, what is left ends at the end tick.
+   * A tick and its clock read as one thing, which is what "with indicators"
+   * asked for.
    *
    * ABSOLUTE, and that is not a detail. This block's measured height is one
    * of the three the whole card's geometry is built on (`trackTopOf` puts
@@ -851,19 +867,29 @@ function Slider({
           onLayout={(e) => { width.value = e.nativeEvent.layout.width || 1; }}
           testID="now-playing-slider"
         >
-          <Reanimated.View style={[styles.sliderLine, lineStyle]}>
+          {/* The look: one quiet rule, edge to edge. */}
+          <Reanimated.View
+            pointerEvents="none"
+            style={[styles.sliderRule, { backgroundColor: INK.track }, lineStyle]}
+            testID="now-playing-rule"
+          />
+          {/* The music: only between the two ticks. Drawn over the rule, so
+              the stretch a song can actually be in reads brighter than the
+              run-out either side of it. */}
+          <View style={styles.sliderRange} pointerEvents="none" testID="now-playing-range">
             <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
               <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
             </View>
+            <View style={[styles.sliderTick, styles.sliderTickStart, { backgroundColor: INK.quiet }]} testID="now-playing-start-mark" />
+            <View style={[styles.sliderTick, styles.sliderTickEnd, { backgroundColor: INK.quiet }]} testID="now-playing-end-mark" />
             <Reanimated.View
-              pointerEvents="none"
               style={[
                 styles.thumb,
                 { backgroundColor: tint },
                 thumbStyle,
               ]}
             />
-          </Reanimated.View>
+          </View>
         </View>
       </GestureDetector>
       {/* Not fields for the look of it: these are written from the UI thread
@@ -2821,17 +2847,27 @@ const styles = StyleSheet.create({
   // line within it is what pulls back to the glass on the bar, by a scale —
   // see `lineStyle`. The target itself never does.
   sliderHit: { height: 36, justifyContent: 'center' },
-  // As tall as the HANDLE, so the dot has somewhere to be: the track is
-  // centred in it and the thumb is positioned against it, which is what
-  // keeps a 12pt dot on a 3pt rule without a magic negative offset.
-  sliderLine: { height: THUMB, justifyContent: 'center' },
+  // The rule that runs the width of the screen. Positioned, on the target's
+  // centre line (36 tall, 3 thick), so it adds nothing to the block's height.
+  sliderRule: { position: 'absolute', left: 0, right: 0, top: 16.5, height: 3, borderRadius: 1.5 },
+  // The stretch the music is in: between the two ticks, TRACK_INSET in from
+  // each side. As tall as the HANDLE, so the dot has somewhere to be: the
+  // track is centred in it and the thumb is positioned against it.
+  sliderRange: {
+    position: 'absolute', left: TRACK_INSET, right: TRACK_INSET, top: 12, height: THUMB, justifyContent: 'center',
+  },
+  // Where the song starts and where it ends. Taller than the rule, thinner
+  // than the handle: a mark, not a second control.
+  sliderTick: { position: 'absolute', top: 1, width: 2, height: 10, borderRadius: 1 },
+  sliderTickStart: { left: -1 },
+  sliderTickEnd: { right: -1 },
   // THINNER — 3, not 4. At the exact centre of the bar with nothing else on
   // its line, the track is a rule rather than a bar of its own, and the
   // played part is the only thing on it meant to be read at a glance.
   sliderTrack: { height: 3, borderRadius: 1.5, overflow: 'hidden' },
   sliderFill: { height: '100%', borderRadius: 1.5 },
-  // `left: 0` and nothing else: the travel is a translate, so the handle is
-  // never half off the edge of a full-bleed track. See `thumbStyle`.
+  // `left: 0` and nothing else: where it is along the stretch is a
+  // translate, worked out on the UI thread. See `thumbStyle`.
   thumb: {
     position: 'absolute',
     top: 0,
@@ -2852,17 +2888,16 @@ const styles = StyleSheet.create({
    * between a clock and the glass it sits on. The inset has to be paid
    * first, and TIME_MARGIN is what is actually visible.
    *
-   * Unchanged by the full-width track, deliberately: "remain where they
-   * currently are" is the whole of what was asked for them, so these are
-   * the same two numbers they had when they flanked it.
+   * That margin is still paid, and then some: the clocks now begin at the
+   * ticks (TRACK_INSET), which is the old margin plus the clock's own width.
    *
-   * `top` is clear of the rule by four and a half points — the line is at
+   * `top` is clear of the rule by four and a half points: the line is at
    * the hit area's centre (18) and is 3 tall.
    */
   sliderTimes: {
     position: 'absolute',
-    left: BAR_INSET + TIME_MARGIN,
-    right: BAR_INSET + TIME_MARGIN,
+    left: TRACK_INSET,
+    right: TRACK_INSET,
     top: 24,
     flexDirection: 'row',
     justifyContent: 'space-between',
