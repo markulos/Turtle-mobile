@@ -31,7 +31,26 @@
  * again. A blip that lasted one second costs one second of music; a blip that
  * lasts a minute still recovers.
  *
- * Two things keep it honest:
+ * ── WHAT "IF THAT DID NOT TAKE" HAS TO MEAN (2026-12-17) ─────────────────
+ *
+ * The first version of this asked the player whether it was playing and
+ * seeked back to the remembered position on every rung. Both were wrong, and
+ * together they produced a lie you could watch: see `quiet()` for Mark's
+ * description of his car stereo counting 4, 5, 6, 7 and snapping back to 4,
+ * over and over, with no sound and a playhead that had never moved.
+ *
+ *   · AN ATTEMPT IS JUDGED BY THE PLAYHEAD, NOT BY THE PLAYER'S WORD.
+ *     `isPlaying()` is intent — it is true the instant `play()` is accepted.
+ *     Two readings of a position that really advanced is the only evidence
+ *     that audio is happening, and it is now the only thing that ends a
+ *     recovery.
+ *   · THE SEEK BACK HAPPENS ONCE. Re-seeking each rung dragged the card
+ *     backwards and threw away whatever progress an attempt had made.
+ *   · AN ATTEMPT THAT MADE NO SOUND IS SILENCED BEFORE THE NEXT ONE.
+ *     Otherwise it is left publishing a rate the system clocks forward on
+ *     its own, which is the counting.
+ *
+ * Two more things keep it honest:
  *
  *   · it only ever retries what is worth retrying. The player classifies its
  *     own failures, and a `source` error (a 404, a container AVPlayer cannot
@@ -65,6 +84,17 @@ export const RESUME_DELAYS_MS = [1000, 2000, 4000, 8000, 15000, 30000, 60000];
 
 /** How often playback position is remembered while a track plays. */
 export const SAMPLE_MS = 1000;
+
+/**
+ * How far the playhead must REALLY move between two readings for the music
+ * to count as playing.
+ *
+ * A quarter of a second against a one-second sample: generous enough that
+ * the jitter in two bridge reads can never look like a stall, small enough
+ * that a stall can never look like movement. Zero would be too strict — a
+ * position can tick a hair without audio.
+ */
+export const MOVED_S = 0.25;
 
 /**
  * Failures worth trying again.
@@ -119,6 +149,11 @@ export function createAutoResume(player, options = {}) {
    * says about itself clears it, whether that is a failure or a loaded state.
    */
   let settling = false;
+  /** The playhead at the previous reading, and whether it had really moved. */
+  let previousSample = null;
+  let advancing = false;
+  /** Whether the one seek back to where the music was has been done. */
+  let seeked = false;
 
   const clearLadder = () => {
     if (timer) {
@@ -128,13 +163,17 @@ export function createAutoResume(player, options = {}) {
     attempt = 0;
     recovering = false;
     failure = null;
+    seeked = false;
   };
 
-  const audible = () => {
+  /** The real playhead, or null if the player will not say. */
+  const positionNow = () => {
     try {
-      return !!player.isPlaying();
+      const position = Number(player.getProgress()?.position);
+      return Number.isFinite(position) ? position : null;
     } catch {
-      return false;
+      // A player between items has no progress to report.
+      return null;
     }
   };
 
@@ -146,18 +185,28 @@ export function createAutoResume(player, options = {}) {
     onInterrupted(null);
   };
 
+  /**
+   * Read the playhead, and decide from TWO readings whether it is moving.
+   *
+   * This is the only honest evidence that audio is happening. The player's
+   * own `isPlaying()` is its INTENT — it says yes the moment `play()` is
+   * accepted, whether or not a byte ever arrives — and the ladder used to
+   * believe it. See `quiet()` for what believing it looked like on a car
+   * stereo.
+   */
   const sample = () => {
-    try {
-      const position = Number(player.getProgress()?.position);
-      if (Number.isFinite(position) && position > 0) lastPosition = position;
-    } catch {
-      // A player between items has no progress to report. Keep the last
-      // reading; it is still the best answer to "where were we".
-    }
-    // The ladder's own rungs check this too, but a recovery can also arrive
+    const position = positionNow();
+    if (position == null) return;
+    advancing = previousSample != null && position > previousSample + MOVED_S;
+    previousSample = position;
+    // Where to come back to. Kept on a clock rather than read at the moment
+    // of failure, because a failed AVPlayerItem's own reported time is not
+    // something to build a resume on.
+    if (position > 0) lastPosition = position;
+    // The ladder's rungs check this too, but a recovery can also arrive
     // between them — the connection returning while AVPlayer was still
     // buffering the attempt before.
-    if (recovering && audible()) recovered();
+    if (recovering && advancing) recovered();
   };
 
   const ensureSampling = () => {
@@ -204,13 +253,66 @@ export function createAutoResume(player, options = {}) {
     }
   };
 
-  /** One rung: is it back? no — try, and come back later. */
+  /**
+   * Take the lie off the card.
+   *
+   * Mark, 2026-12-17, watching his car stereo while the app was closed: "it
+   * will start let's say four seconds and then it will play to seven and then
+   * restart and go back to four seconds but nothing is playing at all […]
+   * when I go on the app, it was never playing to begin with."
+   *
+   * That was this ladder, and it was two mistakes compounding. An attempt
+   * that makes no sound still leaves `play()` accepted and a RATE OF 1
+   * published to the system — and the system's Now Playing clock then TICKS
+   * THAT FORWARD BY ITSELF, with no audio and no further word from us. So the
+   * car counted 4, 5, 6, 7 off its own clock. Then the next rung seeked back
+   * to the same remembered position and the count snapped to 4 and set off
+   * again. A whole minute of that could pass with the real playhead never
+   * having moved a millisecond, which is why the app said it had never been
+   * playing: it had not.
+   *
+   * Pausing publishes rate 0, which stops the system's clock. A card frozen
+   * where the music really is, is telling the truth; a card counting over
+   * silence is not.
+   */
+  const quiet = () => {
+    try {
+      player.pause?.();
+    } catch {
+      // A player that will not pause is one we cannot quieten.
+    }
+  };
+
+  /**
+   * Start a ladder from a clean slate of OBSERVATIONS, not just counters.
+   *
+   * `advancing` is the previous reading's verdict, and it is very likely to
+   * be `true` at the instant something fails — the music was playing a second
+   * ago. Carried into the first rung it would read as "already recovered" and
+   * the ladder would congratulate itself and never climb. The sampler is also
+   * started here, because it is the only thing that can tell us we are back
+   * and the ladder is useless without it.
+   */
+  const beginLadder = () => {
+    recovering = true;
+    attempt = 0;
+    seeked = false;
+    advancing = false;
+    previousSample = null;
+    ensureSampling();
+  };
+
+  /** One rung: has it REALLY come back? no — try once more, and look again. */
   const climb = () => {
     timer = null;
-    if (audible()) {
+    if (advancing) {
       recovered();
       return;
     }
+    // The attempt before this one is making no sound. Stop it claiming
+    // otherwise BEFORE the next one starts: an attempt left publishing a rate
+    // it is not achieving is the marching clock above.
+    if (attempt > 0) quiet();
     if (attempt >= delays.length) {
       const exhausted = { ...failure, exhausted: true };
       recovering = false;
@@ -223,9 +325,15 @@ export function createAutoResume(player, options = {}) {
     try {
       // retry() is a no-op unless the player is in its failed state, which is
       // the right shape here: if something else has already recovered the
-      // item, the seek and play below simply carry on from where we were.
+      // item, the play below simply carries on from where we were.
       player.retry();
-      if (lastPosition > 0) player.seekTo(lastPosition);
+      // ONCE, on the way in. Seeking every rung is what dragged the card
+      // backwards; after this the item is already in the right place, and an
+      // attempt that achieved nothing has not moved it.
+      if (!seeked && lastPosition > 0) {
+        player.seekTo(lastPosition);
+        seeked = true;
+      }
       player.play();
     } catch {
       // A throwing bridge call is just this rung failing. The next one is
@@ -255,8 +363,7 @@ export function createAutoResume(player, options = {}) {
         return false;
       }
       failure = { code, message, retryable: true };
-      recovering = true;
-      attempt = 0;
+      beginLadder();
       // Said before the first attempt, not after the last: the music has
       // already stopped, and "reconnecting" is the true description of the
       // next thirty seconds.
@@ -288,7 +395,9 @@ export function createAutoResume(player, options = {}) {
         // of play will be answered. Nothing more to swallow.
         settling = false;
         ensureSampling();
-        if (recovering && audible()) recovered();
+        // NOT "is it ready" — ready is not sound. Only two readings of a
+        // moving playhead end a recovery, and the sampler is what takes them.
+        if (recovering && advancing) recovered();
       }
     },
 
@@ -301,6 +410,8 @@ export function createAutoResume(player, options = {}) {
     noteTrackChanged() {
       clearLadder();
       lastPosition = 0;
+      previousSample = null;
+      advancing = false;
       ensureSampling();
     },
 
@@ -326,8 +437,7 @@ export function createAutoResume(player, options = {}) {
     /** The visible control's action, and the only way back out of exhausted. */
     resumeNow() {
       if (!failure) failure = { code: 'network', message: 'Playback stopped', retryable: true };
-      recovering = true;
-      attempt = 0;
+      beginLadder();
       onInterrupted({ ...failure, exhausted: false });
       climb();
     },
@@ -339,4 +449,6 @@ export function createAutoResume(player, options = {}) {
   };
 }
 
-export default { createAutoResume, isRetryable, RESUME_DELAYS_MS, SAMPLE_MS };
+export default {
+  createAutoResume, isRetryable, RESUME_DELAYS_MS, SAMPLE_MS, MOVED_S,
+};

@@ -52,8 +52,12 @@ export const musicAutoResume = createAutoResume(
     // ladder, and the settle calls it from inside the ladder's last rung.
     pause: () => TrackPlayer.pause(),
     seekTo: (seconds) => TrackPlayer.seekTo(seconds),
+    // The ladder's only evidence. `isPlaying()` used to be here too and is
+    // deliberately gone: it reports the player's INTENT, which is true the
+    // moment play() is accepted and says nothing about whether audio is
+    // happening. Believing it is what made the Now Playing card count
+    // forward over silence — see `quiet` in musicAutoResume.
     getProgress: () => TrackPlayer.getProgress(),
-    isPlaying: () => TrackPlayer.isPlaying(),
   },
   { onInterrupted: announceInterruption }
 );

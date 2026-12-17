@@ -72,8 +72,18 @@ function makePlayer({ position = 0, playing = false } = {}) {
     play: jest.fn(() => {}),
     pause: jest.fn(() => {}),
     seekTo: jest.fn((s) => { state.position = s; }),
-    getProgress: jest.fn(() => ({ position: state.position, duration: 200, buffered: 0 })),
-    isPlaying: jest.fn(() => state.playing),
+    /**
+     * A real playhead moves while audio is happening and stands still when it
+     * is not, which is the whole of what the ladder now measures. One second
+     * per read, because the sampler reads once a second.
+     *
+     * There is deliberately no `isPlaying` here: the ladder no longer asks,
+     * and a fake that offered it could pass a test the real thing would fail.
+     */
+    getProgress: jest.fn(() => {
+      if (state.playing) state.position += 1;
+      return { position: state.position, duration: 200, buffered: 0 };
+    }),
   };
 }
 
@@ -201,8 +211,8 @@ describe('the resume ladder', () => {
       // that inherited it would start playing the moment it was ready.
       const { player } = exhaust();
       const settleAt = player.retry.mock.invocationCallOrder.at(-1);
-      expect(player.pause).toHaveBeenCalledTimes(1);
-      expect(player.pause.mock.invocationCallOrder[0]).toBeLessThan(settleAt);
+      expect(player.pause).toHaveBeenCalled();
+      expect(player.pause.mock.invocationCallOrder.at(-1)).toBeLessThan(settleAt);
     });
 
     test('a settle that fails too does NOT start a second ladder', () => {
@@ -238,6 +248,78 @@ describe('the resume ladder', () => {
       expect(resume.handleError(NETWORK)).toBe(true);
       expect(player.retry).toHaveBeenCalledTimes(1);
       resume.cancel();
+    });
+  });
+
+  /**
+   * Mark, 2026-12-17, watching his car stereo with the app closed: "it will
+   * start let's say four seconds and then it will play to seven and then
+   * restart and go back to four seconds but nothing is playing at all […]
+   * when I go on the app, it was never playing to begin with."
+   *
+   * The ladder was asking the player whether it was playing — intent, true
+   * the instant play() is accepted — and seeking back to the same remembered
+   * position every rung. So each rung published a rate of 1, the system's own
+   * Now Playing clock counted forward over silence, and the next rung's seek
+   * snapped it back. The real playhead never moved once.
+   */
+  describe('and never says it is playing when it is not', () => {
+    const stalled = () => {
+      // Thirty seconds in, the stream dies, and it is never coming back:
+      // every attempt is accepted and not one of them moves the playhead.
+      const kit = setup({ delays: [1000, 2000, 4000] });
+      kit.resume.noteStateChange('ready');
+      kit.player.state.position = 30;
+      kit.clock.advance(1000);
+      kit.resume.handleError(NETWORK);
+      return kit;
+    };
+
+    test('A PLAYHEAD THAT DOES NOT MOVE IS NOT A RECOVERY, however long it sits', () => {
+      const { clock, resume } = stalled();
+      clock.advance(3000);
+      // Three rungs in, still climbing — the old ladder had declared victory
+      // on the first one and left the card counting.
+      expect(resume.isRecovering()).toBe(true);
+    });
+
+    test('THE SEEK BACK HAPPENS ONCE, not once per rung', () => {
+      const { clock, player } = stalled();
+      expect(player.seekTo).toHaveBeenCalledTimes(1);
+      expect(player.seekTo).toHaveBeenCalledWith(30);
+
+      clock.advance(8000);
+
+      // Several more attempts…
+      expect(player.retry.mock.calls.length).toBeGreaterThan(2);
+      // …and the card was never dragged backwards again.
+      expect(player.seekTo).toHaveBeenCalledTimes(1);
+    });
+
+    test('each silent attempt is STOPPED before the next, so the clock freezes', () => {
+      const { clock, player } = stalled();
+      expect(player.pause).not.toHaveBeenCalled();   // nothing tried yet
+
+      clock.advance(1000);
+
+      // The rung that just ran found no movement and silenced the one before
+      // it. A rate of 1 left published is what the system counts forward.
+      expect(player.pause).toHaveBeenCalledTimes(1);
+      expect(player.pause.mock.invocationCallOrder[0]).toBeLessThan(
+        player.play.mock.invocationCallOrder.at(-1)
+      );
+    });
+
+    test('and the moment the playhead DOES move, it is over', () => {
+      const { clock, player, resume, seen } = stalled();
+      clock.advance(3000);
+      expect(resume.isRecovering()).toBe(true);
+
+      player.state.playing = true;      // audio, at last
+      clock.advance(1000);
+
+      expect(resume.isRecovering()).toBe(false);
+      expect(seen[seen.length - 1]).toBeNull();
     });
   });
 
