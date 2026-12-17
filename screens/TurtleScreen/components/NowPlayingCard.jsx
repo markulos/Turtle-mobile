@@ -71,6 +71,7 @@ import {
   Dimensions, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import Reanimated, {
   Easing, runOnJS, useAnimatedProps, useAnimatedReaction, useAnimatedStyle,
@@ -494,6 +495,11 @@ const INK = {
   quiet: 'rgba(255,255,255,0.62)',
   dead: 'rgba(255,255,255,0.30)',
   track: 'rgba(255,255,255,0.22)',
+  // The same white with the light taken out of it, for the far end of the
+  // run-out's fade. NOT the keyword `transparent`: that is transparent
+  // BLACK, and a gradient from white to it travels through grey, which on
+  // a 3pt line is a dirty smudge at each edge of the screen.
+  runOut: 'rgba(255,255,255,0)',
   edge: 'rgba(255,255,255,0.14)',
   // The two hairlines of the bar's lip: the light the edge catches, and the
   // shade immediately under it.
@@ -537,14 +543,6 @@ const SIDE_GLYPH = 30;
  */
 const STRIP_GAP = 16;
 
-/**
- * How far the two clocks sit INSIDE the card's own edge.
- *
- * Measured from the glass, not from the screen — see `sliderBlock`, which
- * pays BAR_INSET first. 20 is what reads as a margin against a 28pt corner.
- */
-const TIME_MARGIN = 20;
-
 // One corner radius for every clay surface on this card, so the sleeve, the
 // artwork and the frame around them can never round by different amounts.
 // The arriving track's curve: rest to rest, the same shape the card itself
@@ -569,19 +567,73 @@ const THUMB = 12;
  * Mark, 2026-12-16: "make the timeline bar full screen width even though
  * the start and end points are not at the end but remain where they
  * currently are with indicators."
+ * Mark, 2026-12-17: "make the timeline part be more like 90% of width."
  *
- * Two different things, then. The RULE runs the width of the screen: that is
- * the look. The MUSIC does not: 0:00 and the last second stay exactly where
- * they were when the line sat between the two clocks, each marked with a
- * tick, and only the stretch between the ticks is the track.
+ * Two different things, still. The RULE runs the width of the screen: that
+ * is the look. The MUSIC is the stretch between the two ticks — and that
+ * stretch is now NINE TENTHS of the screen, not the 86 points in from each
+ * side it inherited from the days when a clock sat at each end of the line.
  *
- * 86 is that old position, spelled out so it cannot drift: the card's inset,
- * the clocks' margin, a clock's width, and the gap the row had (10 + 20 + 50
- * + 6). It is also what keeps the two ends of a song off the edges of the
- * phone, where the system's own edge swipes live and where a thumb cannot
- * land on 0:00 without leaving the glass.
+ * A FRACTION, not a number of points. 86 was a sum of four fixed paddings,
+ * which is 56% of a 390pt phone and 60% of a 430pt one — the same line
+ * reading as a different proportion on every device. A tenth of the screen,
+ * split between the two ends, is the same picture everywhere.
+ *
+ * What is left over — a twentieth of the screen at each end — is the RUN-OUT:
+ * rule, but not music. It is what fades (see `RUN_OUT_FADE`), and a finger
+ * out on it is at the nearest tick.
+ *
+ * THE RUN-OUT IS THE CONSTANT AND THE SPAN IS DERIVED, which is the opposite
+ * of how it reads and is not a style choice. `390 * (1 - 0.9) / 2` is
+ * 19.499999999999996 in doubles, so the inset rounds DOWN to 19 and the
+ * start tick lands half a point inside where the gesture thinks 0:00 is. A
+ * twentieth multiplied straight out is 19.5, which rounds where it looks
+ * like it should; and `1 - 2 * 0.05` is exactly 0.9 going the other way.
  */
-export const TRACK_INSET = BAR_INSET + TIME_MARGIN + 50 + 6;
+const RUN_OUT_SHARE = 0.05;
+export const TRACK_SPAN = 1 - 2 * RUN_OUT_SHARE;
+
+/**
+ * One run-out, in points, for a screen this wide.
+ *
+ * Rounded, because this is a layout box and a fractional left/right edge is
+ * a blurred tick. A WORKLET as well as a function, and that is the point of
+ * it being one place: the layout takes the inset from the prop and the
+ * gesture takes it from the measured width, and if those two ever rounded
+ * differently a finger on the start tick would be a frame of music off zero.
+ */
+export function trackInsetOf(screenWidth) {
+  'worklet';
+  const w = Math.max(0, Number(screenWidth) || 0);
+  return Math.round(w * RUN_OUT_SHARE);
+}
+
+/**
+ * ── THE RUN-OUT FADES OUT ────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-17: "make the edge extending further on both sides past the
+ * controllable timeline edge gradient fade out on that extended timeline
+ * part."
+ *
+ * So the rule is no longer one flat colour from edge to edge. It is at full
+ * strength everywhere the music is, and from each tick outwards it falls
+ * away to nothing, reaching nothing exactly at the edge of the screen. The
+ * line still runs the whole width — the thing Mark asked for the day before
+ * — but it now says which part of itself you can put your finger on.
+ *
+ * FOUR STOPS AND NOT TWO. A two-stop fade from the middle would wash out the
+ * music as well; the two inner stops hold the full colour flat across the
+ * whole of it, so the fall-off begins at the tick and nowhere earlier.
+ *
+ * The colours never change, so they live out here: the Slider re-renders
+ * twice a second with the clock, and a gradient handed a fresh array every
+ * tick is a native node rebuilt 120 times a minute to draw what it drew
+ * before. Only the stops depend on the screen, and those are memoized.
+ */
+const RUN_OUT_FADE = [INK.runOut, INK.track, INK.track, INK.runOut];
+/** Along the line, not down it: a 3pt rule has no top and bottom to speak of. */
+const FADE_START = { x: 0, y: 0.5 };
+const FADE_END = { x: 1, y: 0.5 };
 
 /**
  * ── THE PLAY/PAUSE KEY ───────────────────────────────────────────────────
@@ -729,6 +781,24 @@ function Slider({
   position, duration, onSeek, colors, tint, disabled, grip, scrubbing, screenW,
 }) {
   const c = colors;
+  // The run-out, in points, for THIS screen. A layout number, so it is taken
+  // from the prop rather than from the measured width: it is read while the
+  // styles are being built, and the measurement does not arrive until after
+  // the first one. The two agree — the target is the full width of the
+  // screen and pays no padding — which is why the worklets below can work
+  // the same stretch out from `width.value` without being told it twice.
+  const inset = trackInsetOf(screenW);
+  /**
+   * Where the fall-off begins and ends, as fractions of the rule.
+   *
+   * Taken from the SAME rounded inset the ticks are laid out at, so the
+   * colour starts going on exactly where the music starts, not half a point
+   * either side of it.
+   */
+  const fadeStops = useMemo(() => {
+    const f = screenW > 0 ? Math.min(0.5, inset / screenW) : RUN_OUT_SHARE;
+    return [0, f, 1 - f, 1];
+  }, [inset, screenW]);
   const width = useSharedValue(1);
   const frac = useSharedValue(0);
   const dragging = useSharedValue(0);
@@ -768,13 +838,15 @@ function Slider({
       // card's pull looks at it — that is the end with the whole story on
       // it, see `pan`'s onTouchesMove.
       scrubbing.value = 1;
-      frac.value = fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET);
+      const run = trackInsetOf(width.value);
+      frac.value = fractionAt(e.x - run, width.value - 2 * run);
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
       runOnJS(grab)();
     })
     .onUpdate((e) => {
-      frac.value = fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET);
+      const run = trackInsetOf(width.value);
+      frac.value = fractionAt(e.x - run, width.value - 2 * run);
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
     })
@@ -796,7 +868,7 @@ function Slider({
    * it full width as part of the music player's aesthetic on mobile."
    *
    * The RULE, which is the look, and not the track, which is the music:
-   * the song still starts and ends at the two ticks (see TRACK_INSET).
+   * the song still starts and ends at the two ticks (see TRACK_SPAN).
    *
    * Open, the card IS the screen, so the row's own box, which has no
    * horizontal padding any more, is already the full width and this is 1.
@@ -825,13 +897,14 @@ function Slider({
    *
    * ITS TRAVEL IS THE STRETCH BETWEEN THE TWO TICKS, and it is centred on
    * where the music is: at 0:00 it sits on the start tick, at the last
-   * second on the end one. Both are 86 points in from the glass, so half a
-   * handle past a tick is nowhere near the edge of the phone.
+   * second on the end one. Each is one run-out in from the glass — a
+   * twentieth of the screen, about 20 points on a phone — so half a handle
+   * past a tick is still a handle's width clear of the edge.
    */
   const thumbStyle = useAnimatedStyle(() => ({
     opacity: grip.value,
     transform: [
-      { translateX: frac.value * Math.max(0, width.value - 2 * TRACK_INSET) - THUMB / 2 },
+      { translateX: frac.value * Math.max(0, width.value - 2 * trackInsetOf(width.value)) - THUMB / 2 },
       { scale: grip.value * (dragging.value ? 1.25 : 1) },
     ],
   }));
@@ -867,16 +940,30 @@ function Slider({
           onLayout={(e) => { width.value = e.nativeEvent.layout.width || 1; }}
           testID="now-playing-slider"
         >
-          {/* The look: one quiet rule, edge to edge. */}
+          {/* The look: one quiet rule, edge to edge — full strength across
+              the music and fading to nothing out on the two run-outs. */}
           <Reanimated.View
             pointerEvents="none"
-            style={[styles.sliderRule, { backgroundColor: INK.track }, lineStyle]}
+            style={[styles.sliderRule, lineStyle]}
             testID="now-playing-rule"
-          />
+          >
+            <LinearGradient
+              style={StyleSheet.absoluteFill}
+              colors={RUN_OUT_FADE}
+              locations={fadeStops}
+              start={FADE_START}
+              end={FADE_END}
+              testID="now-playing-rule-fade"
+            />
+          </Reanimated.View>
           {/* The music: only between the two ticks. Drawn over the rule, so
               the stretch a song can actually be in reads brighter than the
               run-out either side of it. */}
-          <View style={styles.sliderRange} pointerEvents="none" testID="now-playing-range">
+          <View
+            style={[styles.sliderRange, { left: inset, right: inset }]}
+            pointerEvents="none"
+            testID="now-playing-range"
+          >
             <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
               <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
             </View>
@@ -895,7 +982,7 @@ function Slider({
       {/* Not fields for the look of it: these are written from the UI thread
           while the finger is down, so the number says where you are PUTTING
           the music rather than where it still is, and a <Text> cannot be. */}
-      <View style={styles.sliderTimes} pointerEvents="none">
+      <View style={[styles.sliderTimes, { left: inset, right: inset }]} pointerEvents="none">
         <AnimatedText
           editable={false}
           defaultValue={clock(position)}
@@ -2849,12 +2936,20 @@ const styles = StyleSheet.create({
   sliderHit: { height: 36, justifyContent: 'center' },
   // The rule that runs the width of the screen. Positioned, on the target's
   // centre line (36 tall, 3 thick), so it adds nothing to the block's height.
-  sliderRule: { position: 'absolute', left: 0, right: 0, top: 16.5, height: 3, borderRadius: 1.5 },
-  // The stretch the music is in: between the two ticks, TRACK_INSET in from
-  // each side. As tall as the HANDLE, so the dot has somewhere to be: the
-  // track is centred in it and the thumb is positioned against it.
+  //
+  // NO COLOUR OF ITS OWN any more: it is a box for the gradient that fades
+  // the two run-outs out (RUN_OUT_FADE), and `overflow` is what keeps that
+  // gradient's own square corners inside this one's rounded ends.
+  sliderRule: {
+    position: 'absolute', left: 0, right: 0, top: 16.5, height: 3, borderRadius: 1.5, overflow: 'hidden',
+  },
+  // The stretch the music is in: between the two ticks, one run-out in from
+  // each side. Those two edges are INLINE — they are a fraction of the
+  // screen now, not a constant (see TRACK_SPAN). As tall as the HANDLE, so
+  // the dot has somewhere to be: the track is centred in it and the thumb is
+  // positioned against it.
   sliderRange: {
-    position: 'absolute', left: TRACK_INSET, right: TRACK_INSET, top: 12, height: THUMB, justifyContent: 'center',
+    position: 'absolute', top: 12, height: THUMB, justifyContent: 'center',
   },
   // Where the song starts and where it ends. Taller than the rule, thinner
   // than the handle: a mark, not a second control.
@@ -2878,26 +2973,21 @@ const styles = StyleSheet.create({
     boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
   },
   /**
-   * THE MARGIN IS MEASURED FROM THE CARD, not from the screen.
+   * A CLOCK HANGS UNDER ITS OWN TICK — so its left and right are inline,
+   * and they are the run-out, exactly as the marked stretch's are.
    *
-   * Mark asked for a margin on the two clocks twice — "not be at the
-   * complete edge", then "for the timestamps add more left and right
-   * margin" — and the first attempt looked like it had done nothing. This
-   * is why: the strip is the full SURFACE (390), the card is inset
-   * BAR_INSET inside it (370), so a padding of 16 here left only 6 points
-   * between a clock and the glass it sits on. The inset has to be paid
-   * first, and TIME_MARGIN is what is actually visible.
-   *
-   * That margin is still paid, and then some: the clocks now begin at the
-   * ticks (TRACK_INSET), which is the old margin plus the clock's own width.
+   * Mark asked for a margin on these twice — "not be at the complete edge",
+   * then "for the timestamps add more left and right margin" — and what was
+   * wrong both times was that they were six points off the glass. Following
+   * the ticks out to a twentieth of the screen leaves about twenty: still a
+   * margin anybody would call one, and still the ONE rule, which is that a
+   * tick and its clock are read as a single mark.
    *
    * `top` is clear of the rule by four and a half points: the line is at
    * the hit area's centre (18) and is 3 tall.
    */
   sliderTimes: {
     position: 'absolute',
-    left: TRACK_INSET,
-    right: TRACK_INSET,
     top: 24,
     flexDirection: 'row',
     justifyContent: 'space-between',

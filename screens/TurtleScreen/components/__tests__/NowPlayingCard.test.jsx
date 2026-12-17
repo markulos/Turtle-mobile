@@ -26,7 +26,7 @@ import NowPlayingCard, {
   BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, STRIP,
   bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
   sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
-  dockOwnsTouch, TRACK_INSET,
+  dockOwnsTouch, TRACK_SPAN, trackInsetOf,
 } from '../NowPlayingCard';
 
 /**
@@ -561,9 +561,13 @@ describe('the card', () => {
    * currently are with indicators. just make it full width as part of the
    * music players aesthetic on mobile."
    *
-   * Two things, and the four tests below keep them apart: the RULE is the
-   * width of the screen (the look), and the MUSIC still starts and ends
-   * where it did, at two ticks, 86 points in from each side.
+   * Mark, 2026-12-17: "make the timeline part be more like 90% of width and
+   * make the edge extending further on both sides past the controllable
+   * timeline edge gradient fade out on that extended timeline part."
+   *
+   * Two things, and the tests below keep them apart: the RULE is the width
+   * of the screen (the look) and fades out past each tick, and the MUSIC is
+   * the nine tenths between those ticks.
    */
   const tree = (view) => {
     const flat = [];
@@ -604,14 +608,61 @@ describe('the card', () => {
     expect([rule.position, rule.left, rule.right]).toEqual(['absolute', 0, 0]);
   });
 
-  test('THE MUSIC STARTS AND ENDS WHERE IT DID: between two marks, 86 points in', async () => {
-    // 10 (the card's inset) + 20 (the clocks' margin) + 50 (a clock) + 6 (the
-    // gap): where the line began and ended when it sat between the clocks.
-    expect(TRACK_INSET).toBe(86);
+  test('THE RUN-OUT FADES OUT, and only the run-out does', async () => {
+    // Mark, 2026-12-17: "make the edge extending further on both sides past
+    // the controllable timeline edge gradient fade out on that extended
+    // timeline part."
+    const view = await open();
+    const { flat } = tree(view);
+    const fade = flat.find((n) => n.props?.testID === 'now-playing-rule-fade');
+    expect(!!fade).toBe(true);
+    // ALONG the line, not down it. The gradient hands the native view
+    // `startPoint`/`endPoint` as pairs, which is why these are not the
+    // `{x, y}` the JSX was written with.
+    expect([fade.props.startPoint, fade.props.endPoint])
+      .toEqual([[0, 0.5], [1, 0.5]]);
+    // Four stops, not two: nothing at the two edges of the screen, full
+    // strength FLAT across all of the music. A fade with no flat middle
+    // would wash out the part you can actually put a finger on.
+    //
+    // Processed to ints by the time the native view sees them, so this
+    // takes them apart rather than comparing strings.
+    const alphaOf = (c) => (c >>> 24) / 255;
+    const whiteOf = (c) => c & 0xFFFFFF;
+    const [outL, inL, inR, outR] = fade.props.colors;
+    expect([alphaOf(outL), alphaOf(outR)]).toEqual([0, 0]);
+    expect(alphaOf(inL)).toBeCloseTo(0.22, 2);
+    expect(inR).toBe(inL);
+    // The fall-off begins exactly at the marks: 20 of 390 is a twentieth.
+    expect(fade.props.locations).toEqual([0, 20 / 390, 1 - 20 / 390, 1]);
+    // THE SAME WHITE AT BOTH ENDS OF THE FADE. `transparent` is transparent
+    // BLACK, and a white line fading to that travels through grey — a dirty
+    // smudge at each edge of the screen rather than a line running out.
+    expect([whiteOf(outL), whiteOf(outR), whiteOf(inL)])
+      .toEqual([0xFFFFFF, 0xFFFFFF, 0xFFFFFF]);
+    // The box it is in has to clip, or the gradient's square corners sit
+    // outside the rule's rounded ones.
+    expect(StyleSheet.flatten(
+      flat.find((n) => n.props?.testID === 'now-playing-rule').props.style,
+    ).overflow).toBe('hidden');
+  });
+
+  test('THE MUSIC IS NINE TENTHS OF THE SCREEN, between two marks', async () => {
+    // Mark, 2026-12-17: "make the timeline part be more like 90% of width."
+    // A fraction and not a count of points, so the same picture comes out on
+    // a 390pt phone and a 430pt one — 20 points of run-out at each end here.
+    expect(TRACK_SPAN).toBe(0.9);
+    expect(trackInsetOf(390)).toBe(20);
+    expect(trackInsetOf(430)).toBe(22);
+    // …and the stretch that leaves really is nine tenths, on both.
+    expect((390 - 2 * trackInsetOf(390)) / 390).toBeCloseTo(0.9, 2);
+    expect((430 - 2 * trackInsetOf(430)) / 430).toBeCloseTo(0.9, 2);
+    // A width it cannot measure is not a reason to lay out at NaN.
+    expect(trackInsetOf(undefined)).toBe(0);
     const view = await open();
     const { flat, parent, styleOf } = tree(view);
     const range = styleOf('now-playing-range');
-    expect([range.position, range.left, range.right]).toEqual(['absolute', 86, 86]);
+    expect([range.position, range.left, range.right]).toEqual(['absolute', 20, 20]);
     // A mark at each end of that stretch, and inside it: they move with the
     // music's ends, not with the rule.
     for (const id of ['now-playing-start-mark', 'now-playing-end-mark']) {
@@ -645,9 +696,12 @@ describe('the card', () => {
     expect(box).toBeTruthy();
     expect(box.position).toBe('absolute');
     expect(box.justifyContent).toBe('space-between');
-    // Elapsed begins at the start mark, what is left ends at the end mark.
-    expect(box.left).toBe(TRACK_INSET);
-    expect(box.right).toBe(TRACK_INSET);
+    // Elapsed begins at the start mark, what is left ends at the end mark —
+    // so they moved out with the marks, and they are still a clear margin
+    // off the glass, which is the thing Mark asked for twice.
+    expect(box.left).toBe(trackInsetOf(390));
+    expect(box.right).toBe(trackInsetOf(390));
+    expect(box.left).toBeGreaterThanOrEqual(16);
     // …and UNDER the rule, which sits at the 36pt target's centre and is
     // 3 tall. Anything below 19.5 would strike through the digits.
     expect(box.top).toBeGreaterThanOrEqual(20);
@@ -662,9 +716,14 @@ describe('the card', () => {
     const at = src.indexOf('const thumbStyle = useAnimatedStyle(');
     expect(at).toBeGreaterThan(-1);
     const body = src.slice(at, at + 400);
-    expect(body).toContain('translateX: frac.value * Math.max(0, width.value - 2 * TRACK_INSET) - THUMB / 2');
-    // …and a touch is measured against the same stretch.
-    expect(src.split('fractionAt(e.x - TRACK_INSET, width.value - 2 * TRACK_INSET)').length - 1).toBe(2);
+    expect(body).toContain(
+      'translateX: frac.value * Math.max(0, width.value - 2 * trackInsetOf(width.value)) - THUMB / 2',
+    );
+    // …and a touch is measured against the same stretch, worked out the same
+    // way: both take the run-out from `trackInsetOf`, so the rounding that
+    // puts the start mark on a whole point is the rounding the finger gets.
+    expect(src.split('fractionAt(e.x - run, width.value - 2 * run)').length - 1).toBe(2);
+    expect(src.split('const run = trackInsetOf(width.value);').length - 1).toBe(2);
     expect(src).not.toContain('fractionAt(e.x, width.value)');
   });
 
@@ -980,14 +1039,14 @@ describe('the card', () => {
     await act(async () => {
       fireEvent(line, 'layout', { nativeEvent: { layout: { width: 390, height: 36 } } });
     });
-    // The music is the stretch between the two marks: 86 in from each side
-    // of a 390 target, so 218 points. 260.4 is four fifths of the way along it.
+    // The music is the stretch between the two marks: 20 in from each side
+    // of a 390 target, so 350 points. 300 is four fifths of the way along it.
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 107.8 },
+        { state: 2, x: 90 },
         { state: 4, x: 195 },
-        { state: 4, x: 260.4 },
-        { state: 5, x: 260.4 },
+        { state: 4, x: 300 },
+        { state: 5, x: 300 },
       ]);
     });
     // Four fifths of a five-minute track.
@@ -1005,7 +1064,7 @@ describe('the card', () => {
     });
     await act(async () => {
       fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
-        { state: 2, x: 260.4 }, { state: 4, x: 200 }, { state: 4, x: 129.6 }, { state: 5, x: 129.6 },
+        { state: 2, x: 300 }, { state: 4, x: 200 }, { state: 4, x: 90 }, { state: 5, x: 90 },
       ]);
     });
     expect(onSeek.mock.calls[0][0]).toBeCloseTo(60, 5);
@@ -1032,8 +1091,8 @@ describe('the card', () => {
       return onSeek.mock.calls[0][0];
     };
     expect(await drag(4)).toBeCloseTo(0, 5);          // out on the left run-out
-    expect(await drag(86)).toBeCloseTo(0, 5);         // exactly on the start mark
-    expect(await drag(304)).toBeCloseTo(300, 5);      // exactly on the end mark
+    expect(await drag(20)).toBeCloseTo(0, 5);         // exactly on the start mark
+    expect(await drag(370)).toBeCloseTo(300, 5);      // exactly on the end mark
     expect(await drag(388)).toBeCloseTo(300, 5);      // out on the right run-out
     expect(await drag(195)).toBeCloseTo(150, 5);      // the middle is still the middle
   });
