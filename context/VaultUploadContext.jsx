@@ -48,7 +48,9 @@ import { streamMultipartUpload } from '../services/streamMultipartUpload';
 import { chunkedUpload, CHUNKED_UPLOAD_THRESHOLD_BYTES } from '../services/chunkedUpload';
 import { reportUploadIssue } from '../services/uploadDiagnostics';
 import { registerUploadWorker, scheduleUploadDrain, cancelUploadDrain, registerAutoUploadScanner } from '../services/backgroundUploadTask';
-import { subscribeAutoUpload, runAutoUpload } from '../services/cameraRollAutoUpload';
+import {
+  AUTO_UPLOAD_TAGS, markAutoUploadDone, subscribeAutoUpload, runAutoUpload,
+} from '../services/cameraRollAutoUpload';
 import { askPhotoAccessIfDue } from '../services/photoAccessPrompt';
 import { deletionPlan, undeletableReason } from '../utils/originalDeletion';
 import { notifyHaptic } from '../utils/haptics';
@@ -832,6 +834,29 @@ export function VaultUploadProvider({ children }) {
       await persist();
       notifyHaptic(c.failed + c.missing > 0 ? 'warning' : 'success');
       if (c.uploaded > 0) notifyUploadComplete(c.uploaded); // guarded; silent no-op if unavailable
+      // TELL THE CAMERA-ROLL SCANNER WHAT LANDED. Its ledger is the only
+      // record of which photos are in the vault, and it is filled from HERE,
+      // by outcome, never at enqueue: an item that failed or went missing is
+      // left out, so the next scan sends it again (cameraRollAutoUpload has
+      // the three ways the old watermark lost photos). Every batch reports,
+      // not just the scanner's own, so a photo sent by hand is not re-sent.
+      try {
+        const landed = batch.items
+          .filter((it) => it.assetId && (it.status === 'uploaded' || it.status === 'duplicate'))
+          .map((it) => ({ assetId: it.assetId, creationTime: it.creationTime || 0 }));
+        const scanners = (batch.tags || []).length === AUTO_UPLOAD_TAGS.length
+          && AUTO_UPLOAD_TAGS.every((t, i) => batch.tags[i] === t);
+        markAutoUploadDone(landed).then((more) => {
+          // A backlog bigger than one batch: carry on with the next, but
+          // only behind the scanner's own batch (a manual one has a delete
+          // offer on screen that a new batch would replace), and only if
+          // this one landed something (a batch that only fails must not
+          // chain into itself).
+          if (more && scanners && landed.length > 0 && enqueueRef.current) {
+            runAutoUpload({ enqueue: enqueueRef.current });
+          }
+        }).catch(() => {});
+      } catch { /* the ledger is best effort; the next scan re-checks */ }
     } catch (e) {
       if (!isCurrentBatch()) return;
       // Unexpected worker crash: pause (never lose the batch) — resumable.
@@ -886,6 +911,8 @@ export function VaultUploadProvider({ children }) {
         // how a PDF used to arrive at the pond claiming to be a photo.
         type: a.type === 'document' ? 'document'
           : (a.type === 'video' || a.mediaType === 'video' ? 'video' : 'image'),
+        // For the camera-roll scanner's ledger (see FINISH in processBatch).
+        creationTime: a.creationTime || null,
         duration: a.duration || null,
         width: a.width || null,
         height: a.height || null,

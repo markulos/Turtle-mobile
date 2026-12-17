@@ -67,6 +67,8 @@ const mockCancelUploadDrain = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../services/cameraRollAutoUpload', () => ({
   subscribeAutoUpload: jest.fn(() => () => {}),
   runAutoUpload: jest.fn(() => Promise.resolve(0)),
+  markAutoUploadDone: jest.fn(() => Promise.resolve(false)),
+  AUTO_UPLOAD_TAGS: ['Phone Uploads'],
 }));
 jest.mock('../../services/backgroundUploadTask', () => ({
   registerUploadWorker: jest.fn(),
