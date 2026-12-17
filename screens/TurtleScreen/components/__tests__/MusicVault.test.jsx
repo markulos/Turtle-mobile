@@ -6,6 +6,7 @@ import MusicVault from '../MusicVault';
 import { restingBandOf } from '../NowPlayingCard';
 import NowPlayingBar from '../../../../components/NowPlayingBar';
 import { MusicBallProvider } from '../../../../context/MusicBallContext';
+import { OpenTargetProvider, useOpenTarget } from '../../../../context/OpenTargetContext';
 
 /**
  * ── THE VAULT NO LONGER DRAWS THE CARD ───────────────────────────────────
@@ -1119,6 +1120,40 @@ describe('sharing a playlist', () => {
       expect(onSharedPlaylists).toHaveBeenCalledWith([
         expect.objectContaining({ shareId: 'sa-1', isMusic: false, trackCount: 1 }),
       ]);
+    });
+
+    /**
+     * ASKED FOR FROM OUTSIDE THIS PAGE.
+     *
+     * Mark, 2026-12-17: "redirect music playlist from shared with me in the
+     * album boards goes to general music but not the shared playlist
+     * itself". The shared playlist's page is nested INSIDE the Playlists
+     * page, so opening it while that page was closed set the state and drew
+     * nothing — you landed on the music library. Every test above missed it
+     * by opening Playlists by hand first, which is the one thing the two
+     * outside callers (the Boards strip, the bell) do not do.
+     *
+     * Driven through the real OpenTarget channel rather than a prop: that
+     * channel IS the contract both callers use.
+     */
+    test('a sharedPlaylist TARGET opens the playlist with no page open first', async () => {
+      withShares({ shared: [SHARED_LIST], items: [SHARED_ITEM] });
+      const Opener = () => {
+        const { open } = useOpenTarget();
+        React.useEffect(() => {
+          open({ kind: 'sharedPlaylist', id: 'Sunday', ownerId: 'u-michelle' });
+        }, [open]);
+        return null;
+      };
+      const view = await render(
+        <OpenTargetProvider>
+          <MusicVault onClose={jest.fn()} />
+          <Opener />
+        </OpenTargetProvider>,
+      );
+      // No `openPlaylists(view)` — straight from the library to their tracks.
+      await waitFor(() => expect(view.getByText('Psalm')).toBeTruthy());
+      expect(view.getByText(/From Michelle/)).toBeTruthy();
     });
 
     test('it can be handed back', async () => {

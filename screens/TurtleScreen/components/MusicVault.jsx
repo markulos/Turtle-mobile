@@ -1110,8 +1110,24 @@ export default function MusicVault({
     onSharedPlaylists?.(sharedPlaylists);
   }, [sharedPlaylists, onSharedPlaylists]);
 
-  /** Open one, from the copy already in hand — no second request to wait on. */
+  /**
+   * Open one, from the copy already in hand — no second request to wait on.
+   *
+   * BOTH LEVELS, for the same reason the owned-playlist effect below raises
+   * both: this page is nested INSIDE the Playlists page, so setting it while
+   * that page is closed renders nothing at all. Tapped from the list that
+   * lives on the Playlists page it made no difference — that page was
+   * already up — but asked for from OUTSIDE (a shared board tapped in the
+   * Boards strip, a shared-playlist notice tapped in the bell) it landed you
+   * on the music library with nothing opened, which is exactly what Mark saw
+   * on 2026-12-17: "redirect music playlist from shared with me in the album
+   * boards goes to general music but not the shared playlist itself".
+   *
+   * Raising the page under it is also what makes Back mean something: it
+   * lands on the list of playlists rather than dumping you out of the stack.
+   */
   const openShared = useCallback((album) => {
+    setPlaylistsOpen(true);
     setOpenSharedPlaylist(album);
     setSharedPlaylistTracks(album.tracks || []);
   }, []);
@@ -1333,6 +1349,11 @@ export default function MusicVault({
   const closePlaylists = useCallback(() => {
     setPlaylistsOpen(false);
     setOpenPlaylist(null);
+    // The shared one too. It is nested in this page, so closing this page
+    // takes it off screen either way — but leaving it SET means the next
+    // visit to Playlists opens straight into somebody else's playlist
+    // instead of the list you asked for.
+    setOpenSharedPlaylist(null);
     // Leaving the page forgets the filter: coming back to a list that is
     // silently a third of its real length, with a field you have scrolled
     // past, is the worst kind of empty state.
@@ -3419,7 +3440,9 @@ export default function MusicVault({
         onClose={closePlaylists}
         // While a playlist is open on top, the parent's back-swipe must not fire
         // underneath it — otherwise one drag would close BOTH levels at once.
-        swipeEnabled={!openPlaylist}
+        // A SHARED playlist is the same second level and was missed here: a
+        // back-swipe out of one closed the Playlists page with it.
+        swipeEnabled={!openPlaylist && !openSharedPlaylist}
       >
         <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 6 }}>
           <View style={styles.pageHeader}>
