@@ -705,7 +705,9 @@ const ClayKey = React.memo(function ClayKey({ playing, size, colour, style }) {
  * player — otherwise the number says where the music still is and the handle
  * says where you are putting it.
  */
-function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
+function Slider({
+  position, duration, onSeek, colors, tint, disabled, grip, scrubbing, screenW,
+}) {
   const c = colors;
   const width = useSharedValue(1);
   const frac = useSharedValue(0);
@@ -734,14 +736,18 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
   const grab = useCallback(() => { impactHaptic('light'); }, []);
 
   const pan = useMemo(() => Gesture.Pan()
+    .withTestId('now-playing-scrub')
     .enabled(!disabled)
     // The whole point of a handle: it answers the finger where it lands, and
     // the first movement must not have to clear a slop threshold to count.
-    // It is also what keeps the CARD's drag off the scrubber's back — this one
-    // is already the active handler before the card's 8pt threshold is spent.
     .minDistance(0)
     .onBegin((e) => {
       dragging.value = 1;
+      // THE FINGER IS ON THE TRACK, SO THE CARD MUST LET GO. On BEGIN,
+      // which is touch-down, so it is already true the first time the
+      // card's pull looks at it — that is the end with the whole story on
+      // it, see `pan`'s onTouchesMove.
+      scrubbing.value = 1;
       frac.value = fractionAt(e.x, width.value);
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
@@ -755,77 +761,132 @@ function Slider({ position, duration, onSeek, colors, tint, disabled, grip }) {
     .onFinalize(() => {
       const f = frac.value;
       dragging.value = 0;
+      // FINALIZE and not END: it is the one callback a cancelled gesture is
+      // still guaranteed, and a flag left raised by a cancel would leave the
+      // card unpullable until the next time you touched the track.
+      scrubbing.value = 0;
       runOnJS(commit)(f);
-    }), [disabled, dragging, frac, label, left, total, width, grab, commit]);
+    }), [disabled, dragging, frac, label, left, total, width, grab, commit, scrubbing]);
 
   const fillStyle = useAnimatedStyle(() => ({ width: `${frac.value * 100}%` }));
-  // The handle only exists once there is room for it. `grip` is the card's own
-  // 0→1, so the thumb grows out of the line as the card opens instead of
-  // sitting on a 4pt strip where it would be the biggest thing in the bar.
+  /**
+   * ── THE LINE IS THE WIDTH OF THE SCREEN ────────────────────────────────
+   *
+   * Mark, 2026-12-16: "make the timeline bar full screen width … just make
+   * it full width as part of the music player's aesthetic on mobile."
+   *
+   * Open, the card IS the screen, so the row's own box — which has no
+   * horizontal padding any more — is already the full width and this is 1.
+   *
+   * COLLAPSED it is not: the strip is the full surface, but the glass under
+   * it is inset BAR_INSET with a 28pt corner, so a full-bleed line would
+   * stick two 10pt hairlines out of the sides of a floating bar. It pulls
+   * back to the glass's own edges, and it does it with a SCALE rather than a
+   * padding: this re-runs on every frame of the morph, and a box that
+   * re-lays-out per frame is the thing this card is built to avoid.
+   *
+   * On the LINE, not on the hit area. The target stays the full width in
+   * both states — `fractionAt` measures against it and a scrubber you can
+   * miss is a scrubber that moves the music by accident.
+   */
+  const lineStyle = useAnimatedStyle(() => ({
+    transform: [{
+      scaleX: 1 - (2 * BAR_INSET / Math.max(1, screenW)) * (1 - held(grip.value)),
+    }],
+  }));
+  /**
+   * The handle only exists once there is room for it. `grip` is the card's own
+   * 0→1, so the thumb grows out of the line as the card opens instead of
+   * sitting on a 4pt strip where it would be the biggest thing in the bar.
+   *
+   * ITS TRAVEL IS THE LINE LESS ITS OWN WIDTH, which is new and is what a
+   * full-bleed track costs: on a line that stopped 86 points short of the
+   * screen there was room for a dot centred on 0% to hang half of itself
+   * past the end, and now there is not — at 0:00 and at the last second half
+   * the handle would have been off the edge of the phone. Offsetting the
+   * travel instead keeps the whole dot on screen at both ends and moves it
+   * by at most 6 points anywhere in between.
+   */
   const thumbStyle = useAnimatedStyle(() => ({
-    left: `${frac.value * 100}%`,
     opacity: grip.value,
-    transform: [{ scale: grip.value * (dragging.value ? 1.25 : 1) }],
+    transform: [
+      { translateX: frac.value * Math.max(0, width.value - THUMB) },
+      { scale: grip.value * (dragging.value ? 1.25 : 1) },
+    ],
   }));
   const elapsedProps = useAnimatedProps(() => ({ text: label.value }));
   const leftProps = useAnimatedProps(() => ({ text: left.value }));
 
   /**
-   * ── THE TIMES FLANK THE TRACK ────────────────────────────────────────
+   * ── THE TIMES SIT UNDER THE TRACK, AT ITS TWO ENDS ───────────────────
    *
-   * One row — elapsed, the line, what is left — which is the Now Playing
-   * widget's timeline and the layout Mark sent. Under the track they were a
-   * second line of furniture on a bar that has no room for one; beside it
-   * they are the two ends of the same object and the block is 16 points
-   * shorter for it.
+   * They used to FLANK it, one on each side of the line, and that was the
+   * right shape for as long as the line stopped short of the screen. It
+   * cannot survive a full-width track: the 86 points the two labels took
+   * off each end of the row are precisely the points Mark asked for back.
    *
-   * Both labels are a FIXED width. They are the thing that would otherwise
-   * resize the track: "9:59" becoming "10:00" is a point and a half of extra
-   * digit, and on a flexed row that shoves the line sideways once a song —
-   * which, on the one control whose whole job is to say where you are, reads
-   * as the music jumping.
+   * Mark, 2026-12-16: "the start and end points are not at the end but
+   * remain where they currently are with indicators". So they keep the
+   * margin they have — BAR_INSET + TIME_MARGIN, the one he asked for twice
+   * (see `sliderTimes`) — and only their line changes. Left end and right
+   * end of the track, under it, which is every mobile music player there
+   * is.
+   *
+   * ABSOLUTE, and that is not a detail. This block's measured height is one
+   * of the three the whole card's geometry is built on (`trackTopOf` puts
+   * it on the bar's exact centre line); a second row that added 16 points
+   * to it would move the track off that centre and push the block up into
+   * the song title on the collapsed bar. Positioned, the times cost no
+   * height and the line stays where it was.
+   *
+   * Both labels are still a FIXED width — see `time`.
    */
   return (
     <View style={styles.sliderBlock}>
-      {/* Not a field: a label that can be written from the UI thread,
-          which a <Text> cannot. */}
-      <AnimatedText
-        editable={false}
-        defaultValue=""
-        underlineColorAndroid="transparent"
-        style={[styles.time, { color: INK.quiet }]}
-        animatedProps={elapsedProps}
-        testID="now-playing-elapsed"
-      />
       <GestureDetector gesture={pan}>
-        {/* The hit area is the row, not the 5pt track: a 5pt target is a
+        {/* The hit area is the row, not the 3pt track: a 3pt target is a
             target you miss, and missing a scrubber moves the music. */}
         <View
           style={styles.sliderHit}
           onLayout={(e) => { width.value = e.nativeEvent.layout.width || 1; }}
           testID="now-playing-slider"
         >
-          <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
-            <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
-          </View>
-          <Reanimated.View
-            pointerEvents="none"
-            style={[
-              styles.thumb,
-              { backgroundColor: tint },
-              thumbStyle,
-            ]}
-          />
+          <Reanimated.View style={[styles.sliderLine, lineStyle]}>
+            <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
+              <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
+            </View>
+            <Reanimated.View
+              pointerEvents="none"
+              style={[
+                styles.thumb,
+                { backgroundColor: tint },
+                thumbStyle,
+              ]}
+            />
+          </Reanimated.View>
         </View>
       </GestureDetector>
-      <AnimatedText
-        editable={false}
-        defaultValue=""
-        underlineColorAndroid="transparent"
-        style={[styles.time, styles.timeRight, { color: INK.quiet }]}
-        animatedProps={leftProps}
-        testID="now-playing-remaining"
-      />
+      {/* Not fields for the look of it: these are written from the UI thread
+          while the finger is down, so the number says where you are PUTTING
+          the music rather than where it still is, and a <Text> cannot be. */}
+      <View style={styles.sliderTimes} pointerEvents="none">
+        <AnimatedText
+          editable={false}
+          defaultValue={clock(position)}
+          underlineColorAndroid="transparent"
+          style={[styles.time, { color: INK.quiet }]}
+          animatedProps={elapsedProps}
+          testID="now-playing-elapsed"
+        />
+        <AnimatedText
+          editable={false}
+          defaultValue=""
+          underlineColorAndroid="transparent"
+          style={[styles.time, styles.timeRight, { color: INK.quiet }]}
+          animatedProps={leftProps}
+          testID="now-playing-remaining"
+        />
+      </View>
     </View>
   );
 }
@@ -968,6 +1029,20 @@ export default function NowPlayingCard({
   /** Where the finger went down — the manual drag threshold reads it. */
   const grabY = useSharedValue(0);
   const sheetStart = useSharedValue(0);
+  /**
+   * 1 while a finger owns the scrubber.
+   *
+   * The only traffic between the two gestures on this card, and it goes one
+   * way: the slider raises it on touch-down, the card's pull reads it and
+   * stands down. Both ends carry the full story — `Slider`'s onBegin and
+   * `pan`'s onTouchesMove.
+   *
+   * UP HERE with the other shared values, and not beside `grip` where it
+   * reads more naturally, for the reason spelled out above `win`: a worklet
+   * freezes what it can see when it is DEFINED, and `pan` is defined a few
+   * hundred lines above the slider's props are assembled.
+   */
+  const scrubbing = useSharedValue(0);
   /**
    * MAY THIS CARD BECOME A BALL?
    *
@@ -1321,6 +1396,34 @@ export default function NowPlayingCard({
     .onTouchesMove((e, manager) => {
       const touch = e.allTouches[0];
       if (!touch) return;
+      /**
+       * ── THE SCRUBBER OUTRANKS THE PULL ──────────────────────────────
+       *
+       * Mark, 2026-12-16: "fix why I can't drag move forward and backward
+       * in a track."
+       *
+       * This handler is an ancestor of the timeline — on purpose, so a
+       * pull can start anywhere on the glass — and it takes the touch at 8
+       * points of vertical travel. A finger dragging a 3pt rule sideways
+       * does not hold a straight line to 8 points, so the card kept
+       * stealing the scrub part-way through: the slider was cancelled, its
+       * onFinalize committed a fraction barely off where the finger went
+       * down, and the card slid instead of the music.
+       *
+       * FAIL, not "skip the activate": the gesture is manually activated,
+       * so merely declining once would leave it free to take the touch on
+       * the next move event. Failing ends its interest in this touch for
+       * good, and the scrubber keeps it to the end.
+       *
+       * Nothing is lost. The timeline was never a place you could start a
+       * pull from anyway — touching it SEEKS, from the first frame (see
+       * `Slider`'s onBegin), so a pull that began there had already moved
+       * the music before it moved the card.
+       */
+      if (scrubbing.value) {
+        manager.fail();
+        return;
+      }
       if (Math.abs(touch.absoluteY - grabY.value) > 8) manager.activate();
     })
     .onStart(() => {
@@ -1374,7 +1477,8 @@ export default function NowPlayingCard({
      * Those are the two frames least able to afford it, and rebuilding
      * a handler mid-gesture is a good way to drop one.
      */
-    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, win.height, bottomInset]);
+    }), [sheet, sheetStart, surfaceH, stripH, footerH, settle, commit, win.height, bottomInset,
+      scrubbing]);
 
   // ── the transforms ─────────────────────────────────────────────────────
   //
@@ -2342,6 +2446,11 @@ export default function NowPlayingCard({
                   colors={c}
                   tint={tint}
                   grip={grip}
+                  scrubbing={scrubbing}
+                  // The line is the screen wide open and the glass wide on
+                  // the bar; this is what the difference between the two is
+                  // measured against.
+                  screenW={win.width}
                   // Nothing to scrub through until the player knows how long
                   // it is.
                   disabled={!(duration > 0)}
@@ -2703,8 +2812,36 @@ const styles = StyleSheet.create({
   title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, lineHeight: 21, textAlign: 'center' },
   subtitle: { fontSize: 12.5, letterSpacing: -0.1, lineHeight: 16, textAlign: 'center' },
   /**
-   * A ROW: elapsed, the track, what is left (see the note on Slider).
-   *
+   * A COLUMN now, and with NO horizontal padding at all: the track is the
+   * width of the screen (Mark, 2026-12-16), the two clocks hang under its
+   * ends, and nothing between this box and the surface may inset it.
+   */
+  sliderBlock: { alignSelf: 'stretch' },
+  // The TARGET, not the line inside it: 36 tall and the whole width. The
+  // line within it is what pulls back to the glass on the bar, by a scale —
+  // see `lineStyle`. The target itself never does.
+  sliderHit: { height: 36, justifyContent: 'center' },
+  // As tall as the HANDLE, so the dot has somewhere to be: the track is
+  // centred in it and the thumb is positioned against it, which is what
+  // keeps a 12pt dot on a 3pt rule without a magic negative offset.
+  sliderLine: { height: THUMB, justifyContent: 'center' },
+  // THINNER — 3, not 4. At the exact centre of the bar with nothing else on
+  // its line, the track is a rule rather than a bar of its own, and the
+  // played part is the only thing on it meant to be read at a glance.
+  sliderTrack: { height: 3, borderRadius: 1.5, overflow: 'hidden' },
+  sliderFill: { height: '100%', borderRadius: 1.5 },
+  // `left: 0` and nothing else: the travel is a translate, so the handle is
+  // never half off the edge of a full-bleed track. See `thumbStyle`.
+  thumb: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: THUMB,
+    height: THUMB,
+    borderRadius: THUMB / 2,
+    boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
+  },
+  /**
    * THE MARGIN IS MEASURED FROM THE CARD, not from the screen.
    *
    * Mark asked for a margin on the two clocks twice — "not be at the
@@ -2714,30 +2851,21 @@ const styles = StyleSheet.create({
    * BAR_INSET inside it (370), so a padding of 16 here left only 6 points
    * between a clock and the glass it sits on. The inset has to be paid
    * first, and TIME_MARGIN is what is actually visible.
+   *
+   * Unchanged by the full-width track, deliberately: "remain where they
+   * currently are" is the whole of what was asked for them, so these are
+   * the same two numbers they had when they flanked it.
+   *
+   * `top` is clear of the rule by four and a half points — the line is at
+   * the hit area's centre (18) and is 3 tall.
    */
-  sliderBlock: {
-    alignSelf: 'stretch',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: BAR_INSET + TIME_MARGIN,
-  },
-  // The TARGET, not the line inside it: 36 tall and everything the labels
-  // leave. `flex: 1` is what gives the two times their fixed ends and the
-  // line all of the middle.
-  sliderHit: { flex: 1, minWidth: 0, height: 36, justifyContent: 'center' },
-  // THINNER — 3, not 4. At the exact centre of the bar with nothing else on
-  // its line, the track is a rule rather than a bar of its own, and the
-  // played part is the only thing on it meant to be read at a glance.
-  sliderTrack: { height: 3, borderRadius: 1.5, overflow: 'hidden' },
-  sliderFill: { height: '100%', borderRadius: 1.5 },
-  thumb: {
+  sliderTimes: {
     position: 'absolute',
-    width: THUMB,
-    height: THUMB,
-    borderRadius: THUMB / 2,
-    marginLeft: -THUMB / 2,
-    boxShadow: [{ offsetX: 0, offsetY: 2, blurRadius: 6, color: 'rgba(0,0,0,0.35)' }],
+    left: BAR_INSET + TIME_MARGIN,
+    right: BAR_INSET + TIME_MARGIN,
+    top: 24,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
   /**
    * Wide enough for "-1:02:03" and no wider. A TextInput sizes to its

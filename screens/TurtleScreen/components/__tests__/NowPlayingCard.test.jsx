@@ -555,11 +555,50 @@ describe('the card', () => {
     expect(at('now-playing-toggle')).toBeGreaterThan(at('now-playing-slider'));
   });
 
-  test('THE TIMES FLANK THE TRACK — one row, not a line under it', async () => {
-    // The Now Playing widget's timeline: elapsed, the line, what is left.
-    // Pinned by order AND by the row that holds them, because "under the
-    // track" and "beside it" are the same three nodes in the same sequence
-    // and only the container tells them apart.
+  test('THE TRACK IS THE WIDTH OF THE SCREEN — nothing between may inset it', async () => {
+    // Mark, 2026-12-16: "make the timeline bar full screen width … just make
+    // it full width as part of the music player's aesthetic on mobile."
+    //
+    // This REPLACES "the times flank the track", which was the right shape
+    // only while the line stopped short of the screen — the 86 points the
+    // two labels took off each end of that row are the points being asked
+    // for back here.
+    //
+    // Walked the whole chain from the track up to the card, because a full
+    // width is the sort of claim one padding anywhere above it quietly
+    // breaks, and checking only the slider's own box would not notice.
+    const view = await open();
+    const flat = [];
+    const parent = new Map();
+    const walk = (n) => {
+      flat.push(n);
+      (n.children || []).forEach((c) => {
+        if (typeof c !== 'object') return;
+        parent.set(c, n);
+        walk(c);
+      });
+    };
+    const card = view.getByTestId('now-playing-card');
+    walk(card);
+
+    let node = flat.find((n) => n.props?.testID === 'now-playing-slider');
+    const insets = [];
+    while (node && node !== card) {
+      const s = StyleSheet.flatten(node.props?.style) || {};
+      for (const key of ['paddingHorizontal', 'paddingLeft', 'paddingRight',
+        'marginHorizontal', 'marginLeft', 'marginRight', 'width']) {
+        if (s[key]) insets.push(`${key}:${s[key]}`);
+      }
+      node = parent.get(node);
+    }
+    expect(insets).toEqual([]);
+  });
+
+  test('…and THE CLOCKS KEEP THEIR MARGIN, under its two ends', async () => {
+    // "the start and end points are not at the end but remain where they
+    // currently are with indicators" — so the two labels do not move
+    // sideways at all. They are the margin Mark asked for twice (BAR_INSET,
+    // then TIME_MARGIN on top of it), and only their LINE changed.
     const view = await open();
     const flat = [];
     const parent = new Map();
@@ -572,23 +611,43 @@ describe('the card', () => {
       });
     };
     walk(view.getByTestId('now-playing-card'));
-    const at = (id) => flat.findIndex((n) => n.props?.testID === id);
-    expect(at('now-playing-elapsed')).toBeLessThan(at('now-playing-slider'));
-    expect(at('now-playing-remaining')).toBeGreaterThan(at('now-playing-slider'));
 
-    // …and the three of them are laid out in a ROW. A column here is the old
-    // layout with the labels merely re-ordered, which the index checks above
-    // cannot tell apart. Walked UP to the nearest ancestor that states a
-    // direction rather than asserting on a direct parent: Reanimated and the
-    // gesture detector both put wrappers in between, and which of them is
-    // the immediate one is not this test's business.
+    // The row that holds them: a row still, so elapsed is at the left end
+    // and what-is-left at the right, but POSITIONED — a second row in the
+    // flow would add its height to the block the card's whole geometry is
+    // measured from, pushing the track off the bar's centre line.
     let node = flat.find((n) => n.props?.testID === 'now-playing-elapsed');
-    let direction;
-    while (node && !direction) {
-      direction = StyleSheet.flatten(node.props?.style)?.flexDirection;
+    let box;
+    while (node && !box) {
+      const s = StyleSheet.flatten(node.props?.style) || {};
+      if (s.flexDirection === 'row') box = s;
       node = parent.get(node);
     }
-    expect(direction).toBe('row');
+    expect(box).toBeTruthy();
+    expect(box.position).toBe('absolute');
+    expect(box.justifyContent).toBe('space-between');
+    // 10 + 20 — the card's own inset, then the margin that is visible.
+    expect(box.left).toBe(30);
+    expect(box.right).toBe(30);
+    // …and UNDER the rule, which sits at the 36pt target's centre and is
+    // 3 tall. Anything below 19.5 would strike through the digits.
+    expect(box.top).toBeGreaterThanOrEqual(20);
+  });
+
+  test('THE HANDLE STAYS ON SCREEN AT BOTH ENDS of a full-bleed track', async () => {
+    // What a full-width line costs. The dot used to sit at `left: frac%`
+    // with a half-width negative margin, which is correct on a track inset
+    // 86 points and is half a handle off the edge of the phone on one that
+    // runs to it. Its travel is the line LESS its own width now, so the
+    // whole dot is visible at 0:00 and at the last second.
+    const src = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
+    const at = src.indexOf('const thumbStyle = useAnimatedStyle(');
+    expect(at).toBeGreaterThan(-1);
+    const body = src.slice(at, src.indexOf('\n  }));', at));
+    expect(body).toContain('translateX: frac.value * Math.max(0, width.value - THUMB)');
+    expect(body).not.toMatch(/left:/);
+    const thumb = src.slice(src.indexOf('\n  thumb: {'), src.indexOf('\n  },', src.indexOf('\n  thumb: {')));
+    expect(thumb).not.toMatch(/marginLeft/);
   });
 
   test('A NEW TRACK ARRIVES FROM THE SIDE YOU ASKED FOR', async () => {
@@ -887,6 +946,88 @@ describe('the card', () => {
     const view = await open({ onPrev, canPrev: false });
     await fireEvent.press(view.getByTestId('now-playing-previous-track'));
     expect(onPrev).not.toHaveBeenCalled();
+  });
+
+  test('DRAGGING THE TRACK SEEKS TO WHERE THE FINGER STOPPED', async () => {
+    // Mark, 2026-12-16: "fix why I can't drag move forward and backward in a
+    // track." There was no test over the scrub itself at all — the handler
+    // had no test id — so every way it could fail was a way it could fail
+    // quietly.
+    const onSeek = jest.fn();
+    const view = await open({ position: 30, duration: 300, onSeek });
+    const line = view.getByTestId('now-playing-slider');
+    // The fraction is measured against the measured width, so there has to
+    // be one: un-laid-out, `fractionAt` answers 0 and every drag is a seek
+    // to the start.
+    await act(async () => {
+      fireEvent(line, 'layout', { nativeEvent: { layout: { width: 390, height: 36 } } });
+    });
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
+        { state: 2, x: 39 },
+        { state: 4, x: 195 },
+        { state: 4, x: 312 },
+        { state: 5, x: 312 },
+      ]);
+    });
+    // 312/390 of a five-minute track.
+    expect(onSeek).toHaveBeenCalledTimes(1);
+    expect(onSeek.mock.calls[0][0]).toBeCloseTo(240, 5);
+  });
+
+  test('…and BACKWARD as readily as forward', async () => {
+    const onSeek = jest.fn();
+    const view = await open({ position: 240, duration: 300, onSeek });
+    await act(async () => {
+      fireEvent(view.getByTestId('now-playing-slider'), 'layout', {
+        nativeEvent: { layout: { width: 390, height: 36 } },
+      });
+    });
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
+        { state: 2, x: 312 }, { state: 4, x: 200 }, { state: 4, x: 78 }, { state: 5, x: 78 },
+      ]);
+    });
+    expect(onSeek.mock.calls[0][0]).toBeCloseTo(60, 5);
+  });
+
+  test('THE CARD’S PULL STANDS DOWN WHILE A FINGER IS ON THE TRACK', async () => {
+    /**
+     * The bug underneath "I can't drag in a track", and the one thing in it
+     * that cannot be driven from here: jest-utils fires a handler directly,
+     * so the orchestration between these two — an ancestor pan and the
+     * scrubber inside it — never runs in this suite.
+     *
+     * On a phone it ran constantly. The card takes the touch at 8 points of
+     * vertical travel, a finger dragging a 3pt rule sideways does not hold
+     * a straight line to 8 points, and the scrubber was cancelled part-way
+     * with `onFinalize` committing the fraction it had reached — a hair off
+     * where the finger went down. So: read the wiring instead, both ends of
+     * it, and say what each end is for.
+     */
+    const src = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
+
+    // ONE flag, declared with the other shared values rather than beside
+    // `grip` — `pan` is defined hundreds of lines above the slider's props,
+    // and a worklet freezes what it can see when it is DEFINED.
+    expect(src.indexOf('const scrubbing = useSharedValue(0)'))
+      .toBeLessThan(src.indexOf('const pan = useMemo(() => Gesture.Pan()\n    .withTestId(\'now-playing-drag\')'));
+
+    // Raised on BEGIN — touch-down, so it is already true the first time
+    // the card's handler looks — and dropped on FINALIZE, which is the one
+    // callback a cancelled gesture is still guaranteed.
+    const scrub = src.slice(src.indexOf('.withTestId(\'now-playing-scrub\')'));
+    const begin = scrub.slice(scrub.indexOf('.onBegin('), scrub.indexOf('.onUpdate('));
+    const finalize = scrub.slice(scrub.indexOf('.onFinalize('));
+    expect(begin).toContain('scrubbing.value = 1');
+    expect(finalize).toContain('scrubbing.value = 0');
+
+    // …and the card FAILS on it. Not "skips the activate": the gesture is
+    // manually activated, so declining once would leave it free to take the
+    // touch on the very next move event.
+    const moves = src.slice(src.indexOf('.onTouchesMove('), src.indexOf('.onStart(() => {'));
+    expect(moves).toMatch(/if \(scrubbing\.value\) \{\s*\n\s*manager\.fail\(\);/);
+    expect(moves.indexOf('manager.fail()')).toBeLessThan(moves.indexOf('manager.activate()'));
   });
 
   test('a track of unknown length cannot be scrubbed', async () => {
