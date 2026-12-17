@@ -62,12 +62,14 @@ const mockReportUploadIssue = jest.fn();
 jest.mock('../../services/uploadDiagnostics', () => ({
   reportUploadIssue: (...args) => mockReportUploadIssue(...args),
 }));
+let mockLibraryAccess = 'all';
 const mockScheduleUploadDrain = jest.fn().mockResolvedValue(true);
 const mockCancelUploadDrain = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../services/cameraRollAutoUpload', () => ({
   subscribeAutoUpload: jest.fn(() => () => {}),
   runAutoUpload: jest.fn(() => Promise.resolve(0)),
   markAutoUploadDone: jest.fn(() => Promise.resolve(false)),
+  libraryAccess: jest.fn(() => Promise.resolve(mockLibraryAccess)),
   AUTO_UPLOAD_TAGS: ['Phone Uploads'],
 }));
 jest.mock('../../services/backgroundUploadTask', () => ({
@@ -407,6 +409,23 @@ describe('VaultUploadProvider Live Photo clips', () => {
     expect(motion.fileUri).toBe('file:///picker/one.mov');
     expect(motion.mimeType).toBe('video/quicktime');
     expect(motion.token).toBe('token-a');
+  });
+
+  test('selected photos only: the upload uses the picker file and never reads the library', async () => {
+    const MediaLibrary = require('expo-media-library');
+    mockLibraryAccess = 'limited';
+    try {
+      respondToStill();
+      await render(<VaultUploadProvider><Probe /></VaultUploadProvider>);
+      await act(async () => { latestActions.enqueue({ assets: [asset('picked')], tags: [] }); });
+      await waitFor(() => expect(latestState.state.status).toBe('done'));
+
+      expect(MediaLibrary.getAssetInfoAsync).not.toHaveBeenCalled();
+      expect(mockStreamMultipartUpload).toHaveBeenCalledTimes(1);
+      expect(mockStreamMultipartUpload.mock.calls[0][0].fileUri).toBe(asset('picked').uri);
+    } finally {
+      mockLibraryAccess = 'all';
+    }
   });
 
   test('an ordinary photo posts once and never asks about motion', async () => {

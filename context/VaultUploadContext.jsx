@@ -49,7 +49,7 @@ import { chunkedUpload, CHUNKED_UPLOAD_THRESHOLD_BYTES } from '../services/chunk
 import { reportUploadIssue } from '../services/uploadDiagnostics';
 import { registerUploadWorker, scheduleUploadDrain, cancelUploadDrain, registerAutoUploadScanner } from '../services/backgroundUploadTask';
 import {
-  AUTO_UPLOAD_TAGS, markAutoUploadDone, subscribeAutoUpload, runAutoUpload,
+  AUTO_UPLOAD_TAGS, libraryAccess, markAutoUploadDone, subscribeAutoUpload, runAutoUpload,
 } from '../services/cameraRollAutoUpload';
 import { askPhotoAccessIfDue } from '../services/photoAccessPrompt';
 import { deletionPlan, undeletableReason } from '../utils/originalDeletion';
@@ -376,7 +376,16 @@ export function VaultUploadProvider({ children }) {
     let uri = null;
     let info = null;
     let assetInfo = null;
-    if (item.assetId) {
+    // SELECTED PHOTOS ONLY: the library is not read here at all. Mark,
+    // 2026-12-17: "if user said only select items for photos, don't ask them
+    // every app open. Only ask if the settings prompts it like auto upload
+    // new." On limited access the first read of the library in a launch makes
+    // iOS put its own "Select More Photos..." sheet up, and this is the read
+    // a batch resumed at launch, or any upload by hand, would make. The
+    // picker's own file is used instead; what that costs is a batch resumed
+    // after the app was killed, whose picker files are gone.
+    const readLibrary = !!item.assetId && (await libraryAccess().catch(() => 'none')) !== 'limited';
+    if (readLibrary) {
       try { assetInfo = await MediaLibrary.getAssetInfoAsync(item.assetId); } catch (e) { /* asset gone / no permission */ }
       if (assetInfo?.localUri || assetInfo?.uri) uri = assetInfo.localUri || assetInfo.uri;
     }
