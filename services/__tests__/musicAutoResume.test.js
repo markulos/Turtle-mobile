@@ -70,6 +70,7 @@ function makePlayer({ position = 0, playing = false } = {}) {
     state,
     retry: jest.fn(),
     play: jest.fn(() => {}),
+    pause: jest.fn(() => {}),
     seekTo: jest.fn((s) => { state.position = s; }),
     getProgress: jest.fn(() => ({ position: state.position, duration: 200, buffered: 0 })),
     isPlaying: jest.fn(() => state.playing),
@@ -161,12 +162,83 @@ describe('the resume ladder', () => {
     resume.handleError(NETWORK);
     clock.advance(60000);
 
-    expect(player.retry).toHaveBeenCalledTimes(2);
+    // Two rungs, and the settle below is the third call.
+    expect(player.retry).toHaveBeenCalledTimes(3);
     expect(seen[seen.length - 1]).toMatchObject({ code: 'network', exhausted: true });
     // A ladder that gave up must not leave a rung behind it, or the music
     // starts again on its own ten minutes later.
     expect(clock.pending()).toBe(0);
     expect(resume.isRecovering()).toBe(false);
+  });
+
+  /**
+   * Giving up must not leave the player FAILED, because out of the app a
+   * failed player is a play button that cannot work. The press is answered
+   * inside the player by a bare play(), and play() on a failed item does
+   * nothing for ever; retry() is the only cure and nothing out of the app can
+   * reach it. So the ladder re-prepares the item on its way out.
+   */
+  describe('and leaves the player READY, not failed', () => {
+    const exhaust = (opts = {}) => {
+      const kit = setup({ delays: [1000, 2000], ...opts });
+      kit.resume.noteStateChange('ready');
+      kit.resume.handleError(NETWORK);
+      kit.clock.advance(60000);
+      return kit;
+    };
+
+    test('it re-prepares the item once the ladder is spent', () => {
+      const { player } = exhaust();
+      // The last call is the settle, and it is NOT followed by a play: the
+      // music must not come back on by itself, in a pocket, two minutes after
+      // it died.
+      const settleAt = player.retry.mock.invocationCallOrder.at(-1);
+      expect(player.play.mock.invocationCallOrder.every((n) => n < settleAt)).toBe(true);
+    });
+
+    test('THE PLAY INTENT IS DROPPED FIRST, so nothing inherits it', () => {
+      // The last rung called play(), which set the intent. A re-prepared item
+      // that inherited it would start playing the moment it was ready.
+      const { player } = exhaust();
+      const settleAt = player.retry.mock.invocationCallOrder.at(-1);
+      expect(player.pause).toHaveBeenCalledTimes(1);
+      expect(player.pause.mock.invocationCallOrder[0]).toBeLessThan(settleAt);
+    });
+
+    test('a settle that fails too does NOT start a second ladder', () => {
+      // Otherwise the ladder re-seeds itself off its own last act and climbs
+      // for ever, in a pocket, on a connection that is not coming back.
+      const { player, resume, seen } = exhaust();
+      player.retry.mockClear();
+
+      expect(resume.handleError(NETWORK)).toBe(false);
+
+      expect(resume.isRecovering()).toBe(false);
+      expect(player.retry).not.toHaveBeenCalled();
+      // And it does not overwrite the sentence already on the screen.
+      expect(seen[seen.length - 1]).toMatchObject({ exhausted: true });
+    });
+
+    test('…and the suppression is spent on that one failure only', () => {
+      const { player, resume } = exhaust();
+      resume.handleError(NETWORK);      // the settle's own, swallowed
+      player.retry.mockClear();
+
+      // A real failure after it — a later track, a later blip — is heard.
+      expect(resume.handleError(NETWORK)).toBe(true);
+      expect(player.retry).toHaveBeenCalledTimes(1);
+      resume.cancel();
+    });
+
+    test('a settle that WORKS also clears the suppression', () => {
+      const { player, resume } = exhaust();
+      resume.noteStateChange('ready');   // the item is prepared again
+      player.retry.mockClear();
+
+      expect(resume.handleError(NETWORK)).toBe(true);
+      expect(player.retry).toHaveBeenCalledTimes(1);
+      resume.cancel();
+    });
   });
 
   test('a SECOND error does not start a second ladder racing the first', () => {

@@ -48,6 +48,9 @@ export const musicAutoResume = createAutoResume(
   {
     retry: () => TrackPlayer.retry(),
     play: () => TrackPlayer.play(),
+    // The RAW pause, not the adapter's: the adapter's cancels this very
+    // ladder, and the settle calls it from inside the ladder's last rung.
+    pause: () => TrackPlayer.pause(),
     seekTo: (seconds) => TrackPlayer.seekTo(seconds),
     getProgress: () => TrackPlayer.getProgress(),
     isPlaying: () => TrackPlayer.isPlaying(),
@@ -56,46 +59,41 @@ export const musicAutoResume = createAutoResume(
 );
 
 /**
- * ── THE PLAY BUTTON OUTSIDE THE APP IS OURS TO ANSWER ───────────────────────
+ * ── EVERY COMMAND IS ANSWERED NATIVELY, AND THAT IS THE POINT ───────────────
  *
  * Mark, 2026-12-17: "when out of the app the music controller on press of play
  * goes back to pause right away on its own without ever playing anything."
  *
- * Every command here used to be `handling: 'native'`, which means the press on
- * the lock screen runs ONE line inside the player and nothing else:
- * `player.play()` (ios/TrackPlayer.swift, makeCommandHandlers). No event
- * reaches this runtime, so the app never learns a press happened and has no
- * say in what it does. For a healthy player that is exactly right — it is
- * instant and needs no JS awake. For a player parked in a DEAD STATE it is the
- * bug, because a bare `play()` cannot get out of either of the two:
+ * `handling: 'native'` means a press out of the app runs ONE line inside the
+ * player — `player.play()` (ios/TrackPlayer.swift, makeCommandHandlers) — and
+ * sends nothing to this runtime. That is a real virtue: it is instant, and it
+ * works when the app is SUSPENDED, which out of the app it very often is. Ten
+ * minutes after the music pauses the keeper lets the audio session go, iOS
+ * suspends the process, and from then on a press has no JS to be answered by.
  *
- *   · `ended` — the queue played out. AVPlayer is sitting at the end of its
- *     item, where `play()` is defined to do nothing until something seeks it
- *     back.
- *   · `error` (the player's `.failed`) — the item died, mid-pocket, and only
- *     `retry()` re-prepares it. `play()` on a failed item is a no-op for ever.
+ * The first attempt at this bug moved play/pause to `'js'` so the app could
+ * mend the player at the moment of the press. It works awake and it is dead
+ * asleep, which is exactly the half Mark was pressing (2026-12-17, on the
+ * build that shipped it: "it's 1" — the suspended case). So the press is the
+ * player's again, and the mending happens BEFORE the press instead, while
+ * something is still running to do it:
  *
- * And in BOTH, `handlePlaybackStateChange` explicitly refuses to leave the
- * state on a `.paused` report (`state != .failed && state != .ended`), so the
- * reported rate stays 0 and the button springs straight back to play — having
- * made no sound, exactly as described. Nothing had cleared the Now Playing
- * card, so the press lands on a control that looks alive. Out of the app there
- * is no way out of either state: the card's only control IS play, with no
- * track row to re-tap and no "Try again" sentence to reach.
+ *   · `ended` — the queue played out and AVPlayer is parked at the end of its
+ *     item, where `play()` does nothing until something seeks back. Rewound
+ *     the moment the state arrives: see rewindEndedQueue.
+ *   · `error` (the player's `.failed`) — the item died mid-pocket and only
+ *     `retry()` re-prepares it. Done when the resume ladder gives up: see
+ *     `settle` in musicAutoResume.
  *
- * So PLAY/PAUSE IS HANDLED HERE and the rest stays native. Previous, Next and
- * Seek are each a single unambiguous move that wants no thought and no JS
- * runtime; a play press needs both (see resumePlayback). `hybrid` is what
- * splits them — per command, native or js — and the player picks which of the
- * two events to send by looking at its own state, so this side is simply told
- * "they meant play" or "they meant pause" and does that.
+ * Both matter because `handlePlaybackStateChange` refuses to leave either
+ * state on a paused report, so the reported rate stays 0 and the button
+ * springs back having made no sound — and nothing had cleared the Now Playing
+ * card, so the press lands on a control that looks alive. Out of the app the
+ * card's only control IS play: no track row to re-tap, no "Try again" to reach.
  *
- * Both platforms route a JS-side play/pause AROUND this (iOS calls
- * `player.play()` on the module; Android sends COMMAND_PLAY past the
- * ForwardingPlayer), so nothing below can loop back on itself.
- *
- * There is no in-car path in this app — no CarPlay scene, no Android Auto, no
- * browse tree — which is the one case the player's own docs warn off `'js'`.
+ * KEEP THIS NATIVE. Anything that needs the app awake to answer a transport
+ * button is a button that does nothing with the screen off, which is the one
+ * place these buttons exist for.
  */
 const setNativeCommands = (nextEnabled) =>
   Promise.resolve(
@@ -106,8 +104,7 @@ const setNativeCommands = (nextEnabled) =>
         ...(nextEnabled ? [PlayerCommand.Next] : []),
         PlayerCommand.Seek,
       ],
-      handling: 'hybrid',
-      perCommandHandling: { [PlayerCommand.PlayPause]: 'js' },
+      handling: 'native',
     })
   );
 
@@ -127,13 +124,15 @@ const setNativeCommands = (nextEnabled) =>
 let queueIsFresh = false;
 
 /**
- * Play — getting the player out of a dead state first if it is parked in one.
+ * Play from IN the app — getting the player out of a dead state first if it
+ * is parked in one.
  *
- * Every press of play goes through here: the lock screen's, the transport
- * bar's, the music page's. The bar had the same hole as the card — it calls
- * the same `play()` — but in front of you it was survivable, because a track
- * row re-tapped rebuilds the queue from scratch and an exhausted ladder leaves
- * its sentence on screen with the tap that climbs again.
+ * The transport bar and the music page, not the lock screen: a press out of
+ * the app never reaches this runtime and must not need to (see
+ * setNativeCommands). In front of you the same two dead states are survivable
+ * — a track row re-tapped rebuilds the queue, and an exhausted ladder leaves
+ * its sentence on screen with the tap that climbs again — but there is no
+ * reason to make somebody find the workaround when the press can just work.
  */
 const resumePlayback = () => {
   if (queueIsFresh) {
@@ -253,17 +252,6 @@ const handleNativePlaybackEvent = async (event) => {
     await musicPlayerService.handleActiveIndexChanged(event.index);
   } else if (event?.type === Event.RemoteNext) {
     await musicPlayerService.next();
-  } else if (event?.type === Event.RemotePlay) {
-    // The lock screen, Control Centre or a headset button. Native did NOT act
-    // on it — that is the point of the handling split — so the play is ours,
-    // and ours knows how to get out of `ended` and `error`.
-    await musicPlayerService.play();
-  } else if (event?.type === Event.RemotePause) {
-    // Also ours now, and it has to be: `pause()` is what cancels the resume
-    // ladder, and a ladder left climbing would start the music again a few
-    // seconds after somebody silenced it from the lock screen — the one place
-    // this was unreachable from while the press was handled natively.
-    await musicPlayerService.pause();
   } else if (event?.type === Event.PlaybackError) {
     // The event this app used to not be listening to at all.
     musicAutoResume.handleError(event);
@@ -281,9 +269,6 @@ const forward = (type) => {
 };
 
 forward(Event.MediaItemTransition);
-// The press on the lock screen, which native no longer answers by itself.
-forward(Event.RemotePlay);
-forward(Event.RemotePause);
 // Both of these are the fix for background playback dying on a blip: the
 // error is what says it died, and the state is what lets the ladder tell a
 // recovery from a queue that simply ended.

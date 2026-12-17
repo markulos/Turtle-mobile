@@ -114,6 +114,11 @@ export function createAutoResume(player, options = {}) {
   let lastPosition = 0;
   let recovering = false;
   let failure = null;
+  /**
+   * A settle in flight — see `settle()`. One-shot: the next thing the player
+   * says about itself clears it, whether that is a failure or a loaded state.
+   */
+  let settling = false;
 
   const clearLadder = () => {
     if (timer) {
@@ -166,6 +171,39 @@ export function createAutoResume(player, options = {}) {
     }
   };
 
+  /**
+   * Give up, but leave the player READY rather than FAILED.
+   *
+   * This is the difference between a lock screen you can press and one you
+   * cannot. A failed item is a dead end for the play button: the press is
+   * answered inside the player by a bare `play()`, and `play()` on a failed
+   * item does nothing, for ever — the button springs straight back having
+   * made no sound. `retry()` is the only thing that re-prepares the item, and
+   * nothing out of the app can reach it, so it has to be done HERE, while we
+   * still have a runtime, rather than when the press arrives.
+   *
+   * `retry()` re-prepares WITHOUT playing (it loads the source and lands in
+   * `ready`), which is exactly what is wanted: the music must not come back
+   * on by itself two minutes after it died, in a pocket. The pause before it
+   * makes that certain — it drops the play intent the last rung set, so a
+   * re-prepared item cannot inherit it.
+   *
+   * If the connection is still down this fails again, and that failure is
+   * SWALLOWED: it is the one we already gave up on, and letting it through
+   * would start a second ladder on top of the one that just ended. The player
+   * then stays failed and the press stays dead — no worse than before, and
+   * the bar still has the sentence and the tap that climbs again.
+   */
+  const settle = () => {
+    settling = true;
+    try {
+      player.pause?.();
+      player.retry();
+    } catch {
+      settling = false;
+    }
+  };
+
   /** One rung: is it back? no — try, and come back later. */
   const climb = () => {
     timer = null;
@@ -177,6 +215,7 @@ export function createAutoResume(player, options = {}) {
       const exhausted = { ...failure, exhausted: true };
       recovering = false;
       onInterrupted(exhausted);
+      settle();
       return;
     }
     const wait = delays[attempt];
@@ -200,6 +239,13 @@ export function createAutoResume(player, options = {}) {
     handleError(event) {
       const code = String(event?.code || 'unknown');
       const message = String(event?.message || '') || 'Playback stopped';
+      // The settle's own failure, which is the failure we already gave up on.
+      // Letting it through would start a second ladder on top of the one that
+      // just ended, and the two would keep re-seeding each other.
+      if (settling) {
+        settling = false;
+        return false;
+      }
       // The ladder already owns this failure; a second report of it must not
       // start a second ladder racing the first.
       if (recovering) return false;
@@ -238,6 +284,9 @@ export function createAutoResume(player, options = {}) {
         return;
       }
       if (LOADED_STATES.includes(next)) {
+        // The settle worked: the item is prepared again and the next press
+        // of play will be answered. Nothing more to swallow.
+        settling = false;
         ensureSampling();
         if (recovering && audible()) recovered();
       }
@@ -269,6 +318,7 @@ export function createAutoResume(player, options = {}) {
      */
     cancel() {
       clearLadder();
+      settling = false;
       lastPosition = 0;
       onInterrupted(null);
     },

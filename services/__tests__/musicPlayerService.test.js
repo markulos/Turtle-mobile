@@ -107,8 +107,7 @@ describe('musicPlayerService native controls', () => {
 
     expect(TrackPlayer.setCommands).toHaveBeenLastCalledWith({
       capabilities: ['previous', 'playPause', 'seek'],
-      handling: 'hybrid',
-      perCommandHandling: { playPause: 'js' },
+      handling: 'native',
     });
   });
 
@@ -123,8 +122,7 @@ describe('musicPlayerService native controls', () => {
 
     expect(TrackPlayer.setCommands).toHaveBeenLastCalledWith({
       capabilities: ['previous', 'playPause', 'seek'],
-      handling: 'hybrid',
-      perCommandHandling: { playPause: 'js' },
+      handling: 'native',
     });
   });
 
@@ -137,8 +135,7 @@ describe('musicPlayerService native controls', () => {
 
     expect(TrackPlayer.setCommands).toHaveBeenLastCalledWith({
       capabilities: ['previous', 'playPause', 'seek'],
-      handling: 'hybrid',
-      perCommandHandling: { playPause: 'js' },
+      handling: 'native',
     });
   });
 
@@ -247,51 +244,88 @@ describe('background playback survives a blip', () => {
  * Mark, 2026-12-17: "when out of the app the music controller on press of play
  * goes back to pause right away on its own without ever playing anything."
  *
- * The press used to be answered entirely inside the player — one bare
- * `play()`, no event to this app — and there are two states a bare play cannot
- * get out of, both reachable only while nobody is watching: a queue that
- * played out (`ended`, AVPlayer parked at the end of its item) and an item the
- * network killed in a pocket (`error`, curable only by `retry`). The player
- * refuses to leave either state on a paused report, so the card's button sprang
- * straight back with no sound, for ever.
+ * The press is answered entirely inside the player — one bare `play()`, no
+ * event to this app — and that must stay true, because out of the app there
+ * is often no app: see the first test. But there are two states a bare play
+ * cannot get out of, both reachable only while nobody is watching: a queue
+ * that played out (`ended`, AVPlayer parked at the end of its item) and an
+ * item the network killed in a pocket (`error`, curable only by `retry`). The
+ * player refuses to leave either state on a paused report, so the card's
+ * button sprang straight back with no sound, for ever.
+ *
+ * So both are mended BEFORE a press can land on them — the ending here, the
+ * failure in musicAutoResume's `settle`.
  */
 describe('the play button outside the app', () => {
-  const pressRemote = (TrackPlayer, Event, type) => {
+  const onEvent = (TrackPlayer, type) => {
     const handler = TrackPlayer.addEventListener.mock.calls.find(
       ([event]) => event === type
     );
     expect(handler).toBeDefined();
-    return handler[1]({ type });
+    return handler[1];
   };
 
-  test('THE PRESS REACHES THIS APP AT ALL, which is the whole fix', async () => {
-    const { TrackPlayer, Event, musicPlayerService } = loadService();
+  test('THE PRESS IS THE PLAYER’S, so it works with the app suspended', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
     await musicPlayerService.ensureReady();
 
-    // Play/pause is ours; everything else stays native, because each of the
-    // others is one unambiguous move that should not wait on a JS runtime.
-    expect(TrackPlayer.setCommands).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        handling: 'hybrid',
-        perCommandHandling: { playPause: 'js' },
-      })
-    );
-    const subscribed = TrackPlayer.addEventListener.mock.calls.map(([event]) => event);
-    expect(subscribed).toContain(Event.RemotePlay);
-    expect(subscribed).toContain(Event.RemotePause);
-    expect(subscribed.every(Boolean)).toBe(true);
+    // Mark, on the build that moved this to 'js': "it's 1" - the suspended
+    // case. Ten minutes after a pause the keeper lets the session go and iOS
+    // suspends the process; a transport button that needs this runtime awake
+    // is a button that does nothing with the screen off, which is the one
+    // place these buttons exist for. THE MENDING HAPPENS BEFORE THE PRESS.
+    const [commands] = TrackPlayer.setCommands.mock.calls.at(-1);
+    expect(commands.handling).toBe('native');
+    expect(commands.perCommandHandling).toBeUndefined();
   });
 
+  test('a queue ending rewinds itself on iOS, so a cold press still plays', () => {
+    // Done while the audio that just stopped still has this runtime awake,
+    // because the press that comes later may find nothing running at all.
+    // AVPlayer parked at the end of an item ignores play() until it is seeked.
+    mockPlatformOS = 'ios';
+    const { TrackPlayer, Event } = loadService();
+
+    onEvent(TrackPlayer, Event.PlaybackStateChanged)({ state: 'ended' });
+
+    expect(TrackPlayer.seekTo).toHaveBeenCalledWith(0);
+  });
+
+  test('…and leaves Android alone, where Media3 does it for the button', () => {
+    const { TrackPlayer, Event } = loadService();
+
+    onEvent(TrackPlayer, Event.PlaybackStateChanged)({ state: 'ended' });
+
+    // A seek there while play intent is still set would start the music
+    // instead of waiting to be asked.
+    expect(TrackPlayer.seekTo).not.toHaveBeenCalled();
+  });
+
+  test('a state that is not an ending moves nothing', () => {
+    mockPlatformOS = 'ios';
+    const { TrackPlayer, Event } = loadService();
+    const onState = onEvent(TrackPlayer, Event.PlaybackStateChanged);
+
+    onState({ state: 'ready' });
+    onState({ state: 'buffering' });
+
+    expect(TrackPlayer.seekTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('the play button INSIDE the app mends what it finds', () => {
+  // The bar and the music page do reach this runtime, so there is no reason
+  // to make somebody find a workaround when the press can just work.
+
   test('a queue that played out is seeked back before it is played', async () => {
-    const { TrackPlayer, Event, musicPlayerService } = loadService();
+    const { TrackPlayer, musicPlayerService } = loadService();
     await musicPlayerService.playQueue([{ mediaId: 'one' }], 0);
     TrackPlayer.play.mockClear();
     TrackPlayer.seekTo.mockClear();
     TrackPlayer.getPlaybackState.mockReturnValue('ended');
 
-    await pressRemote(TrackPlayer, Event, Event.RemotePlay);
+    await musicPlayerService.togglePlayback(false);
 
-    // The seek is the point: play() on an item at its end does nothing.
     expect(TrackPlayer.seekTo).toHaveBeenCalledWith(0);
     expect(TrackPlayer.play).toHaveBeenCalledTimes(1);
     expect(TrackPlayer.seekTo.mock.invocationCallOrder[0]).toBeLessThan(
@@ -300,12 +334,12 @@ describe('the play button outside the app', () => {
   });
 
   test('an item the network killed is RE-PREPARED, not played at again', async () => {
-    const { TrackPlayer, Event, musicPlayerService } = loadService();
+    const { TrackPlayer, musicPlayerService } = loadService();
     await musicPlayerService.playQueue([{ mediaId: 'one' }], 0);
     TrackPlayer.retry.mockClear();
     TrackPlayer.getPlaybackState.mockReturnValue('error');
 
-    await pressRemote(TrackPlayer, Event, Event.RemotePlay);
+    await musicPlayerService.togglePlayback(false);
 
     // retry() is the only thing that re-prepares a failed item; the ladder is
     // where it lives, so the press also gets the reconnecting sentence.
@@ -313,34 +347,17 @@ describe('the play button outside the app', () => {
   });
 
   test('a healthy paused player just plays, with nothing moved', async () => {
-    const { TrackPlayer, Event, musicPlayerService } = loadService();
+    const { TrackPlayer, musicPlayerService } = loadService();
     await musicPlayerService.playQueue([{ mediaId: 'one' }], 0);
     TrackPlayer.play.mockClear();
     TrackPlayer.seekTo.mockClear();
     TrackPlayer.retry.mockClear();
 
-    await pressRemote(TrackPlayer, Event, Event.RemotePlay);
+    await musicPlayerService.togglePlayback(false);
 
     expect(TrackPlayer.play).toHaveBeenCalledTimes(1);
     expect(TrackPlayer.seekTo).not.toHaveBeenCalled();
     expect(TrackPlayer.retry).not.toHaveBeenCalled();
-  });
-
-  test('A LOCK-SCREEN PAUSE CANCELS THE LADDER — it could not reach it before', async () => {
-    const { TrackPlayer, Event, musicPlayerService, musicAutoResume } = loadService();
-    await musicPlayerService.playQueue([{ mediaId: 'one' }], 0);
-    const onError = TrackPlayer.addEventListener.mock.calls.find(
-      ([event]) => event === Event.PlaybackError
-    )[1];
-    onError({ code: 'network', message: 'lost' });
-    expect(musicAutoResume.isRecovering()).toBe(true);
-
-    await pressRemote(TrackPlayer, Event, Event.RemotePause);
-
-    // Otherwise a pending rung starts the music again seconds after somebody
-    // silenced it from the one control they had.
-    expect(TrackPlayer.pause).toHaveBeenCalled();
-    expect(musicAutoResume.isRecovering()).toBe(false);
   });
 
   test('a queue just handed over is played plainly, whatever the bridge says', async () => {
@@ -358,54 +375,13 @@ describe('the play button outside the app', () => {
   });
 
   test('…and the next press after that one does mend it', async () => {
-    const { TrackPlayer, Event, musicPlayerService } = loadService();
+    const { TrackPlayer, musicPlayerService } = loadService();
     await musicPlayerService.playQueue([{ mediaId: 'fresh' }], 0);
     TrackPlayer.getPlaybackState.mockReturnValue('error');
 
-    await pressRemote(TrackPlayer, Event, Event.RemotePlay);
+    await musicPlayerService.togglePlayback(false);
 
     expect(TrackPlayer.retry).toHaveBeenCalledTimes(1);
-  });
-
-  test('a queue ending rewinds itself on iOS, so a cold press still plays', () => {
-    // Done while the audio that just stopped still has this runtime awake: ten
-    // minutes later the app can be suspended and the press is answered by the
-    // player alone, which needs the playhead already somewhere play() works.
-    mockPlatformOS = 'ios';
-    const { TrackPlayer, Event } = loadService();
-    const onState = TrackPlayer.addEventListener.mock.calls.find(
-      ([event]) => event === Event.PlaybackStateChanged
-    )[1];
-
-    onState({ state: 'ended' });
-
-    expect(TrackPlayer.seekTo).toHaveBeenCalledWith(0);
-  });
-
-  test('…and leaves Android alone, where Media3 does it for the button', () => {
-    const { TrackPlayer, Event } = loadService();
-    const onState = TrackPlayer.addEventListener.mock.calls.find(
-      ([event]) => event === Event.PlaybackStateChanged
-    )[1];
-
-    onState({ state: 'ended' });
-
-    // A seek there while play intent is still set would start the music
-    // instead of waiting to be asked.
-    expect(TrackPlayer.seekTo).not.toHaveBeenCalled();
-  });
-
-  test('a state that is not an ending moves nothing', () => {
-    mockPlatformOS = 'ios';
-    const { TrackPlayer, Event } = loadService();
-    const onState = TrackPlayer.addEventListener.mock.calls.find(
-      ([event]) => event === Event.PlaybackStateChanged
-    )[1];
-
-    onState({ state: 'ready' });
-    onState({ state: 'buffering' });
-
-    expect(TrackPlayer.seekTo).not.toHaveBeenCalled();
   });
 });
 
