@@ -119,7 +119,38 @@ export async function setAutoUploadEnabled(enabled) {
   const cur = await getAutoUploadSettings();
   const since = cur.since > 0 ? cur.since : Date.now();
   const next = await save({ enabled: true, since, floor: cur.floor > 0 ? cur.floor : since });
-  return { ...next, granted: true };
+  // On, but only a selection is visible: nothing will upload by itself, and
+  // the screen that turned it on says so.
+  return { ...next, granted: true, limited: (await libraryAccess()) === 'limited' };
+}
+
+/**
+ * How much of the library the OS lets us see: 'all', 'limited' or 'none'.
+ * Reading it shows nothing on screen.
+ *
+ * ── LIMITED ACCESS IS NOT ACCESS, FOR ANYTHING AUTOMATIC ────────────────
+ *
+ * Mark, 2026-12-17: "the user Michelle always has this message on the start
+ * of the app. It is never fixed. This is the only user that gets this."
+ * The message is the system's own sheet, "Select More Photos... / Keep
+ * Current Selection". She is the one person who answered the photo question
+ * with "selected photos only", and for such a person iOS puts that sheet up
+ * by itself the first time in each launch that the app touches the library.
+ * Two things here touched it at every launch, switch on or off: the change
+ * listener (registering a library observer counts) and the launch scan.
+ *
+ * So nothing in this file reads the library by itself unless the access is
+ * to ALL photos. Auto-upload of a hand-picked selection would not be
+ * auto-upload anyway. Something the person starts by hand (the switch in
+ * Settings) still may.
+ */
+export async function libraryAccess() {
+  try {
+    const p = await MediaLibrary.getPermissionsAsync();
+    if (!p) return 'none';
+    if (p.status === 'limited' || p.accessPrivileges === 'limited') return 'limited';
+    return p.status === 'granted' ? 'all' : 'none';
+  } catch { return 'none'; }
 }
 
 const toUploadAsset = (a) => ({
@@ -174,10 +205,7 @@ async function listOwing(s) {
 export async function scanNewAssets() {
   const s = await getAutoUploadSettings();
   if (!s.enabled) return [];
-  try {
-    const { status } = await MediaLibrary.getPermissionsAsync();
-    if (status !== 'granted') return [];
-  } catch { return []; }
+  if ((await libraryAccess()) !== 'all') return [];
   const { owing } = await listOwing(s);
   return owing.slice(0, BATCH_MAX);
 }
@@ -191,17 +219,18 @@ let running = false;
  *
  * Nothing here marks a photo as done. That happens when the uploader says it
  * landed (`markAutoUploadDone`).
+ *
+ * `byHand` is true only when the person asked for this scan themselves. A
+ * scan nobody asked for does not run on limited access (see libraryAccess).
  */
-export async function runAutoUpload({ enqueue }) {
+export async function runAutoUpload({ enqueue, byHand = false }) {
   if (running || typeof enqueue !== 'function') return 0;
   running = true;
   try {
     const s = await getAutoUploadSettings();
     if (!s.enabled) return 0;
-    try {
-      const { status } = await MediaLibrary.getPermissionsAsync();
-      if (status !== 'granted') return 0;
-    } catch { return 0; }
+    const access = await libraryAccess();
+    if (access === 'none' || (access === 'limited' && !byHand)) return 0;
     const { owing, newest, complete } = await listOwing(s);
     // The floor follows the oldest photo still owing; with nothing owing it
     // is the newest photo there is. Ledger entries behind it are spent.
@@ -257,11 +286,27 @@ export function subscribeAutoUpload({ enqueue }) {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => { timer = null; runAutoUpload({ enqueue }); }, LISTENER_DEBOUNCE_MS);
   };
-  const app = AppState.addEventListener('change', (s) => { if (s === 'active') kick(); });
+  // The library listener is added only once the switch is on AND the access
+  // is to all photos: registering it is itself a touch of the library, and
+  // on limited access that is what put the system's sheet up at every launch.
   let lib = null;
-  try { lib = MediaLibrary.addListener(() => { if (AppState.currentState === 'active') kick(); }); } catch { lib = null; }
+  let stopped = false;
+  let checking = false;
+  const listen = async () => {
+    if (lib || stopped || checking) return;
+    checking = true;
+    try {
+      const s = await getAutoUploadSettings();
+      if (!s.enabled || (await libraryAccess()) !== 'all') return;
+      if (lib || stopped) return;
+      lib = MediaLibrary.addListener(() => { if (AppState.currentState === 'active') kick(); });
+    } catch { lib = null; } finally { checking = false; }
+  };
+  const app = AppState.addEventListener('change', (s) => { if (s === 'active') { listen(); kick(); } });
+  listen();
   kick(); // the launch itself is a trigger
   return () => {
+    stopped = true;
     if (timer) clearTimeout(timer);
     app.remove();
     try { lib?.remove?.(); } catch { /* already gone */ }

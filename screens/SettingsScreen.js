@@ -259,7 +259,10 @@ export default function SettingsScreen({ active = true }) {
       return;
     }
     if (on) {
-      const n = await runAutoUpload({ enqueue: vaultActions.enqueue });
+      if (r.limited) {
+        Alert.alert('Only selected photos', 'Turtle can see only the photos you selected, so new ones cannot upload by themselves. Choose All Photos in Settings › Turtle › Photos.');
+      }
+      const n = await runAutoUpload({ enqueue: vaultActions.enqueue, byHand: true });
       setAutoUpload(await getAutoUploadSettings());
       if (n > 0) notifyHaptic('success');
     }

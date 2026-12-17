@@ -6,12 +6,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 const mockAssets = { list: [], calls: [] };
-const mockPerm = { status: 'granted' };
+const mockPerm = { status: 'granted', accessPrivileges: 'all' };
+const mockPermission = () => ({ status: mockPerm.status, accessPrivileges: mockPerm.accessPrivileges });
 jest.mock('expo-media-library', () => ({
   SortBy: { creationTime: 'creationTime' },
   MediaType: { photo: 'photo', video: 'video' },
-  getPermissionsAsync: jest.fn(() => Promise.resolve({ status: mockPerm.status })),
-  requestPermissionsAsync: jest.fn(() => Promise.resolve({ status: mockPerm.status })),
+  getPermissionsAsync: jest.fn(() => Promise.resolve(mockPermission())),
+  requestPermissionsAsync: jest.fn(() => Promise.resolve(mockPermission())),
   // The library as the scanner uses it: oldest first, `createdAfter`
   // exclusive, paged by a cursor.
   getAssetsAsync: jest.fn(({ createdAfter, first, after }) => {
@@ -37,6 +38,7 @@ import {
   runAutoUpload,
   scanNewAssets,
   setAutoUploadEnabled,
+  subscribeAutoUpload,
 } from '../cameraRollAutoUpload';
 
 const asset = (id, t, mediaType = 'photo') => ({ id, uri: `ph://${id}`, filename: `${id}.heic`, mediaType, creationTime: t, width: 4000, height: 3000 });
@@ -50,6 +52,7 @@ beforeEach(() => {
   mockAssets.list = [];
   mockAssets.calls = [];
   mockPerm.status = 'granted';
+  mockPerm.accessPrivileges = 'all';
   __resetAutoUploadForTests();
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
 });
@@ -198,4 +201,65 @@ test('permission denied: the switch does not turn on', async () => {
   const r = await setAutoUploadEnabled(true);
   expect(r.granted).toBe(false);
   expect((await getAutoUploadSettings()).enabled).toBe(false);
+});
+
+// Michelle, 2026-12-17: the system's "Select More Photos..." sheet at every
+// launch. iOS shows it by itself on the first touch of the library in a
+// launch when access is to selected photos only.
+describe('limited access: the library is not touched unless the person asks', () => {
+  const MediaLibrary = require('expo-media-library');
+  const settle = async () => { for (let i = 0; i < 8; i += 1) await Promise.resolve(); };
+
+  beforeEach(() => {
+    MediaLibrary.addListener.mockClear();
+    MediaLibrary.getAssetsAsync.mockClear();
+  });
+
+  test('a scan nobody asked for reads nothing', async () => {
+    await setAutoUploadEnabled(true);
+    mockPerm.accessPrivileges = 'limited';
+    mockAssets.list = [asset('a', NOW + 10)];
+    const enqueue = jest.fn(() => true);
+    expect(await runAutoUpload({ enqueue })).toBe(0);
+    expect(await scanNewAssets()).toEqual([]);
+    expect(MediaLibrary.getAssetsAsync).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  test('a scan started by hand still runs', async () => {
+    await setAutoUploadEnabled(true);
+    mockPerm.accessPrivileges = 'limited';
+    mockAssets.list = [asset('a', NOW + 10)];
+    const enqueue = jest.fn(() => true);
+    expect(await runAutoUpload({ enqueue, byHand: true })).toBe(1);
+  });
+
+  test('turning the switch on says the access is limited', async () => {
+    mockPerm.accessPrivileges = 'limited';
+    const r = await setAutoUploadEnabled(true);
+    expect(r.granted).toBe(true);
+    expect(r.limited).toBe(true);
+  });
+
+  test('no library listener on limited access, or with the switch off', async () => {
+    const off = subscribeAutoUpload({ enqueue: jest.fn() });
+    await settle();
+    expect(MediaLibrary.addListener).not.toHaveBeenCalled();
+    off();
+
+    await setAutoUploadEnabled(true);
+    mockPerm.accessPrivileges = 'limited';
+    const limited = subscribeAutoUpload({ enqueue: jest.fn() });
+    await settle();
+    expect(MediaLibrary.addListener).not.toHaveBeenCalled();
+    limited();
+  });
+
+  test('the listener is there with the switch on and all photos', async () => {
+    await setAutoUploadEnabled(true);
+    const stop = subscribeAutoUpload({ enqueue: jest.fn() });
+    await settle();
+    expect(MediaLibrary.addListener).toHaveBeenCalledTimes(1);
+    stop();
+  });
 });
