@@ -866,3 +866,87 @@ test('there is a view under a thumb that lands below the capsule', async () => {
   expect(strip.props.collapsable).toBe(false);
   expect(strip.props.pointerEvents).toBeUndefined();
 });
+
+/**
+ * Mark, 2026-12-16, on the iPhone 17 (iOS 27): "the dockbar has tabs not
+ * switching but the dockbar moves". The dock's own log from that phone read
+ * down, button, held, up, req for touch after touch, with no "end" and no
+ * "choose": onFinalize was not being called for a pan that never activated.
+ * So the lift decides, and these never call onFinalize at all.
+ */
+describe('the last finger leaving decides, with or without onFinalize', () => {
+  const lift = async (y = MID) => {
+    await act(() => { mockPan.onTouchesUp({ numberOfTouches: 0, changedTouches: [{ y }] }); });
+    await act(() => { jest.advanceTimersByTime(CHIP_LANDS_MS); });
+  };
+
+  test('a tap changes tabs on the lift alone', async () => {
+    const props = buildProps(0);
+    const leadSlot = { value: -1 };
+    const navSlot = { value: 0 };
+    await mount(<DockTabBar {...props} leadSlot={leadSlot} navSlot={navSlot} />);
+    await touchDown(onIcon(5));
+    expect(leadSlot.value).toBe(5);
+    await lift();
+    expect(navigatedTo(props.navigation.dispatch)).toEqual(['Profile-5']);
+    expect(navSlot.value).toBe(5);
+    expect(leadSlot.value).toBe(-1);
+  });
+
+  test('an onFinalize that does arrive afterwards asks for nothing more', async () => {
+    const props = buildProps(0);
+    await mount(<DockTabBar {...props} />);
+    await touchDown(onIcon(5));
+    await lift();
+    await act(() => { mockPan.onFinalize({}, false); });
+    await act(() => { jest.advanceTimersByTime(CHIP_LANDS_MS); });
+    expect(navigatedTo(props.navigation.dispatch)).toEqual(['Profile-5']);
+  });
+
+  test('a lift far above the dock is still abandoned, and the chip is handed back', async () => {
+    const props = buildProps(0);
+    const leadSlot = { value: -1 };
+    await mount(<DockTabBar {...props} leadSlot={leadSlot} />);
+    await touchDown(onIcon(5));
+    await lift(-200);
+    expect(navigatedTo(props.navigation.dispatch)).toEqual([]);
+    expect(leadSlot.value).toBe(-1);
+  });
+
+  test('a touch the system takes is abandoned without onFinalize', async () => {
+    const props = buildProps(0);
+    const leadSlot = { value: -1 };
+    await mount(<DockTabBar {...props} leadSlot={leadSlot} />);
+    await touchDown(onIcon(5));
+    await act(() => { mockPan.onTouchesCancelled({ numberOfTouches: 0 }); });
+    await act(() => { jest.advanceTimersByTime(CHIP_LANDS_MS); });
+    expect(navigatedTo(props.navigation.dispatch)).toEqual([]);
+    expect(leadSlot.value).toBe(-1);
+  });
+
+  test('a scrub chooses on the lift too, and onEnd after it does not choose again', async () => {
+    const props = buildProps(0);
+    const dragSlot = { value: -1 };
+    await mount(<DockTabBar {...props} dragSlot={dragSlot} />);
+    await touchDown(onIcon(0));
+    await act(() => {
+      mockPan.onStart({ absoluteX: onIcon(1) });
+      mockPan.onUpdate({ absoluteX: onIcon(3) });
+    });
+    await lift();
+    expect(dragSlot.value).toBe(-1);
+    await act(() => { mockPan.onEnd({}, true); mockPan.onFinalize({}, true); });
+    await act(() => { jest.advanceTimersByTime(CHIP_LANDS_MS); });
+    expect(navigatedTo(props.navigation.dispatch)).toHaveLength(1);
+  });
+
+  test('the next touch starts clean: it is decided on its own lift', async () => {
+    const props = buildProps(0);
+    await mount(<DockTabBar {...props} />);
+    await touchDown(onIcon(5));
+    await lift();
+    await touchDown(onIcon(2));
+    await lift();
+    expect(navigatedTo(props.navigation.dispatch)).toHaveLength(2);
+  });
+});

@@ -402,6 +402,9 @@ export default function DockTabBar({
   const touchEvents = useSharedValue(0);
   // 1 once a SECOND finger has landed during this touch. See "TWO THUMBS".
   const many = useSharedValue(0);
+  // 1 once this touch has been DECIDED, by the last finger leaving. See
+  // "THE LAST FINGER LEAVING DECIDES".
+  const decided = useSharedValue(0);
 
   const pan = useMemo(() => Gesture.Pan()
     // ── TWO THUMBS ──────────────────────────────────────────────────────
@@ -446,6 +449,7 @@ export default function DockTabBar({
       dragged.value = 0;
       lifted.value = 0;
       many.value = 0;
+      decided.value = 0;
       // For the READOUT only. `slotUnderTouch` is -1 when there was no button
       // under the finger. See dockMotionProbe.
       if (probe) {
@@ -497,11 +501,61 @@ export default function DockTabBar({
       const y = t && typeof t.y === 'number' ? t.y : 0;
       lifted.value = y >= -LIFT_SLACK ? 1 : 0;
       runOnJS(logDock)('up', 'y', y, 'left', e.numberOfTouches);
+      // ── THE LAST FINGER LEAVING DECIDES ───────────────────────────────
+      //
+      // The touch used to be decided in onFinalize. Mark, 2026-12-16, on
+      // the iPhone 17 (iOS 27): "the dockbar has tabs not switching but the
+      // dockbar moves". The dock's own log from that phone has the reason:
+      // touch after touch reads down, button, held, up, req, with no "end"
+      // and no "choose" at all. On that iOS a pan that never activated
+      // often ends without onFinalize being called. The chip had left on
+      // the touch (onBegin), the tab change was then nobody's but
+      // react-navigation's button, and the button drops presses in the four
+      // ordinary ways listed above. Chip on the new tab, page on the old.
+      //
+      // The lift itself arrives every time, on both phones. So a touch that
+      // is not a scrub is decided HERE, when the last finger comes off, and
+      // onFinalize only tidies up after it if it does run.
+      if (e.numberOfTouches === 0 && decided.value !== 1) {
+        decided.value = 1;
+        const scrub = dragged.value === 1;
+        // A scrub chooses the tab nearest to where the thumb let go, read
+        // before the chip is given back (the same choice onEnd makes).
+        const chosen = scrub ? Math.round(slot.value) : aimed.value;
+        slot.value = -1;
+        press.value = withTiming(0, PRESS_OUT);
+        runOnJS(releaseAfterSlide)();
+        if (many.value === 1) runOnJS(gestureOwnsTaps)(false);
+        if (scrub) {
+          aimed.value = chosen;
+          lead.value = chosen;
+          ms.value = CHIP_SLIDE_BASE_MS;
+          asked.value = chosen;
+          runOnJS(chooseTab)(chosen);
+        } else if (lifted.value === 1) {
+          if (probe) probe.tapCompleted.value = 1;
+          asked.value = aimed.value;
+          runOnJS(chooseTab)(aimed.value);
+        } else if (lead.value === aimed.value && asked.value !== aimed.value) {
+          lead.value = -1;
+        }
+      }
     })
-    .onTouchesCancelled(() => {
+    .onTouchesCancelled((e) => {
       touchEvents.value = 1;
       lifted.value = 0;
       runOnJS(logDock)('cancelled');
+      // Taken by the system, with no finger left and no scrub: abandoned,
+      // and for the same reason as above it is said here and not left to an
+      // onFinalize that may not come.
+      if (e && e.numberOfTouches === 0 && decided.value !== 1) {
+        decided.value = 1;
+        slot.value = -1;
+        press.value = withTiming(0, PRESS_OUT);
+        runOnJS(releaseAfterSlide)();
+        if (many.value === 1) runOnJS(gestureOwnsTaps)(false);
+        if (lead.value === aimed.value && asked.value !== aimed.value) lead.value = -1;
+      }
     })
     // Every callback here is a WORKLET — it runs on the UI thread, which is
     // the reason the chip keeps up with the thumb. Changing tabs is React work
@@ -541,6 +595,8 @@ export default function DockTabBar({
       // A pan that activated under two fingers never became a scrub: the
       // touch is decided as a tap, in onFinalize.
       if (dragged.value !== 1) return;
+      // Chosen already, when the thumb lifted (onTouchesUp).
+      if (decided.value === 1) return;
       const chosen = Math.round(slot.value);
       // Set BEFORE the chip is released in onFinalize, so the frame that
       // starts the chip's settle already knows where it is going.
@@ -562,7 +618,10 @@ export default function DockTabBar({
       // Hand the taps back to the button, a moment from now (dockNav).
       if (many.value === 1) runOnJS(gestureOwnsTaps)(false);
 
-      if (wasDrag) {
+      if (decided.value === 1) {
+        // Already decided when the last finger left (onTouchesUp): nothing
+        // to ask twice.
+      } else if (wasDrag) {
         // A real lift already chose, in onEnd. A scrub the system cancelled
         // chose nothing: give the chip back to the navigator, now.
         if (!success && lead.value === aimed.value && asked.value !== aimed.value) lead.value = -1;
@@ -584,8 +643,9 @@ export default function DockTabBar({
       dragged.value = 0;
       lifted.value = 0;
       many.value = 0;
+      decided.value = 0;
     }),
-  [aimed, asked, chooseTab, count, dragged, hold, lead, lifted, many, ms, nav, press, probe,
+  [aimed, asked, chooseTab, count, decided, dragged, hold, lead, lifted, many, ms, nav, press, probe,
     releaseAfterSlide, slot, touchEvents, width]);
 
   return (
