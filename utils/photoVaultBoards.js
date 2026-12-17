@@ -1,3 +1,5 @@
+import { formatTrackLabel, musicBoardFacts } from './musicBoards';
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const collator = new Intl.Collator(undefined, { sensitivity: 'base' });
 
@@ -66,6 +68,12 @@ export const buildPhotoVaultBoards = ({
   // absent from the map, which is why the lookup falls back to [] rather than
   // treating a missing key as unknown.
   sharedByName = null,
+  // tag → audio count, lower-cased (utils/musicBoards). A board the whole of
+  // which is audio is a PLAYLIST wearing a board's clothes, and is labelled
+  // and opened as one. Absent (the default) means nobody asked the question,
+  // and every board stays a photo board — which is what every caller that has
+  // no music library to hand should get.
+  musicCounts = null,
 } = {}) => {
   const seen = new Set();
   const normalizedQuery = normalizeBoardSearch(query);
@@ -86,6 +94,12 @@ export const buildPhotoVaultBoards = ({
       const count = safeCount(countsByName?.[name]);
       const latestDate = safeTimestamp(latestDatesByName?.[name]);
       const normalizedName = normalizeBoardSearch(name);
+      const { isMusic, trackCount } = musicBoardFacts(name, count, musicCounts);
+      // A music board counts in TRACKS. The word is the quietest half of the
+      // indicator and the one that is always read: it sits where the item
+      // count already was, so it costs no room and no second glance.
+      const itemLabel = isMusic ? formatTrackLabel(trackCount) : formatBoardItemLabel(count);
+      const recency = formatBoardRecency(latestDate, now);
       return {
         name,
         normalizedName,
@@ -94,9 +108,13 @@ export const buildPhotoVaultBoards = ({
           : [],
         count,
         latestDate,
-        itemLabel: formatBoardItemLabel(count),
-        recency: formatBoardRecency(latestDate, now),
-        metadata: formatBoardMetadata(count, latestDate, now),
+        isMusic,
+        trackCount,
+        itemLabel,
+        recency,
+        // Keeps the ' · ' join formatBoardMetadata uses — the card splits on
+        // it to say "updated 3d" in its accessibility label.
+        metadata: recency ? `${itemLabel} · ${recency}` : itemLabel,
         isLive: liveNames.has(name.toLowerCase()),
         // The card draws these as a face stack. Always an array so the card
         // never has to guard, and never shared with the caller's map.

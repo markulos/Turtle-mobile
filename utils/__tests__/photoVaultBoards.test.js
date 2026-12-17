@@ -51,6 +51,11 @@ describe('photoVaultBoards', () => {
       recency: '2d',
       metadata: '47 items · 2d',
       isLive: false,
+      // Also always present. No music library was passed, so every board is a
+      // photo board — which is what any caller with no audio rows to hand
+      // should get. utils/__tests__/musicBoards covers the other case.
+      isMusic: false,
+      trackCount: 0,
       // Always present, always an array — the card's face stack never has to
       // guard, and an absent board means "shared with nobody".
       sharedWith: [],

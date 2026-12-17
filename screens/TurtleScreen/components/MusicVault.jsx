@@ -315,6 +315,22 @@ export default function MusicVault({
   // Reported up so the host can lift this page over its own header while the
   // now-playing panel is open — see the note by nowPlayingOpen.
   onNowPlayingChange,
+  /**
+   * OPEN STRAIGHT ONTO ONE PLAYLIST, asked for from outside.
+   *
+   * The Boards grid can now tell that a board is entirely music and sends you
+   * here instead of into a photo grid (utils/musicBoards). It arrives as a
+   * NAME rather than as a call into this page's state because the two pages
+   * are siblings in a pager — the host owns which one is showing, and a
+   * handle reaching sideways into a sibling's internals is the thing that
+   * makes a pager impossible to follow.
+   *
+   * The host clears it through `onPlaylistOpened`, so re-tapping the same
+   * board opens it again rather than the prop sticking at a name this page
+   * has already honoured.
+   */
+  openPlaylistName = null,
+  onPlaylistOpened,
 }) {
   const { theme, isDark, soundwave, grain, musicBubble } = useTheme();
   // Where this page leaves what only it knows, for the root-level panel
@@ -1298,6 +1314,34 @@ export default function MusicVault({
     setPlaylistQuery('');
   }, []);
   const openPlaylistTracks = openPlaylist ? tracksInPlaylist(openPlaylist) : [];
+
+  /**
+   * The host asked for a playlist by name (a music board was tapped in the
+   * Boards grid).
+   *
+   * Both levels are raised at once — the playlists page AND the playlist
+   * itself — because the ask is "open THIS one", and landing on the list with
+   * the destination somewhere in it would be a worse answer than the photo
+   * grid it replaced.
+   *
+   * Matched case-insensitively against the real playlist names: the board
+   * name comes from the pond's album registry, which is COLLATE NOCASE, so
+   * 'deep work' and 'Deep Work' are the same playlist and only one spelling
+   * is a key in this page's index.
+   */
+  useEffect(() => {
+    if (!openPlaylistName) return;
+    const wanted = String(openPlaylistName).trim().toLowerCase();
+    const match = playlists.find((name) => String(name).trim().toLowerCase() === wanted);
+    if (match) {
+      setPlaylistsOpen(true);
+      setOpenPlaylist(match);
+    }
+    // Acknowledged either way. A name this library does not know (its tracks
+    // are past the library's page size) must not stay pending and fire the
+    // moment an unrelated refresh brings it in.
+    onPlaylistOpened?.();
+  }, [openPlaylistName, playlists, onPlaylistOpened]);
 
   // ── The transcription page ─────────────────────────────────────────────────
   // The panel (source picker + WhisperX options + the job list) lives behind

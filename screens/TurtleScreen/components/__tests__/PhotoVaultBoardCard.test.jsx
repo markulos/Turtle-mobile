@@ -312,3 +312,83 @@ describe('PhotoVaultBoardCard', () => {
     expect(view.queryAllByTestId(/board-cover-/)).toHaveLength(0);
   });
 });
+
+/**
+ * A board whose every item is audio is a PLAYLIST — the pond stores both as
+ * the same tag, so before this the grid showed playlists as ordinary boards
+ * wearing album sleeves and tapping one opened a photo grid.
+ */
+describe('PhotoVaultBoardCard, a music board', () => {
+  const musicBoard = {
+    ...board,
+    name: 'Deep Work',
+    count: 12,
+    isMusic: true,
+    trackCount: 12,
+    // The shape buildPhotoVaultBoards really produces: the card draws the
+    // label and the age as separate nodes so they can carry different
+    // weights, and reads `metadata` only for the accessibility line.
+    itemLabel: '12 tracks',
+    recency: '2d',
+    metadata: '12 tracks · 2d',
+  };
+  const mount = (props = {}) => render(
+    <PhotoVaultBoardCard
+      board={musicBoard}
+      width={180}
+      theme={theme}
+      resolveCoverUrl={(path) => path}
+      onPress={jest.fn()}
+      onLongPress={jest.fn()}
+      onPressPlay={jest.fn()}
+      {...props}
+    />,
+  );
+
+  test('wears a play key and counts itself in tracks, not items', async () => {
+    const view = await mount();
+    expect(view.getByTestId('board-music-key')).toBeTruthy();
+    expect(view.getByText(/12 tracks/)).toBeTruthy();
+  });
+
+  test('says it is a playlist to a screen reader', async () => {
+    const view = await mount();
+    expect(view.getByLabelText('Deep Work, playlist, 12 tracks, updated 2d')).toBeTruthy();
+    expect(view.getByLabelText('Play Deep Work, 12 tracks')).toBeTruthy();
+  });
+
+  test('the key plays, and does NOT also open the board underneath it', async () => {
+    const onPress = jest.fn();
+    const onPressPlay = jest.fn();
+    const view = await mount({ onPress, onPressPlay });
+    fireEvent.press(view.getByTestId('board-music-key'));
+    expect(onPressPlay).toHaveBeenCalledWith('Deep Work');
+    expect(onPress).not.toHaveBeenCalled();
+  });
+
+  test('the key is a PAUSE while this board is the one playing', async () => {
+    const view = await mount({ playing: true });
+    expect(view.getByLabelText('Pause Deep Work')).toBeTruthy();
+  });
+
+  test('a photo board carries no key at all', async () => {
+    const view = await render(
+      <PhotoVaultBoardCard
+        board={board}
+        width={180}
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+        onPressPlay={jest.fn()}
+      />,
+    );
+    expect(view.queryByTestId('board-music-key')).toBeNull();
+  });
+
+  test('a host with no player gets the mark and no key', async () => {
+    const view = await mount({ onPressPlay: undefined });
+    expect(view.queryByTestId('board-music-key')).toBeNull();
+    expect(view.getByText(/12 tracks/)).toBeTruthy();
+  });
+});

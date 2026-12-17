@@ -145,6 +145,11 @@ import {
   formatBoardMetadata,
   normalizeAlbumsPayload,
 } from '../../../utils/photoVaultBoards';
+// A board whose every item is audio is a PLAYLIST — the pond models both as
+// the same tag, so without this the Boards grid shows playlists as ordinary
+// photo boards wearing album art. utils/musicBoards has the whole story.
+import { musicBoardCounts, tracksForBoard } from '../../../utils/musicBoards';
+import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { sendOrQueue } from '../../../services/offlineQueue';
 import { buildSlots, patchSlots, patchCost } from '../../../utils/virtualSlots';
 import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
@@ -340,6 +345,19 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const { theme } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const insets = useSafeAreaInsets();
+  // The audio library and the transport, for the BOARDS page: a board whose
+  // every item is audio is a playlist, and it says so and plays from the grid.
+  // Read here rather than inside the boards page so that page stays a
+  // presentational list — it is also mounted by hosts (the share target) that
+  // have no business starting playback.
+  const {
+    tracks: musicTracks,
+    recordings: musicRecordings,
+    playRows,
+    togglePlayback,
+    activeTrack,
+    isPlaying,
+  } = useMusicPlayer();
   // Height of the FLOATING tab bar this screen runs underneath. Fixed controls
   // (the bulk-select console, the jump pill, the scrubber rail, the music
   // transport) must clear it: unlike the photo grid — which you can scroll out
@@ -1707,6 +1725,21 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     return result;
   }, [albumIndex, albumSearchQuery, pagerTab]);
 
+  /**
+   * WHICH BOARDS ARE MUSIC.
+   *
+   * Free: MusicPlayerContext fetches the audio library on sign-in (not on
+   * opening the music tab), every row carries its own tags, and this is one
+   * pass over a list already in memory. `recordings` is in the union because
+   * a recording is an audio row like any other — utils/musicBoards drops the
+   * `Voice recordings` tag itself, which is the one audio tag that is not a
+   * playlist.
+   */
+  const musicCounts = useMemo(
+    () => musicBoardCounts(musicTracks, musicRecordings),
+    [musicTracks, musicRecordings],
+  );
+
   const boardModels = useMemo(() => buildPhotoVaultBoards({
     names: albumIndex.map((album) => album.name),
     coversByName: albumCovers,
@@ -1714,6 +1747,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     latestDatesByName: albumLatestDates,
     query: pagerTab === 'albums' ? albumSearchQuery : '',
     sortMode: boardSortMode,
+    musicCounts,
     // Boards published to the web wear a LIVE badge in the grid, so you can
     // see what is public without opening a single board menu.
     liveAlbumNames: liveAlbums,
@@ -1730,6 +1764,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     pagerTab,
     liveAlbums,
     albumAccess,
+    musicCounts,
   ]);
 
   // "All Photos" — the whole library presented as a board, pinned above the
@@ -4832,6 +4867,64 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     setSelectedAlbum(boardName || 'All');
     setPhotosOpen(true);
   }, []);
+
+  /**
+   * ── OPENING A BOARD THAT IS ACTUALLY A PLAYLIST ───────────────────────────
+   *
+   * Mark, 2026-12-17: a music album/board should be marked AND "opened and
+   * played".
+   *
+   * Every board used to open the photo grid, because the pond models a
+   * playlist and a board as the same tag and nothing here could tell them
+   * apart. For a playlist that meant a wall of album sleeves with no transport
+   * — the content was all there and none of it could be played. A music board
+   * now crosses to the Music tab and lands on that playlist's own page, which
+   * is the screen that was always the right answer.
+   *
+   * `musicBoardNames` is the set this decision reads. Derived from the models
+   * rather than from `musicCounts` directly so the grid and the tap can never
+   * disagree about what a board is: one of them deciding "music" while the
+   * other says "photos" is exactly the bug being fixed.
+   */
+  const musicBoardNames = useMemo(() => {
+    const names = new Set();
+    for (const board of boardModels) if (board.isMusic) names.add(board.name);
+    return names;
+  }, [boardModels]);
+
+  const [pendingPlaylist, setPendingPlaylist] = useState(null);
+  // Stable, so MusicVault's acknowledging effect does not re-run on every
+  // render of this very large component.
+  const clearPendingPlaylist = useCallback(() => setPendingPlaylist(null), []);
+
+  /**
+   * The play key on a music board's cover.
+   *
+   * Pressing the board that is already playing PAUSES, rather than restarting
+   * it from the top — the key shows a pause bar at that moment, and a control
+   * that does not do what its glyph says is worse than no control.
+   *
+   * The queue is the board's own tracks, so skip walks the playlist instead of
+   * wandering into the rest of the library (the same rule the playlist page
+   * learned).
+   */
+  const playingBoard = useMemo(() => {
+    if (!activeTrack?.mediaId || !isPlaying) return null;
+    const row = [...(musicTracks || []), ...(musicRecordings || [])]
+      .find((t) => String(t.id) === String(activeTrack.mediaId));
+    if (!row) return null;
+    for (const name of musicBoardNames) {
+      if (tracksForBoard(name, [row]).length) return name;
+    }
+    return null;
+  }, [activeTrack, isPlaying, musicTracks, musicRecordings, musicBoardNames]);
+
+  const playBoard = useCallback((boardName) => {
+    if (playingBoard === boardName) { togglePlayback(); return; }
+    const rows = tracksForBoard(boardName, musicTracks, musicRecordings);
+    if (!rows.length) return;
+    playRows(rows, String(rows[0].id));
+  }, [playingBoard, togglePlayback, musicTracks, musicRecordings, playRows]);
   const closePhotosPage = useCallback(() => {
     setPhotosOpen(false);
     setSelectedAlbum('All');
@@ -4905,6 +4998,25 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       setPagerTab(tab);
     });
   }, [TABS, pagerTab, width]);
+
+  /**
+   * Opening a board: the photo grid, or — when every item in it is audio —
+   * the Music tab, landed on that playlist's own page.
+   *
+   * DECLARED HERE, after `handleTabPress`, and not beside `openPhotosPage`
+   * where the rest of the board handlers live: `handleTabPress` is in this
+   * callback's dependency array, which is evaluated during render, so a
+   * const referenced before its declaration would throw. The file already
+   * learnt this once, three handlers up.
+   */
+  const openBoard = useCallback((boardName) => {
+    if (boardName && musicBoardNames.has(boardName)) {
+      setPendingPlaylist(boardName);
+      handleTabPress('music');
+      return;
+    }
+    openPhotosPage(boardName);
+  }, [musicBoardNames, handleTabPress, openPhotosPage]);
 
   // SWIPE END: The ScrollView tells React it finished moving.
   const commitTab = useCallback((index) => {
@@ -5452,7 +5564,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               onSortModeChange={setBoardSortMode}
               onAdd={() => handleUpload()}
               onRetry={fetchAlbums}
-              onOpenBoard={openPhotosPage}
+              onOpenBoard={openBoard}
+              onPlayBoard={playBoard}
+              playingBoard={playingBoard}
               onLongPressBoard={showAlbumOptions}
               onOpenShareInsights={setInsightsAlbumName}
               // The cog on each board's caption. ONE card for everything about
@@ -5549,6 +5663,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               query={musicSearchQuery}
               onQueryChange={setMusicSearchQuery}
               onSearchActiveChange={setMusicSearchActive}
+              // A music board was tapped on the Boards page: this page opens
+              // onto that playlist and clears the ask, so tapping the same
+              // board again opens it again.
+              openPlaylistName={pendingPlaylist}
+              onPlaylistOpened={clearPendingPlaylist}
             />
           </View>
 

@@ -1,0 +1,135 @@
+import {
+  formatTrackLabel,
+  musicBoardCounts,
+  musicBoardFacts,
+  tracksForBoard,
+} from '../musicBoards';
+import { buildPhotoVaultBoards } from '../photoVaultBoards';
+
+// The shape /media/gallery?kind=audio answers with: tags are a JSON STRING on
+// the wire, which is the form that has actually bitten callers before.
+const track = (id, tags) => ({ id, type: 'audio', tags: JSON.stringify(tags) });
+
+describe('musicBoardCounts', () => {
+  it('counts the audio rows carrying each tag, keyed lower-case', () => {
+    const counts = musicBoardCounts([
+      track('1', ['Audio', 'Deep Work']),
+      track('2', ['Audio', 'deep work']),
+      track('3', ['Audio']),
+    ]);
+    expect(counts.get('audio')).toBe(3);
+    // Both spellings are the same board — the pond's registry is COLLATE
+    // NOCASE, so a case-sensitive count would split one playlist in two.
+    expect(counts.get('deep work')).toBe(2);
+  });
+
+  it('takes several lists, so recordings count alongside the library', () => {
+    const counts = musicBoardCounts([track('1', ['Sermons'])], [track('2', ['Sermons'])]);
+    expect(counts.get('sermons')).toBe(2);
+  });
+
+  it('never counts the Voice recordings tag', () => {
+    const counts = musicBoardCounts([track('1', ['Voice recordings', 'Sermons'])]);
+    expect(counts.has('voice recordings')).toBe(false);
+    expect(counts.get('sermons')).toBe(1);
+  });
+
+  it('survives rows with no tags, bad tags, or no list at all', () => {
+    expect(musicBoardCounts(null).size).toBe(0);
+    expect(musicBoardCounts([{ id: 'a' }, { id: 'b', tags: 'not json' }, { id: 'c', tags: [7] }]).size).toBe(0);
+  });
+});
+
+describe('musicBoardFacts', () => {
+  const counts = musicBoardCounts([
+    track('1', ['Deep Work']),
+    track('2', ['Deep Work']),
+    track('3', ['Holiday']),
+  ]);
+
+  it('calls a board music only when every item in it is audio', () => {
+    expect(musicBoardFacts('Deep Work', 2, counts)).toEqual({ isMusic: true, trackCount: 2 });
+  });
+
+  it('leaves a MIXED board alone — one song does not make a holiday a playlist', () => {
+    expect(musicBoardFacts('Holiday', 240, counts)).toEqual({ isMusic: false, trackCount: 1 });
+  });
+
+  it('matches the board name case-insensitively', () => {
+    expect(musicBoardFacts('deep WORK', 2, counts).isMusic).toBe(true);
+  });
+
+  it('says no when there is no music library to answer from', () => {
+    expect(musicBoardFacts('Deep Work', 2, null)).toEqual({ isMusic: false, trackCount: 0 });
+  });
+
+  it('says no for a board with no audio at all', () => {
+    expect(musicBoardFacts('Norway', 300, counts)).toEqual({ isMusic: false, trackCount: 0 });
+  });
+});
+
+describe('tracksForBoard', () => {
+  it('returns the board\'s rows in library order, across both lists', () => {
+    const a = track('1', ['Deep Work']);
+    const b = track('2', ['Other']);
+    const c = track('3', ['deep work']);
+    expect(tracksForBoard('Deep Work', [a, b], [c]).map((t) => t.id)).toEqual(['1', '3']);
+  });
+
+  it('is empty for a name nothing carries, and for no name', () => {
+    expect(tracksForBoard('Nope', [track('1', ['Deep Work'])])).toEqual([]);
+    expect(tracksForBoard('', [track('1', ['Deep Work'])])).toEqual([]);
+  });
+});
+
+describe('formatTrackLabel', () => {
+  it('counts in tracks, and gets the singular right', () => {
+    expect(formatTrackLabel(1)).toBe('1 track');
+    expect(formatTrackLabel(12)).toBe('12 tracks');
+    expect(formatTrackLabel(0)).toBe('0 tracks');
+    expect(formatTrackLabel(undefined)).toBe('0 tracks');
+  });
+});
+
+/**
+ * The join: the grid's own view-model. This is the test that would have
+ * caught the shipped bug — eleven boards on the live pond that are entirely
+ * music, none of them marked.
+ */
+describe('the boards grid, told about music', () => {
+  const names = ['Deep Work', 'Norway', 'Holiday'];
+  const countsByName = { 'Deep Work': 3, Norway: 2276, Holiday: 240 };
+  const musicCounts = musicBoardCounts([
+    track('1', ['Deep Work']), track('2', ['Deep Work']), track('3', ['Deep Work']),
+    track('4', ['Holiday']),
+  ]);
+  const build = (extra) => buildPhotoVaultBoards({ names, countsByName, ...extra });
+  const byName = (boards, name) => boards.find((b) => b.name === name);
+
+  it('marks the all-audio board, counts it in tracks, and leaves the rest alone', () => {
+    const boards = build({ musicCounts });
+    const music = byName(boards, 'Deep Work');
+    expect(music.isMusic).toBe(true);
+    expect(music.trackCount).toBe(3);
+    expect(music.itemLabel).toBe('3 tracks');
+
+    const photos = byName(boards, 'Norway');
+    expect(photos.isMusic).toBe(false);
+    expect(photos.itemLabel).toBe('2276 items');
+
+    // One song in a 240-photo board. Still a photo board.
+    expect(byName(boards, 'Holiday').isMusic).toBe(false);
+    expect(byName(boards, 'Holiday').itemLabel).toBe('240 items');
+  });
+
+  it('leaves every board a photo board when nobody passes a music library', () => {
+    expect(build({}).every((b) => b.isMusic === false)).toBe(true);
+  });
+
+  it('keeps the " · " join in metadata, which the card splits on for "updated"', () => {
+    const boards = build({ musicCounts, latestDatesByName: { 'Deep Work': Date.now() - 3 * 86400000 } });
+    const music = byName(boards, 'Deep Work');
+    expect(music.metadata).toBe('3 tracks · 3d');
+    expect(music.metadata.split(' · ')[1]).toBe('3d');
+  });
+});

@@ -92,6 +92,59 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress }) {
 });
 
 /**
+ * THE MUSIC BOARD'S MARK, and its play key — one control, bottom-left of the
+ * collage.
+ *
+ * Mark, 2026-12-17: an album/board that is music should SAY so and should be
+ * playable. A board whose every item is audio is a playlist (utils/
+ * musicBoards says why the two are the same object), and the pond makes
+ * sleeve art for audio — so without this a playlist is four square covers
+ * that look exactly like a holiday board.
+ *
+ * ON the collage rather than in the caption, unlike the SHARED badge: the
+ * sleeves are what makes a playlist look like photographs, so the correction
+ * belongs where the misreading happens. The caption already carries the other
+ * half of the indicator ("12 tracks" instead of "12 items"), which is the part
+ * that survives being glanced at.
+ *
+ * It is a PLAY key, not a decoration: the glyph is the state, so a board that
+ * is the one currently playing shows a pause bar and the press pauses it. A
+ * mark you can press is worth more than a mark you cannot, and the card's own
+ * press already means "open this".
+ */
+const MusicKey = memo(function MusicKey({ boardName, trackCount, playing, onPress }) {
+  return (
+    <Pressable
+      testID="board-music-key"
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!playing }}
+      accessibilityLabel={
+        playing
+          ? `Pause ${boardName}`
+          : `Play ${boardName}, ${trackCount} track${trackCount === 1 ? '' : 's'}`
+      }
+      onPress={(event) => { event?.stopPropagation?.(); onPress?.(boardName); }}
+      // The pill is 26pt; the target is not (§3).
+      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+      style={({ pressed }) => [
+        styles.musicKey,
+        {
+          // Its own scrim, not the theme's surface: it sits on somebody's
+          // album art, which can be any colour at all, and a translucent
+          // theme tint over a pale sleeve leaves the glyph unreadable.
+          backgroundColor: pressed ? 'rgba(0,0,0,0.78)' : 'rgba(0,0,0,0.58)',
+        },
+      ]}
+    >
+      {/* WHITE, not the theme's ink: this glyph never sits on a theme
+          surface. It sits on the scrim above, which is near-black in both
+          modes, so an ink chosen for a light page would vanish on it. */}
+      <Icon name={playing ? 'pause' : 'play'} size={15} color="#FFFFFF" />
+    </Pressable>
+  );
+});
+
+/**
  * The right end of a board's caption: who it is shared with, and the way in to
  * changing that.
  *
@@ -147,6 +200,12 @@ function PhotoVaultBoardCard({
   onPressIn,
   onPressShared,
   onPressShareSettings,
+  /** (name) => void — play (or pause) a board that is entirely music. Absent
+   *  on a host with no player, in which case the board keeps its mark and
+   *  loses only the key. */
+  onPressPlay,
+  /** This board is the one the player is on, and it is running. */
+  playing = false,
   baseUrl,
   /**
    * Run the collage edge to edge, with square corners.
@@ -168,6 +227,11 @@ function PhotoVaultBoardCard({
   const updated = board.metadata.includes(' · ')
     ? `, updated ${board.metadata.split(' · ')[1]}`
     : '';
+  // A music board says what it IS in its own label, so the reader is not left
+  // to infer "playlist" from a count that happens to say tracks.
+  const what = board.isMusic
+    ? `, playlist, ${board.trackCount} track${board.trackCount === 1 ? '' : 's'}`
+    : `, ${board.count} item${board.count === 1 ? '' : 's'}`;
 
   return (
     <Pressable
@@ -176,7 +240,7 @@ function PhotoVaultBoardCard({
       // begin scrolling the grid.
       {...TAP_ONLY_PRESSABLE}
       accessibilityRole="button"
-      accessibilityLabel={`${board.name}, ${board.count} item${board.count === 1 ? '' : 's'}${updated}${board.isLive ? ', shared on the web' : ''}`}
+      accessibilityLabel={`${board.name}${what}${updated}${board.isLive ? ', shared on the web' : ''}`}
       onPress={() => onPress(board.name)}
       onLongPress={() => onLongPress(board.name)}
       onPressIn={onPressIn}
@@ -232,9 +296,23 @@ function PhotoVaultBoardCard({
           </>
         ) : (
           <View testID="board-empty-cover" style={styles.emptyCover}>
-            <Icon name="image-multiple-outline" size={28} color={theme.colors.textMuted} />
+            {/* A playlist the pond has made no sleeves for still says which
+                kind of empty it is. */}
+            <Icon
+              name={board.isMusic ? 'music-note-outline' : 'image-multiple-outline'}
+              size={28}
+              color={theme.colors.textMuted}
+            />
           </View>
         )}
+        {board.isMusic && onPressPlay ? (
+          <MusicKey
+            boardName={board.name}
+            trackCount={board.trackCount}
+            playing={playing}
+            onPress={onPressPlay}
+          />
+        ) : null}
       </View>
       {/* Caption = text column + an optional state badge pinned to the right
           edge. The column is the flexible side so a long board name truncates
@@ -372,6 +450,25 @@ const styles = StyleSheet.create({
   // margin note, not a button.
   shareControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   cog: { alignItems: 'center', justifyContent: 'center' },
+  // Bottom-LEFT: the hero pane is the left 65%, so a key in that corner lands
+  // on one photo rather than straddling the seam between two.
+  musicKey: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    // The scrim is dark so the glyph reads on a PALE sleeve; this is the
+    // other end of the same problem. Over near-black album art the scrim
+    // merges into it and the key loses its shape — the glyph stays legible
+    // but the control looks like a rendering fault. A hairline of light
+    // holds the circle on any sleeve, and is invisible against a pale one.
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
   sharedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 999 },
   sharedDot: { width: 5, height: 5, borderRadius: 2.5 },
   sharedPillText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },

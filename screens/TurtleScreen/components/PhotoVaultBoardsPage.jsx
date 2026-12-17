@@ -59,25 +59,43 @@ const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
  */
 const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, onPress, onLongPress, onPressIn }) {
   const cover = board.covers?.[0];
+  // Searching is where the two kinds are hardest to tell apart: a row is a
+  // name, a count and one small square, and a sleeve at 20pt is just a
+  // picture. The glyph in front of the name is what separates them, and it
+  // rides WITH the name rather than at the trailing edge so it is read in the
+  // same glance — the trailing slot already belongs to the shared dot.
   return (
     <VaultResultRow
       theme={theme}
       name={board.name}
       meta={`${board.itemLabel ?? board.metadata}${board.recency ? `  ${board.recency}` : ''}`}
-      accessibilityLabel={`${board.name}, ${board.count} item${board.count === 1 ? '' : 's'}${board.isLive ? ', shared on the web' : ''}`}
+      accessibilityLabel={`${board.name}, ${board.isMusic
+        ? `playlist, ${board.trackCount} track${board.trackCount === 1 ? '' : 's'}`
+        : `${board.count} item${board.count === 1 ? '' : 's'}`}${board.isLive ? ', shared on the web' : ''}`}
       onPress={() => onPress(board.name)}
       onLongPress={() => onLongPress(board.name)}
       onPressIn={onPressIn}
       leading={cover ? (
-        <Image
-          source={{ uri: resolveCoverUrl(cover) }}
-          style={StyleSheet.absoluteFillObject}
-          contentFit="cover"
-          transition={120}
-          recyclingKey={`row:${cover}`}
-        />
+        <>
+          <Image
+            source={{ uri: resolveCoverUrl(cover) }}
+            style={StyleSheet.absoluteFillObject}
+            contentFit="cover"
+            transition={120}
+            recyclingKey={`row:${cover}`}
+          />
+          {board.isMusic ? (
+            <View testID="board-row-music" style={styles.rowMusicWash}>
+              <Icon name="music-note" size={13} color="#FFFFFF" />
+            </View>
+          ) : null}
+        </>
       ) : (
-        <Icon name="image-multiple-outline" size={20} color={theme.colors.textMuted} />
+        <Icon
+          name={board.isMusic ? 'music-note-outline' : 'image-multiple-outline'}
+          size={20}
+          color={theme.colors.textMuted}
+        />
       )}
       trailing={board.isLive ? (
         <View style={[styles.rowSharedDot, { backgroundColor: theme.colors.accentInfo || theme.colors.primary }]} />
@@ -121,6 +139,14 @@ const PhotoVaultBoardsPage = forwardRef(({
   onOpenBoard,
   onLongPressBoard,
   onCardPressIn,
+  // A board that is entirely music is a playlist (utils/musicBoards): the
+  // card wears a play key, and this starts or pauses it without leaving the
+  // grid. Optional — a host with no player simply does not pass it and the
+  // boards keep their mark.
+  onPlayBoard,
+  // The name of the music board the player is on right now, when it is
+  // actually running. Drives the one key that shows a pause bar.
+  playingBoard = null,
   onOpenShareInsights,
   // The cog at the right of every board's caption — opens that board's sharing
   // card (people + the public link, in one place).
@@ -527,6 +553,8 @@ const PhotoVaultBoardsPage = forwardRef(({
             onPressIn={onCardPressIn}
             onPressShared={onOpenShareInsights}
             onPressShareSettings={onOpenShareSettings}
+            onPressPlay={onPlayBoard}
+            playing={!!item.isMusic && playingBoard === item.name}
             baseUrl={baseUrl}
           />
         ))}
@@ -594,6 +622,18 @@ const styles = StyleSheet.create({
   // The shared row's shape lives in VaultSearchDock; only the marker this page
   // hangs off the end of it is here.
   rowSharedDot: { width: 7, height: 7, borderRadius: 3.5 },
+  // Over the sleeve, bottom-right of the 20pt square, on its own scrim —
+  // album art is any colour, so the glyph brings its own contrast rather
+  // than hoping for a dark corner.
+  rowMusicWash: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 2,
+    paddingTop: 2,
+    borderTopLeftRadius: 6,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
   sortScroller: { marginTop: 14 },
   // Air under the card as well as over it: the doors' top rule sits directly
   // beneath this, and a ridge flush against a photo reads as the card's own
