@@ -7,9 +7,30 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
+/**
+ * ── THE PLAYHEAD IS ON THE DEFAULT EXPORT, AND ONLY THERE ────────────────
+ *
+ * `@rntp/player`'s index does `import * as TrackPlayer from './audio'` and
+ * then `export default TrackPlayer`. The hooks, the events and the enums are
+ * re-exported by name (`export * from './hooks'` and friends); the CALLS in
+ * `audio.ts` — getProgress, play, seekTo, isPlaying — are not. They exist on
+ * the default object alone.
+ *
+ * So `import { getProgress } from '@rntp/player'` is not a build error and
+ * not a red box: it is `undefined`, and calling it throws a TypeError that
+ * `readProgress`'s catch swallows into zeros. The card then showed 0:00 for
+ * the whole of every track while the music played (Mark, 2026-12-17: "the
+ * timelapse still shows always 0:00 even though it is not @ 0:00") — the
+ * right-hand clock still read -3:36 because NowPlayingBar falls back to the
+ * queue item's own length when the player reports no duration, which is
+ * exactly what a never-answered getProgress reports.
+ *
+ * Everything that is a named import below really is one. Anything else from
+ * this package goes through `TrackPlayer.`; rntpNamedImports.scan.test.js
+ * holds the line.
+ */
+import TrackPlayer, {
   PlaybackState,
-  getProgress,
   useActiveMediaItem,
   useIsPlaying,
   usePlaybackState,
@@ -48,10 +69,15 @@ const MusicProgressContext = createContext(null);
 const PROGRESS_TICK_MS = 500;
 const NO_PROGRESS = Object.freeze({ position: 0, duration: 0, buffered: 0 });
 
-/** One reading of the native player. No item loaded is zeros, not a throw. */
+/**
+ * One reading of the native player. No item loaded is zeros, not a throw.
+ *
+ * The catch is for the player not being set up yet — it is NOT a place for a
+ * call that was never there in the first place. See the note on the import.
+ */
 function readProgress() {
   try {
-    const p = getProgress();
+    const p = TrackPlayer.getProgress();
     return {
       position: Number(p?.position) || 0,
       duration: Number(p?.duration) || 0,

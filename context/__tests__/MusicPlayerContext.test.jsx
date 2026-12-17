@@ -52,19 +52,33 @@ jest.mock('../AuthContext', () => ({
 jest.mock('../DownloadsContext', () => ({
   useMediaVersion: () => ({ mediaVersion: mockMediaVersion }),
 }));
+/**
+ * THE PACKAGE'S REAL SHAPE, which this mock got wrong for a fortnight.
+ *
+ * `getProgress` lives on the DEFAULT export and nowhere else (the index
+ * re-exports the hooks and the enums by name, and the calls in audio.ts only
+ * through `export default`). A mock that offered it as a named export made
+ * `import { getProgress }` work in here and in nothing else: on a phone it was
+ * undefined, every reading of the playhead threw into the provider's catch,
+ * and the card sat at 0:00 for the whole of every track.
+ *
+ * So `__esModule` and `default`, the way services/__tests__ already mocks it.
+ * A mock may be smaller than the real module; it may not be a different shape.
+ */
 jest.mock('@rntp/player', () => ({
+  __esModule: true,
+  default: {
+    getProgress: () => {
+      mockProgressReads += 1;
+      return mockProgress;
+    },
+  },
   // The real enum, by value, so a mock state is the same string the provider
   // compares against.
   PlaybackState: { Idle: 'idle', Ready: 'ready', Buffering: 'buffering', Ended: 'ended', Error: 'error' },
   useActiveMediaItem: () => mockActiveTrack,
   useIsPlaying: () => mockPlaying,
   usePlaybackState: () => mockPlaybackState,
-  // The provider reads the playhead itself now (see MusicProgressBridge);
-  // the library's polling hook is no longer part of the contract.
-  getProgress: () => {
-    mockProgressReads += 1;
-    return mockProgress;
-  },
 }));
 /**
  * The interruption channel, in the test's hands.
