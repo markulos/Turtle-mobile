@@ -32,6 +32,9 @@ import { alignedStamp, taskSessionFromPush } from '../../utils/pomodoroState';
 import { useTheme } from '../../context/ThemeContext';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTaskData } from './hooks/useTaskData';
+import useImportedEvents from './hooks/useImportedEvents';
+import ImportedEventPage from './components/ImportedEventPage';
+import { isImported } from '../../utils/importedEvents';
 import { useCollapsibleTasks } from './hooks/useCollapsibleTasks';
 import { advanceDueDate, minDate, maxDate, localTodayStr, lastCompletedDate, isTaskDoneNow, matchesRecurrence, nextOccurrenceAfter, itemTypeOf, taskPassesFilters, boardLabel } from './utils/taskHelpers';
 // What starting a focus session writes onto the task it is for — a slot on
@@ -870,6 +873,15 @@ export default function TasksScreen() {
     syncing,
   } = useTaskData(api, isConnected, () => celebrate({ points: 10, kind: 'task' }));
 
+  // ── EVENTS FROM OTHER CALENDARS ───────────────────────────────────────────
+  // Read on their own and NEVER put into `tasks`: a save posts the whole task
+  // list and the pond replaces it, the cache would keep them, and the sweep
+  // that ticks finished events would try to save them. They are joined to the
+  // calendar's items only where it is drawn (the list built beside doneTasks), and a
+  // tap on one opens a page that can only be read (utils/importedEvents).
+  const importedEvents = useImportedEvents(api, isConnected);
+  const [importedOpen, setImportedOpen] = useState(null);
+
   // ── CROSS-DEVICE TASK SYNC ────────────────────────────────────────────────
   // `tasks:changed` fires for every write the change concerns me — mine, and
   // anything I am on — from any device. Until this existed the phone had no task
@@ -1490,6 +1502,13 @@ export default function TasksScreen() {
   // Tasks under the DONE key: the calendar and the tree take a pre-filtered
   // list; the agenda gates below.
   const doneTasks = useMemo(() => (doneOnly ? tasks.filter((t) => t && (t.completed || isTaskDoneNow(t))) : tasks), [tasks, doneOnly]);
+  // What the CALENDAR draws: the tasks, and the events brought in from other
+  // calendars beside them. Under the Done key those are left out: an outside
+  // event is never ticked, so it is never "done".
+  const calendarItems = useMemo(
+    () => (doneOnly || importedEvents.items.length === 0 ? doneTasks : doneTasks.concat(importedEvents.items)),
+    [doneTasks, doneOnly, importedEvents.items],
+  );
 
   // Create a memoized mapping of project names to colors
   const projectColorMap = useMemo(() => {
@@ -2855,6 +2874,10 @@ export default function TasksScreen() {
   };
 
   const openEditForm = (task) => {
+    // An event from another calendar is a copy: there is nothing of it to
+    // edit, so whatever asked for the form gets its read-only page instead.
+    // Guarded HERE, not at each caller, so no path can reach the form with one.
+    if (isImported(task)) { setImportedOpen(task); return; }
     setEditingTask(task);
     setShowTaskForm(true);
   };
@@ -2953,6 +2976,9 @@ export default function TasksScreen() {
   }, [pomoLog, taskOfId]);
 
   const openDetail = (task) => {
+    // The detail card can tick, edit and delete. An event from another
+    // calendar gets the page that can only be read (see openEditForm).
+    if (isImported(task)) { setImportedOpen(task); return; }
     setSelectedTask(task);
     setShowDetail(true);
   };
@@ -4125,7 +4151,7 @@ export default function TasksScreen() {
             this page growing. */}
         <View style={{ width: pagerSize.width, height: pagerSize.height }}>
         <CalendarView
-          tasks={doneTasks}
+          tasks={calendarItems}
           selectedProject={selectedProject}
           selectedTags={selectedTags}
           tagFilterMode={tagFilterMode}
@@ -4151,7 +4177,7 @@ export default function TasksScreen() {
           // page and slides away with it, rather than being switched off a
           // beat after the swipe.
           slideX={plannerSlideX}
-          onInspectTask={(task, dateStr) => setInspector({ id: task.id, date: dateStr || null })}
+          onInspectTask={(task, dateStr) => (isImported(task) ? setImportedOpen(task) : setInspector({ id: task.id, date: dateStr || null }))}
           onToggleComplete={handleToggleComplete}
           onStartPomodoro={startPomodoroFor}
           onUpdateTask={handleUpdateTask}
@@ -4832,6 +4858,18 @@ export default function TasksScreen() {
         matchCount={filterMatchCount}
         onClearAll={clearAllFilters}
         bottomInset={tabBarHeight}
+      />
+
+      {/* An event from another calendar, to read. In the panel layer because
+          it is opened from the raised day sheet, which is portalled to the
+          host above: mounted anywhere earlier it would open underneath it. */}
+      <ImportedEventPage
+        item={importedOpen}
+        visible={!!importedOpen}
+        onClose={() => setImportedOpen(null)}
+        theme={theme}
+        insets={insets}
+        use24h={timeFormat === '24h'}
       />
 
       {/* Last, because it is the one that can open while another is up: a

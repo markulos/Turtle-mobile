@@ -98,6 +98,7 @@ import PomodoroNotifications from './components/PomodoroNotifications';
 import FocusChrome from './components/FocusChrome';
 import MessageNotifications from './components/MessageNotifications';
 import AttentionSync from './components/AttentionSync';
+import DeviceCalendarSync from './components/DeviceCalendarSync';
 import LaunchUpdateCheck from './components/LaunchUpdateCheck';
 import { attentionSummary, hasAttention, useAttention } from './utils/attention';
 import { navigationRef, flushPendingNavigation } from './services/navigationRef';
@@ -993,6 +994,7 @@ export default function App() {
                             counted from here because the Profile tab is lazy and cannot
                             know what is waiting on it until it has been opened. */}
                         <ErrorBoundary label="attention sync" fallback={null}><AttentionSync /></ErrorBoundary>
+                        <ErrorBoundary label="device calendar sync" fallback={null}><DeviceCalendarSync /></ErrorBoundary>
                         {/* A newer app update is fetched quietly after launch, and once
                             it is on the phone this offers it: one button, which
                             restarts into it. Saying no costs nothing — it still applies

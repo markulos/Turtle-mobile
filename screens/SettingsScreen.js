@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import PeoplePicker from './TasksScreen/components/PeoplePicker';
 import CalendarPartners from './TasksScreen/components/CalendarPartners';
+import DeviceCalendars from './TasksScreen/components/DeviceCalendars';
 import {
   View,
   Text,
@@ -134,6 +135,7 @@ const SETTING_TERMS = {
   musicBubble: 'floating player ball bubble chat head music mini player overlay globally every tab throw bounce navbar disable turn off keep in music only',
   gestureProbe: 'gesture probe debug developer performance lag jank stalls diagnostics',
   timeFormat: '24 hour time format clock twelve twenty four am pm military',
+  deviceCalendars: 'calendars from this phone import iCloud google outlook exchange work events device sync bring in',
   dayCellTasks: 'list tasks day cells month grid titles dots appearance',
   freeScroll: 'free scroll calendar months continuous paging swipe snap',
   defaultParticipants: 'default participants people tasks assign involved pond members',
@@ -1671,6 +1673,13 @@ export default function SettingsScreen({ active = true }) {
                     left, so this row leaves Settings on its own — which is why
                     there is no label here and no `terms` to search for a
                     feature nobody can start using. */}
+                {/* The phone's own calendars, brought onto the planner. It
+                    owns its heading and draws nothing on a build of the app
+                    that cannot read calendars, so the row is simply absent
+                    there. */}
+                <SettingsItem terms={SETTING_TERMS.deviceCalendars}>
+                  <DeviceCalendars />
+                </SettingsItem>
                 <SettingsItem>
                   <CalendarPartners />
                 </SettingsItem>

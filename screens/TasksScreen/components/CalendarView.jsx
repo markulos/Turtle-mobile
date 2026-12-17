@@ -53,6 +53,7 @@ import {
 } from '../../../utils/frostedChat';
 import { useTheme } from '../../../context/ThemeContext';
 import { formatDueDate, isOverdue, itemTypeOf, itemColorOf, itemIconOf, taskPassesFilters, matchesRecurrence, isOccurrenceCompleted, parseLocalYMD, boardLabel, byDayTime } from '../utils/taskHelpers';
+import { importedSourceLine, isImported } from '../../../utils/importedEvents';
 import { monthLayout } from '../utils/monthLayout';
 import { topFadeStops } from '../utils/topFadeStops';
 import { pageColor } from '../../../utils/pageWash';
@@ -1583,9 +1584,12 @@ const DayPane = React.memo(function DayPane({
               const color = itemColorOf(item) || theme.colors.accentInk;
               const kind = itemTypeOf(item);
               const guestCount = Array.isArray(item.meta?.guests) ? item.meta.guests.length : 0;
-              const sub = kind === 'birthday'
+              const when = kind === 'birthday'
                 ? 'Birthday'
                 : (item.time ? formatTimeLabel(item.time, use24h) : 'All day');
+              // An event from another calendar says which one, after its time.
+              const from = isImported(item) ? importedSourceLine(item) : '';
+              const sub = from ? `${when} · ${from}` : when;
               return (
                 <TouchableOpacity
                   key={item.id}
@@ -2867,7 +2871,10 @@ export const CalendarView = ({
   const filteredTasks = useMemo(() => {
     const filters = { selectedProject, selectedTags, tagFilterMode, selectedOwners };
     return tasks.filter(t =>
-      taskPassesFilters(t, filters)
+      // An event from another calendar has no board, no labels and no owner
+      // here, so the filters have nothing to say about it: it is part of the
+      // day whatever board is being looked at.
+      (isImported(t) || taskPassesFilters(t, filters))
       // Honour the global "incomplete only" filter here too, so completed tasks
       // drop out of the month cells' day-lists (and the dots/heat/day panes)
       // exactly as they do from the task tree — not just get struck through.

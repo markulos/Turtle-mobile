@@ -95,6 +95,9 @@ describe('the sheet is portalled over the screen', () => {
     const tags = (after.match(/<[A-Z][A-Za-z]*/g) || []).map((t) => t.slice(1));
     expect(tags.sort()).toEqual([
       'FriendCard',
+      // The read-only page of an event from another calendar: opened from the
+      // raised day sheet, so it has to be painted after it.
+      'ImportedEventPage',
       'PlannerFilterPanel',
       'PlannerSearchPanel',
       'ScreenPortalHost',

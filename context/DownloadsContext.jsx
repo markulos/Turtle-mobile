@@ -31,6 +31,8 @@
  *   tasks:changed          — a task of theirs (or one they are on) was created,
  *                            edited, ticked or deleted → tasksVersion
  *   notes:changed          — a note changed → notesVersion
+ *   calendars:changed      — a calendar brought in from elsewhere was synced,
+ *                            hidden or removed → calendarsVersion
  *   pomodoro-task-changed  — a TASK-LINKED focus block started/stopped/finished
  *                            → focusVersion (re-read /pomodoro/widget and
  *                            /pomodoros/active, which those screens already read)
@@ -72,7 +74,7 @@ export const useMediaVersion = () => useContext(MediaVersionContext);
 // screen that only wants to know "did my tasks change on another device"
 // must not re-render six times a second because something is downloading.
 const SyncContext = createContext({
-  tasksVersion: 0, notesVersion: 0, focusVersion: 0,
+  tasksVersion: 0, notesVersion: 0, focusVersion: 0, calendarsVersion: 0,
   // Person-to-person messages. The counter is the "something arrived" bell; the
   // ping says WHO it was with, so an open thread can tell a message meant for
   // it from one in another conversation. Content-free by design — see
@@ -109,6 +111,7 @@ export function DownloadsProvider({ children }) {
   // shared timer's state IS small and complete (see utils/pomodoroState).
   const [tasksVersion, setTasksVersion] = useState(0);
   const [notesVersion, setNotesVersion] = useState(0);
+  const [calendarsVersion, setCalendarsVersion] = useState(0);
   const [focusVersion, setFocusVersion] = useState(0);
   const [messagesVersion, setMessagesVersion] = useState(0);
   const [messagesPing, setMessagesPing] = useState(null);
@@ -267,6 +270,7 @@ export function DownloadsProvider({ children }) {
     // write still in flight.
     socket.on('tasks:changed', (p) => { if (accepts(p)) setTasksVersion((v) => v + 1); });
     socket.on('notes:changed', (p) => { if (accepts(p)) setNotesVersion((v) => v + 1); });
+    socket.on('calendars:changed', (p) => { if (accepts(p)) setCalendarsVersion((v) => v + 1); });
     // A message from a friend. Lives HERE rather than in the thread screen for
     // the same reason the focus listener moved up: the tab navigator is lazy,
     // so anything mounted inside a tab does not exist until that tab is first
@@ -419,8 +423,8 @@ export function DownloadsProvider({ children }) {
   }, [focusSession]);
 
   const syncValue = useMemo(
-    () => ({ tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession }),
-    [tasksVersion, notesVersion, focusVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession],
+    () => ({ tasksVersion, notesVersion, focusVersion, calendarsVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession }),
+    [tasksVersion, notesVersion, focusVersion, calendarsVersion, messagesVersion, messagesPing, pomodoroState, pomodoroDurations, pomodoroView, dismissEndedTimer, focusPush, focusSession],
   );
   return (
     <DownloadsContext.Provider value={value}>
