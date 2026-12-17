@@ -45,7 +45,7 @@
           "processing"
         ]
       },
-      "buildNumber": "9"
+      "buildNumber": "10"
     },
     "android": {
       "package": "com.markulos.passwordtaskmanager",
@@ -101,7 +101,7 @@
         "expo-calendar",
         {
           "calendarPermission": "Turtle shows the calendars you choose on your planner. It only reads them and never changes them.",
-          "remindersPermission": false
+          "remindersPermission": "Turtle does not read or change your reminders."
         }
       ],
       [
