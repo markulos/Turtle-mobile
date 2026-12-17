@@ -37,8 +37,27 @@
  * REMOVES `.mixWithOthers` instead of inserting it, whatever the grid or the
  * viewer is doing.
  *
- * The keepers are muted (never heard), have no view, and keep going in the
- * background, which is where the lock screen is.
+ * The keepers play SILENCE (assets/keeper-silence.wav, two seconds of zeros),
+ * have no view, and keep going in the background, which is where the lock
+ * screen is.
+ *
+ * --- NOT MUTED: a muted player hides the card -------------------------------
+ *
+ * Four keepers were muted, and the phone's own log (2026-12-16, a track
+ * playing, Control Center saying "Not Playing") shows why none of them held
+ * the card: the session was NOT mixable, the music was playing, Turtle had
+ * set its Now Playing info, and iOS still named nobody. What it did record,
+ * for each muted keeper, was "DoesntActuallyPlayAudio = YES". A muted player
+ * that is playing tells the system the app is not really playing audio, and
+ * the system believes it over the music beside it. The one keeper that ever
+ * showed a card (the looped chime) showed it only in the instants between
+ * laps, when it was not playing. That was read as the card BLINKING OUT at
+ * the lap end. It was the reverse: the card got IN there.
+ *
+ * So the keepers are unmuted and what they play is silence. To the system
+ * that is a player really outputting audio: expo-video drops
+ * `.mixWithOthers` for it without being asked, and nothing says the app
+ * "doesn't actually play".
  *
  * --- TWO players, half a lap apart, and what was tried first -----------------
  *
@@ -49,9 +68,8 @@
  *      the end of an item AVPlayer pauses, expo-video sees `isPlaying` go
  *      false and recomputes the session with no `doNotMix` player playing, so
  *      `.mixWithOthers` goes back in; the loop then seeks to zero and plays,
- *      and it comes back out. Once per lap, the card left and returned. But
- *      between the blinks the card WAS there: this file, played like this,
- *      holds the session.
+ *      and it comes back out. Once per lap, the card left and returned. (That
+ *      reading had it backwards: see NOT MUTED above.)
  *   2. An hour of silence (8 kHz AAC) at a twentieth of its speed: no card at
  *      all on the lock screen.
  *   3. Four hours of the same silence at normal speed: Control Center said
@@ -59,8 +77,10 @@
  *      file does not count as playing at all (a 254 bit/s AAC stream; why
  *      iOS will not run it was not chased).
  *
- * So the file is the chime again, the one thing seen to work, and the blink
- * is closed the direct way: there are TWO keepers on the same file, started
+   4. Two muted players on the chime, half a lap apart: "Not Playing" again.
+ *      No gaps left, so no card left. See "NOT MUTED" above.
+ *
+ * There are still TWO keepers on the same file, started
  * half a lap apart. When one reaches its end and pauses for an instant, the
  * other is in the middle of its lap, still playing, still `doNotMix`, and
  * expo-video's recompute finds it.
@@ -96,8 +116,8 @@ try {
   VideoModule = null;
 }
 
-// One lap of the keeper's file (assets/focus-complete.wav), in seconds.
-export const KEEPER_LAP_S = 1.8;
+// One lap of the keeper's file (assets/keeper-silence.wav), in seconds.
+export const KEEPER_LAP_S = 2;
 // How far behind the first keeper the second one starts: half a lap.
 export const STAGGER_MS = (KEEPER_LAP_S * 1000) / 2;
 // How often the gap between the two is checked while holding.
@@ -125,12 +145,14 @@ const clearTimer = (t) => { if (t != null) clearTimeout(t); return null; };
 /** The source, required lazily so a bundler without the asset cannot throw at import. */
 function source() {
   // eslint-disable-next-line global-require, import/no-unresolved
-  return require('../assets/focus-complete.wav');
+  return require('../assets/keeper-silence.wav');
 }
 
 function build() {
   const p = VideoModule.createVideoPlayer(source());
-  p.muted = true;
+  // Never muted: see "NOT MUTED". The file is silence, so nothing is heard.
+  p.muted = false;
+  p.volume = 1;
   p.loop = true;
   p.audioMixingMode = 'doNotMix';
   p.staysActiveInBackground = true;

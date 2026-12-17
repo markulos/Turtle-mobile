@@ -1,8 +1,8 @@
 /**
  * The lock-screen music controller went missing "sometimes" (Mark, 2026-12-16).
  * The cause is in two libraries' native code and cannot be exercised here; what
- * CAN be pinned is the one lever this app has on it: while music plays, muted
- * expo-video players are kept playing in `doNotMix`, half a lap apart, and
+ * CAN be pinned is the one lever this app has on it: while music plays, UNMUTED
+ * expo-video players are kept playing silence in `doNotMix`, half a lap apart, and
  * they never touch `showNowPlayingNotification`. See services/audioSessionKeeper
  * for the why, and for the three versions the phone rejected.
  */
@@ -21,7 +21,7 @@ const mockCreate = jest.fn(() => {
   return proxy;
 });
 jest.mock('expo-video', () => ({ createVideoPlayer: (...a) => mockCreate(...a) }), { virtual: true });
-jest.mock('../../assets/focus-complete.wav', () => 7, { virtual: true });
+jest.mock('../../assets/keeper-silence.wav', () => 7, { virtual: true });
 
 const load = () => {
   let mod;
@@ -32,12 +32,18 @@ const load = () => {
 beforeEach(() => { made.length = 0; mockCreate.mockClear(); jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
 
-test('holding builds two muted, looping, doNotMix players that survive the background', () => {
+/**
+ * Muted was the bug, four times: iOS marks a muted playing player "doesn't
+ * actually play audio" and then names nobody as Now Playing, music or not
+ * (phone log, 2026-12-16). The keepers play a silent file out loud instead.
+ */
+test('holding builds two UNMUTED, looping, doNotMix players that survive the background', () => {
   const { holdAudioSession, isHoldingAudioSession } = load();
   holdAudioSession(true);
   expect(mockCreate).toHaveBeenCalledTimes(2);
   made.forEach((p) => {
-    expect(p.muted).toBe(true);
+    expect(p.muted).toBe(false);
+    expect(p.volume).toBe(1);
     expect(p.loop).toBe(true);
     expect(p.audioMixingMode).toBe('doNotMix');
     expect(p.staysActiveInBackground).toBe(true);
@@ -64,11 +70,9 @@ test('the second player starts half a lap after the first', () => {
 });
 
 /**
- * The file is the focus chime: the only one the phone has shown to hold the
- * session. Two silence files (8 kHz AAC) never counted as playing, at a
- * twentieth of the speed or at normal speed, so the rate is never assigned.
+ * Both play the same silent file, and the rate is never assigned.
  */
-test('both play the chime file, at normal speed', () => {
+test('both play the silence file, at normal speed', () => {
   const { holdAudioSession } = load();
   holdAudioSession(true);
   expect(mockCreate).toHaveBeenNthCalledWith(1, 7);
@@ -147,9 +151,9 @@ test('holding again inside the first half lap does not start the second early', 
 describe('the two drift, and the gap is mended', () => {
   test('lapGap is the distance round the lap', () => {
     const { lapGap } = load();
-    expect(lapGap(0, 0.9)).toBeCloseTo(0.9);
-    expect(lapGap(1.7, 0.1)).toBeCloseTo(0.2);
-    expect(lapGap(0.1, 1.7)).toBeCloseTo(0.2);
+    expect(lapGap(0, 1)).toBeCloseTo(1);
+    expect(lapGap(1.9, 0.1)).toBeCloseTo(0.2);
+    expect(lapGap(0.1, 1.9)).toBeCloseTo(0.2);
     expect(lapGap(0.5, 0.5)).toBe(0);
   });
 
@@ -158,7 +162,7 @@ describe('the two drift, and the gap is mended', () => {
     holdAudioSession(true);
     jest.advanceTimersByTime(STAGGER_MS);
     made[0].currentTime = 0.4;
-    made[1].currentTime = 1.3;
+    made[1].currentTime = 1.4;
     made[1].assigned.length = 0;
     jest.advanceTimersByTime(GAP_CHECK_MS);
     expect(made[1].assigned).not.toContain('currentTime');
@@ -180,10 +184,10 @@ describe('the two drift, and the gap is mended', () => {
     } = load();
     holdAudioSession(true);
     jest.advanceTimersByTime(STAGGER_MS);
-    made[0].currentTime = 1.75;
-    made[1].currentTime = 1.7;
+    made[0].currentTime = 1.95;
+    made[1].currentTime = 1.9;
     jest.advanceTimersByTime(GAP_CHECK_MS);
-    expect(made[1].currentTime).toBe(1.7);
+    expect(made[1].currentTime).toBe(1.9);
     made[0].currentTime = 0.3;
     made[1].currentTime = 0.25;
     jest.advanceTimersByTime(GAP_RETRY_MS);
