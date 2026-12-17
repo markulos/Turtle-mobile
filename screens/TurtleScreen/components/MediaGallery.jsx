@@ -878,6 +878,25 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   }, [api]);
   useEffect(() => { refreshSharedBoards(); }, [refreshSharedBoards]);
 
+  /**
+   * WHICH OF THEM ARE MUSIC. Mark, 2026-12-17: "also make shared with me
+   * music albums redirect to music to be viewed and played".
+   *
+   * `/shared-albums` is every board anyone gave me and has no idea music
+   * exists, so Michelle's playlist arrived in the strip wearing four album
+   * sleeves and opened a photo grid with no transport — the same bug an
+   * OWNED music board had, one level out.
+   *
+   * It cannot be answered the way an owned board is: `musicCounts` is built
+   * from the audio library on this phone, and another member's tracks are
+   * not in it. It takes a listing request per share — which the music panel
+   * nested in this component already makes on mount, for its own "Shared
+   * with you" list. So this is its answer handed up, not a second round of
+   * requests: `setSharedPlaylists` is a plain state setter and therefore a
+   * stable prop, which is what keeps the report from re-firing every render.
+   */
+  const [sharedPlaylists, setSharedPlaylists] = useState([]);
+
   // === BULK SELECTION STATE ===
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedGridItems, setSelectedGridItems] = useState(new Set());
@@ -2923,7 +2942,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // A photo handed over from elsewhere (global search): open the viewer on
   // it. openViewer indexes into the loaded set and falls back to a solo page
   // when the photo is not loaded here, so any hit opens.
-  const { pending: pendingTarget, clear: clearTarget } = useOpenTarget();
+  const { pending: pendingTarget, clear: clearTarget, open: openTarget } = useOpenTarget();
   const [filesTarget, setFilesTarget] = useState(null);
   /**
    * THE NOW-PLAYING PANEL HAS TO BEAT THIS PAGE'S HEADER.
@@ -4925,6 +4944,69 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (!rows.length) return;
     playRows(rows, String(rows[0].id));
   }, [playingBoard, togglePlayback, musicTracks, musicRecordings, playRows]);
+
+  /**
+   * ── THE SAME THING FOR A BOARD SOMEBODY ELSE OWNS ────────────────────────
+   *
+   * The strip's rows come from `/shared-albums`; whether each one is music
+   * comes from the music panel (see `sharedPlaylists`). Merged here, once, so
+   * the mark on a card, the key on its cover and where its tap goes are all
+   * reading one answer.
+   */
+  const sharedBoardModels = useMemo(() => {
+    if (!sharedPlaylists.length) return sharedBoards;
+    const facts = new Map(sharedPlaylists.map((row) => [String(row.shareId), row]));
+    return sharedBoards.map((board) => {
+      const found = facts.get(String(board.shareId));
+      return found?.isMusic
+        ? { ...board, isMusic: true, trackCount: found.trackCount }
+        : board;
+    });
+  }, [sharedBoards, sharedPlaylists]);
+
+  /**
+   * Opening one: the shared-board page, or — when every item in it is audio —
+   * the Music tab, landed on that playlist's own page.
+   *
+   * Raised as an OpenTarget rather than handed over as a prop, which is what
+   * the owned-board tap does. A share is addressed by (owner, name) — two
+   * members can each have shared a "Roadtrip" with me — and `sharedPlaylist`
+   * is exactly that target, already understood by this component's router
+   * (it switches tabs) and already consumed by the music panel (it opens the
+   * playlist). This is the path a shared-playlist notification takes from the
+   * bell, so a tap here and a tap there cannot drift apart.
+   */
+  const handleOpenSharedBoard = useCallback((board) => {
+    if (board?.isMusic) {
+      openTarget({ kind: 'sharedPlaylist', id: board.album, ownerId: board.ownerUserId });
+      return;
+    }
+    setOpenSharedBoard(board);
+  }, [openTarget]);
+
+  /**
+   * The play key on a shared music board, and which one is playing.
+   *
+   * Their tracks, not mine — the queue is the rows that came back with the
+   * share, because the library on this phone does not contain them. Matched
+   * by media id, the one thing a shared row and the player agree on.
+   */
+  const playingSharedBoard = useMemo(() => {
+    if (!activeTrack?.mediaId || !isPlaying) return null;
+    const id = String(activeTrack.mediaId);
+    const row = sharedPlaylists.find(
+      (share) => share.isMusic && (share.tracks || []).some((t) => String(t.id) === id),
+    );
+    return row ? String(row.shareId) : null;
+  }, [activeTrack, isPlaying, sharedPlaylists]);
+
+  const playSharedBoard = useCallback((shareId) => {
+    if (playingSharedBoard === String(shareId)) { togglePlayback(); return; }
+    const row = sharedPlaylists.find((share) => String(share.shareId) === String(shareId));
+    const rows = row?.tracks || [];
+    if (!rows.length) return;
+    playRows(rows, String(rows[0].id));
+  }, [playingSharedBoard, togglePlayback, sharedPlaylists, playRows]);
   const closePhotosPage = useCallback(() => {
     setPhotosOpen(false);
     setSelectedAlbum('All');
@@ -5574,8 +5656,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               // Share entry does, so there is a single place for those settings
               // rather than one per entry point.
               onOpenShareSettings={setShareAlbumName}
-              sharedBoards={sharedBoards}
-              onOpenSharedBoard={setOpenSharedBoard}
+              // Carrying `isMusic`, so a playlist somebody shared reads as one
+              // and its tap crosses to Music instead of opening a photo grid.
+              sharedBoards={sharedBoardModels}
+              onOpenSharedBoard={handleOpenSharedBoard}
+              onPlaySharedBoard={playSharedBoard}
+              playingSharedBoard={playingSharedBoard}
               baseUrl={getBaseUrl?.()}
               onSearchActiveChange={setBoardSearchActive}
               onScroll={handleAlbumsScrollEvent}
@@ -5668,6 +5754,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               // board again opens it again.
               openPlaylistName={pendingPlaylist}
               onPlaylistOpened={clearPendingPlaylist}
+              // This panel works out which of the boards shared with me hold
+              // audio (one listing per share, on mount). The Boards strip
+              // draws the same shares and needs the same answer, so it is
+              // reported up here rather than bought twice.
+              onSharedPlaylists={setSharedPlaylists}
             />
           </View>
 

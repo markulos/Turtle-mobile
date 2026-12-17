@@ -106,6 +106,72 @@ describe('SharedWithYouStrip', () => {
    * so the first row of the grid read as part of the shared strip — which is
    * the one confusion this strip exists to prevent.
    */
+  /**
+   * A SHARED BOARD CAN BE A PLAYLIST.
+   *
+   * Mark, 2026-12-17: "also make shared with me music albums redirect to
+   * music to be viewed and played". A playlist and a photo board are the same
+   * object in the pond and the pond makes sleeve art for audio, so Michelle's
+   * playlists arrived here wearing four album covers, indistinguishable from
+   * a holiday album, and opened a photo grid with no transport.
+   *
+   * Whether a share is music is decided elsewhere (utils/musicBoards, from
+   * the share's own listing) and arrives on the row. What is pinned here is
+   * what the card does with it.
+   */
+  describe('a shared board that is music', () => {
+    const playlist = (over = {}) => board({
+      shareId: 'share_m', album: 'appetizer', isMusic: true, trackCount: 3, count: 3, ...over,
+    });
+
+    test('wears a play key, and a photo board does not', async () => {
+      const view = await draw({ boards: [playlist()], onPlay: () => {} });
+      expect(view.getByTestId('shared-board-music-key')).toBeTruthy();
+
+      const photos = await draw({ boards: [board()], onPlay: () => {} });
+      expect(photos.queryByTestId('shared-board-music-key')).toBeNull();
+    });
+
+    test('the key plays THAT share and does not open the card underneath', async () => {
+      // The press must not fall through: opening and playing at the same time
+      // would cross to the Music tab the instant you asked to listen here.
+      const onPlay = jest.fn();
+      const onOpen = jest.fn();
+      const view = await draw({ boards: [playlist()], onPlay, onOpen });
+      fireEvent.press(view.getByTestId('shared-board-music-key'));
+      expect(onPlay).toHaveBeenCalledWith('share_m');
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    test('the glyph is the state: the one playing offers PAUSE', async () => {
+      const idle = await draw({ boards: [playlist()], onPlay: () => {} });
+      expect(idle.getByLabelText('Play appetizer, 3 tracks')).toBeTruthy();
+
+      const playing = await draw({ boards: [playlist()], onPlay: () => {}, playingShareId: 'share_m' });
+      expect(playing.getByLabelText('Pause appetizer')).toBeTruthy();
+    });
+
+    test('counts itself in TRACKS to a screen reader, and says it is a playlist', async () => {
+      const view = await draw({ boards: [playlist()] });
+      expect(view.getByLabelText('appetizer, shared by Bea, playlist, 3 tracks')).toBeTruthy();
+      const one = await draw({ boards: [playlist({ trackCount: 1 })] });
+      expect(one.getByLabelText('appetizer, shared by Bea, playlist, 1 track')).toBeTruthy();
+    });
+
+    test('keeps the mark and loses only the key on a host with no player', async () => {
+      // The share target mounts this vault to pick a board; it has no
+      // transport, and a key that cannot play would be the worse half.
+      const view = await draw({ boards: [playlist()] });
+      expect(view.queryByTestId('shared-board-music-key')).toBeNull();
+      expect(view.getByLabelText(/playlist, 3 tracks/)).toBeTruthy();
+    });
+
+    test('a playlist with no sleeves says which kind of empty it is', async () => {
+      const view = await draw({ boards: [playlist({ covers: [] })] });
+      expect(view.getByText('appetizer')).toBeTruthy();
+    });
+  });
+
   test('the heading carries a rule out to the edge, and the strip closes with a gutter', async () => {
     const view = await draw();
     const flat = (n) => StyleSheet.flatten(n.props.style) || {};

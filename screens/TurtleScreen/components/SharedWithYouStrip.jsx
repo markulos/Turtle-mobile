@@ -31,12 +31,18 @@ const COVER_H = 96;
  * Same shape as a board card's so a shared board reads as the same kind of
  * object, just smaller.
  */
-function Covers({ covers, resolveCoverUrl, theme }) {
+function Covers({ covers, resolveCoverUrl, theme, isMusic }) {
   const list = (covers || []).filter(Boolean).slice(0, 4);
   if (!list.length) {
     return (
       <View style={[styles.cover, styles.coverEmpty, { backgroundColor: theme.colors.surfaceHighlight }]}>
-        <MaterialCommunityIcons name="image-outline" size={20} color={theme.colors.textMuted} />
+        {/* A playlist the pond has made no sleeves for still says which kind
+            of empty it is. */}
+        <MaterialCommunityIcons
+          name={isMusic ? 'music-note-outline' : 'image-outline'}
+          size={20}
+          color={theme.colors.textMuted}
+        />
       </View>
     );
   }
@@ -67,7 +73,57 @@ function Covers({ covers, resolveCoverUrl, theme }) {
   );
 }
 
-function SharedWithYouStrip({ boards, theme, resolveCoverUrl, baseUrl, onOpen, width }) {
+/**
+ * THE PLAY KEY on a shared board that is entirely music.
+ *
+ * Mark, 2026-12-17: "also make shared with me music albums redirect to music
+ * to be viewed and played". A playlist and a photo board are the same object
+ * in the pond, so Michelle's playlists arrive in this strip wearing four
+ * album sleeves and nothing told them apart from a holiday album.
+ *
+ * The same key the Boards grid puts on your own music, deliberately
+ * identical: somebody else's playlist is a playlist, and the one difference —
+ * that opening it crosses to the Music tab rather than showing a photo grid —
+ * is the thing the key is here to promise. The glyph IS the state, so the
+ * board that is playing shows a pause bar and the press pauses it.
+ */
+const MusicKey = memo(function MusicKey({ album, trackCount, playing, onPress }) {
+  return (
+    <Pressable
+      testID="shared-board-music-key"
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!playing }}
+      accessibilityLabel={
+        playing
+          ? `Pause ${album}`
+          : `Play ${album}, ${trackCount} track${trackCount === 1 ? '' : 's'}`
+      }
+      onPress={(event) => { event?.stopPropagation?.(); onPress?.(); }}
+      // The pill is 26pt; the target is not (§3).
+      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+      style={({ pressed }) => [
+        styles.musicKey,
+        // Its own scrim rather than a theme surface: it sits on album art,
+        // which can be any colour at all.
+        { backgroundColor: pressed ? 'rgba(0,0,0,0.78)' : 'rgba(0,0,0,0.58)' },
+      ]}
+    >
+      {/* WHITE, not the theme's ink: this glyph never sits on a theme
+          surface. It sits on the scrim above, which is near-black in both
+          modes, so an ink chosen for a light page would vanish on it. */}
+      <MaterialCommunityIcons name={playing ? 'pause' : 'play'} size={13} color="#FFFFFF" />
+    </Pressable>
+  );
+});
+
+function SharedWithYouStrip({
+  boards, theme, resolveCoverUrl, baseUrl, onOpen, width,
+  /** (shareId) => void — play (or pause) a shared board that is all music.
+   *  Absent on a host with no player, which costs the key and not the mark. */
+  onPlay,
+  /** The shareId the player is on, while it is actually running. */
+  playingShareId = null,
+}) {
   if (!boards || boards.length === 0) return null;
   const c = theme.colors;
 
@@ -93,16 +149,36 @@ function SharedWithYouStrip({ boards, theme, resolveCoverUrl, baseUrl, onOpen, w
       >
         {boards.map((board) => {
           const owner = { userId: board.ownerUserId, name: board.ownerName, avatarUrl: board.ownerAvatarUrl };
+          // A playlist says what it IS, and counts itself in tracks: a count
+          // of "items" on four album sleeves is the misreading this fixes.
+          const what = board.isMusic
+            ? `playlist, ${board.trackCount} ${board.trackCount === 1 ? 'track' : 'tracks'}`
+            : `${board.count} ${board.count === 1 ? 'item' : 'items'}`;
           return (
             <Pressable
               key={board.shareId}
               testID={`shared-board-${board.shareId}`}
               onPress={() => onOpen?.(board)}
               accessibilityRole="button"
-              accessibilityLabel={`${board.album}, shared by ${board.ownerName}, ${board.count} ${board.count === 1 ? 'item' : 'items'}`}
+              accessibilityLabel={`${board.album}, shared by ${board.ownerName}, ${what}`}
               style={({ pressed }) => [styles.card, { width: width || CARD_W }, pressed && { opacity: 0.75 }]}
             >
-              <Covers covers={board.covers} resolveCoverUrl={resolveCoverUrl} theme={theme} />
+              <View style={styles.coverWrap}>
+                <Covers
+                  covers={board.covers}
+                  resolveCoverUrl={resolveCoverUrl}
+                  theme={theme}
+                  isMusic={board.isMusic}
+                />
+                {board.isMusic && onPlay ? (
+                  <MusicKey
+                    album={board.album}
+                    trackCount={board.trackCount}
+                    playing={String(playingShareId || '') === String(board.shareId)}
+                    onPress={() => onPlay(board.shareId)}
+                  />
+                ) : null}
+              </View>
               <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={1}>{board.album}</Text>
               <View style={styles.byline}>
                 <PersonAvatar
@@ -137,7 +213,34 @@ const styles = StyleSheet.create({
   headText: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.9 },
   row: { gap: 10, paddingRight: 8 },
   card: {},
+  // Holds the collage and anything that sits ON it. Not `overflow: hidden` —
+  // that belongs to the cover itself, and clipping here would take the key's
+  // hitSlop with it.
+  coverWrap: { position: 'relative' },
   cover: { width: '100%', height: COVER_H, borderRadius: 10, overflow: 'hidden' },
+  // Bottom-left, the same corner the grid's own music key uses, so the two
+  // kinds of playlist wear the mark in the same place.
+  //
+  // 22, where the grid's is 26. Not an inconsistency: these cards are 132pt
+  // wide against the grid's ~190, and the same circle rendered at 3× here
+  // read as a button stuck on a thumbnail rather than a mark on a sleeve.
+  // Matching the PROPORTION is what makes the two read as one control; the
+  // hitSlop above keeps the target the same size either way.
+  musicKey: {
+    position: 'absolute',
+    left: 6,
+    bottom: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    // A hairline of light holds the circle on near-black album art, where
+    // the dark scrim would otherwise merge into the sleeve; invisible on a
+    // pale one.
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255,255,255,0.35)',
+  },
   coverEmpty: { alignItems: 'center', justifyContent: 'center' },
   mosaic: { flexDirection: 'row', flexWrap: 'wrap' },
   mosaicCell: { width: '50%', height: '50%' },

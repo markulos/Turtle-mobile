@@ -157,6 +157,12 @@ const PhotoVaultBoardsPage = forwardRef(({
   // my own; absent entirely when there are none.
   sharedBoards,
   onOpenSharedBoard,
+  // A shared board can be a PLAYLIST too — the pond models both as one tag,
+  // so somebody else's music arrives in this strip wearing album sleeves.
+  // Same pair as the grid's own: play it where it stands, or open it (which
+  // for music means the Music tab, not a photo grid).
+  onPlaySharedBoard,
+  playingSharedBoard = null,
   onScroll,
   onContentSizeChange,
   onLayout,
@@ -441,6 +447,8 @@ const PhotoVaultBoardsPage = forwardRef(({
           resolveCoverUrl={resolveCoverUrl}
           baseUrl={baseUrl}
           onOpen={onOpenSharedBoard}
+          onPlay={onPlaySharedBoard}
+          playingShareId={playingSharedBoard}
         />
       ) : null}
     </View>

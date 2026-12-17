@@ -87,6 +87,47 @@ export const formatTrackLabel = (count) => {
 };
 
 /**
+ * Is this media row audio?
+ *
+ * Lives here, beside the rule that uses it, because it is the same question
+ * `musicBoardCounts` asks of the library — only asked of rows the library
+ * does not hold. The row's own type first, then its mime, then the extension:
+ * an older upload may carry only one of the three.
+ */
+export function isAudioRow(row) {
+  if (String(row?.type || '').toLowerCase() === 'audio') return true;
+  if (String(row?.mimeType || '').toLowerCase().startsWith('audio/')) return true;
+  const name = String(row?.originalName || row?.filename || '').toLowerCase();
+  return /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff?)$/.test(name);
+}
+
+/**
+ * The same question about a board SOMEBODY ELSE owns.
+ *
+ * Mark, 2026-12-17: "also make shared with me music albums redirect to music
+ * to be viewed and played". A board in the "Shared with you" strip is the
+ * same tag wearing the same sleeve art, so it had the same bug — tapping
+ * Michelle's playlist opened a photo grid full of covers with no transport.
+ *
+ * It cannot be answered the way an owned board is. `musicBoardCounts` reads
+ * the audio library on this phone, and another member's tracks are not in it
+ * — the rows have to be counted from what `/shared-albums/<id>/items`
+ * returned. That listing is PAGED, so `audioCount` can be short of the truth
+ * while `total` (the server's own count for the share) is not: comparing the
+ * two is what keeps a truncated read from being mistaken for a mixed board.
+ *
+ * ALL-or-nothing, exactly as `musicBoardFacts` is. A board of holiday photos
+ * with one song in it stays a photo board, and a read that could not see all
+ * of it falls back to photos — the safe way to be wrong, because the photo
+ * grid can show audio rows and the music page cannot show pictures.
+ */
+export function sharedBoardFacts(audioCount, total) {
+  const tracks = Number(audioCount) > 0 ? Math.floor(Number(audioCount)) : 0;
+  const items = Number(total) || 0;
+  return { isMusic: tracks > 0 && tracks >= items, trackCount: tracks };
+}
+
+/**
  * The rows of one music board, in the order the library has them.
  *
  * Matched case-insensitively for the same reason the counts are keyed that

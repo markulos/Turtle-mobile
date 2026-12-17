@@ -78,21 +78,11 @@ import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
 import { trackCoverUri } from './trackCover';
 import TrackSleeve from './TrackSleeve';
-
-/**
- * Is this media row audio?
- *
- * Used to tell a shared PLAYLIST from a shared photo board: both arrive from
- * `/api/shared-albums`, which has no idea music exists. The row's own type
- * first, then its mime, then the extension — in that order, because an older
- * upload may carry only one of the three.
- */
-function isAudioRow(row) {
-  if (String(row?.type || '').toLowerCase() === 'audio') return true;
-  if (String(row?.mimeType || '').toLowerCase().startsWith('audio/')) return true;
-  const name = String(row?.originalName || row?.filename || '').toLowerCase();
-  return /\.(mp3|m4a|aac|wav|flac|ogg|opus|wma|aiff?)$/.test(name);
-}
+// Telling a shared PLAYLIST from a shared photo board: both arrive from
+// `/api/shared-albums`, which has no idea music exists. The predicate and the
+// all-or-nothing rule live with the one that answers the same question about
+// your OWN boards, so the two pages can never disagree about what a board is.
+import { isAudioRow, sharedBoardFacts } from '../../../utils/musicBoards';
 
 // Tags double as playlists for audio: the vault already models "a named group of
 // media" as a tag, so a music playlist is just a tag on an audio row.
@@ -331,6 +321,15 @@ export default function MusicVault({
    */
   openPlaylistName = null,
   onPlaylistOpened,
+  /**
+   * (rows) => void — every board shared with me that holds audio, each one
+   * carrying its tracks and whether it is ENTIRELY music (`isMusic`).
+   *
+   * Reported up because the Boards page needs the same answer for its
+   * "Shared with you" strip and this page has already bought it: see the
+   * effect that calls this.
+   */
+  onSharedPlaylists,
 }) {
   const { theme, isDark, soundwave, grain, musicBubble } = useTheme();
   // Where this page leaves what only it knows, for the root-level panel
@@ -1074,7 +1073,13 @@ export default function MusicVault({
       try {
         const items = await api.get(`/shared-albums/${album.shareId}/items?limit=200`);
         const audio = (Array.isArray(items?.items) ? items.items : []).filter(isAudioRow);
-        return audio.length ? { ...album, tracks: audio } : null;
+        if (!audio.length) return null;
+        // ANY audio earns a row on this page — a board half of photographs
+        // still has songs in it, and this is the only screen that can play
+        // them. `isMusic` is the stricter question (is it ENTIRELY music),
+        // and it is the one the Boards strip reads before it sends a tap
+        // over here instead of into the photo grid.
+        return { ...album, tracks: audio, ...sharedBoardFacts(audio.length, album.count) };
       } catch (e) {
         return null;
       }
@@ -1088,6 +1093,23 @@ export default function MusicVault({
     refreshSharedPlaylists();
   }, [refreshPlaylistAccess, refreshSharedPlaylists]);
 
+  /**
+   * TELL THE HOST WHAT THESE ARE.
+   *
+   * The Boards page draws the same shares in its "Shared with you" strip and
+   * cannot work out which of them are music on its own: that answer costs a
+   * listing request per share, and this page has already paid for it on
+   * mount. So it is reported up rather than asked for twice — the strip marks
+   * a playlist, plays it, and sends a tap here instead of into a photo grid.
+   *
+   * Mount, not focus: this page is a sibling in the vault's pager and is
+   * mounted whichever tab is showing, so the strip is marked without anyone
+   * ever opening Music.
+   */
+  useEffect(() => {
+    onSharedPlaylists?.(sharedPlaylists);
+  }, [sharedPlaylists, onSharedPlaylists]);
+
   /** Open one, from the copy already in hand — no second request to wait on. */
   const openShared = useCallback((album) => {
     setOpenSharedPlaylist(album);
@@ -1098,9 +1120,12 @@ export default function MusicVault({
    * A shared-playlist NOTICE, tapped in the bell: open that playlist.
    *
    * Consumed here rather than by the vault that renders this panel, because
-   * what has to happen is this component's own state — and this is the only
-   * screen that knows which of the boards shared with you are music (the pond
-   * has one endpoint for both; `refreshSharedPlaylists` is what sorts them).
+   * what has to happen is this component's own state: `refreshSharedPlaylists`
+   * is what sorts the pond's one endpoint into playlists and photo boards, and
+   * the row it found is the one with the tracks on it.
+   *
+   * The Boards strip raises this same target when a shared board that is
+   * entirely music is tapped, so both ways in land on exactly this effect.
    *
    * The target is matched on (OWNER, NAME) for the same reason the vault's own
    * resolver is: two members can both have shared a "Roadtrip" with you.

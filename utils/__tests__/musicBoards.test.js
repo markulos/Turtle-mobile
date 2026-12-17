@@ -1,7 +1,9 @@
 import {
   formatTrackLabel,
+  isAudioRow,
   musicBoardCounts,
   musicBoardFacts,
+  sharedBoardFacts,
   tracksForBoard,
 } from '../musicBoards';
 import { buildPhotoVaultBoards } from '../photoVaultBoards';
@@ -131,5 +133,65 @@ describe('the boards grid, told about music', () => {
     const music = byName(boards, 'Deep Work');
     expect(music.metadata).toBe('3 tracks · 3d');
     expect(music.metadata.split(' · ')[1]).toBe('3d');
+  });
+});
+
+/**
+ * A BOARD SOMEBODY ELSE OWNS.
+ *
+ * Mark, 2026-12-17: "also make shared with me music albums redirect to music
+ * to be viewed and played". The strip of boards other people gave me had the
+ * same bug the grid did, and it cannot be answered the same way: their tracks
+ * are not in this phone's library, so the rows are counted from the share's
+ * own listing — which is paged, and that is the interesting case.
+ */
+describe('isAudioRow', () => {
+  it('reads the type, then the mime, then the extension', () => {
+    expect(isAudioRow({ type: 'audio' })).toBe(true);
+    expect(isAudioRow({ type: 'AUDIO' })).toBe(true);
+    expect(isAudioRow({ mimeType: 'audio/mpeg' })).toBe(true);
+    expect(isAudioRow({ originalName: 'Psalm.M4A' })).toBe(true);
+    expect(isAudioRow({ filename: 'take.flac' })).toBe(true);
+  });
+
+  it('is not fooled by a photograph, or by nothing at all', () => {
+    expect(isAudioRow({ type: 'image', originalName: 'beach.jpg' })).toBe(false);
+    expect(isAudioRow({ mimeType: 'video/mp4' })).toBe(false);
+    expect(isAudioRow({})).toBe(false);
+    expect(isAudioRow(null)).toBe(false);
+  });
+});
+
+describe('sharedBoardFacts', () => {
+  it('calls a share music only when its audio covers the whole thing', () => {
+    expect(sharedBoardFacts(4, 4)).toEqual({ isMusic: true, trackCount: 4 });
+    // One song in a photo album. Still a photo album — hijacking its tap
+    // would be a worse bug than the one this fixes.
+    expect(sharedBoardFacts(1, 12)).toEqual({ isMusic: false, trackCount: 1 });
+    expect(sharedBoardFacts(0, 12)).toEqual({ isMusic: false, trackCount: 0 });
+  });
+
+  it('is not fooled into calling an empty share a playlist', () => {
+    expect(sharedBoardFacts(0, 0).isMusic).toBe(false);
+    expect(sharedBoardFacts(undefined, undefined).isMusic).toBe(false);
+  });
+
+  /**
+   * THE PAGED READ. The listing is fetched with limit=200, so a 300-item
+   * share answers with 200 rows — and if every one of them is audio, the
+   * naive test ("all the rows I saw were music") would call it a playlist on
+   * evidence that stops 100 items short. The server's own count is what the
+   * audio is measured against, so a truncated read falls back to photos.
+   */
+  it('falls back to photos when the listing was cut short of the count', () => {
+    expect(sharedBoardFacts(200, 300).isMusic).toBe(false);
+    // And the complete read of the same board is a playlist.
+    expect(sharedBoardFacts(300, 300).isMusic).toBe(true);
+  });
+
+  it('survives a count the server did not send', () => {
+    // No count means nothing to clear, and a share with audio in it is more
+    // usefully a playlist than a grid of sleeves.
+    expect(sharedBoardFacts(3, undefined)).toEqual({ isMusic: true, trackCount: 3 });
   });
 });

@@ -1080,6 +1080,47 @@ describe('sharing a playlist', () => {
       expect(mockPlayRows).toHaveBeenCalledWith([SHARED_ITEM], 'their-1');
     });
 
+    /**
+     * AND THE BOARDS PAGE IS TOLD.
+     *
+     * Mark, 2026-12-17: "also make shared with me music albums redirect to
+     * music to be viewed and played". The same shares are drawn in the photo
+     * vault's "Shared with you" strip, which cannot tell a playlist from a
+     * holiday album on its own — the answer costs a listing request per
+     * share, and this panel has already made them. So it is handed up, and
+     * the strip marks the card, plays it, and sends its tap over here.
+     */
+    test('reports the shares up with whether each one is ENTIRELY music', async () => {
+      const onSharedPlaylists = jest.fn();
+      withShares({ shared: [SHARED_LIST], items: [SHARED_ITEM] });
+      await render(<MusicVault onClose={jest.fn()} onSharedPlaylists={onSharedPlaylists} />);
+      await waitFor(() => {
+        expect(onSharedPlaylists).toHaveBeenCalledWith([
+          expect.objectContaining({
+            shareId: 'sa-1', album: 'Sunday', ownerUserId: 'u-michelle',
+            isMusic: true, trackCount: 1, tracks: [SHARED_ITEM],
+          }),
+        ]);
+      });
+    });
+
+    test('a MIXED board is listed here but is not reported as music', async () => {
+      // Its one song belongs on this page — nothing else can play it. But the
+      // strip must leave the card alone: a board of photographs whose tap
+      // crossed to the Music tab would be a worse bug than the one this fixes.
+      const onSharedPlaylists = jest.fn();
+      withShares({
+        shared: [{ ...SHARED_LIST, album: 'Holiday', count: 12 }],
+        items: [SHARED_ITEM, { id: 'p1', type: 'image', originalName: 'beach.jpg' }],
+      });
+      const view = await render(<MusicVault onClose={jest.fn()} onSharedPlaylists={onSharedPlaylists} />);
+      await openPlaylists(view);
+      await waitFor(() => expect(view.getByTestId('shared-playlist-sa-1')).toBeTruthy());
+      expect(onSharedPlaylists).toHaveBeenCalledWith([
+        expect.objectContaining({ shareId: 'sa-1', isMusic: false, trackCount: 1 }),
+      ]);
+    });
+
     test('it can be handed back', async () => {
       withShares({ shared: [SHARED_LIST], items: [SHARED_ITEM] });
       const view = await render(<MusicVault onClose={jest.fn()} />);
