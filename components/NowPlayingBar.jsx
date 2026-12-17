@@ -158,7 +158,22 @@ function NowPlayingBar() {
       preparingPct={preparingPct}
       preparingStalled={preparingStalled}
       position={position}
-      duration={duration}
+      /**
+       * ── A LENGTH THE PLAYER HAS NOT WORKED OUT YET ───────────────────
+       *
+       * `getProgress().duration` is 0 until the native player has the item
+       * loaded and its length parsed, and for a stream that can be a while
+       * after the card is already on screen. The card disables the scrubber
+       * on exactly that (there is nothing to seek INTO without a length)
+       * and the right-hand clock has nothing to count down — which is a
+       * dead timeline on a track that plainly has a length.
+       *
+       * The queue item knows one whenever the media row did
+       * (services/musicTrackMapper), so use it until the player has its
+       * own. The player's answer always wins once it arrives: this is the
+       * fallback, not the preference.
+       */
+      duration={duration || Number(activeTrack?.duration) || 0}
       // Off the Media tab there is no list to be at the end of, so the keys
       // stay live and the player's own `previous`/`next` decide. A dead key
       // would be a worse lie than a live one that does nothing.
