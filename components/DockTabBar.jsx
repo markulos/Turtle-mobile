@@ -20,6 +20,7 @@ import {
   requestTabWhenClear, useDockSettle,
 } from './dockNav';
 import { holdEdgeSwipe } from '../utils/edgeSwipeGuard';
+import { logDock } from './dockTouchLog';
 
 /**
  * DockTabBar — the bottom nav, with a thumb you can DRAG along it.
@@ -294,6 +295,7 @@ export default function DockTabBar({
     // opens the console. The finger that did it still has to come off the
     // glass, and that lift is not a tap. App.js raises this flag from
     // `tabLongPress`; both run on the JS thread, in the order they happened.
+    logDock('choose', i, suppressTap && suppressTap.current ? 'suppressed' : 'go');
     if (suppressTap && suppressTap.current) {
       suppressTap.current = false;
       answerAndRelease(i, currentTabIndex(navigation, stateRef.current));
@@ -461,6 +463,7 @@ export default function DockTabBar({
       // navigator is on to the slot under the finger.
       const from = nav.value >= 0 ? nav.value : s;
       runOnJS(hold)(Date.now() + PAGE_FOLLOWS_AT * chipSlideMs(s - from));
+      runOnJS(logDock)('down', s, 'x', e.absoluteX, 'y', e.y, `nav${nav.value}`);
     })
     // The three touch callbacks exist for ONE fact: did the finger LIFT, and
     // where. A pan that never activates ends in the same state whether the
@@ -482,6 +485,7 @@ export default function DockTabBar({
           lead.value = s;
           const from = nav.value >= 0 ? nav.value : s;
           runOnJS(hold)(Date.now() + PAGE_FOLLOWS_AT * chipSlideMs(s - from));
+          runOnJS(logDock)('down2', s, 'fingers', e.numberOfTouches);
         }
       }
     })
@@ -492,10 +496,12 @@ export default function DockTabBar({
       const t = e.changedTouches && e.changedTouches[0];
       const y = t && typeof t.y === 'number' ? t.y : 0;
       lifted.value = y >= -LIFT_SLACK ? 1 : 0;
+      runOnJS(logDock)('up', 'y', y, 'left', e.numberOfTouches);
     })
     .onTouchesCancelled(() => {
       touchEvents.value = 1;
       lifted.value = 0;
+      runOnJS(logDock)('cancelled');
     })
     // Every callback here is a WORKLET — it runs on the UI thread, which is
     // the reason the chip keeps up with the thumb. Changing tabs is React work
@@ -548,6 +554,8 @@ export default function DockTabBar({
     // runs again — and the touch is decided.
     .onFinalize((_e, success) => {
       const wasDrag = dragged.value === 1;
+      runOnJS(logDock)('end', `aim${aimed.value}`, wasDrag ? 'drag' : 'nodrag', `lifted${lifted.value}`,
+        success ? 'ok' : 'fail', `many${many.value}`, `lead${lead.value}`);
       slot.value = -1;
       press.value = withTiming(0, PRESS_OUT);
       runOnJS(releaseAfterSlide)();

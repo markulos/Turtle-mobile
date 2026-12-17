@@ -82,6 +82,7 @@ import DockTabBar from './components/DockTabBar';
 import { CHIP_SLIDE_BASE_MS, TAB_SWITCH_SPEC, forTabTurn } from './components/dockMotion';
 import { buttonMayAsk, requestTabWhenClear, useDockSettle } from './components/dockNav';
 import { useDockMotionProbe } from './components/dockMotionProbe';
+import { logDock } from './components/dockTouchLog';
 import { clusterPadding, BAR_CONTENT_HEIGHT, BAR_VERTICAL_PAD, CARD_MARGIN_H, CARD_GAP_BOTTOM, DOCK_CONTENT_Y_NUDGE } from './components/tabBarLayout';
 import { AnimalGlyph } from './components/AnimalAvatar';
 import { useMyAvatarAnimal } from './utils/avatarChoice';
@@ -344,6 +345,7 @@ function TabNavigator() {
           if (i == null || i < 0) return;
           // Two thumbs on the dock: this button belongs to the FIRST finger,
           // and the gesture is following the newest one (dockNav).
+          logDock('button', i, buttonMayAsk() ? 'asks' : 'quiet');
           if (!buttonMayAsk()) return;
           // …when the chip has landed: the same gate the dock's own
           // request waits out (dockNav), so neither turns the page early.

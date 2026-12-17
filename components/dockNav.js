@@ -3,6 +3,7 @@ import { runOnUI } from 'react-native-reanimated';
 import { CommonActions } from '@react-navigation/native';
 
 import { leadAfterSettle } from './dockMotion';
+import { logDock } from './dockTouchLog';
 
 /**
  * dockNav — the ONE way the dock changes tabs, and the one way the chip is
@@ -95,6 +96,7 @@ export function requestTab(navigation, i, settle, fallbackState) {
     // fallback and a dispatch cannot have changed it): believe the dispatch.
     // With a real store the answer is whatever it says, including "refused".
     if (moved && typeof navigation?.getState !== 'function') current = i;
+    logDock('req', i, `was${before ? before.index : '?'}`, moved ? 'dispatched' : 'nothing', `now${current}`);
   } finally {
     settle?.(i, current);
   }
@@ -153,6 +155,7 @@ const retireHeldExcept = (i, navigation, fallbackState) => {
   if (!stale.length) return;
   held = held.filter((h) => h.i === i);
   stale.forEach((h) => {
+    logDock('retired', h.i, 'for', i);
     clearTimeout(h.timer);
     try { h.settle?.(h.i, currentTabIndex(navigation, fallbackState)); } catch { /* the chip only */ }
   });
@@ -162,6 +165,7 @@ export function requestTabWhenClear(navigation, i, settle, fallbackState) {
   retireHeldExcept(i, navigation, fallbackState);
   const wait = pageClearAt - Date.now();
   if (wait > PAGE_WAIT_MIN_MS && wait <= PAGE_WAIT_MAX_MS) {
+    logDock('held', i, 'ms', wait);
     const mine = { i, settle, timer: null };
     mine.timer = setTimeout(() => {
       try {

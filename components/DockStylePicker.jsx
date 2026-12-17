@@ -49,6 +49,7 @@ import {
   describeDockMotion, describeDockTouch, getDockMotionReport, onDockMotionReport,
   wantDockMotionProbe,
 } from './dockMotionProbe';
+import { getDockTouchLog, onDockTouchLog } from './dockTouchLog';
 
 // The miniature. Not a scaled copy of the real geometry — at a third the size
 // a scaled 57pt chip in a 67pt slot leaves sub-pixel gaps — but the same
@@ -399,6 +400,26 @@ function SavedLooksRow({
  * subtree that often would be a measurement that causes the thing it measures.
  * Only this one line re-renders, and only while this card is on screen.
  */
+/**
+ * The dock's own account of its last touches (dockTouchLog), newest last.
+ * Shown under the motion readout: a tap that did not change tabs is in here
+ * with the step it stopped at.
+ */
+function DockTouchLogReadout({ theme }) {
+  const [, bump] = useState(0);
+  useEffect(() => onDockTouchLog(() => bump((n) => n + 1)), []);
+  const lines = getDockTouchLog().slice(-70);
+  if (!lines.length) return null;
+  return (
+    <View testID="dock-touch-log" style={{ marginTop: 8 }}>
+      {lines.map((line, k) => (
+        // eslint-disable-next-line react/no-array-index-key
+        <Text key={`${k}-${line}`} style={[styles.blurb, { color: theme.colors.textTertiary }]}>{`dock: ${line}`}</Text>
+      ))}
+    </View>
+  );
+}
+
 function DockMotionReadout({ theme }) {
   const [report, setReport] = useState(() => getDockMotionReport());
   useEffect(() => {
@@ -430,6 +451,7 @@ function DockMotionReadout({ theme }) {
           {describeDockTouch(report)}
         </Text>
       ) : null}
+      <DockTouchLogReadout theme={theme} />
     </View>
   );
 }
