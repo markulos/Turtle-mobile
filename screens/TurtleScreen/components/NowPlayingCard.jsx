@@ -560,6 +560,12 @@ const CLAY_RADIUS = 20;
 const BUDDY_W = 84;
 
 const THUMB = 12;
+// After a release: how close the player's report has to be to where the
+// finger left the music before the line follows the player again, and how
+// long it waits for that at most.
+export const SEEK_NEAR_S = 1.5;
+export const SEEK_HOLD_MS = 1500;
+const HANDLE_FADE = { duration: 120 };
 
 /**
  * ── WHERE THE MUSIC STARTS AND ENDS ON THE LINE ─────────────────────────
@@ -808,10 +814,41 @@ function Slider({
   // is one you asked once, before you started it.
   const left = useSharedValue('');
   const total = useSharedValue(0);
+  // 0 while a touch on the track has not been finished yet. See `finish`.
+  const done = useSharedValue(1);
+  /**
+   * ── ON THE BAR, THE HANDLE COMES OUT FOR THE FINGER ───────────────────
+   *
+   * Collapsed there is no handle (`grip` is 0): the line is a 3pt rule and
+   * a dot on it would be the biggest thing in the bar. But a finger moving a
+   * 3pt rule with nothing under it cannot see what it is doing. So the
+   * handle shows while the finger is down and goes when it lifts.
+   */
+  const handle = useSharedValue(0);
+  // Where the finger left the music, until the player says it is there.
+  const holdRef = useRef(null);
 
   useEffect(() => {
     total.value = Number(duration) || 0;
     if (dragging.value) return;
+    /**
+     * ── THE LINE STAYS WHERE THE FINGER LEFT IT ─────────────────────────
+     *
+     * Mark, 2026-12-17: "allow to drag move timeline smoothly on the music
+     * widget that is collapsed on top of the dock".
+     *
+     * A seek is not instant, and the progress poll keeps reporting the OLD
+     * place for a beat after the finger lifts. Following it put the line
+     * back where the music had been and then forward again to where it was
+     * sent. So after a release the reported position is ignored until it is
+     * near the target, or until SEEK_HOLD_MS has gone by, whichever is first.
+     */
+    const hold = holdRef.current;
+    if (hold) {
+      const near = Math.abs((Number(position) || 0) - hold.target) <= SEEK_NEAR_S;
+      if (!near && Date.now() < hold.until) return;
+      holdRef.current = null;
+    }
     const d = Number(duration) || 0;
     frac.value = d > 0 ? Math.min(1, Math.max(0, (Number(position) || 0) / d)) : 0;
     label.value = clock(position);
@@ -820,10 +857,37 @@ function Slider({
 
   const commit = useCallback((f) => {
     const d = Number(duration) || 0;
-    if (d > 0) onSeek?.(f * d);
+    if (d > 0) {
+      holdRef.current = { target: f * d, until: Date.now() + SEEK_HOLD_MS };
+      onSeek?.(f * d);
+    }
   }, [duration, onSeek]);
 
   const grab = useCallback(() => { impactHaptic('light'); }, []);
+
+  /**
+   * ── THE LAST FINGER LEAVING FINISHES THE SCRUB ────────────────────────
+   *
+   * This was onFinalize's job alone. On iOS 27 a pan that never ACTIVATED
+   * often ends with no onFinalize at all (found on the dock, 2026-12-16,
+   * from the iPhone 17's own touch log), and a press on the track that does
+   * not travel is exactly such a pan. Then nothing was committed, and both
+   * flags stayed raised: the line stopped following the music and the card
+   * could not be pulled until the next touch on the track.
+   *
+   * The lift itself arrives every time. So the scrub is finished there, and
+   * onFinalize only does it if nothing else has.
+   */
+  const finish = () => {
+    'worklet';
+    if (done.value === 1) return;
+    done.value = 1;
+    const f = frac.value;
+    dragging.value = 0;
+    scrubbing.value = 0;
+    handle.value = withTiming(0, HANDLE_FADE);
+    runOnJS(commit)(f);
+  };
 
   const pan = useMemo(() => Gesture.Pan()
     .withTestId('now-playing-scrub')
@@ -832,7 +896,9 @@ function Slider({
     // the first movement must not have to clear a slop threshold to count.
     .minDistance(0)
     .onBegin((e) => {
+      done.value = 0;
       dragging.value = 1;
+      handle.value = withTiming(1, HANDLE_FADE);
       // THE FINGER IS ON THE TRACK, SO THE CARD MUST LET GO. On BEGIN,
       // which is touch-down, so it is already true the first time the
       // card's pull looks at it — that is the end with the whole story on
@@ -850,15 +916,13 @@ function Slider({
       label.value = clock(frac.value * total.value);
       left.value = total.value > 0 ? `-${clock(total.value - frac.value * total.value)}` : '';
     })
-    .onFinalize(() => {
-      const f = frac.value;
-      dragging.value = 0;
-      // FINALIZE and not END: it is the one callback a cancelled gesture is
-      // still guaranteed, and a flag left raised by a cancel would leave the
-      // card unpullable until the next time you touched the track.
-      scrubbing.value = 0;
-      runOnJS(commit)(f);
-    }), [disabled, dragging, frac, label, left, total, width, grab, commit, scrubbing]);
+    .onTouchesUp((e) => { if (e.numberOfTouches === 0) finish(); })
+    .onTouchesCancelled((e) => { if (e.numberOfTouches === 0) finish(); })
+    // Still here: a gesture cancelled with no touch event of its own (the
+    // system taking it) must not leave the flags raised either.
+    .onFinalize(() => { finish(); }),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [disabled, dragging, frac, label, left, total, width, grab, commit, scrubbing, done, handle]);
 
   const fillStyle = useAnimatedStyle(() => ({ width: `${frac.value * 100}%` }));
   /**
@@ -902,10 +966,10 @@ function Slider({
    * past a tick is still a handle's width clear of the edge.
    */
   const thumbStyle = useAnimatedStyle(() => ({
-    opacity: grip.value,
+    opacity: Math.max(grip.value, handle.value),
     transform: [
       { translateX: frac.value * Math.max(0, width.value - 2 * trackInsetOf(width.value)) - THUMB / 2 },
-      { scale: grip.value * (dragging.value ? 1.25 : 1) },
+      { scale: Math.max(grip.value, handle.value) * (dragging.value ? 1.25 : 1) },
     ],
   }));
   const elapsedProps = useAnimatedProps(() => ({ text: label.value }));

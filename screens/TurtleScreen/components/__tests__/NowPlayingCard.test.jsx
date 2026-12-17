@@ -1124,9 +1124,21 @@ describe('the card', () => {
     // callback a cancelled gesture is still guaranteed.
     const scrub = src.slice(src.indexOf('.withTestId(\'now-playing-scrub\')'));
     const begin = scrub.slice(scrub.indexOf('.onBegin('), scrub.indexOf('.onUpdate('));
-    const finalize = scrub.slice(scrub.indexOf('.onFinalize('));
     expect(begin).toContain('scrubbing.value = 1');
-    expect(finalize).toContain('scrubbing.value = 0');
+    // Dropped in ONE place, `finish`, and reached three ways: the last
+    // finger lifting, the touch being cancelled, and FINALIZE. On iOS 27 a
+    // pan that never activated often gets no onFinalize, so finalize alone
+    // left the flag raised after a press on the track (2026-12-17).
+    const finish = src.slice(
+      src.indexOf('const finish = () => {'),
+      src.indexOf('.withTestId(\'now-playing-scrub\')'),
+    );
+    expect(finish).toContain('scrubbing.value = 0');
+    expect(finish).toContain('if (done.value === 1) return;');
+    const ends = scrub.slice(scrub.indexOf('.onTouchesUp('), scrub.indexOf('// eslint-disable-next-line'));
+    expect(ends).toContain('.onTouchesUp((e) => { if (e.numberOfTouches === 0) finish(); })');
+    expect(ends).toContain('.onTouchesCancelled((e) => { if (e.numberOfTouches === 0) finish(); })');
+    expect(ends).toContain('.onFinalize(() => { finish(); })');
 
     // …and the card FAILS on it. Not "skips the activate": the gesture is
     // manually activated, so declining once would leave it free to take the
