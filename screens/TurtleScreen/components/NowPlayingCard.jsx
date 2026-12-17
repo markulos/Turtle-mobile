@@ -565,6 +565,23 @@ const THUMB = 12;
 // long it waits for that at most.
 export const SEEK_NEAR_S = 1.5;
 export const SEEK_HOLD_MS = 1500;
+// A touch on the track that has said nothing for this long is taken to be
+// over. See `scrubIsStale`.
+export const SCRUB_STALE_MS = 4000;
+
+/**
+ * Has a touch on the track gone quiet for too long to still be a touch?
+ *
+ * The line stops following the music while a finger is on it, and that is a
+ * flag raised at touch-down and dropped at lift. Every way the lift is heard
+ * (the last touch leaving, a cancel, finalize) is one iOS has been seen to
+ * skip for some touch or other, and a flag that is never dropped is a line
+ * that never moves again. So the flag also has an age.
+ */
+export function scrubIsStale(now, touchedAt) {
+  'worklet';
+  return now - touchedAt > SCRUB_STALE_MS;
+}
 const HANDLE_FADE = { duration: 120 };
 
 /**
@@ -830,10 +847,13 @@ function Slider({
   const handle = useSharedValue(0);
   // Where the finger left the music, until the player says it is there.
   const holdRef = useRef(null);
+  // What the player last said, handed to the UI thread to apply. See below.
+  const reported = useSharedValue(null);
+  // When the track last heard from a finger, for `scrubIsStale`.
+  const touchAt = useSharedValue(0);
 
   useEffect(() => {
     total.value = Number(duration) || 0;
-    if (dragging.value) return;
     /**
      * ── THE LINE STAYS WHERE THE FINGER LEFT IT ─────────────────────────
      *
@@ -853,10 +873,47 @@ function Slider({
       holdRef.current = null;
     }
     const d = Number(duration) || 0;
-    frac.value = d > 0 ? Math.min(1, Math.max(0, (Number(position) || 0) / d)) : 0;
-    label.value = clock(position);
-    left.value = d > 0 ? `-${clock(d - (Number(position) || 0))}` : '';
-  }, [position, duration, frac, label, left, dragging, total]);
+    reported.value = {
+      f: d > 0 ? Math.min(1, Math.max(0, (Number(position) || 0) / d)) : 0,
+      label: clock(position),
+      left: d > 0 ? `-${clock(d - (Number(position) || 0))}` : '',
+    };
+  }, [position, duration, reported, total]);
+
+  /**
+   * ── THE LINE FOLLOWS THE MUSIC UNLESS A FINGER IS REALLY ON IT ─────────
+   *
+   * Mark, 2026-12-17: "timeline is not adjusting in realtime to current time
+   * in active track play".
+   *
+   * The effect above used to read `dragging` and return, so the only thing
+   * between the music and the line was one flag, and that flag is dropped by
+   * a lift this code has to be TOLD about. A touch whose end never arrives
+   * left it raised, and the line then sat where it was until the next touch
+   * on the track happened to end properly.
+   *
+   * So the player's report is applied HERE, on the thread the flag lives on,
+   * each time one arrives (twice a second while music plays). A finger that
+   * is on the track still wins. A flag with no finger behind it, which is one
+   * that has heard nothing for SCRUB_STALE_MS, is dropped without a seek and
+   * the report goes through.
+   */
+  useAnimatedReaction(
+    () => reported.value,
+    (r) => {
+      if (!r) return;
+      if (dragging.value) {
+        if (!scrubIsStale(Date.now(), touchAt.value)) return;
+        done.value = 1;
+        dragging.value = 0;
+        scrubbing.value = 0;
+        handle.value = withTiming(0, HANDLE_FADE);
+      }
+      frac.value = r.f;
+      label.value = r.label;
+      left.value = r.left;
+    },
+  );
 
   const commit = useCallback((f) => {
     const d = Number(duration) || 0;
@@ -901,6 +958,7 @@ function Slider({
     .onBegin((e) => {
       done.value = 0;
       dragging.value = 1;
+      touchAt.value = Date.now();
       handle.value = withTiming(1, HANDLE_FADE);
       // THE FINGER IS ON THE TRACK, SO THE CARD MUST LET GO. On BEGIN,
       // which is touch-down, so it is already true the first time the
@@ -914,6 +972,16 @@ function Slider({
       runOnJS(grab)();
     })
     .onUpdate((e) => {
+      // Every move says the finger is still here. And if it was held so
+      // still that the touch was taken to be over, moving again takes the
+      // line back.
+      touchAt.value = Date.now();
+      if (done.value === 1) {
+        done.value = 0;
+        dragging.value = 1;
+        scrubbing.value = 1;
+        handle.value = withTiming(1, HANDLE_FADE);
+      }
       const run = trackInsetOf(width.value);
       frac.value = fractionAt(e.x - run, width.value - 2 * run);
       label.value = clock(frac.value * total.value);
@@ -925,7 +993,7 @@ function Slider({
     // system taking it) must not leave the flags raised either.
     .onFinalize(() => { finish(); }),
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  [disabled, dragging, frac, label, left, total, width, grab, commit, scrubbing, done, handle]);
+  [disabled, dragging, frac, label, left, total, width, grab, commit, scrubbing, done, handle, touchAt]);
 
   const fillStyle = useAnimatedStyle(() => ({ width: `${frac.value * 100}%` }));
   /**
@@ -1032,7 +1100,10 @@ function Slider({
             testID="now-playing-range"
           >
             <View style={[styles.sliderTrack, { backgroundColor: INK.track }]}>
-              <Reanimated.View style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]} />
+              <Reanimated.View
+                style={[styles.sliderFill, { backgroundColor: tint }, fillStyle]}
+                testID="now-playing-fill"
+              />
             </View>
             <View style={[styles.sliderTick, styles.sliderTickStart, { backgroundColor: INK.quiet }]} testID="now-playing-start-mark" />
             <View style={[styles.sliderTick, styles.sliderTickEnd, { backgroundColor: INK.quiet }]} testID="now-playing-end-mark" />

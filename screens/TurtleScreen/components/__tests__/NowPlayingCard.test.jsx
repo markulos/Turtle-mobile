@@ -26,7 +26,7 @@ import NowPlayingCard, {
   BAR_FOOT, BAR_HEIGHT, FLING_PROJECTION, FULL, MINI, STRIP,
   bandOf, clock, coverSize, dropTo, fractionAt, headerTopOf, held, keysTopOf, positionOf,
   sheetAt, stepLimited, stopFor, trackTopOf, travelOf, tuckOf, tuckedOf,
-  dockOwnsTouch, TRACK_SPAN, trackInsetOf,
+  dockOwnsTouch, TRACK_SPAN, trackInsetOf, scrubIsStale, SCRUB_STALE_MS, SEEK_HOLD_MS,
 } from '../NowPlayingCard';
 
 /**
@@ -1096,6 +1096,80 @@ describe('the card', () => {
     expect(await drag(341)).toBeCloseTo(300, 5);      // exactly on the end mark
     expect(await drag(388)).toBeCloseTo(300, 5);      // out on the right run-out
     expect(await drag(195)).toBeCloseTo(150, 5);      // the middle is still the middle
+  });
+
+  describe('the line follows the music', () => {
+    /**
+     * Mark, 2026-12-17: "timeline is not adjusting in realtime to current
+     * time in active track play".
+     */
+    const filled = (view) => view.getByTestId('now-playing-fill').props.jestAnimatedStyle?.value?.width;
+    const card = (props) => (
+      <NowPlayingCard
+        title="Being the Beloved" subtitle="Audio" isPlaying
+        duration={300} colors={colors} tint="#b8b400" {...props}
+      />
+    );
+
+    test('each report from the player moves it', async () => {
+      const view = await render(card({ position: 30 }));
+      await waitFor(() => expect(parseFloat(filled(view))).toBeCloseTo(10, 6));
+      await view.rerender(card({ position: 60 }));
+      await waitFor(() => expect(parseFloat(filled(view))).toBeCloseTo(20, 6));
+      await view.rerender(card({ position: 150 }));
+      await waitFor(() => expect(parseFloat(filled(view))).toBeCloseTo(50, 6));
+    });
+
+    test('…and still does after a scrub, once the player has got there', async () => {
+      const onSeek = jest.fn();
+      const view = await render(card({ position: 30, onSeek }));
+      await act(async () => {
+        fireEvent(view.getByTestId('now-playing-slider'), 'layout', {
+          nativeEvent: { layout: { width: 390, height: 36 } },
+        });
+      });
+      await act(async () => {
+        fireGestureHandler(getByGestureTestId('now-playing-scrub'), [
+          { state: 2, x: 107.4 }, { state: 4, x: 195 }, { state: 4, x: 282.6 }, { state: 5, x: 282.6 },
+        ]);
+      });
+      expect(onSeek.mock.calls[0][0]).toBeCloseTo(240, 5);
+      // The old place, reported once more before the seek lands: not followed.
+      await view.rerender(card({ position: 30.5, onSeek }));
+      await act(async () => {});
+      expect(parseFloat(filled(view))).toBeCloseTo(80, 3);
+      // The player arrives, and from there on the line is the music again.
+      await view.rerender(card({ position: 240.4, onSeek }));
+      await waitFor(() => expect(parseFloat(filled(view))).toBeCloseTo(80.1333, 2));
+      await view.rerender(card({ position: 270, onSeek }));
+      await waitFor(() => expect(parseFloat(filled(view))).toBeCloseTo(90, 6));
+    });
+
+    test('a touch that never ended does not hold the line for ever', () => {
+      // The age test itself…
+      expect(SCRUB_STALE_MS).toBeGreaterThan(SEEK_HOLD_MS);
+      expect(scrubIsStale(10000, 10000 - SCRUB_STALE_MS)).toBe(false);
+      expect(scrubIsStale(10000, 10000 - SCRUB_STALE_MS - 1)).toBe(true);
+      // …and where it is asked. The player's report is applied on the UI
+      // thread, by a reaction, and the JS effect no longer reads the flag: a
+      // raised flag with a live finger behind it returns, a stale one is
+      // dropped WITHOUT a seek and the report goes through.
+      const src = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
+      const slider = src.slice(src.indexOf('function Slider({'), src.indexOf('const commit = useCallback('));
+      const effect = slider.slice(slider.indexOf('useEffect(() => {'), slider.indexOf('useAnimatedReaction('));
+      expect(effect).not.toContain('dragging.value');
+      const reaction = slider.slice(slider.indexOf('useAnimatedReaction('));
+      expect(reaction).toContain('if (!scrubIsStale(Date.now(), touchAt.value)) return;');
+      expect(reaction).toContain('dragging.value = 0;');
+      expect(reaction).toContain('scrubbing.value = 0;');
+      expect(reaction).not.toContain('commit');
+      // Every move stamps the touch, and a finger that was given up on and
+      // then moves takes the line back.
+      const scrub = src.slice(src.indexOf('.withTestId(\'now-playing-scrub\')'));
+      const update = scrub.slice(scrub.indexOf('.onUpdate('), scrub.indexOf('.onTouchesUp('));
+      expect(update).toContain('touchAt.value = Date.now();');
+      expect(update).toContain('if (done.value === 1) {');
+    });
   });
 
   test('THE CARD’S PULL STANDS DOWN WHILE A FINGER IS ON THE TRACK', async () => {
