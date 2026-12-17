@@ -33,6 +33,16 @@ export function createMusicPlayerController(adapter) {
     return operation();
   };
 
+  /**
+   * The two halves of the transport, separately.
+   *
+   * A press on the lock screen arrives already decided — the player picks
+   * `RemotePlay` or `RemotePause` by looking at its own state — so it has an
+   * answer to neither "am I playing?" nor the toggle built on it.
+   */
+  const play = () => runReady(() => adapter.play());
+  const pause = () => runReady(() => adapter.pause());
+
   const syncNextCapability = async () => {
     if (!adapter.setNextEnabled) return;
     await adapter.setNextEnabled(
@@ -83,8 +93,9 @@ export function createMusicPlayerController(adapter) {
       await runReady(() => adapter.updateMetadata(index, { title }));
       return true;
     },
-    togglePlayback: (isPlaying) =>
-      runReady(() => (isPlaying ? adapter.pause() : adapter.play())),
+    play,
+    pause,
+    togglePlayback: (isPlaying) => (isPlaying ? pause() : play()),
     previous: () =>
       runReady(async () => {
         await adapter.previous();

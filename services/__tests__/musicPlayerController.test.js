@@ -136,6 +136,10 @@ test('exposes the complete controller contract', () => {
       'handleActiveIndexChanged',
       'isReady',
       'next',
+      // The two halves of the transport as well as the toggle: a press on the
+      // lock screen arrives already decided as one or the other.
+      'pause',
+      'play',
       'playQueue',
       'previous',
       'renameInQueue',
