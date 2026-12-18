@@ -235,34 +235,54 @@ const LENS_H = 18;
  * push through it, which is 26.
  */
 const LUMP_REST = 6;
-const LUMP_DRAG = 26;
-/** The extra nip as the list crosses into a letter. */
-const LUMP_BITE = 3;
 /**
- * …and the profile is SOLVED AT THE DEEPEST IT EVER GOES, so that every
- * state is a scale DOWN from it. That is not tidiness.
+ * …and that is ALL it is, under a thumb as well. Mark, 2026-12-18: "on thumb
+ * over let the notch be subtle, and don't let its end taper cut off."
+ *
+ * It had been opening to 26 to cross the page and run into the letter panel,
+ * which made it a wedge rather than a swerve and — because the join was a
+ * CUT at the panel's edge — stood its nose off square. Both are the same
+ * decision undone. The panel stands off on its own again (see CALLOUT_GAP),
+ * so nothing has to be crossed and nothing has to be cut, and the swerve
+ * goes back to the agenda's own multipliers: always lightly there, deepening
+ * by a third under a finger, a nip on each letter. 6 → 7.9 → 9.3.
+ */
+const LUMP_OPEN_S = 1.32;   // NOTCH_OPEN_S
+const LUMP_BEAT_S = 0.23;   // NOTCH_BEAT_S
+/** The deepest it ever reaches — what the panel has to stand clear OF. */
+const LUMP_MAX_REACH = LUMP_REST * (LUMP_OPEN_S + LUMP_BEAT_S);
+/**
+ * The profile is SOLVED AT THE DEEPEST IT EVER GOES, so that every state is
+ * a scale DOWN from it. That is not tidiness.
  *
  * The swell is `scaleX` on a view holding an SVG, and an SVG on iOS is a
  * layer with a bitmap in it drawn at its LAYOUT size — a transform does not
- * redraw it, it resamples it. Scaling UP from a 6pt-deep drawing to a 26pt
- * one is a 4.3× upsample, which is a soft, fuzzy edge on the one shape the
- * whole control is made of. Solved at 34 and scaled down, nothing is ever
- * magnified.
+ * redraw it, it resamples it. Solve it at the RESTING depth and every frame
+ * of the open is a magnified bitmap with soft, fuzzy flanks, on the one
+ * shape the whole control is made of. Solved at the top of its travel —
+ * the open, the bite, and the open spring's single ~14% overshoot — nothing
+ * is ever magnified.
  *
- * 34 is the drag plus the bite plus headroom for the open spring's single
- * overshoot (ζ 0.54, ~14%), so the scale stays under 1 at every instant.
+ * `tipR` and `filletR` are then set to hold shoulderY at the 41 it has been
+ * all along, so the RESTING silhouette is the one already on Mark's phone:
+ * this pass is about the thumb state and should change nothing else. They
+ * are bigger numbers than the agenda's 9 and 30 for the same reason they
+ * were before — against a 10pt depth rather than its 6.5, the ratios are
+ * what carry across, and these are 1.3 and 7.6 of the depth.
  */
-const LUMP_MAX = LUMP_DRAG + LUMP_BITE + 5;
-const LUMP = notchGeometry({ depth: LUMP_MAX, tipR: 7, filletR: 35, span: 86, pad: 2 });
+const LUMP_MAX = Math.ceil(LUMP_REST * (1 + 1.14 * (LUMP_OPEN_S - 1) + LUMP_BEAT_S));
+const LUMP = notchGeometry({ depth: LUMP_MAX, tipR: 13, filletR: 76, span: 86, pad: 2 });
 const LUMP_REST_S = LUMP_REST / LUMP.depth;
-const LUMP_DRAG_S = LUMP_DRAG / LUMP.depth;
-const LUMP_BITE_S = LUMP_BITE / LUMP.depth;
 /**
- * How much room the BEZEL-side swell needs: its resting reach, bitten, plus
- * a point so the clip is never on the nose. The bar stands 10 off the edge,
- * so this has to stay under that or the swell prints on the bezel.
+ * How much room each side of the bar needs inside the clip.
+ *
+ * FRONT has to clear the deepest reach with slack — the clip is the only
+ * thing that could cut the nose off, and a cut nose is what this pass is
+ * undoing. BACK is the resting reach bitten, plus a point; it has to stay
+ * under INDEX_RIGHT or the bezel-side swell prints on the bezel.
  */
-const LUMP_BACK = Math.ceil(LUMP_REST * (1 + LUMP_BITE / LUMP_DRAG)) + 1;
+const LUMP_FRONT = Math.ceil(LUMP_MAX_REACH) + 3;
+const LUMP_BACK = Math.ceil(LUMP_REST * (1 + LUMP_BEAT_S)) + 1;
 
 /**
  * ── AIR AT THE TWO ENDS, AND IT IS THE SWERVE THAT SETS IT ────────────────
@@ -387,83 +407,61 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
  * than useless. It is also, since the swerve gave up its own letter, the
  * only place the reading is printed large.
  *
- * ── AND WHILE A THUMB IS ON THE BAR IT IS NOT DETACHED ────────────────────
+ * ── SEPARATE, WHICH IS WHERE THIS ENDED UP ────────────────────────────────
  *
- * Mark, 2026-12-18: "let the notch extend out to the edges of the letter
- * panel on thumb cover mode so the design looks unified."
+ * It was joined to the swerve for a few hours on 2026-12-18 — "let the notch
+ * extend out to the edges of the letter panel … so the design looks
+ * unified" — and the join worked, in that there was no gap and no seam. What
+ * it cost was the swerve: to cross the page the notch had to open to 26,
+ * which is a wedge and not a swerve, and the join itself was a CUT, so the
+ * tail stood off square where the panel began. Mark, on seeing it: "on thumb
+ * over let the notch be subtle, and don't let its end taper cut off, and let
+ * the letter panel overlay be a margin out not touching the notch."
  *
- * It shipped as two black shapes with 12pt of page between them, and read as
- * exactly that: a bar that had grown a pip, and a tile parked beside it. A
- * tail that stops short of the thing it is pointing at is not pointing, it
- * is gesturing. So under a finger the swerve now reaches the panel and the
- * three pieces — bar, tail, panel — are one silhouette.
+ * So the pieces are separate again, and the reasoning for it is the same as
+ * it was the first time: merged, the panel has to be the bar's colour and
+ * drags the whole silhouette out into the page. Detached, it can come and go
+ * with the finger while the bar holds still — and the swerve is free to stay
+ * a swerve.
  */
 // 34 × 26. It went 44 × 40 → 34 × 30 → 30 × 22 on "let the letter next to it
 // and overlay be thinner" and "less in height to match the notch style
 // better", and comes back up a size on "expand the letter and notch".
 //
 // Both moves were the same rule, which is that the panel is sized against
-// the TAIL and not against the letter: a tile nearly as tall as it is wide
-// reads as a different kind of object parked next to a slim taper, and a
-// tile the tail nearly fills reads as the tail with a box on the end. The
-// tail is 20 deep now instead of 12 and its neck at the join runs 15.6 →
-// 19.7, so the panel comes up with it. Low and wide, still.
+// the SWERVE and not against the letter: a tile nearly as tall as it is wide
+// reads as a different kind of object parked next to a slim taper.
 const CALLOUT_W = 34;
 const CALLOUT_H = 26;
 /**
- * WHERE THE TAIL ENDS AND THE PANEL BEGINS — one number, and it is the only
- * one the join needs.
+ * …and rounded the same on every edge. Mark, 2026-12-18: "border radius all
+ * its edges subtly."
  *
- * The two pieces are the same translucent black, so they must not overlap:
- * 0.92 laid over 0.92 prints as a dark patch, which is the seam the bay
- * already closes on the bar's edge to avoid. They must not leave a gap
- * either, or they are two shapes again. That leaves ABUTTING, over a width,
- * which is exactly how the swerve meets the bar at the other end.
- *
- * So the panel's right edge is a cut line, and the swerve is drawn through
- * it and TRUNCATED on it by the clip it already lives in. The cut takes the
- * nose off and leaves a flat neck the panel's edge covers exactly.
- *
- * It is 20 — a number of its own since the swerve stopped resting there, and
- * the one that decides whether a thumb covers the reading. A thumb on the
- * bar covers roughly 45pt in from the edge; INDEX_RIGHT + the bar + this is
- * 51, so "move the letter further from my thumb" is this and the inset and
- * nothing else.
- *
- * What the drag does to it, with the swerve reaching 26 and 29:
- *
- *   dragging     6 of the swerve is past the line, and the neck it leaves is
- *                14.7pt into a 26pt panel — a tail entering a bubble
- *   on the bite  neck 16.4 — the join swells on each letter crossing and
- *                settles, which is the agenda's kick in the one place it can
- *                still be read now the tip is inside the panel
- *
- * A line further out narrows the neck until the panel's edge stands proud of
- * it top and bottom, which is a tail stuck ON a tile rather than a tile the
- * tail runs into. A line further in puts the reading back under the hand.
+ * It wore 9 on the reading side and 3 where the tail met it, which was the
+ * join's doing: the tail's flat cut had to stay inside the panel's
+ * silhouette, so that edge had to be near-square. Nothing meets it now, so
+ * nothing argues for two radii — and two radii on a free-standing tile
+ * reads as a tab, which is a different object. 8 on a 26pt box is rounded
+ * without being a pill.
  */
-const JOIN_X = 20;
-const LUMP_JOIN_S = JOIN_X / LUMP.depth;
+const CALLOUT_R = 8;
 /**
- * …which the panel's right corners have to stay out of the way of. The neck
- * is 16.4 at the peak of the bite and the panel is 26 tall, so much over 4
- * leaves the tail's flat cut standing proud of the panel's silhouette above
- * and below the join — the thing the line above exists to avoid, reintroduced
- * by a radius. Rounded on the reading side, near-square on the side the tail
- * grows out of, which is what a tailed bubble is.
- */
-const CALLOUT_R_JOIN = 3;
-/**
- * How far into the panel's OWN travel it has finished fading up.
+ * The air between the swerve's nose and the panel, measured from the
+ * swerve's DEEPEST reach.
  *
- * It fades at all only to cover the first instant, where a 26pt-tall sliver
- * would otherwise appear out of a neck a few points deep. Past that the fade
- * is a liability: a half-opaque panel against an opaque tail is two TONES
- * meeting at the join, which is the one thing the join was built to avoid,
- * and it is on screen for exactly as long as the eye is following the shape
- * out. So it is over by the time the panel is a sliver no longer.
+ * The agenda keeps `NOTCH_MAX_REACH` for exactly this and says why: the
+ * readout has to clear the swerve at full stretch, not at rest, or the
+ * swerve grows into it on exactly the frames you are reading it. That is
+ * `LUMP_MAX_REACH` here — the open AND the bite, so a letter crossing
+ * cannot close the gap.
+ *
+ * 11, which is also what keeps the reading out from under a hand: a thumb
+ * on the bar covers roughly 45pt in from the edge, and INDEX_RIGHT + the
+ * bar + the reach + this is 51. Those are the only numbers that decide it.
  */
-const CALLOUT_FADE_AT = 0.45;
+const CALLOUT_GAP = 11;
+/** How far it travels on its way out — small; it is a reveal, not a flight. */
+const CALLOUT_TRAVEL = 12;
 
 /**
  * How far the whole strip slides off to the right when idle.
@@ -472,7 +470,7 @@ const CALLOUT_FADE_AT = 0.45;
  * the bar is the nearest thing in the strip and the callout the furthest, so
  * sizing this to the bar would leave the letter hanging in the page.
  */
-const INDEX_SLIDE = INDEX_RIGHT + 24 + JOIN_X + CALLOUT_W + 8;
+const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W + 8;
 /**
  * How wide the stationary, clipping strip is — see the note on it in the
  * JSX. Wide enough for the furthest-left thing the index draws (the callout)
@@ -1091,10 +1089,13 @@ const TimelineScrubber = ({
    * fluidly" meant.
    */
   const lumpOpen = useDerivedValue(
-    () => withSpring(dragging.value === 1 ? LUMP_DRAG_S - LUMP_REST_S : 0, LUMP_SPRING),
+    () => withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING),
   );
+  // The agenda's multipliers, divided down into the box the profile was
+  // solved in — which is why this reads as `REST_S × (1 + …)` rather than
+  // the agenda's bare `1 + …`. See LUMP_MAX.
   const lumpGrow = useDerivedValue(
-    () => LUMP_REST_S + lumpOpen.value + lumpKick.value * LUMP_BITE_S,
+    () => LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S),
   );
   /**
    * THE BEZEL-SIDE SWELL, which only exists with no thumb on the bar.
@@ -1110,8 +1111,8 @@ const TimelineScrubber = ({
    * point is that the two sides are one gesture.
    */
   const lumpBack = useDerivedValue(() => {
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_DRAG_S - LUMP_REST_S)));
-    return LUMP_REST_S * (1 + lumpKick.value * (LUMP_BITE / LUMP_DRAG)) * (1 - out);
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return LUMP_REST_S * (1 + lumpKick.value * LUMP_BEAT_S) * (1 - out);
   });
 
   /**
@@ -1168,39 +1169,30 @@ const TimelineScrubber = ({
   }));
 
   /**
-   * The callout, in two parts that are one gesture.
+   * The callout. Rides the same slot as everything else, and comes out on
+   * the drag spring — so it arrives in step with the swerve deepening
+   * rather than on a clock of its own.
    *
-   * IT IS PUSHED OUT BY THE TAIL, not by the spring. Driven off `lumpOpen`
-   * directly — which is how it shipped — it was fully out and opaque while
-   * the swerve was still 6pt from the join line, because the swerve now
-   * starts at 6 and has 20 to cross before it reaches the panel at all. A
-   * third of the animation was a detached tile beside a stretching tail,
-   * which is the exact thing joining them was for. Measured instead as how
-   * far the swerve has driven PAST the line, the panel cannot begin to show
-   * until the tail is there to carry it, and the two are one object from
-   * the first frame either is visible.
+   * A fade and a short travel, both off the one normalised value. It was
+   * briefly an unveil out of a clip at the join, which was the right answer
+   * while the two touched — a panel flying in over a truncated tail would
+   * print the 0.92-on-0.92 seam on every frame of it. Standing off on its
+   * own there is nothing to lap, so the clip and the second animated style
+   * go with the join.
    *
-   * The OUTER box holds the slot and the fade. It is also the clip, and that
-   * is what makes the travel safe now the two pieces touch: a panel that
-   * flew in from the right would spend its whole journey lapped over the
-   * truncated tail, printing the 0.92-on-0.92 seam on every frame of the one
-   * animation anybody watches closely. Clipped at the join line instead, the
-   * panel slides out FROM the tail and can never cross it.
-   *
-   * The INNER one is the panel itself, and it travels its own width — so at
-   * rest it is entirely behind the cut line and the assembly is just a bar
-   * with a swerve, which is what it should be with no finger on it.
+   * `lumpOpen` runs 0 → LUMP_OPEN_S − 1; normalised here so the travel and
+   * the fade read as one gesture and stay right if those constants move.
    */
-  const calloutOut = useDerivedValue(
-    () => Math.max(0, Math.min(1, (lumpGrow.value - LUMP_JOIN_S) / (LUMP_DRAG_S - LUMP_JOIN_S))),
-  );
-  const calloutStyle = useAnimatedStyle(() => ({
-    opacity: Math.min(1, calloutOut.value / CALLOUT_FADE_AT),
-    transform: [{ translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 }],
-  }));
-  const calloutSlideStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (1 - calloutOut.value) * CALLOUT_W }],
-  }));
+  const calloutStyle = useAnimatedStyle(() => {
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return {
+      opacity: out,
+      transform: [
+        { translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 },
+        { translateX: (1 - out) * CALLOUT_TRAVEL },
+      ],
+    };
+  });
 
   const thumbStyle = useAnimatedStyle(() => {
     // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
@@ -1329,25 +1321,26 @@ const TimelineScrubber = ({
               two fills overlap and leave no hairline seam. Filled in the
               bar's colour: the agenda fills the same path with the page's
               and gets a cut — the inverse, which is what was asked for. */}
-          {/* THE CUT LINE, and the backstop at the bar's ends.
-              Its LEFT edge is the panel's right edge, so a swerve pushed
-              past it comes off flat exactly where the panel takes over —
-              see JOIN_X. That is the whole join: no gap to read as two
-              shapes, no overlap to print a seam.
-              Top and bottom it still clips to the bar's run, which is now
-              only a backstop: INDEX_PAD_V gives the swerve a full shoulder
-              of room at 'A' and 'Z', so there is nothing left to cut off
-              the end unless the rail is shorter than the whole alphabet
-              needs. Clamping its position instead would decouple it from
-              the letter, which is the mismatch this all started with.
-              It reaches LUMP_BACK past the bar on the bezel side too, for
-              the resting swell there — and no further, so that swell can
-              never print on the bezel however the bar measures. */}
+          {/* THE BACKSTOP, and nothing is supposed to touch it.
+              It reaches LUMP_FRONT past the bar — the deepest the swerve
+              ever goes, plus slack — because the one thing this clip must
+              not do is take the nose off: Mark, 2026-12-18, "don't let its
+              end taper cut off", which is what it did while the swerve was
+              being truncated on the panel's edge.
+              Top and bottom it clips to the bar's run, and that too is only
+              a backstop: INDEX_PAD_V gives the swerve a full shoulder of
+              room at 'A' and 'Z', so there is nothing left to cut off the
+              end unless the rail is shorter than the whole alphabet needs.
+              Clamping its position instead would decouple it from the
+              letter, which is the mismatch this all started with.
+              On the bezel side it reaches LUMP_BACK and no further, so the
+              resting swell there can never print on the bezel however the
+              bar measures. */}
           <View
             pointerEvents="none"
             style={[
               styles.lumpClip,
-              { right: INDEX_RIGHT - LUMP_BACK, width: barW + JOIN_X + LUMP_BACK, borderRadius: barW / 2 },
+              { right: INDEX_RIGHT - LUMP_BACK, width: barW + LUMP_FRONT + LUMP_BACK, borderRadius: barW / 2 },
             ]}
           >
             <Reanimated.View
@@ -1375,32 +1368,32 @@ const TimelineScrubber = ({
                 finger. */}
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { left: barW + JOIN_X - LUMP.pad }, lumpBackStyle]}
+              style={[styles.lump, { left: barW + LUMP_FRONT - LUMP.pad }, lumpBackStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
                 <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
               </Svg>
             </Reanimated.View>
           </View>
-          {/* THE CALLOUT — the reading thrown clear of the hand, and the far
-              end of the one silhouette. Its right edge IS the cut line the
-              clip above makes, so the swerve runs into it rather than
-              pointing at it from across a gap. The outer box is the clip the
-              panel slides out of; the panel inside carries the fill and the
-              letter. */}
+          {/* THE CALLOUT — the reading thrown clear of the hand. Placed off
+              the swerve's deepest reach plus a margin, which is both what
+              keeps the swerve from growing into it on a bite and what puts
+              it past where a thumb on the bar can cover. */}
           <Reanimated.View
             pointerEvents="none"
-            style={[styles.callout, { right: INDEX_RIGHT + barW + JOIN_X }, calloutStyle]}
+            style={[
+              styles.callout,
+              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP },
+              calloutStyle,
+            ]}
           >
-            <Reanimated.View style={[styles.calloutPanel, calloutSlideStyle]}>
-              <AnimatedTextInput
-                editable={false}
-                defaultValue=""
-                animatedProps={labelProps}
-                style={styles.calloutLetter}
-                underlineColorAndroid="transparent"
-              />
-            </Reanimated.View>
+            <AnimatedTextInput
+              editable={false}
+              defaultValue=""
+              animatedProps={labelProps}
+              style={styles.calloutLetter}
+              underlineColorAndroid="transparent"
+            />
           </Reanimated.View>
         </>
       ) : null}
@@ -1587,26 +1580,15 @@ const styles = StyleSheet.create({
     width: LUMP.svgW,
     height: LUMP.span,
   },
-  // The callout's box, which paints nothing: it is the slot, the fade and
-  // the clip the panel comes out of. `right` is set per render so its right
-  // edge lands on the join line — see JOIN_X.
+  // The callout: its own piece, in the bar's colour so the two read as the
+  // same control even though they are not one shape. `right` is set per
+  // render from the measured bar; see the JSX.
   callout: {
     position: 'absolute',
     top: 0,
     width: CALLOUT_W,
     height: CALLOUT_H,
-    overflow: 'hidden',
-  },
-  // The panel. Same fill as the bar and the swerve, because the three are
-  // one shape while a finger is down. Rounded on the reading side and
-  // near-square where the tail joins it; see CALLOUT_R_JOIN.
-  calloutPanel: {
-    width: CALLOUT_W,
-    height: CALLOUT_H,
-    borderTopLeftRadius: 9,
-    borderBottomLeftRadius: 9,
-    borderTopRightRadius: CALLOUT_R_JOIN,
-    borderBottomRightRadius: CALLOUT_R_JOIN,
+    borderRadius: CALLOUT_R,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BAR_FILL,
