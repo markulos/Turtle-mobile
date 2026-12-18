@@ -51,6 +51,9 @@ import Reanimated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Svg, { Path } from 'react-native-svg';
+// The agenda's swerve, solved once and shared. See the LUMP block below.
+import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
 
 // Haptics: expo-haptics once the dev app is rebuilt with it; a 4ms vibration
 // on Android until then; silent no-op on iOS without the module.
@@ -109,6 +112,17 @@ const RAIL_W = 36;           // touch strip width
  * edge.
  */
 const INDEX_RIGHT = 3;       // the bar's inset from the screen edge
+/**
+ * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
+ * bulging — rather than as a shape parked against it — while the two are
+ * exactly the same colour.
+ *
+ * Near-black rather than #000 so it reads as a control sitting ON the page in
+ * light mode instead of a cut-out hole in it, and so it stays distinct from a
+ * true-black dark page (see the DARK MODE IS NOT TRUE BLACK rule in
+ * docs/STYLE-RULES).
+ */
+const BAR_FILL = 'rgba(12,12,13,0.92)';
 /**
  * The bar has NO WIDTH of its own. Mark, 2026-12-17: "adjust the index bar
  * width so it auto resizes to its appropriate width".
@@ -172,14 +186,26 @@ const LENS_H = 18;
  * between the index and the index bar." A readout anchored to the same slot
  * the lens uses cannot drift from it.
  */
-const LUMP_H = 30;
-/** Its full reach, measured from the bar's right edge — bar included. */
-const LUMP_W = 62;
-/** Tucked: a swell barely past the bar. Open: standing right out. */
-const LUMP_REST = 0.34;
-const LUMP_OPEN = 0.66;
-/** The extra bite on each new letter, the agenda's NOTCH_BEAT_S by another name. */
-const LUMP_BITE = 0.12;
+/**
+ * The SAME SOLVED CURVE the agenda cuts, from utils/notchProfile — not a
+ * pill, which is what this was and why Mark sent it back: "the lump isn't
+ * exactly how I want it, match the animation and sleek style found in agenda
+ * tab". A rounded rectangle butting into the bar reads as two objects; a
+ * swerve whose shoulders are tangent to the bar's edge reads as the bar.
+ *
+ * Deeper and far longer in the shoulders than the agenda's 6.5 × 96, because
+ * this one has to carry a letter out where that one only marks a line. The
+ * ratios are what carry the style across: a tip small against the depth so
+ * the nose stays defined, fillets large against it so the shoulders melt into
+ * the edge over a long run.
+ */
+const LUMP = notchGeometry({ depth: 34, tipR: 17, filletR: 120, span: 186, pad: 2 });
+/** The lump's full extension while you drag. 0 = the bar's edge, dead straight. */
+const LUMP_OPEN = 1;
+/** The extra bite on each new letter — the agenda's NOTCH_BEAT_S by another name. */
+const LUMP_BITE = 0.18;
+/** The letter's box, centred on the same slot. */
+const LUMP_READING_H = 24;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -665,9 +691,12 @@ const TimelineScrubber = ({
    * and the lump slides along the bar as it grows instead of swelling out of
    * it.
    */
+  // Opening is a spring, not a ramp — it arrives with the smallest amount of
+  // overshoot, which is what makes it feel like a part settling rather than a
+  // value being set, and closing is the same spring run backwards. Lifted
+  // from the agenda's pointer, which is the animation Mark is matching.
   const lumpGrow = useDerivedValue(() => (
-    LUMP_REST
-    + withSpring(dragging.value === 1 ? LUMP_OPEN : 0, { damping: 14, stiffness: 180 })
+    withSpring(dragging.value === 1 ? LUMP_OPEN : 0, { damping: 14, stiffness: 180 })
     + lumpKick.value * LUMP_BITE
   ));
 
@@ -678,17 +707,19 @@ const TimelineScrubber = ({
   // cheaper than that contract.
   const lumpStyle = useAnimatedStyle(() => ({
     transform: [
-      { translateY: slotTop + markIdx.value * slotStep - LUMP_H / 2 },
-      { translateX: (LUMP_W / 2) * (1 - lumpGrow.value) },
+      // The profile is centred in its own box, so the box is centred on the
+      // slot — that is what puts the tip exactly beside the letter.
+      { translateY: slotTop + markIdx.value * slotStep - LUMP.span / 2 },
+      { translateX: notchAnchor(LUMP.edgeX, LUMP.svgW, lumpGrow.value) },
       { scaleX: lumpGrow.value },
     ],
   }));
 
-  // The reading. Fades in with the swell — at rest the lump is tucked against
+  // The reading. Fades in with the swell — at rest the swerve is flat against
   // the bar and there is nowhere for a letter to be.
   const lumpTextStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(0, Math.min(1, (lumpGrow.value - LUMP_REST) / LUMP_OPEN)),
-    transform: [{ translateY: slotTop + markIdx.value * slotStep - LUMP_H / 2 }],
+    opacity: Math.max(0, Math.min(1, lumpGrow.value)),
+    transform: [{ translateY: slotTop + markIdx.value * slotStep - LUMP_READING_H / 2 }],
   }));
 
   const thumbStyle = useAnimatedStyle(() => {
@@ -787,7 +818,29 @@ const TimelineScrubber = ({
           inside it. */}
       {indexBar ? (
         <>
-          <Reanimated.View pointerEvents="none" style={[styles.lump, lumpStyle]} />
+          {/* The swerve. Its box sits with the profile's own edge ON the
+              bar's left edge, and the bay is carried `pad` past it so the
+              two fills overlap and leave no hairline seam. Filled in the
+              bar's colour: the agenda fills the same path with the page's
+              and gets a cut — the inverse, which is what was asked for. */}
+          {/* CLIPPED TO THE BAR'S OWN RUN. The swerve is 186pt tall — a
+              third of the rail — so on the first and last few letters it
+              would otherwise hang off the end of the bar as a black tendril
+              in the margin. Clamping its position instead would decouple it
+              from the letter, which is the mismatch this whole pass exists
+              to fix; clipping keeps it honest and simply lets it run off the
+              end, which is what it is doing. The radius is the bar's own cap,
+              so the cut is round where the bar is round. */}
+          <View pointerEvents="none" style={[styles.lumpClip, { width: barW + LUMP.svgW, borderRadius: barW / 2 }]}>
+            <Reanimated.View
+              pointerEvents="none"
+              style={[styles.lump, { right: barW - LUMP.pad }, lumpStyle]}
+            >
+              <Svg width={LUMP.svgW} height={LUMP.span}>
+                <Path d={LUMP.bayD(LUMP.svgW)} fill={BAR_FILL} />
+              </Svg>
+            </Reanimated.View>
+          </View>
           <Reanimated.View pointerEvents="none" style={[styles.lumpReading, { right: INDEX_RIGHT + barW }, lumpTextStyle]}>
             <AnimatedTextInput
               editable={false}
@@ -912,18 +965,16 @@ const styles = StyleSheet.create({
     width: 3,
     borderRadius: 2,
   },
-  // The black bar itself. Near-black rather than #000 so it reads as a
-  // control sitting ON the page in light mode instead of a cut-out hole in
-  // it, and so it stays distinct from a true-black dark page (see the DARK
-  // MODE IS NOT TRUE BLACK rule in docs/STYLE-RULES). Its WIDTH is the one
-  // the letters measured — see the JSX.
+  // The black bar itself. Its WIDTH is the one the letters measured — see the
+  // JSX — and its fill is shared with the lump, which is what lets the swell
+  // merge into it. See BAR_FILL.
   indexBackdrop: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     right: INDEX_RIGHT,
     borderRadius: 999,
-    backgroundColor: 'rgba(12,12,13,0.92)',
+    backgroundColor: BAR_FILL,
   },
   // The letters, and the thing that MEASURES. No width and no fill: with only
   // `right` set it takes its content's width, which is the auto-sizing, and
@@ -958,26 +1009,33 @@ const styles = StyleSheet.create({
   // The scroll position, consolidated INTO the bar: a translucent lens over
   // the letter you are on, rather than a second object travelling beside the
   // letters. No border and no shadow — both would make it furniture again.
-  // The swell. Its RIGHT edge is the bar's, so it grows leftward out of it;
-  // the same fill as the bar, so the two read as one silhouette rather than
-  // as a pill parked alongside. Pill-rounded at this height, which is what
-  // makes it a lump and not a label.
+  // Holds the swerve to the bar's own vertical run. Spans the rail exactly,
+  // and is wide enough for the bar plus the swerve's whole box — which is
+  // why it cannot be the bar itself.
+  lumpClip: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: INDEX_RIGHT,
+    overflow: 'hidden',
+  },
+  // The swerve's box. No fill of its own and no radius — the shape is the
+  // SVG path inside it. `right` is set per render from the measured bar.
   lump: {
     position: 'absolute',
     top: 0,
-    right: INDEX_RIGHT,
-    width: LUMP_W,
-    height: LUMP_H,
-    borderRadius: LUMP_H / 2,
-    backgroundColor: 'rgba(12,12,13,0.92)',
+    width: LUMP.svgW,
+    height: LUMP.span,
   },
-  // The letter, in the part of the lump that stands clear of the bar. `right`
-  // is set per render from the measured bar width, so it stays centred in the
-  // protruding part whatever the bar came out at.
+  // The letter, out in the part of the swerve that stands clear of the bar.
+  // `right` is set per render from the measured bar width, so it stays
+  // centred in the swell whatever the bar came out at.
   lumpReading: {
     position: 'absolute',
     top: 0,
-    height: LUMP_H,
+    width: LUMP.depth,
+    height: LUMP_READING_H,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   lumpLetter: {
@@ -990,7 +1048,7 @@ const styles = StyleSheet.create({
     // Wide enough for the longest label this rail ever reads — a letter here,
     // but a month name on the photo grid's data would otherwise clip, and a
     // right-aligned single-line TextInput clips rather than shrinks.
-    width: LUMP_W - 24,
+    width: LUMP.depth,
     textAlign: 'center',
   },
   // Width and `right` come from the measured bar; see the JSX.

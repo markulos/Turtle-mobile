@@ -7,6 +7,7 @@ import { TAP_ONLY } from '../../../utils/pressBehavior';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../../context/ThemeContext';
 import { itemTypeOf, formatDueDate } from '../utils/taskHelpers';
+import notchGeometry from '../../../utils/notchProfile';
 import { tapHaptic } from '../../../utils/haptics';
 import TaskCountdownBadge from './TaskCountdownBadge';
 import { HatchBackdrop } from './HatchBackdrop';
@@ -428,13 +429,26 @@ export const NOTCH_FILLET_R = 30; // the shoulders — big, so they stay smooth
 // means), and it must also sit R_tip + R_f from the tip's centre (tangent to
 // the tip) — two constraints, one unknown, and this is the solution:
 //   y² = (Rt+Rf)² − (Rt+Rf−depth)²  =  depth·(2(Rt+Rf) − depth)
-export const NOTCH_SHOULDER_Y = Math.sqrt(
-  NOTCH_DEPTH * (2 * (NOTCH_TIP_R + NOTCH_FILLET_R) - NOTCH_DEPTH),
-);
-
 // Tall enough to hold the whole profile — the fillets reach a good way past
 // their tangent points before the shape closes.
 export const NOTCH_SPAN = 96;
+
+// The solved profile, from the shared module. Every number and every path
+// below is read off this, so the agenda and the music index bar cannot drift
+// apart.
+const NOTCH_GEOM = notchGeometry({
+  depth: NOTCH_DEPTH,
+  tipR: NOTCH_TIP_R,
+  filletR: NOTCH_FILLET_R,
+  span: NOTCH_SPAN,
+  pad: 2,
+});
+
+// Solved in utils/notchProfile, which is where this arithmetic and the three
+// arcs below now live — the music index bar pushes the same swerve OUT of its
+// side (Mark, 2026-12-17: "match the animation and sleek style found in
+// agenda tab"), and one curve shared beats two that resemble each other.
+export const NOTCH_SHOULDER_Y = NOTCH_GEOM.shoulderY;
 
 // The page showing THROUGH the cut. Not a theme ink — literally whatever is
 // behind the band, which is what makes the dip read as material removed.
@@ -492,43 +506,15 @@ export const notchFill = (theme) =>
 // curve, so this one path joins the gutter's two segments into a continuous
 // line. TimelineGutter leaves a gap exactly NOTCH_SPAN tall for it.
 const NOTCH_PAD = 2; // slack for the stroke's own width at the tip
-export const NOTCH_SVG_W = NOTCH_DEPTH + NOTCH_PAD * 2;
+export const NOTCH_SVG_W = NOTCH_GEOM.svgW;
 // The line's centre inside the surface. EVERYTHING is measured from it: the
 // swerve's shoulders sit exactly on it, which is what makes the detour read as
 // the line's own rather than as a shape parked beside it.
-const LINE_X = NOTCH_PAD + NOTCH_DEPTH;
+const LINE_X = NOTCH_GEOM.edgeX;
 const EDGE_X = LINE_X;
-const CY = NOTCH_SPAN / 2;
-// The circle centres, straight from the tangency conditions stated above.
-const TIP_CX = EDGE_X - NOTCH_DEPTH + NOTCH_TIP_R;
-const FILLET_CX = EDGE_X - NOTCH_FILLET_R;
+const CY = NOTCH_GEOM.cy;
 
-// Where the tip circle and one fillet touch: on the line joining their
-// centres, NOTCH_TIP_R out from the tip's. `side` is +1 below, −1 above.
-const joinPoint = (side) => {
-  const dx = FILLET_CX - TIP_CX;
-  const dy = side * NOTCH_SHOULDER_Y;
-  const d = Math.hypot(dx, dy); // === NOTCH_TIP_R + NOTCH_FILLET_R, by construction
-  return { x: TIP_CX + (NOTCH_TIP_R * dx) / d, y: CY + (NOTCH_TIP_R * dy) / d };
-};
-
-const r3 = (v) => Math.round(v * 1000) / 1000;
-
-// The swerve alone, top shoulder → tip → bottom shoulder. Sweep flags read
-// 1/0/1: the fillets turn one way and the tip turns back the other, which is
-// exactly what makes a POINT between two smooth shoulders rather than a bump.
-// (They were 0/1/0 when this was traced bottom-to-top; reversing a path flips
-// every sweep.)
-export const notchProfileD = () => {
-  const t = joinPoint(-1);
-  const b = joinPoint(1);
-  return [
-    `M ${r3(EDGE_X)} ${r3(CY - NOTCH_SHOULDER_Y)}`,
-    `A ${NOTCH_FILLET_R} ${NOTCH_FILLET_R} 0 0 1 ${r3(t.x)} ${r3(t.y)}`,
-    `A ${NOTCH_TIP_R} ${NOTCH_TIP_R} 0 0 0 ${r3(b.x)} ${r3(b.y)}`,
-    `A ${NOTCH_FILLET_R} ${NOTCH_FILLET_R} 0 0 1 ${r3(EDGE_X)} ${r3(CY + NOTCH_SHOULDER_Y)}`,
-  ].join(' ');
-};
+export const notchProfileD = NOTCH_GEOM.profileD;
 
 // How far the bay's fill runs PAST the band's edge, into the panel beyond it.
 // Deliberately oversetting: the fill is the page's own white and the panel it
@@ -545,25 +531,12 @@ export const NOTCH_BAY_OVERSET = 1;
 // straight edge carried past the band into the panel. The profile begins and
 // ends on the line, so the two `L`s below are the only thing that crosses it —
 // the curve itself still cannot, however deep the swerve is pushed.
-export const notchBayD = () => {
-  const right = r3(LINE_X + RAIL_W / 2 + NOTCH_BAY_OVERSET);
-  return [
-    notchProfileD(),
-    `L ${right} ${r3(CY + NOTCH_SHOULDER_Y)}`,
-    `L ${right} ${r3(CY - NOTCH_SHOULDER_Y)}`,
-    'Z',
-  ].join(' ');
-};
+export const notchBayD = () => NOTCH_GEOM.bayD(LINE_X + RAIL_W / 2 + NOTCH_BAY_OVERSET);
 
 // The whole line through this window: straight down to the shoulder, the
 // swerve, then straight on. Stroked in the thread's own colour and width, so
 // it continues the gutter's two segments rather than sitting on top of them.
-export const notchLineD = () => [
-  `M ${r3(EDGE_X)} 0`,
-  `L ${r3(EDGE_X)} ${r3(CY - NOTCH_SHOULDER_Y)}`,
-  notchProfileD().replace(/^M [\d.]+ [\d.]+ /, ''),
-  `L ${r3(EDGE_X)} ${r3(NOTCH_SPAN)}`,
-].join(' ');
+export const notchLineD = NOTCH_GEOM.lineD;
 
 // ── How it breathes ─────────────────────────────────────────────────────────
 // The dip does NOT slide sideways any more. It used to, and sliding moved the
