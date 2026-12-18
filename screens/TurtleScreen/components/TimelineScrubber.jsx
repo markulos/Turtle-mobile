@@ -142,6 +142,44 @@ const LETTER_H = 12;
 const LETTER_PITCH = 13;
 /** The lens that marks the letter you are on. Shorter than the photo thumb. */
 const LENS_H = 18;
+
+/**
+ * ── THE LUMP ───────────────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-17: replace the floating readout with "a lump that expands on
+ * the side like the inverse of the lump found in the agenda sidebar in the
+ * mobile planner tab".
+ *
+ * The agenda's (TimelineTaskRow's `notchProfileD`) is a SWERVE CUT INTO its
+ * gutter line: the thread bends away from the page to make a bay, and the
+ * reading sits in the hollow. Concave, and it deepens as you scrub.
+ *
+ * This is that turned inside out. The bar is solid where the agenda's is a
+ * thread, so the same gesture has to go the other way: a swell pushed OUT of
+ * the bar's side, carrying the letter with it. Same colour as the bar, so the
+ * two merge into one silhouette rather than reading as a pill parked next to
+ * it — the agenda gets the same effect by filling its bay with the page's own
+ * white.
+ *
+ * It also borrows the agenda's two motions, because they are what make the
+ * thing feel physical rather than switched on: it stands further out while
+ * you are actually dragging, and takes an extra bite for an instant each time
+ * you cross into a new letter — the same frame the phone ticks.
+ *
+ * And it replaces the old floating bubble for a plain reason: that bubble was
+ * positioned by the scroll FRACTION while the lens moved in letter slots, so
+ * the two disagreed by up to half a screen. Mark's words: "fix the mismatch
+ * between the index and the index bar." A readout anchored to the same slot
+ * the lens uses cannot drift from it.
+ */
+const LUMP_H = 30;
+/** Its full reach, measured from the bar's right edge — bar included. */
+const LUMP_W = 62;
+/** Tucked: a swell barely past the bar. Open: standing right out. */
+const LUMP_REST = 0.34;
+const LUMP_OPEN = 0.66;
+/** The extra bite on each new letter, the agenda's NOTCH_BEAT_S by another name. */
+const LUMP_BITE = 0.12;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -224,6 +262,8 @@ const TimelineScrubber = ({
   // Which printed letter the lens is resting on. A slot, not a fraction: the
   // letters are evenly spaced, so position on the bar is an index into them.
   const markIdx = useSharedValue(0);
+  // The lump's one-shot kick as the list crosses into a new letter.
+  const lumpKick = useSharedValue(0);
   const labelText = useSharedValue('');
   const countText = useSharedValue('');
   const lastSent = useSharedValue(-1);  // throttle for drag → onJump
@@ -377,7 +417,18 @@ const TimelineScrubber = ({
           // long section (a G of two hundred tracks) it holds still on G,
           // which is what an index does — it says where you are, not how
           // many pixels in.
-          markIdx.value = markOfGroup[ans] || 0;
+          const nextMark = markOfGroup[ans] || 0;
+          // The lump's bite, on the frame the letter changes — the agenda's
+          // day-crossing kick, on a letter. Built HERE rather than inside a
+          // per-frame style: this runs when you cross a boundary, not sixty
+          // times a second (see the note by thumbScale).
+          if (indexBar && nextMark !== markIdx.value) {
+            lumpKick.value = withSequence(
+              withTiming(1, { duration: 110 }),
+              withSpring(0, { damping: 12, stiffness: 220 }),
+            );
+          }
+          markIdx.value = nextMark;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
           // Rate-limited: see TICK_MIN_MS. A boundary every 1.76 rows is not
@@ -598,6 +649,48 @@ const TimelineScrubber = ({
 
   const railStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
 
+  /**
+   * THE LUMP, in two layers that must not be one.
+   *
+   * The swell is `scaleX` on a plain box, which is the cheapest way to make
+   * something grow out of an edge — and it would stretch any text inside it
+   * into smears on exactly the frames you are reading it. So the shape
+   * scales and the letter is its SIBLING, riding the same slot with nothing
+   * but a fade. (The agenda does the same: its readout is beside the SVG
+   * bay, never inside it.)
+   *
+   * Anchored at the bar's right edge, the way the agenda anchors its swerve
+   * on the thread: for `translateX then scaleX` on a box of width W, holding
+   * the right edge still needs t = (W / 2)(1 − s). Anchor it anywhere else
+   * and the lump slides along the bar as it grows instead of swelling out of
+   * it.
+   */
+  const lumpGrow = useDerivedValue(() => (
+    LUMP_REST
+    + withSpring(dragging.value === 1 ? LUMP_OPEN : 0, { damping: 14, stiffness: 180 })
+    + lumpKick.value * LUMP_BITE
+  ));
+
+  // The same slot the lens lands on, which is the whole point: a readout
+  // anchored to the letter cannot drift from the letter. Written out in both
+  // styles rather than shared through a helper — a captured function has to
+  // be a worklet to survive the UI thread, and two lines of arithmetic are
+  // cheaper than that contract.
+  const lumpStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: slotTop + markIdx.value * slotStep - LUMP_H / 2 },
+      { translateX: (LUMP_W / 2) * (1 - lumpGrow.value) },
+      { scaleX: lumpGrow.value },
+    ],
+  }));
+
+  // The reading. Fades in with the swell — at rest the lump is tucked against
+  // the bar and there is nowhere for a letter to be.
+  const lumpTextStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(0, Math.min(1, (lumpGrow.value - LUMP_REST) / LUMP_OPEN)),
+    transform: [{ translateY: slotTop + markIdx.value * slotStep - LUMP_H / 2 }],
+  }));
+
   const thumbStyle = useAnimatedStyle(() => {
     // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
     // the content — the letters are evenly spaced and the lens has to sit on
@@ -684,7 +777,32 @@ const TimelineScrubber = ({
         </View>
       ))}
 
-      {/* Floating month bubble — GP-style pill left of the thumb. */}
+      {/* THE LUMP — the index bar's readout, swelling out of the bar's side
+          at the letter you are on. Drawn BEFORE the handle and the letters,
+          so the lens still sits on top of it and the alphabet is never
+          covered by the thing that is supposed to be pointing at one of its
+          letters. Same fill as the bar: the two merge into one silhouette.
+
+          Its sibling text follows: scaling the shape would smear any letter
+          inside it. */}
+      {indexBar ? (
+        <>
+          <Reanimated.View pointerEvents="none" style={[styles.lump, lumpStyle]} />
+          <Reanimated.View pointerEvents="none" style={[styles.lumpReading, { right: INDEX_RIGHT + barW }, lumpTextStyle]}>
+            <AnimatedTextInput
+              editable={false}
+              defaultValue=""
+              animatedProps={labelProps}
+              style={styles.lumpLetter}
+              underlineColorAndroid="transparent"
+            />
+          </Reanimated.View>
+        </>
+      ) : null}
+
+      {/* Floating month bubble — the hairline rail's readout, a GP-style pill
+          left of the thumb. The index bar has the lump above instead. */}
+      {!indexBar && (
       <Reanimated.View pointerEvents="none" style={[styles.bubble, bubbleStyle]}>
         <AnimatedTextInput
           editable={false}
@@ -703,6 +821,7 @@ const TimelineScrubber = ({
           />
         </Reanimated.View>
       </Reanimated.View>
+      )}
 
       {/* Thumb — the ONLY touch target. Grab the dot to scrub; it's interactive
           only while the rail is revealed (railActive), so the idle rail never
@@ -839,6 +958,41 @@ const styles = StyleSheet.create({
   // The scroll position, consolidated INTO the bar: a translucent lens over
   // the letter you are on, rather than a second object travelling beside the
   // letters. No border and no shadow — both would make it furniture again.
+  // The swell. Its RIGHT edge is the bar's, so it grows leftward out of it;
+  // the same fill as the bar, so the two read as one silhouette rather than
+  // as a pill parked alongside. Pill-rounded at this height, which is what
+  // makes it a lump and not a label.
+  lump: {
+    position: 'absolute',
+    top: 0,
+    right: INDEX_RIGHT,
+    width: LUMP_W,
+    height: LUMP_H,
+    borderRadius: LUMP_H / 2,
+    backgroundColor: 'rgba(12,12,13,0.92)',
+  },
+  // The letter, in the part of the lump that stands clear of the bar. `right`
+  // is set per render from the measured bar width, so it stays centred in the
+  // protruding part whatever the bar came out at.
+  lumpReading: {
+    position: 'absolute',
+    top: 0,
+    height: LUMP_H,
+    justifyContent: 'center',
+  },
+  lumpLetter: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '600',
+    letterSpacing: 0.3,
+    padding: 0,
+    margin: 0,
+    // Wide enough for the longest label this rail ever reads — a letter here,
+    // but a month name on the photo grid's data would otherwise clip, and a
+    // right-aligned single-line TextInput clips rather than shrinks.
+    width: LUMP_W - 24,
+    textAlign: 'center',
+  },
   // Width and `right` come from the measured bar; see the JSX.
   lens: {
     position: 'absolute',

@@ -309,6 +309,39 @@ describe('the index bar sizes and spaces itself', () => {
     return m[1];
   };
 
+  /**
+   * THE READOUT AND THE LENS SHARE ONE ANCHOR.
+   *
+   * Mark, 2026-12-17: "fix the mismatch between the index and the index
+   * bar." The floating bubble was positioned by the scroll FRACTION while
+   * the lens had moved to evenly-spaced letter slots, so on his library the
+   * pill read 'G' about a third of a screen below the G it was naming.
+   *
+   * Nothing but the shared expression prevents that coming back, so the
+   * shared expression is what is pinned.
+   */
+  test('the lump reads off the same slot the lens sits on', () => {
+    const anchored = SCRUB.match(/translateY: slotTop \+ markIdx\.value \* slotStep/g) || [];
+    // The lens, the lump, and the lump's reading — all three.
+    expect(anchored.length).toBeGreaterThanOrEqual(3);
+    // And the fraction-driven bubble is the HAIRLINE rail's only, never the
+    // index bar's: the two cannot be on screen together.
+    expect(SCRUB).toMatch(/\{!indexBar && \(\s*\n\s*<Reanimated\.View pointerEvents="none" style=\{\[styles\.bubble/);
+  });
+
+  test('the lump swells from the bar\'s edge, and its letter does not stretch', () => {
+    // scaleX on a box anchored at its right edge — the agenda's trick, which
+    // is why the arithmetic looks like the agenda's.
+    expect(SCRUB).toMatch(/translateX: \(LUMP_W \/ 2\) \* \(1 - lumpGrow\.value\)/);
+    expect(SCRUB).toMatch(/scaleX: lumpGrow\.value/);
+    // The reading is a SIBLING of the shape. Inside it, the scale that makes
+    // the lump grow would smear the letter on exactly the frames it is read.
+    expect(SCRUB).toMatch(/style=\{\[styles\.lump, lumpStyle\]\} \/>/);
+    const lumpText = SCRUB.match(/lumpLetter: \{([\s\S]*?)\n  \},/);
+    expect(lumpText).toBeTruthy();
+    expect(SCRUB).not.toMatch(/styles\.lump, lumpStyle\]\}>/);
+  });
+
   test('the lens is painted BETWEEN the backdrop and the letters', () => {
     // Order is the whole thing. The backdrop must be its own layer: folded
     // into the letter column (how this first shipped) its fill covers the
