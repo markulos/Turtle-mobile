@@ -242,6 +242,53 @@ const LUMP_READING_H = 22;
  * lurch) and fast enough not to read as lag behind the list.
  */
 const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
+
+/**
+ * ── THE CALLOUT ────────────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-18: "can you make the notch have an extension to the left of
+ * it as a separate piece that extends out so that when my finger is on it I
+ * can still see what letter the index is on?"
+ *
+ * The letter in the swerve is 20pt from the screen edge, and a thumb on the
+ * bar is about 45 across — so the one moment the reading matters most is the
+ * one moment it is underneath a finger. Every index bar on the platform
+ * answers this the same way, with a callout thrown clear of the hand.
+ *
+ * SEPARATE, as asked, and that is also what lets it be honest: merged into
+ * the swerve it would have to be drawn in the bar's colour and would drag
+ * the whole silhouette out into the page. A detached piece can come and go
+ * with the finger while the bar itself holds still.
+ *
+ * It only appears while DRAGGING. Printed whenever the rail showed, it would
+ * be a black tile parked over somebody's track titles on every scroll; the
+ * swerve's own small letter already covers that case, and nothing is
+ * covering it then.
+ */
+const CALLOUT_W = 44;
+const CALLOUT_H = 40;
+/**
+ * Air between the two pieces, measured from the swerve's DEEPEST reach.
+ *
+ * The agenda keeps `NOTCH_MAX_REACH` for exactly this and says why: the
+ * readout has to clear the swerve at full stretch, not at rest, "or the
+ * swerve grows into the text on exactly the frames you are reading it". Mine
+ * was measured off the resting 20 and the drag plus a bite takes it to 31,
+ * so two thirds of the gap was being eaten the moment a finger landed.
+ */
+const CALLOUT_GAP = 10;
+const LUMP_MAX_REACH = LUMP.depth * (LUMP_OPEN_S + LUMP_BEAT_S);
+/** How far it travels on its way out — small; it is a reveal, not a flight. */
+const CALLOUT_TRAVEL = 14;
+
+/**
+ * How far the whole strip slides off to the right when idle.
+ *
+ * Measured from the screen edge to the far side of the callout, plus slack:
+ * the bar is the nearest thing in the strip and the callout the furthest, so
+ * sizing this to the bar would leave the letter hanging in the page.
+ */
+const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W + 8;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -665,7 +712,24 @@ const TimelineScrubber = ({
      * over a third of one column of a three-up grid. Before this it was
      * 68 × 66; the change is +16 vertical and −4 of reach into the content.
      */
-    .hitSlop({ top: 30, bottom: 30, left: 26, right: 14 })
+    /**
+     * ON THE INDEX BAR, BIGGER. Mark, 2026-12-18: "increase the hitbox."
+     *
+     * Everything above is reasoned for a 24pt dot floating invisibly over
+     * somebody's photographs, where reaching left costs a photo its tap. The
+     * index bar is none of those things: the handle is an 18pt lens, six
+     * points shorter, and what is to the LEFT of it is not content you can
+     * act on — it is the bar's own swerve and then a strip of list the rail
+     * is already drawn over.
+     *
+     * So the vertical slop roughly doubles (the axis a thumb misses on, and
+     * the one with nothing but bar above and below), and the left reach goes
+     * out past the swerve so a finger landing on the lump grabs it. The right
+     * still only has to cover the bezel.
+     */
+    .hitSlop(indexBar
+      ? { top: 56, bottom: 56, left: 44, right: 16 }
+      : { top: 30, bottom: 30, left: 26, right: 14 })
     .onBegin(() => {
       'worklet';
       dragging.value = 1;
@@ -728,7 +792,10 @@ const TimelineScrubber = ({
       // immediately re-arm on top of this one.
       lastArm.value = Date.now();
       scheduleHide();
-    }), [scrubTotal, inverted, onJump]);
+    // `indexBar` joins the deps because the grab zone above branches on it.
+    // It is a boolean that changes only when the list's sort does, so this
+    // cannot reintroduce the per-keystroke rebuild the note above is about.
+    }), [scrubTotal, inverted, onJump, indexBar]);
 
   // ── Animated styles (all UI thread) ────────────────────────────────────
   //
@@ -749,7 +816,26 @@ const TimelineScrubber = ({
     () => withSpring(dragging.value === 1 ? 1.12 : 0.94, { damping: 18, stiffness: 240 }),
   );
 
-  const railStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
+  /**
+   * HOW THE RAIL ARRIVES. Mark, 2026-12-18: "make the index come into the
+   * page through smooth translation X in and out rather than fade in and
+   * out."
+   *
+   * A fade is right for the hairline over the photo grid — it is barely
+   * there to begin with, and a thing that is mostly transparent should
+   * arrive by becoming less so. The index bar is a solid object: fading a
+   * solid object in and out reads as it being switched on, where sliding it
+   * reads as it coming in from the edge it lives on, which is where it
+   * visibly is.
+   *
+   * The WHOLE strip travels, so the bar, the swerve and the readout arrive
+   * as one piece. INDEX_SLIDE has to clear the furthest-left thing in it —
+   * the readout, not the bar — or the index parks off screen with a letter
+   * still poking into the page.
+   */
+  const railStyle = useAnimatedStyle(() => (indexBar
+    ? { transform: [{ translateX: (1 - visible.value) * INDEX_SLIDE }] }
+    : { opacity: visible.value }));
 
   /**
    * THE LUMP, in two layers that must not be one.
@@ -837,6 +923,25 @@ const TimelineScrubber = ({
   const lumpTextStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: slotTop + slotY.value * slotStep - LUMP_READING_H / 2 }],
   }));
+
+  /**
+   * The callout. Rides the same slot as everything else, and extends out on
+   * the drag spring — so it leaves and returns in step with the swerve
+   * deepening rather than on a clock of its own.
+   *
+   * `lumpOpen` runs 0 → LUMP_OPEN_S − 1; normalised here so the travel and
+   * the fade read as one gesture and stay right if those constants move.
+   */
+  const calloutStyle = useAnimatedStyle(() => {
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return {
+      opacity: out,
+      transform: [
+        { translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 },
+        { translateX: (1 - out) * CALLOUT_TRAVEL },
+      ],
+    };
+  });
 
   const thumbStyle = useAnimatedStyle(() => {
     // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
@@ -965,6 +1070,26 @@ const TimelineScrubber = ({
               </Svg>
             </Reanimated.View>
           </View>
+          {/* THE CALLOUT — the reading thrown clear of the hand. Placed off
+              the swerve's deepest reach plus a gap, which puts it past where
+              a thumb on the bar can cover. */}
+          <Reanimated.View
+            pointerEvents="none"
+            style={[
+              styles.callout,
+              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP },
+              calloutStyle,
+            ]}
+          >
+            <AnimatedTextInput
+              editable={false}
+              defaultValue=""
+              animatedProps={labelProps}
+              style={styles.calloutLetter}
+              underlineColorAndroid="transparent"
+            />
+          </Reanimated.View>
+
           <Reanimated.View pointerEvents="none" style={[styles.lumpReading, { right: INDEX_RIGHT + barW }, lumpTextStyle]}>
             <AnimatedTextInput
               editable={false}
@@ -1150,6 +1275,27 @@ const styles = StyleSheet.create({
     top: 0,
     width: LUMP.svgW,
     height: LUMP.span,
+  },
+  // The callout: its own piece, in the bar's colour so the two read as the
+  // same control even though they are no longer one shape.
+  callout: {
+    position: 'absolute',
+    top: 0,
+    width: CALLOUT_W,
+    height: CALLOUT_H,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: BAR_FILL,
+  },
+  calloutLetter: {
+    color: '#FFFFFF',
+    fontSize: 22,
+    fontWeight: '700',
+    padding: 0,
+    margin: 0,
+    width: CALLOUT_W,
+    textAlign: 'center',
   },
   // The letter, out in the part of the swerve that stands clear of the bar.
   // `right` is set per render from the measured bar width, so it stays

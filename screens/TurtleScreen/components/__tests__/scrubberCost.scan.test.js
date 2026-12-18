@@ -115,7 +115,7 @@ describe('what gets rebuilt on a RENDER', () => {
     expect(SCRUB).toMatch(/const pan = useMemo\(\(\) => Gesture\.Pan\(\)/);
     // Keyed on the COUNT since 2026-12-10, not on `data` — see "what the
     // gesture is rebuilt for" below, which is the stricter version of this.
-    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump\]\);/);
+    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump, indexBar\]\);/);
   });
 
   test('the year ticks are memoised too', () => {
@@ -245,13 +245,23 @@ describe('what the three feeders send it per frame', () => {
 describe('the handle’s grab zone', () => {
   const HIG_MIN = 44;       // Apple Human Interface Guidelines
   const MATERIAL_MIN = 48;  // Material Design
-  const slop = () => {
-    const m = /\.hitSlop\(\{ top: (\d+), bottom: (\d+), left: (\d+), right: (\d+) \}\)/.exec(SCRUB);
-    expect(m).not.toBeNull();
-    const [top, bottom, left, right] = m.slice(1).map(Number);
+  /**
+   * There are TWO grab zones since 2026-12-18 — the photo grid's and the
+   * index bar's, which Mark asked to be bigger. `nth` picks one: 0 is the
+   * index bar's (it is written first, as the branch's true arm), 1 the photo
+   * rail's. Every rule below still runs against the photo rail, because
+   * every word of the reasoning above is about THAT one.
+   */
+  const slops = () => {
+    const all = [...SCRUB.matchAll(/\{ top: (\d+), bottom: (\d+), left: (\d+), right: (\d+) \}/g)];
+    expect(all).toHaveLength(2);
     const thumb = Number(/const THUMB = (\d+);/.exec(SCRUB)[1]);
-    return { top, bottom, left, right, thumb };
+    return all.map((m) => {
+      const [top, bottom, left, right] = m.slice(1).map(Number);
+      return { top, bottom, left, right, thumb };
+    });
   };
+  const slop = () => slops()[1];
 
   test('clears BOTH platform minimums on both axes', () => {
     const s = slop();
@@ -272,6 +282,28 @@ describe('the handle’s grab zone', () => {
     const intoContent = s.thumb + s.left;   // from the screen edge inwards
     expect(intoContent).toBeLessThanOrEqual(Math.round((320 / 3) / 3) * 3 + 20);
     expect(intoContent).toBeLessThan(60);
+  });
+
+  /**
+   * THE INDEX BAR'S OWN ZONE. Mark, 2026-12-18: "increase the hitbox."
+   *
+   * The reasoning above does not transfer wholesale — what is left of THIS
+   * handle is the bar's own swerve, not a photo whose tap would be stolen —
+   * but the SHAPE of the rule does: still taller than wide, because the
+   * vertical axis is the one a thumb misses on and the one with nothing but
+   * bar above and below.
+   */
+  test('the index bar grabs over a bigger area than the photo rail', () => {
+    const [index, photos] = slops();
+    expect(index.top).toBeGreaterThan(photos.top);
+    expect(index.bottom).toBeGreaterThan(photos.bottom);
+    expect(index.left).toBeGreaterThan(photos.left);
+    // Taller than wide, the same shape rule.
+    expect(index.top + index.bottom).toBeGreaterThan(index.left + index.right);
+    // And it reaches far enough left to take a finger that landed on the
+    // swerve, which is the part that stands out into the page.
+    const lumpDepth = Number(/notchGeometry\(\{ depth: (\d+)/.exec(SCRUB)[1]);
+    expect(index.left).toBeGreaterThanOrEqual(lumpDepth);
   });
 
   test('the strip itself is still not touchable', () => {
@@ -504,7 +536,10 @@ describe('what the gesture is rebuilt for', () => {
     // every keystroke in the music search field, so every keystroke tore down
     // the native pan handler and built another.
     expect(SCRUB).toMatch(/const scrubTotal = Math\.max\(1, data\.total \|\| 0\);/);
-    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump\]\);/);
+    // `indexBar` joined them when the grab zone learnt to branch. It is a
+    // boolean that changes only with the list's sort — what must stay out is
+    // anything that changes as you type.
+    expect(SCRUB).toMatch(/\}\), \[scrubTotal, inverted, onJump, indexBar\]\);/);
     const pan = SCRUB.slice(SCRUB.indexOf('const pan = useMemo'), SCRUB.indexOf('}), [scrubTotal'));
     expect(pan).not.toMatch(/data\./);
   });
