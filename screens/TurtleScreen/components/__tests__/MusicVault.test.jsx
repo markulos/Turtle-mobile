@@ -1728,5 +1728,42 @@ describe('a track the library does not contain', () => {
       const view = await render(<MusicVault onClose={jest.fn()} />);
       expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
     });
+
+    /**
+     * THE ALPHABET IS ONLY TRUE IN ALPHABETICAL ORDER.
+     *
+     * Mark, 2026-12-17: "make the index sidebar for music be the alphabet in
+     * thin white letters in a black backdrop index bar". Letters printed down
+     * a rail are a claim about where things ARE — so they are emitted with
+     * the A–Z sort and withdrawn without it. On the pond's own newest-first
+     * order the same initials recur the whole way down, and a fixed column of
+     * them would point at tracks that are somewhere else entirely.
+     */
+    const LETTERED = () => ['Avalanche', 'Berlin', 'Berlin II', 'Cinnamon', 'Dust']
+      .flatMap((name, g) => Array.from({ length: 5 }, (_, i) => ({
+        id: `s${g}-${i}`, filename: `${name} ${i}.mp3`, rawUrl: `/media/s${g}-${i}.mp3`,
+      })));
+
+    test('prints the letters on the bar, and sorts the list to match', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      // A–Z is the default, so the index is live on arrival.
+      expect(view.getByTestId('music-sort-toggle')).toBeTruthy();
+      expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy();
+      // One mark per LETTER, not per track and not per run of a title.
+      expect(view.getAllByTestId('scrubber-index-letter').map((n) => n.props.children))
+        .toEqual(['A', 'B', 'C', 'D']);
+    });
+
+    test('switching to newest-first takes the letters away rather than lying', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      await fireEvent.press(view.getByTestId('music-sort-toggle'));
+      await waitFor(() => expect(view.getByLabelText(/Sorted newest first/)).toBeTruthy());
+      // The rail is still there — it is still a scrollbar — but it is the
+      // hairline again, with nothing printed on it.
+      expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
+      expect(view.queryAllByTestId('scrubber-index-letter')).toHaveLength(0);
+    });
   });
 });

@@ -390,6 +390,23 @@ export default function MusicVault({
   // rides behind it. Entries stay after the refresh lands (they then match the
   // server value, so there's no flash); only a failed write clears one.
   const [renamedNames, setRenamedNames] = useState(() => new Map());
+  /**
+   * A–Z OR NEWEST FIRST, and why the library now has the choice.
+   *
+   * Mark, 2026-12-17, asked for the music rail to be "the alphabet in thin
+   * white letters in a black backdrop index bar". An alphabet printed down
+   * the side of a list is an INDEX: 'M' means "M is here". The library
+   * arrived in the pond's order — newest upload first — and on that list the
+   * letters are not anywhere, they are everywhere: 300 tracks make 170 runs
+   * of a shared initial, so a letter column over it would be decoration that
+   * lies when you drag it.
+   *
+   * So the index came with a sort, and A–Z is the default because that is the
+   * order the thing he asked for describes. Newest-first is one tap away and
+   * says so on the row above the list — taking an order away silently would
+   * be the worse trade (see the "a shortcut needs a visible control" rule).
+   */
+  const [sortAZ, setSortAZ] = useState(true);
   const visibleTracks = useMemo(() => {
     let list = removedIds.size ? tracks.filter((t) => !removedIds.has(String(t.id))) : tracks;
     if (renamedNames.size) {
@@ -398,8 +415,12 @@ export default function MusicVault({
         return next && next !== t.originalName ? { ...t, originalName: next } : t;
       });
     }
-    return list;
-  }, [tracks, removedIds, renamedNames]);
+    // A COPY before sorting: `tracks` is the player context's own array and
+    // sorting in place would reorder the queue under everything else reading
+    // it. byTitleNatural is the app's existing title order, so the library
+    // and a playlist page agree about what A–Z means.
+    return sortAZ ? [...list].sort(byTitleNatural) : list;
+  }, [tracks, removedIds, renamedNames, sortAZ]);
 
   // Renames that are still sitting in the offline outbox are re-applied here on
   // mount — that's what makes an offline edit survive an app restart: the queue
@@ -779,12 +800,16 @@ export default function MusicVault({
   const listTopPad = dockH || (topInset + PICKER_GAP);
   const musicMaxScroll = useSharedValue(1);
 
-  // Group the list into runs of the same initial. NOTE: `starts` must follow the
-  // list's REAL order, which is newest-upload-first — not A→Z. That's why no
-  // `yearMarks` are emitted: those paint fixed letter ticks down the rail, and
-  // on a non-alphabetical list they'd read as a broken index. The rail is a
-  // clean track with a bubble that names the letter you're currently over, which
-  // is correct at any sort order.
+  // Group the list into runs of the same initial. `starts` follows the list's
+  // REAL order either way, so the bubble names the right letter at any sort.
+  //
+  // `yearMarks` — the letters PRINTED down the rail — are emitted only when
+  // the list is sorted A–Z, and that condition is the whole honesty of the
+  // index bar. On the newest-first order the same letters recur all the way
+  // down (170 runs over 300 tracks), so a fixed column of them would point
+  // at places those tracks are not. Unsorted, the rail falls back to the
+  // hairline it has always been: a clean track whose bubble names the letter
+  // you are over, which is true in any order.
   const musicScrubData = useMemo(() => {
     const total = visibleTracks.length;
     if (total < 2) return { starts: [], labels: [], countLabels: [], total: 0, yearMarks: [] };
@@ -792,7 +817,7 @@ export default function MusicVault({
       const ch = String(titleOf(row) || '').trim().charAt(0).toUpperCase();
       return ch >= 'A' && ch <= 'Z' ? ch : '#';
     };
-    const starts = []; const labels = []; const counts = [];
+    const starts = []; const labels = []; const counts = []; const marks = [];
     let last = null;
     for (let i = 0; i < total; i++) {
       const L = letterOf(visibleTracks[i]);
@@ -801,6 +826,11 @@ export default function MusicVault({
         starts.push(i);
         labels.push(L);
         counts.push(0);
+        // Real letters only. The '#' group (numbers, punctuation, anything
+        // that is not A–Z) still drives the bubble, but printing it on the
+        // bar would put a glyph that is not a letter at the top of an
+        // alphabet. VISUAL fraction, top-down: this list is not inverted.
+        if (L >= 'A' && L <= 'Z') marks.push({ year: L, frac: i / Math.max(1, total - 1) });
       }
       counts[counts.length - 1] += 1;
     }
@@ -809,9 +839,9 @@ export default function MusicVault({
       labels,
       countLabels: counts.map((n) => `${n} track${n === 1 ? '' : 's'}`),
       total,
-      yearMarks: [],
+      yearMarks: sortAZ ? marks : [],
     };
-  }, [visibleTracks]);
+  }, [visibleTracks, sortAZ]);
 
   // A rail over a handful of tracks is noise — same threshold the Boards rail uses.
   const musicScrubEnabled = visibleTracks.length >= 20;
@@ -1863,6 +1893,22 @@ export default function MusicVault({
       // a row with a tick pushed its duration 28pt left of the rows without.
       offlineBtn: { width: 28, alignItems: 'center', justifyContent: 'center' },
 
+      // ── The order of the library, said once above the first track ─────
+      // A caption line, not a card: it reports (the count) and offers one
+      // switch. Aligned to the same 16pt gutter the rows keep, so the count
+      // starts on the column the track titles do.
+      sortRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        paddingHorizontal: 16,
+        paddingTop: 14,
+        paddingBottom: 8,
+      },
+      sortCount: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.4, color: c.textTertiary },
+      sortKey: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+      sortKeyText: { fontSize: 12, fontWeight: '600', color: c.textSecondary },
+
       // ── Downloading, as the row filling up ────────────────────────────
       // The bar is the row's own background rather than a widget on it: the
       // thing being downloaded IS the row, and a progress element sitting in
@@ -2602,9 +2648,40 @@ export default function MusicVault({
         </View>
         <Icon name="chevron-right" size={22} color={c.textTertiary} />
       </TouchableOpacity>
+
+      {/* ── HOW THE LIBRARY IS ORDERED ──────────────────────────────────────
+          The last thing before the first track, because it is about the
+          tracks and nothing above it. A–Z is the default: it is the order the
+          index bar down the right indexes, and without it those letters point
+          nowhere (see musicScrubData). This is the visible half of that — the
+          rail changed the order, so something on screen has to say so and let
+          you put it back. */}
+      <View style={trackStyles.sortRow}>
+        <Text style={trackStyles.sortCount} numberOfLines={1}>
+          {`${visibleTracks.length} track${visibleTracks.length === 1 ? '' : 's'}`}
+        </Text>
+        <TouchableOpacity
+          {...TAP_ONLY}
+          testID="music-sort-toggle"
+          accessibilityRole="button"
+          accessibilityState={{ selected: sortAZ }}
+          accessibilityLabel={sortAZ ? 'Sorted A to Z. Switch to newest first' : 'Sorted newest first. Switch to A to Z'}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          onPress={() => { tapHaptic(); setSortAZ((prev) => !prev); }}
+          style={trackStyles.sortKey}
+        >
+          <Icon
+            name={sortAZ ? 'sort-alphabetical-ascending' : 'clock-outline'}
+            size={14}
+            color={c.textSecondary}
+          />
+          <Text style={trackStyles.sortKeyText}>{sortAZ ? 'A–Z' : 'Recent'}</Text>
+        </TouchableOpacity>
+      </View>
     </>
   ), [c, trackStyles, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
-    voiceRecordings.length, offline.downloaded.size, offline.totalBytes]);
+    voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
+    sortAZ, visibleTracks.length]);
 
   const renderPlaylistRow = useCallback(({ item }) => {
     // Through the same accessor the page below uses, so a playlist's count and
@@ -3040,6 +3117,23 @@ export default function MusicVault({
         </View>
       ) : (
         <Animated.FlatList {...SCROLL_INDICATOR}
+          /**
+           * ONE SCROLL BAR, NOT TWO. Mark, 2026-12-17: "consolidate the
+           * scroll bar to match its theme."
+           *
+           * iOS draws its own grey indicator one point off the right edge —
+           * directly under the index bar, which is itself a scrollbar with
+           * the letters on it. Two bars in the same 22 points, one of them
+           * un-themeable. While the index bar is up this list keeps the one
+           * you can read; with it down (newest-first) the system bar is the
+           * only indicator the hairline rail has, so it stays.
+           *
+           * `showsVerticalScrollIndicator={false}` is the documented
+           * exception in utils/scrollIndicator — spreading SCROLL_INDICATOR
+           * above and then turning the bar off is the combination the scan
+           * expects, not a contradiction.
+           */
+          showsVerticalScrollIndicator={!(musicScrubEnabled && sortAZ)}
           ref={listRef}
           // Searching swaps BOTH the data and the row — the library's cards for
           // the vault's result rows. `displayItems` rather than the matches
@@ -3132,6 +3226,9 @@ export default function MusicVault({
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}
+          // The alphabet, on a black bar — but only while the list is in the
+          // order those letters claim. See musicScrubData.
+          indexBar={sortAZ}
         />
       )}
 

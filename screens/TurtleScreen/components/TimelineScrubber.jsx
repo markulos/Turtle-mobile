@@ -87,6 +87,29 @@ const AnimatedTextInput = Reanimated.createAnimatedComponent(TextInput);
 
 const THUMB = 24;            // resting thumb diameter (bigger Google-Photos-style grab handle)
 const RAIL_W = 36;           // touch strip width
+/**
+ * ── THE INDEX BAR ──────────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-17: "make the index sidebar for music be the alphabet in thin
+ * white letters in a black backdrop index bar and consolidate the scroll bar
+ * to match its theme."
+ *
+ * The rail's other dress. Over the photo grid this thing has to be nearly
+ * invisible — it floats on somebody's photographs and earns its keep by
+ * disappearing — so it is a 3pt hairline with a dot on it. Over a LIST it can
+ * be a real index, the iOS-Contacts object: a solid bar you can read at a
+ * glance, with the letters printed down it.
+ *
+ * "Consolidate the scroll bar" is the second half and the reason this is one
+ * component rather than two. The letters and the scroll position used to be
+ * separate furniture — ticks down the rail, a coloured dot riding past them —
+ * so the eye had two things to track. Here the thumb is a translucent lens
+ * INSIDE the same black bar: the letter it is over is where you are, which
+ * makes the index and the scrollbar one object instead of two sharing an
+ * edge.
+ */
+const INDEX_W = 22;          // the black bar's width
+const INDEX_RIGHT = 3;       // ...and its inset from the screen edge
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -143,6 +166,11 @@ const TimelineScrubber = ({
   // = the item at scrollY 0). `data.yearMarks[].frac` is pre-computed as the
   // VISUAL fraction by the caller, so marks need no flag here.
   inverted = true,
+  // Draw as a solid black index bar with the marks printed down it, rather
+  // than as a hairline with ticks beside it. See INDEX_W above. Only honest
+  // on a list the marks actually INDEX — i.e. one sorted by the thing the
+  // marks are — so it is the caller's call, not this component's.
+  indexBar = false,
 }) => {
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
@@ -450,12 +478,16 @@ const TimelineScrubber = ({
   // Year ticks are static per data change — cap density so a 20-year library
   // doesn't shingle the rail. Memoised on `data` because the comment above is
   // the whole point: it was being filtered afresh on every render.
+  // The index bar is READ, not glanced at, and its marks are an alphabet —
+  // 26 of them is the whole point rather than shingling. The hairline rail
+  // keeps its tighter cap: those sit beside the photos, not on a backdrop.
+  const markCap = indexBar ? 27 : 14;
   const marks = useMemo(() => {
     const ms = data.yearMarks || [];
-    if (ms.length <= 14) return ms;
-    const step = Math.ceil(ms.length / 14);
+    if (ms.length <= markCap) return ms;
+    const step = Math.ceil(ms.length / markCap);
     return ms.filter((_, i) => i % step === 0);
-  }, [data]);
+  }, [data, markCap]);
 
   const chrome = dark ? '#000' : '#fff';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
@@ -469,11 +501,19 @@ const TimelineScrubber = ({
       onLayout={(e) => { trackH.value = e.nativeEvent.layout.height; }}
       style={[styles.strip, { top: topInset, bottom: bottomInset }, railStyle]}
     >
-      {/* Rail line */}
-      <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
+      {/* THE BAR. Black in both themes on purpose: it is not a surface, it is
+          a control laid over one, and the letters on it are white in either
+          mode. A light-mode variant would make the same rail two different
+          objects and cost the thin white type its contrast. */}
+      {indexBar ? (
+        <View pointerEvents="none" style={styles.indexBackdrop} />
+      ) : (
+        <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
+      )}
 
-      {/* Year milestones */}
-      {marks.map((m) => (
+      {/* Year milestones — the hairline rail's form. The index bar prints its
+          marks after the thumb instead; see below. */}
+      {!indexBar && marks.map((m) => (
         <View key={m.year} pointerEvents="none" style={[styles.tickRow, { top: `${m.frac * 100}%` }]}>
           <Text style={[styles.tickText, { color: tickColor }]}>{m.year}</Text>
           <View style={[styles.tickDash, { backgroundColor: tickColor }]} />
@@ -520,9 +560,41 @@ const TimelineScrubber = ({
           accessibilityLabel="Scrub the list"
           accessibilityActions={A11Y_ACTIONS}
           onAccessibilityAction={onA11yAction}
-          style={[styles.thumb, { backgroundColor: accent, borderColor: chrome }, thumbStyle]}
+          style={[
+            indexBar ? styles.lens : styles.thumb,
+            indexBar ? null : { backgroundColor: accent, borderColor: chrome },
+            thumbStyle,
+          ]}
         />
       </GestureDetector>
+
+      {/* THE ALPHABET, over the lens rather than under it.
+          Last in the tree because the lens is a translucent white capsule
+          riding inside the bar: drawn on top it would white out the one
+          letter that matters, which is the letter you are on. `box-none` all
+          the way down, so the handle underneath still takes the drag.
+
+          INSET BY HALF A THUMB top and bottom, which is the alignment trick —
+          the lens's centre travels from THUMB/2 to trackH - THUMB/2, so a
+          letter placed at a flat percentage of the FULL height would drift up
+          to 12pt away from the lens that is meant to be sitting on it, worst
+          at the two ends anybody checks first. */}
+      {indexBar ? (
+        <View pointerEvents="none" style={styles.indexLetters}>
+          {marks.map((m) => (
+            // One line, always: a letter that wrapped would shunt every other
+            // one off the position that is its whole meaning.
+            <Text
+              key={m.year}
+              testID="scrubber-index-letter"
+              numberOfLines={1}
+              style={[styles.indexLetter, { top: `${m.frac * 100}%` }]}
+            >
+              {m.year}
+            </Text>
+          ))}
+        </View>
+      ) : null}
     </Reanimated.View>
   );
 };
@@ -541,6 +613,57 @@ const styles = StyleSheet.create({
     right: 8,
     width: 3,
     borderRadius: 2,
+  },
+  // The black backdrop. Near-black rather than #000 so it reads as a control
+  // sitting ON the page in light mode instead of a cut-out hole in it, and so
+  // it is still distinct from a true-black dark page (see the DARK MODE IS NOT
+  // TRUE BLACK rule in docs/STYLE-RULES).
+  indexBackdrop: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: INDEX_RIGHT,
+    width: INDEX_W,
+    borderRadius: INDEX_W / 2,
+    backgroundColor: 'rgba(12,12,13,0.92)',
+  },
+  // The letter column, inset by half a thumb so a letter lines up with the
+  // lens that lands on it. See the JSX.
+  indexLetters: {
+    position: 'absolute',
+    top: THUMB / 2,
+    bottom: THUMB / 2,
+    right: INDEX_RIGHT,
+    width: INDEX_W,
+  },
+  indexLetter: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    // Half the line box, so `top: frac%` positions the letter's CENTRE.
+    marginTop: -6,
+    textAlign: 'center',
+    fontSize: 9.5,
+    // THIN, as asked — and it genuinely is: utils/fonts maps 300 to
+    // Figtree_300Light, which is loaded. fontWeight alone would have drawn
+    // regular and looked like the ask was ignored.
+    fontWeight: '300',
+    letterSpacing: 0.2,
+    // Not pure white: at 9.5pt light on black, #fff shimmers. A hair under it
+    // reads as clean thin type while staying well past AA on this backdrop.
+    color: 'rgba(255,255,255,0.88)',
+  },
+  // The scroll position, consolidated INTO the bar: a translucent lens over
+  // the letter you are on, rather than a second object travelling beside the
+  // letters. No border and no shadow — both would make it furniture again.
+  lens: {
+    position: 'absolute',
+    right: INDEX_RIGHT + 1,
+    top: 0,
+    width: INDEX_W - 2,
+    height: THUMB,
+    borderRadius: THUMB / 2,
+    backgroundColor: 'rgba(255,255,255,0.26)',
   },
   tickRow: {
     position: 'absolute',

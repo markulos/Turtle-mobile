@@ -119,7 +119,10 @@ describe('what gets rebuilt on a RENDER', () => {
   });
 
   test('the year ticks are memoised too', () => {
-    expect(SCRUB).toMatch(/const marks = useMemo\(\(\) => \{[\s\S]*?\}, \[data\]\);/);
+    // `markCap` joined `data` in the deps when the index bar landed (it raises
+    // the cap to a whole alphabet). What must not come back is the filter
+    // running fresh on every render.
+    expect(SCRUB).toMatch(/const marks = useMemo\(\(\) => \{[\s\S]*?\}, \[data, markCap\]\);/);
   });
 
   test('the component is still memo()-wrapped', () => {
@@ -275,7 +278,16 @@ describe('the handle’s grab zone', () => {
     // The hitbox is generous BECAUSE nothing else in the rail takes a touch.
     // Make the strip grabbable and every number above stops being safe.
     expect(SCRUB).toMatch(/<Reanimated\.View\s+testID="timeline-scrubber"\s+pointerEvents="box-none"/);
-    expect(SCRUB).toMatch(/\{\/\* Rail line \*\/\}\s*\n\s*<View pointerEvents="none"/);
+    // The rail has two dresses now — a hairline over the photo grid, a solid
+    // index bar over a list — and NEITHER may take a touch. Counted rather
+    // than matched once: adding a third backdrop that forgets this is exactly
+    // the regression, and it would slip past a single match.
+    const backdrops = SCRUB.match(/<View pointerEvents="none" style=\{(?:styles\.indexBackdrop|\[styles\.rail)/g) || [];
+    expect(backdrops).toHaveLength(2);
+    // And the letters, which are drawn OVER the handle so the lens does not
+    // white out the one letter that matters. Over it and untouchable, or they
+    // would swallow the drag the handle underneath is there to take.
+    expect(SCRUB).toMatch(/<View pointerEvents="none" style=\{styles\.indexLetters\}/);
   });
 });
 
