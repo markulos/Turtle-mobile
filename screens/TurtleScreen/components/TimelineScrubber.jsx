@@ -312,7 +312,25 @@ const TimelineScrubber = ({
   const monthIdx = useSharedValue(-1);
   // Which printed letter the lens is resting on. A slot, not a fraction: the
   // letters are evenly spaced, so position on the bar is an index into them.
+  // Integer, and it only changes as you cross a boundary — it drives the
+  // readout and the bite, not the position.
   const markIdx = useSharedValue(0);
+  /**
+   * WHERE ON THE ALPHABET YOU ARE, as a CONTINUOUS slot — 2.4 is "two fifths
+   * of the way from C to D".
+   *
+   * Mark, 2026-12-17: "the notch doesn't move with the index scroll." It was
+   * drawn at `markIdx`, a whole slot, so it could only move when the LETTER
+   * changed. On his library that is barely ever: CD1-Track No01 through No50
+   * are all one C, so the notch parked on C and sat there through hundreds of
+   * rows of scrolling, which is indistinguishable from broken.
+   *
+   * Interpolating inside the letter fixes it without giving back what the
+   * slots were for. It is exactly on a letter at that letter's first track —
+   * so the index still tells the truth, which is the mismatch this all
+   * started with — and it glides between them the rest of the time.
+   */
+  const slotPos = useSharedValue(0);
   // The lump's one-shot kick as the list crosses into a new letter.
   const lumpKick = useSharedValue(0);
   const labelText = useSharedValue('');
@@ -452,6 +470,28 @@ const TimelineScrubber = ({
     (f, prev) => {
       if (f === prev) return;
       frac.value = f;
+      /**
+       * THE CONTINUOUS SLOT. Every frame, which is the whole point — this is
+       * what makes the mark travel while you scroll through one long letter
+       * instead of parking on it.
+       *
+       * A walk, not a binary search: there are at most 27 letters, and the
+       * loop below is cheaper than the branchy version would be. It finds
+       * the printed letter you are at or past, then measures how far you are
+       * toward the next one. Exact at every letter's own start, so the mark
+       * still lands ON a letter when you reach it.
+       */
+      const S = slots.value;
+      if (S.on) {
+        const vf = inverted ? 1 - f : f;
+        let i = 0;
+        while (i + 1 < S.n && S.fracs[i + 1] <= vf) i += 1;
+        const a = S.fracs[i];
+        // The last letter runs to the end of the list, which is not a slot.
+        const b = i + 1 < S.n ? S.fracs[i + 1] : 1;
+        const t = b > a ? Math.min(1, Math.max(0, (vf - a) / (b - a))) : 0;
+        slotPos.value = i + (i + 1 < S.n ? t : 0);
+      }
       const total = data.total;
       if (total > 0 && data.starts.length > 0) {
         const cum = Math.round(f * (total - 1));
@@ -738,8 +778,9 @@ const TimelineScrubber = ({
   const lumpStyle = useAnimatedStyle(() => ({
     transform: [
       // The profile is centred in its own box, so the box is centred on the
-      // slot — that is what puts the tip exactly beside the letter.
-      { translateY: slotTop + markIdx.value * slotStep - LUMP.span / 2 },
+      // slot — that is what puts the tip exactly beside the letter. The
+      // CONTINUOUS slot, so it travels while you scroll through one letter.
+      { translateY: slotTop + slotPos.value * slotStep - LUMP.span / 2 },
       { translateX: notchAnchor(LUMP.edgeX, LUMP.svgW, lumpGrow.value) },
       { scaleX: lumpGrow.value },
     ],
@@ -749,7 +790,7 @@ const TimelineScrubber = ({
   // at rest now, so there is always somewhere for the letter to be, and the
   // whole strip fades together on the rail's own opacity.
   const lumpTextStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slotTop + markIdx.value * slotStep - LUMP_READING_H / 2 }],
+    transform: [{ translateY: slotTop + slotPos.value * slotStep - LUMP_READING_H / 2 }],
   }));
 
   const thumbStyle = useAnimatedStyle(() => {
@@ -760,7 +801,7 @@ const TimelineScrubber = ({
     if (indexBar) {
       return {
         transform: [
-          { translateY: slotTop + markIdx.value * slotStep - LENS_H / 2 },
+          { translateY: slotTop + slotPos.value * slotStep - LENS_H / 2 },
           { scale: thumbScale.value },
         ],
       };

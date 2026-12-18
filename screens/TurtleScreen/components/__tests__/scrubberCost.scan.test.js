@@ -321,7 +321,7 @@ describe('the index bar sizes and spaces itself', () => {
    * shared expression is what is pinned.
    */
   test('the lump reads off the same slot the lens sits on', () => {
-    const anchored = SCRUB.match(/translateY: slotTop \+ markIdx\.value \* slotStep/g) || [];
+    const anchored = SCRUB.match(/translateY: slotTop \+ slotPos\.value \* slotStep/g) || [];
     // The lens, the lump, and the lump's reading — all three.
     expect(anchored.length).toBeGreaterThanOrEqual(3);
     // And the fraction-driven bubble is the HAIRLINE rail's only, never the
@@ -370,6 +370,31 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB).toMatch(/LUMP_BEAT_SPRING = \{ damping: 5, stiffness: 140 \}/);
     // Rests at 1 — cut — not at 0.
     expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => \(\s*\n\s*1\s*\n/);
+  });
+
+  /**
+   * IT HAS TO MOVE WHILE YOU SCROLL ONE LETTER.
+   *
+   * Mark, 2026-12-17: "the notch doesn't move with the index scroll." Drawn
+   * at the whole slot, it could only move when the LETTER changed — and on
+   * his library that is barely ever, because CD1-Track No01 through No50 are
+   * all one C. It parked there through hundreds of rows, which is
+   * indistinguishable from broken.
+   */
+  test('the mark travels INSIDE a letter, not just between letters', () => {
+    // A continuous slot, interpolated between the printed letters…
+    expect(SCRUB).toMatch(/const slotPos = useSharedValue\(0\)/);
+    expect(SCRUB).toMatch(/slotPos\.value = i \+ \(i \+ 1 < S\.n \? t : 0\)/);
+    // …updated on EVERY frame of the reaction, not only on a boundary. The
+    // boundary-only block is the one that starts `if (ans !== monthIdx`, so
+    // the assignment must come before it.
+    const posAt = SCRUB.indexOf('slotPos.value = i +');
+    const boundaryAt = SCRUB.indexOf('if (ans !== monthIdx.value)');
+    expect(posAt).toBeGreaterThan(-1);
+    expect(posAt).toBeLessThan(boundaryAt);
+    // markIdx stays WHOLE — it names the letter and fires the bite, and a
+    // readout that changed letter mid-section would be a lie.
+    expect(SCRUB).toMatch(/labelText\.value = data\.labels\[ans\]/);
   });
 
   test('the bay closes ON the bar\'s edge, never lapped over it', () => {
@@ -445,7 +470,7 @@ describe('the index bar sizes and spaces itself', () => {
     // A font-decided line height drifts the lens off the letters by a point
     // per slot, which compounds all the way down the bar.
     expect(SCRUB).toMatch(/height: LETTER_H,\s*\n\s*lineHeight: LETTER_H,/);
-    expect(SCRUB).toMatch(/slotTop \+ markIdx\.value \* slotStep/);
+    expect(SCRUB).toMatch(/slotTop \+ slotPos\.value \* slotStep/);
   });
 
   test('the slot geometry does NOT ride in the gesture\'s deps', () => {
