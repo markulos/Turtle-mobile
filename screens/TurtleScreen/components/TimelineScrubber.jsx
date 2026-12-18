@@ -227,8 +227,42 @@ const LUMP = notchGeometry({ depth: 20, tipR: 11, filletR: 52, span: 96, pad: 2 
  */
 const LUMP_OPEN_S = 1.32;   // NOTCH_OPEN_S
 const LUMP_BEAT_S = 0.23;   // NOTCH_BEAT_S
-const LUMP_SPRING = { damping: 7, stiffness: 90 };        // friction 7, tension 90
-const LUMP_BEAT_SPRING = { damping: 5, stiffness: 140 };  // friction 5, tension 140
+
+/**
+ * RN Animated's `tension`/`friction` → Reanimated's `stiffness`/`damping`.
+ *
+ * NOT the same numbers, which is the error that put Mark's "don't make the
+ * notch bounce twice" on the board. I had written the agenda's friction 7 /
+ * tension 90 straight across as damping 7 / stiffness 90 and called it the
+ * same spring. It is not: RN runs those through Origami's curve first
+ * (Libraries/Animated/SpringConfig.js), and the real conversion is below.
+ *
+ * The difference is the whole complaint. A spring's bounce count is set by
+ * its damping RATIO, ζ = damping / 2√(stiffness·mass):
+ *
+ *   agenda, properly converted   damping 22,  stiffness 411   ζ = 0.54
+ *   what I shipped               damping  7,  stiffness  90   ζ = 0.37
+ *
+ * 0.54 overshoots once and settles. 0.37 overshoots, comes back, and
+ * overshoots again — so the version meant to match the agenda bounced
+ * visibly more than the thing it was copying.
+ */
+const origami = (tension, friction) => ({
+  stiffness: (tension - 30) * 3.62 + 194,
+  damping: (friction - 8) * 3 + 25,
+});
+
+/** The agenda's open spring, converted properly. ζ = 0.54 — one overshoot. */
+const LUMP_SPRING = origami(90, 7);
+/**
+ * The bite, damped PAST the agenda's.
+ *
+ * Converted honestly the agenda's own beat is ζ = 0.33, which is two bounces
+ * — fine on a swerve cut into a line, too much on a shape standing out of
+ * the bar. Mark asked for one, so the damping goes up to ζ ≈ 0.55 and the
+ * stiffness stays: same speed, one overshoot.
+ */
+const LUMP_BEAT_SPRING = { ...origami(140, 5), damping: 27 };
 /** The letter's box, centred on the same slot. */
 const LUMP_READING_H = 22;
 /**
@@ -265,8 +299,12 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
  * swerve's own small letter already covers that case, and nothing is
  * covering it then.
  */
-const CALLOUT_W = 44;
-const CALLOUT_H = 40;
+// Slimmer than it shipped at (44 × 40). Mark, 2026-12-18: "let the letter
+// next to it and overlay be thinner than it currently is." It is a reading,
+// not a badge — the tile only has to hold one letter clear of a thumb, and
+// at 44 square it read as a button somebody might try to press.
+const CALLOUT_W = 34;
+const CALLOUT_H = 30;
 /**
  * Air between the two pieces, measured from the swerve's DEEPEST reach.
  *
@@ -1283,15 +1321,20 @@ const styles = StyleSheet.create({
     top: 0,
     width: CALLOUT_W,
     height: CALLOUT_H,
-    borderRadius: 14,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BAR_FILL,
   },
   calloutLetter: {
     color: '#FFFFFF',
-    fontSize: 22,
-    fontWeight: '700',
+    fontSize: 19,
+    // THIN, like the alphabet it is reading off. At 700 it was the heaviest
+    // thing on the page beside a bar of 300-weight letters — the one place
+    // the index stopped looking like itself. utils/fonts maps this to
+    // Figtree_300Light, so it is a genuinely lighter face and not a synthetic
+    // weight iOS would refuse to make.
+    fontWeight: '300',
     padding: 0,
     margin: 0,
     width: CALLOUT_W,

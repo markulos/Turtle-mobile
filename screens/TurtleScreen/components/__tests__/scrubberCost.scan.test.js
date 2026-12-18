@@ -394,12 +394,46 @@ describe('the index bar sizes and spaces itself', () => {
     const beatS = AGENDA.match(/const NOTCH_BEAT_S = ([\d.]+);/)[1];
     expect(SCRUB).toMatch(new RegExp(`const LUMP_OPEN_S = ${openS};`));
     expect(SCRUB).toMatch(new RegExp(`const LUMP_BEAT_S = ${beatS};`));
-    // RN Animated's friction/tension are Reanimated's damping/stiffness at
-    // mass 1 — the same spring, in the other dialect.
+    // The springs are taken from the agenda THROUGH Origami's conversion,
+    // not transcribed. Writing friction/tension straight across as
+    // damping/stiffness is a different, bouncier spring, and shipping that
+    // is what "don't make the notch bounce twice" was about.
     expect(AGENDA).toMatch(/friction: 7,\s*\n\s*tension: 90,/);
-    expect(SCRUB).toMatch(/LUMP_SPRING = \{ damping: 7, stiffness: 90 \}/);
     expect(AGENDA).toMatch(/friction: 5, tension: 140/);
-    expect(SCRUB).toMatch(/LUMP_BEAT_SPRING = \{ damping: 5, stiffness: 140 \}/);
+    expect(SCRUB).toMatch(/const LUMP_SPRING = origami\(90, 7\);/);
+    expect(SCRUB).toMatch(/origami\(140, 5\)/);
+    expect(SCRUB).toMatch(/stiffness: \(tension - 30\) \* 3\.62 \+ 194/);
+    expect(SCRUB).toMatch(/damping: \(friction - 8\) \* 3 \+ 25/);
+  });
+
+  /**
+   * ONE OVERSHOOT, NOT TWO. Mark, 2026-12-18: "don't make the notch bounce
+   * twice, just once."
+   *
+   * How many times a spring bounces is its damping RATIO and nothing else:
+   * ζ = damping / 2√(stiffness·mass). Below ~0.4 it crosses the target
+   * three times or more; around 0.5–0.65 it overshoots once and settles; at
+   * 1 it never overshoots at all. Asserted as the RATIO rather than as the
+   * numbers, so tuning the feel is free and losing the behaviour is not.
+   */
+  test('every spring on the lump overshoots at most once', () => {
+    const zeta = (damping, stiffness) => damping / (2 * Math.sqrt(stiffness));
+    const origami = (t, f) => ({ stiffness: (t - 30) * 3.62 + 194, damping: (f - 8) * 3 + 25 });
+
+    const open = origami(90, 7);
+    expect(zeta(open.damping, open.stiffness)).toBeGreaterThanOrEqual(0.5);
+
+    const beatDamping = Number(/origami\(140, 5\), damping: (\d+) \}/.exec(SCRUB)[1]);
+    const beat = origami(140, 5);
+    expect(zeta(beatDamping, beat.stiffness)).toBeGreaterThanOrEqual(0.5);
+    // …and still a bounce rather than a dead slide, or the bite stops
+    // reading as a bite.
+    expect(zeta(beatDamping, beat.stiffness)).toBeLessThan(0.9);
+
+    // The travel never bounces at all — the mark overshooting its letter and
+    // coming back would be worse than the lurch it is there to smooth.
+    const slot = /SLOT_SPRING = \{ damping: (\d+), stiffness: (\d+)/.exec(SCRUB);
+    expect(zeta(Number(slot[1]), Number(slot[2]))).toBeGreaterThanOrEqual(0.9);
     // Rests at 1 — cut — not at 0.
     expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => 1 \+ lumpOpen\.value/);
   });
