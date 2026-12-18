@@ -1744,26 +1744,40 @@ describe('a track the library does not contain', () => {
         id: `s${g}-${i}`, filename: `${name} ${i}.mp3`, rawUrl: `/media/s${g}-${i}.mp3`,
       })));
 
-    test('prints the letters on the bar, and sorts the list to match', async () => {
+    test('arrives newest-first, with the bar and no letters on it', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} />);
-      // A–Z is the default, so the index is live on arrival.
-      expect(view.getByTestId('music-sort-toggle')).toBeTruthy();
-      expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy();
+      // Mark, 2026-12-18: "let most recent be the default." It is the order
+      // the server hands the library over in, and the order the rest of the
+      // vault is already in.
+      expect(view.getByLabelText(/Sorted newest first/)).toBeTruthy();
+      // The rail is the SAME object it is in the other order — what the sort
+      // decides is only whether there is a column on it.
+      expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
+      expect(view.queryAllByTestId('scrubber-index-letter')).toHaveLength(0);
+    });
+
+    test('switching to A–Z prints the letters, and sorts the list to match', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      await fireEvent.press(view.getByTestId('music-sort-toggle'));
+      await waitFor(() => expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy());
       // One mark per LETTER, not per track and not per run of a title.
       expect(view.getAllByTestId('scrubber-index-letter').map((n) => n.props.children))
         .toEqual(['A', 'B', 'C', 'D']);
     });
 
-    test('switching to newest-first takes the letters away rather than lying', async () => {
+    /**
+     * …AND THE PAGE IT IS NOT ON DOES NOT GET IT.
+     *
+     * The gallery's own two rails have been gated on their tab since they
+     * were written; this one never was, so it was mounted and live over
+     * Boards and Files as well.
+     */
+    test('no rail while another vault page is the one on screen', async () => {
       mockMusicPlayer.tracks = LETTERED();
-      const view = await render(<MusicVault onClose={jest.fn()} />);
-      await fireEvent.press(view.getByTestId('music-sort-toggle'));
-      await waitFor(() => expect(view.getByLabelText(/Sorted newest first/)).toBeTruthy());
-      // The rail is still there — it is still a scrollbar — but it is the
-      // hairline again, with nothing printed on it.
-      expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
-      expect(view.queryAllByTestId('scrubber-index-letter')).toHaveLength(0);
+      const view = await render(<MusicVault onClose={jest.fn()} pageActive={false} />);
+      expect(view.queryByTestId('timeline-scrubber')).toBeNull();
     });
   });
 });

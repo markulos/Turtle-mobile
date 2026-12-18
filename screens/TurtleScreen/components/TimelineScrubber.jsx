@@ -148,6 +148,17 @@ const BAR_FILL = 'rgba(12,12,13,0.92)';
  */
 const INDEX_PAD_H = 5;
 /**
+ * …with a FLOOR, because a bar with no column has no content to measure.
+ *
+ * The letters are what size this thing, and on a list sorted by date there
+ * are none (see `indexBar`): the column would come out at its two paddings
+ * and the bar would be a 10pt stripe — a different object from the one next
+ * to it in the other order, which is the opposite of what unifying them was
+ * for. 21 is what the alphabet measures to at the default font scale, so at
+ * that scale the two are identical and above it the letters still win.
+ */
+const BAR_MIN_W = 21;
+/**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
  * index rail further out from the left edge of the screen."
  *
@@ -440,6 +451,23 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
 const CALLOUT_W = 41;
 const CALLOUT_H = 31;
 /**
+ * …and the same panel when the reading is a DATE rather than a letter.
+ *
+ * It cannot measure itself. The reading is written by a worklet through the
+ * ReText pattern — an `AnimatedTextInput` whose text is set natively — so no
+ * React render happens when it changes and Yoga is never asked again. A box
+ * that hugged its content would hug whatever was in it at mount and clip
+ * everything after. So the width is DECLARED, by the caller that knows what
+ * kind of label it is passing.
+ *
+ * Sized for the longest the month form gets ("Sept 2026") at a type size
+ * chosen for a word rather than a glyph: 22pt is right for one letter read
+ * at arm's length and far too loud for eight characters.
+ */
+const CALLOUT_W_DATE = 104;
+const CALLOUT_FONT = 22;
+const CALLOUT_FONT_DATE = 16;
+/**
  * …and rounded the same on every edge. Mark, 2026-12-18: "border radius all
  * its edges subtly."
  *
@@ -484,7 +512,7 @@ const CALLOUT_TRAVEL = 12;
  * the bar is the nearest thing in the strip and the callout the furthest, so
  * sizing this to the bar would leave the letter hanging in the page.
  */
-const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W + 8;
+const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 8;
 /**
  * How wide the stationary, clipping strip is — see the note on it in the
  * JSX. Wide enough for the furthest-left thing the index draws (the callout)
@@ -548,11 +576,20 @@ const TimelineScrubber = ({
   // = the item at scrollY 0). `data.yearMarks[].frac` is pre-computed as the
   // VISUAL fraction by the caller, so marks need no flag here.
   inverted = true,
-  // Draw as a solid black index bar with the marks printed down it, rather
-  // than as a hairline with ticks beside it. See INDEX_PAD_H above. Only honest
-  // on a list the marks actually INDEX — i.e. one sorted by the thing the
-  // marks are — so it is the caller's call, not this component's.
+  // Draw as a solid black index bar rather than as a hairline with ticks
+  // beside it. See INDEX_PAD_H above.
+  //
+  // It no longer implies PRINTED marks. `data.yearMarks` decides that, and a
+  // bar with none is the right dress for a list sorted by something a column
+  // of glyphs cannot say — a date. Mark, 2026-12-18: "make the index side
+  // scroller the same between different index arrangements … unify both
+  // styles into one." The marks must still only be emitted when the list is
+  // in the order they claim, which is the caller's call and not this
+  // component's; see MusicVault's musicScrubData.
   indexBar = false,
+  // The reading is a DATE, so the panel is a word wide instead of a glyph.
+  // Declared rather than measured — see CALLOUT_W_DATE.
+  dateReadout = false,
 }) => {
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
@@ -702,10 +739,26 @@ const TimelineScrubber = ({
    * drag both have to land on exactly the slots the eye can see. Keep it in
    * step with `indexColumn`'s padding if that ever changes.
    */
+  /**
+   * …AND WHEN THERE ARE NO LETTERS TO PRINT, the same arithmetic with ONE
+   * slot that runs the whole way down.
+   *
+   * The bar now dresses a list that is sorted by DATE as well as one sorted
+   * A–Z (Mark, 2026-12-18: "make the index side scroller the same between
+   * different index arrangements"). A date-sorted library has no honest
+   * column to print — the letters are everywhere, and months would be a
+   * glyph the bar is not wide enough for — so it prints nothing and the
+   * mark simply rides the scroll.
+   *
+   * Expressed as `slotPos ∈ [0,1]` over a step of the whole travel rather
+   * than as a second position formula, so the lens, the swerve and the
+   * readout keep reading the one expression they have always read. A second
+   * formula is how three things that must agree stop agreeing.
+   */
   const slotCount = marks.length;
-  const slotStep = slotCount > 1
-    ? Math.max(1, (railH - 2 * INDEX_PAD_V - LETTER_H) / (slotCount - 1))
-    : 1;
+  const hasSlots = !!indexBar && slotCount > 1;
+  const slotRun = Math.max(1, railH - 2 * INDEX_PAD_V - LETTER_H);
+  const slotStep = hasSlots ? Math.max(1, slotRun / (slotCount - 1)) : slotRun;
   const slotTop = INDEX_PAD_V + LETTER_H / 2;
   // The jump target behind each printed letter, as a VISUAL fraction. A plain
   // array so the drag worklet can index it without reaching into objects.
@@ -723,15 +776,20 @@ const TimelineScrubber = ({
    * has a stable identity, so the gesture is built once and reads whatever
    * is current.
    */
-  const slots = useSharedValue({ on: false, n: 0, step: 1, fracs: [] });
+  const slots = useSharedValue({ on: false, bar: false, n: 0, step: 1, run: 1, fracs: [] });
   useEffect(() => {
     slots.value = {
-      on: !!indexBar && slotCount > 1,
+      // `on` is "there are printed slots to land on" — the drag maps to a
+      // LETTER. `bar` is "the bar is drawn", with or without them: a
+      // date-sorted list still rides it, just proportionally.
+      on: hasSlots,
+      bar: !!indexBar,
       n: slotCount,
       step: slotStep,
+      run: slotRun,
       fracs: slotFracs,
     };
-  }, [slots, indexBar, slotCount, slotStep, slotFracs]);
+  }, [slots, indexBar, hasSlots, slotCount, slotStep, slotRun, slotFracs]);
 
   // Scroll / drag → current fraction, month label, haptic tick, reveal.
   useAnimatedReaction(
@@ -772,6 +830,10 @@ const TimelineScrubber = ({
         const b = i + 1 < S.n ? S.fracs[i + 1] : 1;
         const t = b > a ? Math.min(1, Math.max(0, (vf - a) / (b - a))) : 0;
         slotPos.value = i + (i + 1 < S.n ? t : 0);
+      } else if (S.bar) {
+        // No printed column: the mark is the scroll position, carried in the
+        // same units (`slotStep` is the whole travel, so this is 0…1).
+        slotPos.value = inverted ? 1 - f : f;
       }
       const total = data.total;
       if (total > 0 && data.starts.length > 0) {
@@ -794,8 +856,10 @@ const TimelineScrubber = ({
           // rather than inside a per-frame style: this runs when you cross a
           // boundary, not sixty times a second (see the note by thumbScale).
           // Silent while a finger is down — the pan has already fired it and
-          // already moved markIdx past the crossing.
-          if (indexBar && nextMark !== markIdx.value) bite();
+          // already moved markIdx past the crossing. With no printed column
+          // there is no mark to change, so the GROUP boundary is the
+          // crossing — which is the one this block already ran for.
+          if (indexBar && (!slots.value.on || nextMark !== markIdx.value)) bite();
           markIdx.value = nextMark;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
@@ -999,7 +1063,13 @@ const TimelineScrubber = ({
         jumpThrottled(f);
         return;
       }
-      const span = Math.max(1, trackH.value - THUMB);
+      // A FRACTION of the content, which is the honest mapping for a list
+      // with no printed index — the date-sorted library, and the photo grid
+      // this rail started as. The span is the travel the HANDLE has, and on
+      // the bar that is the lens's run between the end caps, not the photo
+      // thumb's: a finger that moves the mark faster than itself reads as
+      // the rail slipping.
+      const span = Math.max(1, S.bar ? S.run : trackH.value - THUMB);
       const startVf = inverted ? 1 - startFrac.value : startFrac.value;
       const vf = Math.min(1, Math.max(0, startVf + e.translationY / span));
       const f = inverted ? 1 - vf : vf;
@@ -1252,6 +1322,10 @@ const TimelineScrubber = ({
   const labelProps = useAnimatedProps(() => ({ text: labelText.value }));
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
+  // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
+  const readoutW = dateReadout ? CALLOUT_W_DATE : CALLOUT_W;
+  const readoutFont = dateReadout ? CALLOUT_FONT_DATE : CALLOUT_FONT;
+
   const chrome = dark ? '#000' : '#fff';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
 
@@ -1397,7 +1471,7 @@ const TimelineScrubber = ({
             pointerEvents="none"
             style={[
               styles.callout,
-              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP },
+              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
               calloutStyle,
             ]}
           >
@@ -1405,7 +1479,7 @@ const TimelineScrubber = ({
               editable={false}
               defaultValue=""
               animatedProps={labelProps}
-              style={styles.calloutLetter}
+              style={[styles.calloutLetter, { width: readoutW, fontSize: readoutFont }]}
               underlineColorAndroid="transparent"
             />
           </Reanimated.View>
@@ -1553,6 +1627,9 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     right: INDEX_RIGHT,
+    // A floor, not a size. It still measures itself; it just cannot
+    // collapse when there is nothing printed on it. See BAR_MIN_W.
+    minWidth: BAR_MIN_W,
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: INDEX_PAD_V,
@@ -1597,23 +1674,20 @@ const styles = StyleSheet.create({
   // The callout: its own piece, in the bar's colour so the two read as the
   // same control even though they are not one shape. `right` is set per
   // render from the measured bar; see the JSX.
+  // Width is set per render — a letter and a date are not the same box.
   callout: {
     position: 'absolute',
     top: 0,
-    width: CALLOUT_W,
     height: CALLOUT_H,
     borderRadius: CALLOUT_R,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BAR_FILL,
   },
+  // Size and width per render too: "so it can be well seen and read" set 22
+  // for a single glyph at arm's length, which is far too loud for a date.
   calloutLetter: {
     color: '#FFFFFF',
-    // Up with the panel, by the same 1.2. "So it can be well seen and read"
-    // is the ask it answers, and the reason behind the ask is that it is
-    // read at arm's length with a thumb beside it, which is the worst
-    // condition any type in the app is read in.
-    fontSize: 22,
     // THIN, like the alphabet it is reading off. At 700 it was the heaviest
     // thing on the page beside a bar of 300-weight letters — the one place
     // the index stopped looking like itself. utils/fonts maps this to
@@ -1622,7 +1696,6 @@ const styles = StyleSheet.create({
     fontWeight: '300',
     padding: 0,
     margin: 0,
-    width: CALLOUT_W,
     textAlign: 'center',
   },
   // The scroll position, consolidated INTO the bar: a translucent lens over

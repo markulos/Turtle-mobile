@@ -297,6 +297,19 @@ const byTitleNatural = (a, b) => String(titleOf(a) || '')
 
 export default function MusicVault({
   onClose, topInset = 0, bottomInset = 0, chromePx, chromeScrollAnim,
+  /**
+   * IS THIS PAGE THE ONE ON SCREEN.
+   *
+   * Only the index rail reads it, and only to not exist while you are
+   * looking at Boards or Files. Both of the gallery's own rails have had
+   * this condition since they were written (`pagerTab === 'albums'`,
+   * `activeTab === 'uploads'`) and this one never did — so the Music page's
+   * rail was mounted and live over every tab in the vault, which is one
+   * mid-swipe frame away from being drawn on somebody else's page. Defaults
+   * TRUE so a caller that does not pass it (the tests, and any future host)
+   * gets the rail rather than silently losing it.
+   */
+  pageActive = true,
   // Search, on the same contract the Boards and Files pages use: the query is
   // the vault's (so it survives a swipe away and back), and searchTopInset is
   // the bare safe area left once the vault header has stood down — the
@@ -401,12 +414,19 @@ export default function MusicVault({
    * of a shared initial, so a letter column over it would be decoration that
    * lies when you drag it.
    *
-   * So the index came with a sort, and A–Z is the default because that is the
-   * order the thing he asked for describes. Newest-first is one tap away and
-   * says so on the row above the list — taking an order away silently would
-   * be the worse trade (see the "a shortcut needs a visible control" rule).
+   * So the index came with a sort — but it no longer DICTATES one. Mark,
+   * 2026-12-18: "let most recent be the default." It is the order the server
+   * hands the library over in (`order=desc&sortBy=upload`), it is the order
+   * the Files tab and the photo grid are both already in, and it is what you
+   * want from a library you are adding to. A–Z is one tap away and says so
+   * on the row above the list.
+   *
+   * What made A–Z the default before was that the rail only had an index in
+   * that order and fell back to a different-looking one otherwise. It does
+   * not any more: the bar is the bar in both, and what changes is only what
+   * is printed on it. See musicScrubData.
    */
-  const [sortAZ, setSortAZ] = useState(true);
+  const [sortAZ, setSortAZ] = useState(false);
   const visibleTracks = useMemo(() => {
     let list = removedIds.size ? tracks.filter((t) => !removedIds.has(String(t.id))) : tracks;
     if (renamedNames.size) {
@@ -813,6 +833,45 @@ export default function MusicVault({
   const musicScrubData = useMemo(() => {
     const total = visibleTracks.length;
     if (total < 2) return { starts: [], labels: [], countLabels: [], total: 0, yearMarks: [] };
+    /**
+     * NEWEST-FIRST: the groups are MONTHS and nothing is printed.
+     *
+     * The rail is the same bar in both orders — one object, one motion, one
+     * readout — and the only thing that changes is whether it carries a
+     * column. Here it cannot: the letters are everywhere, and a month is a
+     * word, not a glyph a 21pt bar can print. So the bar runs bare, the mark
+     * rides the scroll, and the readout names the month you are over, which
+     * is the thing that is true in this order.
+     *
+     * `uploadDate` is on every row because these ARE gallery rows — the
+     * library is one `/media/gallery?kind=audio&order=desc&sortBy=upload`
+     * call (MusicPlayerContext.refreshLibrary), so the date the list is
+     * ordered by is already in hand and nothing has to be fetched for this.
+     */
+    if (!sortAZ) {
+      const starts = []; const labels = []; const counts = [];
+      let lastKey = null;
+      for (let i = 0; i < total; i++) {
+        const raw = visibleTracks[i] && visibleTracks[i].uploadDate;
+        const d = raw ? new Date(raw) : null;
+        const ok = d && !Number.isNaN(d.getTime());
+        const key = ok ? `${d.getFullYear()}-${d.getMonth()}` : '';
+        if (key !== lastKey) {
+          lastKey = key;
+          starts.push(i);
+          labels.push(ok ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '');
+          counts.push(0);
+        }
+        counts[counts.length - 1] += 1;
+      }
+      return {
+        starts,
+        labels,
+        countLabels: counts.map((n) => `${n} track${n === 1 ? '' : 's'}`),
+        total,
+        yearMarks: [],
+      };
+    }
     const letterOf = (row) => {
       const ch = String(titleOf(row) || '').trim().charAt(0).toUpperCase();
       return ch >= 'A' && ch <= 'Z' ? ch : '#';
@@ -839,12 +898,13 @@ export default function MusicVault({
       labels,
       countLabels: counts.map((n) => `${n} track${n === 1 ? '' : 's'}`),
       total,
-      yearMarks: sortAZ ? marks : [],
+      yearMarks: marks,
     };
   }, [visibleTracks, sortAZ]);
 
-  // A rail over a handful of tracks is noise — same threshold the Boards rail uses.
-  const musicScrubEnabled = visibleTracks.length >= 20;
+  // A rail over a handful of tracks is noise — same threshold the Boards rail
+  // uses — and only on the page you are looking at; see `pageActive`.
+  const musicScrubEnabled = pageActive && visibleTracks.length >= 20;
 
   const handleMusicScroll = useCallback((e) => {
     const ne = e && e.nativeEvent;
@@ -3133,7 +3193,7 @@ export default function MusicVault({
            * above and then turning the bar off is the combination the scan
            * expects, not a contradiction.
            */
-          showsVerticalScrollIndicator={!(musicScrubEnabled && sortAZ)}
+          showsVerticalScrollIndicator={!musicScrubEnabled}
           ref={listRef}
           // Searching swaps BOTH the data and the row — the library's cards for
           // the vault's result rows. `displayItems` rather than the matches
@@ -3226,9 +3286,13 @@ export default function MusicVault({
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}
-          // The alphabet, on a black bar — but only while the list is in the
-          // order those letters claim. See musicScrubData.
-          indexBar={sortAZ}
+          // The black bar in BOTH orders — one scroller, so switching the
+          // sort changes what is printed on it and nothing else. The letters
+          // still only appear while the list is in the order they claim;
+          // that is `yearMarks`, not this. See musicScrubData.
+          indexBar
+          // …and in the other order the readout is a month, which is a word.
+          dateReadout={!sortAZ}
         />
       )}
 

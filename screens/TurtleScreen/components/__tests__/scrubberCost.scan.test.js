@@ -508,7 +508,7 @@ describe('the index bar sizes and spaces itself', () => {
     const pan = SCRUB.slice(SCRUB.indexOf('const pan = useMemo'), SCRUB.indexOf('}), [scrubTotal'));
     expect(pan).toMatch(/if \(i !== markIdx\.value\) \{\s*\n\s*markIdx\.value = i;\s*\n\s*bite\(\);/);
     // …and the reaction's, still guarded so the two cannot double up.
-    expect(SCRUB).toMatch(/if \(indexBar && nextMark !== markIdx\.value\) bite\(\);/);
+    expect(SCRUB).toMatch(/if \(indexBar && \(!slots\.value\.on \|\| nextMark !== markIdx\.value\)\) bite\(\);/);
     // One definition. Two copies of the sequence is how they drift apart.
     expect(SCRUB_CODE.match(/withSpring\(0, LUMP_BEAT_SPRING\)/g) || []).toHaveLength(1);
   });
@@ -649,7 +649,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the panel is a margin off the swerve at full stretch, not at rest', () => {
     expect(SCRUB).toMatch(/const LUMP_MAX_REACH = LUMP_REST \* \(LUMP_OPEN_S \+ LUMP_BEAT_S\);/);
     expect(SCRUB).toMatch(
-      /styles\.callout,\s*\n\s*\{ right: INDEX_RIGHT \+ barW \+ LUMP_MAX_REACH \+ CALLOUT_GAP \}/,
+      /styles\.callout,\s*\n\s*\{ right: INDEX_RIGHT \+ barW \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
     );
     expect(Number(/const CALLOUT_GAP = (\d+);/.exec(SCRUB)[1])).toBeGreaterThan(0);
   });
@@ -700,6 +700,80 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
+   * ONE SCROLLER, WHATEVER THE LIST IS SORTED BY.
+   *
+   * Mark, 2026-12-18: "make the index side scroller the same between
+   * different index arrangements … unify both styles into one with best
+   * recommended for best practice."
+   *
+   * There were two dresses and the sort picked between them, so toggling
+   * A–Z ⇄ Recent swapped a black bar for a hairline with a round dot and a
+   * pill — two different controls for one job. Now the bar is the bar in
+   * every arrangement and the only thing the sort decides is whether there
+   * is a COLUMN on it. That distinction is the honest one and it has to
+   * stay: a printed alphabet over a date-sorted list points at places those
+   * tracks are not.
+   *
+   * The hairline survives for the photo grid alone, where the component's
+   * own reasoning for it holds — it floats on somebody's photographs and
+   * earns its keep by disappearing.
+   */
+  test('every LIST index in the vault is the same bar', () => {
+    // Music: the bar in both orders, and the letters gated on the order
+    // rather than the dress.
+    expect(MUSIC).toMatch(/indexBar\s*\n\s*\/\/ …and in the other order the readout is a month/);
+    expect(MUSIC_CODE).not.toMatch(/indexBar=\{sortAZ\}/);
+    expect(MUSIC).toMatch(/dateReadout=\{!sortAZ\}/);
+    // Boards A–Z: the same bar. Its data already carried letter marks.
+    const boards = GALLERY.slice(GALLERY.indexOf('data={albumsScrubData}'));
+    expect(boards.slice(0, boards.indexOf('/>'))).toMatch(/indexBar/);
+    // …and nothing else may quietly go back to picking a dress by sort.
+    expect(codeOnly(GALLERY)).not.toMatch(/indexBar=\{\w+Sort/);
+  });
+
+  /**
+   * A BAR WITH NO COLUMN STILL HAS TO MOVE.
+   *
+   * `slotPos` only ever came from the walk over printed marks, so a bar
+   * without them would have parked the lens, the swerve and the readout at
+   * the first slot and never moved them — silently, because every one of
+   * the three agrees with the others about being wrong.
+   *
+   * It rides the scroll instead, in the SAME units, so the one anchor
+   * expression the three of them read is untouched. A second position
+   * formula is how three things that must agree stop agreeing.
+   */
+  test('with no printed column the mark rides the scroll, through the same anchor', () => {
+    expect(SCRUB).toMatch(/\} else if \(S\.bar\) \{\s*\n[\s\S]{0,200}?slotPos\.value = inverted \? 1 - f : f;/);
+    // One slot that runs the whole way down, rather than a second formula.
+    expect(SCRUB).toMatch(/const slotStep = hasSlots \? Math\.max\(1, slotRun \/ \(slotCount - 1\)\) : slotRun;/);
+    // Still exactly one anchor expression, read by the lens, the swerve and
+    // the readout.
+    const anchored = SCRUB.match(/translateY: slotTop \+ slotY\.value \* slotStep/g) || [];
+    expect(anchored.length).toBeGreaterThanOrEqual(3);
+    // And the drag maps to the HANDLE's travel, not the photo thumb's, or
+    // the mark outruns the finger.
+    expect(SCRUB).toMatch(/const span = Math\.max\(1, S\.bar \? S\.run : trackH\.value - THUMB\);/);
+  });
+
+  /**
+   * THE RAIL BELONGS TO THE PAGE IT IS ON.
+   *
+   * Both of the gallery's rails have been gated on their own tab since they
+   * were written; the Music page's never was, so it was mounted and live
+   * over Boards and Files too — one mid-swipe frame from being drawn on
+   * somebody else's page, which is what the index bar's own clip exists to
+   * prevent from the other direction.
+   */
+  test('the music rail exists only on the music page', () => {
+    expect(MUSIC).toMatch(/const musicScrubEnabled = pageActive && visibleTracks\.length >= 20;/);
+    expect(GALLERY).toMatch(/pageActive=\{pagerTab === 'music'\}/);
+    // Defaulted true, so a host that does not pass it keeps the rail rather
+    // than silently losing it.
+    expect(MUSIC).toMatch(/pageActive = true,/);
+  });
+
+  /**
    * …AND THE WHOLE ASSEMBLY STANDS CLEAR OF THE HAND HOLDING IT.
    *
    * Mark, 2026-12-18: "expand the letter and notch to be more far out left
@@ -744,6 +818,10 @@ describe('the index bar sizes and spaces itself', () => {
     // that looked right at one font scale and clipped at the next.
     expect(column()).not.toMatch(/\bwidth:/);
     expect(column()).toMatch(/right: INDEX_RIGHT/);
+    // …but it may not COLLAPSE either. On a date-sorted list there are no
+    // letters, so the column would measure to its two paddings and the bar
+    // would be a 10pt stripe beside a 21pt one in the other order.
+    expect(column()).toMatch(/minWidth: BAR_MIN_W,/);
     // ...and the lens is sized FROM that measurement, not from its own guess.
     expect(SCRUB).toMatch(/width: Math\.max\(0, barW - 2\)/);
   });

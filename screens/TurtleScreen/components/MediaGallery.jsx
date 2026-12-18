@@ -5737,6 +5737,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             <MusicVault
               chromePx={vaultChromePx}
               chromeScrollAnim={musicScrollAnim}
+              // So its index rail exists only on this page. Both rails below
+              // have had the equivalent since they were written; this page
+              // did not, and a rail mounted over every tab is one mid-swipe
+              // frame from being drawn on somebody else's.
+              pageActive={pagerTab === 'music'}
               // NOT + VAULT_PICKER_GAP any more: the page applies the gap
               // itself now (under its search dock, the same way the Boards
               // page does), so adding it here too would double it.
@@ -5798,7 +5803,17 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
         {/* Boards A-Z rail. The photo timeline's rail lives on the photos page
             itself (it is covered by that page when open), so this instance is
-            always the alphabetical, top-down Boards one. */}
+            always the alphabetical, top-down Boards one.
+
+            ON THE BAR, like Music's. Mark, 2026-12-18: "unify both styles
+            into one with best recommended for best practice." This list is
+            sorted A–Z over 20+ boards and `albumsScrubData` has emitted
+            letter marks with their fractions all along — it was already
+            feeding the index bar's data shape into the hairline's dress, and
+            getting a one-letter label in a bubble sized for "September" for
+            it. Every LIST index in the vault is now the same object; the
+            hairline is left where its own reasoning applies, which is over
+            the photographs. */}
         {albumsScrubEnabled && (
           <TimelineScrubber
             scrollY={albumsScrollYSv}
@@ -5810,6 +5825,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             bottomInset={Math.max(insets.bottom + 64, tabBarH + 24)}
             accent={theme.colors.primary}
             dark={theme.mode === 'dark'}
+            indexBar
           />
         )}
 
