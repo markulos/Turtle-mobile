@@ -112,7 +112,7 @@ const RAIL_W = 36;           // touch strip width
  * makes the index and the scrollbar one object instead of two sharing an
  * edge.
  */
-const INDEX_RIGHT = 3;       // the bar's inset from the screen edge
+const INDEX_RIGHT = 2;       // the bar's inset from the screen edge
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -134,7 +134,17 @@ const BAR_FILL = 'rgba(12,12,13,0.92)';
  * its CONTENT's width, so the column of letters measures itself and the black
  * backdrop is exactly that plus this padding either side.
  */
-const INDEX_PAD_H = 6;
+const INDEX_PAD_H = 5;
+/**
+ * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
+ * index rail further out from the left edge of the screen."
+ *
+ * In his shot the bar's left edge is sitting on the rows' overflow menus —
+ * the "•••" reads as "••". Every point the assembly gives back comes off
+ * that overlap, and there are two to take: a point of the bar's own side
+ * padding, and a point of its inset from the screen. The rest of the
+ * distance comes from the notch, which is now 12 deep rather than 20.
+ */
 /** Air at the two ends, so 'A' and 'Z' are not jammed into the end caps. */
 const INDEX_PAD_V = 9;
 /** The letter's line box. Fixed, because the lens's travel is computed from it. */
@@ -200,7 +210,18 @@ const LENS_H = 18;
  * the nose stays defined, fillets large against it so the shoulders melt into
  * the edge over a long run.
  */
-const LUMP = notchGeometry({ depth: 20, tipR: 11, filletR: 52, span: 96, pad: 2 });
+/**
+ * SHALLOWER, now that it carries nothing. Mark, 2026-12-18: "make the notch
+ * not have the letters in it but just point towards the letter overlay",
+ * and "push the index rail further out from the left edge of the screen".
+ *
+ * Those are one change. The 20pt depth was never a shape decision — it was
+ * the width a 14pt letter needed, and it is what pushed the whole rail into
+ * the page far enough to sit on the rows' overflow menus. A notch that only
+ * has to POINT can be half that, which is most of the way back to the
+ * agenda's own 6.5 and takes the rail's footprint with it.
+ */
+const LUMP = notchGeometry({ depth: 12, tipR: 8, filletR: 44, span: 70, pad: 2 });
 
 /**
  * ── THE MOTION, which is the agenda's, number for number ──────────────────
@@ -263,8 +284,6 @@ const LUMP_SPRING = origami(90, 7);
  * stiffness stays: same speed, one overshoot.
  */
 const LUMP_BEAT_SPRING = { ...origami(140, 5), damping: 27 };
-/** The letter's box, centred on the same slot. */
-const LUMP_READING_H = 22;
 /**
  * The TRAVEL spring — how the mark moves down the bar, as opposed to how the
  * swerve deepens.
@@ -294,17 +313,19 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
  * the whole silhouette out into the page. A detached piece can come and go
  * with the finger while the bar itself holds still.
  *
- * It only appears while DRAGGING. Printed whenever the rail showed, it would
- * be a black tile parked over somebody's track titles on every scroll; the
- * swerve's own small letter already covers that case, and nothing is
- * covering it then.
+ * It only appears while DRAGGING, which is the moment it exists for: with no
+ * finger on the bar the lens is already showing you the letter, and a black
+ * tile parked over somebody's track titles on every scroll would be worse
+ * than useless. It is also, since the swerve gave up its own letter, the
+ * only place the reading is printed large.
  */
-// Slimmer than it shipped at (44 × 40). Mark, 2026-12-18: "let the letter
-// next to it and overlay be thinner than it currently is." It is a reading,
-// not a badge — the tile only has to hold one letter clear of a thumb, and
-// at 44 square it read as a button somebody might try to press.
-const CALLOUT_W = 34;
-const CALLOUT_H = 30;
+// 30 × 22, down from 44 × 40 at first and then 34 × 30. Mark: "let the
+// letter next to it and overlay be thinner", then "less in height to match
+// the notch style better". The notch beside it is a long slim taper, so a
+// tile nearly as tall as it is wide reads as a different kind of object
+// parked next to one; low and wide is the same family.
+const CALLOUT_W = 30;
+const CALLOUT_H = 22;
 /**
  * Air between the two pieces, measured from the swerve's DEEPEST reach.
  *
@@ -314,7 +335,7 @@ const CALLOUT_H = 30;
  * was measured off the resting 20 and the drag plus a bite takes it to 31,
  * so two thirds of the gap was being eaten the moment a finger landed.
  */
-const CALLOUT_GAP = 10;
+const CALLOUT_GAP = 12;
 const LUMP_MAX_REACH = LUMP.depth * (LUMP_OPEN_S + LUMP_BEAT_S);
 /** How far it travels on its way out — small; it is a reveal, not a flight. */
 const CALLOUT_TRAVEL = 14;
@@ -962,13 +983,6 @@ const TimelineScrubber = ({
     ],
   }));
 
-  // The reading rides the same slot. No fade of its own: the swerve is cut
-  // at rest now, so there is always somewhere for the letter to be, and the
-  // whole strip fades together on the rail's own opacity.
-  const lumpTextStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slotTop + slotY.value * slotStep - LUMP_READING_H / 2 }],
-  }));
-
   /**
    * The callout. Rides the same slot as everything else, and extends out on
    * the drag spring — so it leaves and returns in step with the swerve
@@ -1157,16 +1171,6 @@ const TimelineScrubber = ({
               defaultValue=""
               animatedProps={labelProps}
               style={styles.calloutLetter}
-              underlineColorAndroid="transparent"
-            />
-          </Reanimated.View>
-
-          <Reanimated.View pointerEvents="none" style={[styles.lumpReading, { right: INDEX_RIGHT + barW }, lumpTextStyle]}>
-            <AnimatedTextInput
-              editable={false}
-              defaultValue=""
-              animatedProps={labelProps}
-              style={styles.lumpLetter}
               underlineColorAndroid="transparent"
             />
           </Reanimated.View>
@@ -1364,14 +1368,14 @@ const styles = StyleSheet.create({
     top: 0,
     width: CALLOUT_W,
     height: CALLOUT_H,
-    borderRadius: 11,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BAR_FILL,
   },
   calloutLetter: {
     color: '#FFFFFF',
-    fontSize: 19,
+    fontSize: 16,
     // THIN, like the alphabet it is reading off. At 700 it was the heaviest
     // thing on the page beside a bar of 300-weight letters — the one place
     // the index stopped looking like itself. utils/fonts maps this to
@@ -1381,30 +1385,6 @@ const styles = StyleSheet.create({
     padding: 0,
     margin: 0,
     width: CALLOUT_W,
-    textAlign: 'center',
-  },
-  // The letter, out in the part of the swerve that stands clear of the bar.
-  // `right` is set per render from the measured bar width, so it stays
-  // centred in the swell whatever the bar came out at.
-  lumpReading: {
-    position: 'absolute',
-    top: 0,
-    width: LUMP.depth,
-    height: LUMP_READING_H,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lumpLetter: {
-    color: '#FFFFFF',
-    // Sized to the swerve it sits in, which is 20pt of clear width at rest.
-    // A single-line TextInput clips rather than shrinks, so this is the one
-    // number that has to come down with the depth.
-    fontSize: 14,
-    fontWeight: '600',
-    letterSpacing: 0.3,
-    padding: 0,
-    margin: 0,
-    width: LUMP.depth,
     textAlign: 'center',
   },
   // Width and `right` come from the measured bar; see the JSX.

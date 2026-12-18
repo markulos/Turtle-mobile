@@ -504,16 +504,20 @@ describe('the index bar sizes and spaces itself', () => {
     // bar as it opens instead of growing out of one spot.
     expect(SCRUB).toMatch(/notchAnchor\(LUMP\.edgeX, LUMP\.svgW, lumpGrow\.value\)/);
     expect(SCRUB).toMatch(/scaleX: lumpGrow\.value/);
-    // The reading is a SIBLING of the shape. Put inside it, the scale that
-    // makes the lump grow would smear the letter on exactly the frames it is
-    // being read — which is why the agenda keeps its readout beside the bay
-    // rather than in it. The scaled box may hold the SVG and nothing else.
+    // The scaled box holds the SVG and NOTHING else. Any text inside it
+    // would be smeared by the very scale that makes the lump grow, on
+    // exactly the frames it is being read — which is why the agenda keeps
+    // its readout beside the bay rather than in it.
     const scaled = SCRUB.match(/styles\.lump,[\s\S]*?lumpStyle\]\}[\s\S]*?<\/Reanimated\.View>/);
     expect(scaled).toBeTruthy();
     expect(scaled[0]).toMatch(/<Svg/);
     expect(scaled[0]).not.toMatch(/AnimatedTextInput/);
-    // ...and the reading rides the same slot on its own node.
-    expect(SCRUB).toMatch(/styles\.lumpReading[\s\S]*?lumpTextStyle/);
+    // The swerve carries no letter AT ALL now — Mark, 2026-12-18: it should
+    // "not have the letters in it but just point towards the letter
+    // overlay". The callout is the only large reading, and it rides the
+    // same slot on its own node.
+    expect(SCRUB).not.toMatch(/lumpReading|lumpLetter/);
+    expect(SCRUB).toMatch(/styles\.callout,[\s\S]*?calloutStyle/);
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {
