@@ -231,6 +231,17 @@ const LUMP_SPRING = { damping: 7, stiffness: 90 };        // friction 7, tension
 const LUMP_BEAT_SPRING = { damping: 5, stiffness: 140 };  // friction 5, tension 140
 /** The letter's box, centred on the same slot. */
 const LUMP_READING_H = 22;
+/**
+ * The TRAVEL spring — how the mark moves down the bar, as opposed to how the
+ * swerve deepens.
+ *
+ * Stiffer and much more damped than the shape's: this one is not meant to be
+ * felt. It exists to take the lurch out of a position that changes pace at
+ * every letter boundary, so it wants to be near-critically damped (no bounce
+ * — the mark overshooting its letter and coming back would be worse than the
+ * lurch) and fast enough not to read as lag behind the list.
+ */
+const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -756,19 +767,53 @@ const TimelineScrubber = ({
    * and the lump slides along the bar as it grows instead of swelling out of
    * it.
    */
-  // Opening is a spring, not a ramp — it arrives with the smallest amount of
-  // overshoot, which is what makes it feel like a part settling rather than a
-  // value being set, and closing is the same spring run backwards. The
-  // agenda's, exactly.
-  //
-  // It rests at ONE, not at zero: the swerve is always cut, and dragging only
-  // deepens it. That is the difference between a shape that breathes and one
-  // that pops in and out, and it is what "move fluidly" meant.
-  const lumpGrow = useDerivedValue(() => (
-    1
-    + withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING)
-    + lumpKick.value * LUMP_BEAT_S
-  ));
+  /**
+   * Opening is a spring, not a ramp — it arrives with the smallest amount of
+   * overshoot, which makes it feel like a part settling rather than a value
+   * being set, and closing is the same spring run backwards. The agenda's,
+   * exactly.
+   *
+   * IN ITS OWN DERIVED VALUE, which is not tidiness. A derived value re-runs
+   * whenever anything it READS changes — so with the spring and the bite in
+   * one expression, every frame of the bite rebuilt the drag spring, which
+   * is the fault the note by `thumbScale` describes and is why the swerve
+   * stuttered on a letter change instead of animating through it. Split, the
+   * spring is built twice a drag and the bite is pure arithmetic over it.
+   *
+   * It rests at ONE, not at zero: the swerve is always cut and dragging only
+   * deepens it. That is the difference between a shape that breathes and one
+   * that pops in and out, and it is what "move fluidly" meant.
+   */
+  const lumpOpen = useDerivedValue(
+    () => withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING),
+  );
+  const lumpGrow = useDerivedValue(() => 1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
+
+  /**
+   * THE TRAVEL, SMOOTHED — and all three parts ride this one value.
+   *
+   * Mark, 2026-12-17: "let the notch translate Y smoothly at the same spot of
+   * the index ref".
+   *
+   * `slotPos` is exact but it is not smooth: it is piecewise-linear in the
+   * scroll, so its SPEED changes the instant you cross a letter. Scrolling at
+   * one steady rate, the mark crawls through a two-hundred-track C and then
+   * bolts across a D with four in it. The value never jumps; the lurch is all
+   * in the derivative, which is exactly what a spring takes out.
+   *
+   * Near-critically damped on purpose: enough to smooth the change of pace,
+   * stiff enough that it is not visibly behind the list. And it SETTLES on
+   * the target, which is the half that matters — the notch, the lens and the
+   * letter all read it, so they move as one object and come to rest exactly
+   * on the index letter rather than a few points shy of it.
+   *
+   * This one spring IS rebuilt per scroll frame, unlike the one above, and
+   * that is not the same fault: the target genuinely changes every frame, so
+   * the work is work rather than waste. The cheap alternative — an
+   * exponential follower driven from the reaction — stops updating the
+   * moment the scroll stops and therefore parks off-target.
+   */
+  const slotY = useDerivedValue(() => withSpring(slotPos.value, SLOT_SPRING));
 
   // The same slot the lens lands on, which is the whole point: a readout
   // anchored to the letter cannot drift from the letter. Written out in both
@@ -780,7 +825,7 @@ const TimelineScrubber = ({
       // The profile is centred in its own box, so the box is centred on the
       // slot — that is what puts the tip exactly beside the letter. The
       // CONTINUOUS slot, so it travels while you scroll through one letter.
-      { translateY: slotTop + slotPos.value * slotStep - LUMP.span / 2 },
+      { translateY: slotTop + slotY.value * slotStep - LUMP.span / 2 },
       { translateX: notchAnchor(LUMP.edgeX, LUMP.svgW, lumpGrow.value) },
       { scaleX: lumpGrow.value },
     ],
@@ -790,7 +835,7 @@ const TimelineScrubber = ({
   // at rest now, so there is always somewhere for the letter to be, and the
   // whole strip fades together on the rail's own opacity.
   const lumpTextStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slotTop + slotPos.value * slotStep - LUMP_READING_H / 2 }],
+    transform: [{ translateY: slotTop + slotY.value * slotStep - LUMP_READING_H / 2 }],
   }));
 
   const thumbStyle = useAnimatedStyle(() => {
@@ -801,7 +846,7 @@ const TimelineScrubber = ({
     if (indexBar) {
       return {
         transform: [
-          { translateY: slotTop + slotPos.value * slotStep - LENS_H / 2 },
+          { translateY: slotTop + slotY.value * slotStep - LENS_H / 2 },
           { scale: thumbScale.value },
         ],
       };

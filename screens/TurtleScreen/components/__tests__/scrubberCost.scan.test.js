@@ -321,7 +321,7 @@ describe('the index bar sizes and spaces itself', () => {
    * shared expression is what is pinned.
    */
   test('the lump reads off the same slot the lens sits on', () => {
-    const anchored = SCRUB.match(/translateY: slotTop \+ slotPos\.value \* slotStep/g) || [];
+    const anchored = SCRUB.match(/translateY: slotTop \+ slotY\.value \* slotStep/g) || [];
     // The lens, the lump, and the lump's reading — all three.
     expect(anchored.length).toBeGreaterThanOrEqual(3);
     // And the fraction-driven bubble is the HAIRLINE rail's only, never the
@@ -369,7 +369,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(AGENDA).toMatch(/friction: 5, tension: 140/);
     expect(SCRUB).toMatch(/LUMP_BEAT_SPRING = \{ damping: 5, stiffness: 140 \}/);
     // Rests at 1 — cut — not at 0.
-    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => \(\s*\n\s*1\s*\n/);
+    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => 1 \+ lumpOpen\.value/);
   });
 
   /**
@@ -470,7 +470,7 @@ describe('the index bar sizes and spaces itself', () => {
     // A font-decided line height drifts the lens off the letters by a point
     // per slot, which compounds all the way down the bar.
     expect(SCRUB).toMatch(/height: LETTER_H,\s*\n\s*lineHeight: LETTER_H,/);
-    expect(SCRUB).toMatch(/slotTop \+ slotPos\.value \* slotStep/);
+    expect(SCRUB).toMatch(/slotTop \+ slotY\.value \* slotStep/);
   });
 
   test('the slot geometry does NOT ride in the gesture\'s deps', () => {
