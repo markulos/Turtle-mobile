@@ -302,9 +302,11 @@ describe('the handle’s grab zone', () => {
     // Taller than wide, the same shape rule.
     expect(index.top + index.bottom).toBeGreaterThan(index.left + index.right);
     // And it reaches far enough left to take a finger that landed on the
-    // swerve, which is the part that stands out into the page.
-    const lumpDepth = Number(/notchGeometry\(\{ depth: (\d+)/.exec(SCRUB)[1]);
-    expect(index.left).toBeGreaterThanOrEqual(lumpDepth);
+    // swerve, which is the part that stands out into the page. Measured
+    // against the DRAG reach, not the resting one: a finger that is already
+    // down has the tail out at full stretch under it.
+    const dragReach = Number(/const LUMP_DRAG = (\d+);/.exec(SCRUB)[1]);
+    expect(index.left).toBeGreaterThanOrEqual(dragReach);
   });
 
   test('the strip itself is still not touchable', () => {
@@ -381,24 +383,36 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
-   * THE MOTION IS THE AGENDA'S, NUMBER FOR NUMBER.
+   * IT RESTS CUT AND DEEPENS — the agenda's behaviour, at the agenda's
+   * resting depth.
    *
    * Mark, 2026-12-17: "move fluidly in motion like it does in the agenda
    * page (match that motion graphics logic code if needed)." The first cut
-   * rested at nothing and sprang to full, so every touch popped a lobe out
-   * of the bar; the agenda's is always lightly cut and only DEEPENS. These
-   * four numbers are what that difference is made of, so they are pinned
-   * against the agenda's own file rather than written down twice.
+   * rested at NOTHING and sprang to full, so every touch popped a lobe out
+   * of the bar; the agenda's is always lightly cut and only deepens.
+   *
+   * This used to be pinned as the agenda's OPEN MULTIPLIER, copied from its
+   * file. That stopped being possible on 2026-12-18 — "keep the notch
+   * subtle and small … on both sides when there's no thumb" put the rest at
+   * the agenda's own 6.5-ish while the open has to cross 20pt of page to a
+   * panel held clear of a thumb, which the agenda never does. So what is
+   * pinned is the part that was always the point: a resting depth in the
+   * agenda's register, and a scale that starts there rather than at zero.
    */
-  test('it rests cut and deepens, on the agenda\'s own constants', () => {
+  test('it rests cut and deepens, at the agenda\'s own resting depth', () => {
     const AGENDA = require('fs').readFileSync(
       require('path').join(__dirname, '../../../TasksScreen/components/TimelineTaskRow.jsx'),
       'utf8',
     );
-    const openS = AGENDA.match(/const NOTCH_OPEN_S = ([\d.]+);/)[1];
-    const beatS = AGENDA.match(/const NOTCH_BEAT_S = ([\d.]+);/)[1];
-    expect(SCRUB).toMatch(new RegExp(`const LUMP_OPEN_S = ${openS};`));
-    expect(SCRUB).toMatch(new RegExp(`const LUMP_BEAT_S = ${beatS};`));
+    const agendaDepth = Number(/const NOTCH_DEPTH = ([\d.]+);/.exec(AGENDA)[1]);
+    const rest = Number(/const LUMP_REST = ([\d.]+);/.exec(SCRUB)[1]);
+    expect(Math.abs(rest - agendaDepth)).toBeLessThanOrEqual(2);
+    // Cut, never nothing — the whole difference between breathing and
+    // popping in and out.
+    expect(rest).toBeGreaterThan(0);
+    // And it only ever DEEPENS from there.
+    const drag = Number(/const LUMP_DRAG = ([\d.]+);/.exec(SCRUB)[1]);
+    expect(drag).toBeGreaterThan(rest);
     // The springs are taken from the agenda THROUGH Origami's conversion,
     // not transcribed. Writing friction/tension straight across as
     // damping/stiffness is a different, bouncier spring, and shipping that
@@ -439,8 +453,33 @@ describe('the index bar sizes and spaces itself', () => {
     // coming back would be worse than the lurch it is there to smooth.
     const slot = /SLOT_SPRING = \{ damping: (\d+), stiffness: (\d+)/.exec(SCRUB);
     expect(zeta(Number(slot[1]), Number(slot[2]))).toBeGreaterThanOrEqual(0.9);
-    // Rests at 1 — cut — not at 0.
-    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => 1 \+ lumpOpen\.value/);
+    // Rests CUT — at the resting scale — not at 0.
+    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\s*\(\) => LUMP_REST_S \+ lumpOpen\.value/);
+  });
+
+  /**
+   * NOTHING IS EVER MAGNIFIED.
+   *
+   * The swell is `scaleX` on a view holding an SVG, and an SVG on iOS is a
+   * layer with a bitmap drawn at its LAYOUT size — a transform resamples
+   * it, it does not redraw it. The swerve now rests at 6 and drags to 26,
+   * so solving the profile at the RESTING depth would upsample it 4.3× on
+   * the one shape the whole control is made of, and the tail would arrive
+   * with soft, fuzzy flanks. Solved at the deepest it goes, every state is
+   * a scale down.
+   *
+   * It fails silently in two directions, so both are pinned: solve it small
+   * and it blurs; let the spring's overshoot carry the scale past 1 and it
+   * blurs for the handful of frames anybody is actually watching.
+   */
+  test('the profile is solved at the deepest reach, so every state scales DOWN', () => {
+    expect(SCRUB).toMatch(/const LUMP_MAX = LUMP_DRAG \+ LUMP_BITE \+ \d+;/);
+    expect(SCRUB).toMatch(/notchGeometry\(\{ depth: LUMP_MAX,/);
+    const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
+    const max = n('LUMP_DRAG') + n('LUMP_BITE') + Number(/LUMP_BITE \+ (\d+);/.exec(SCRUB)[1]);
+    // Open spring ζ ≈ 0.54 — one overshoot, ~14% — on top of the bite.
+    const peak = (n('LUMP_REST') + 1.14 * (n('LUMP_DRAG') - n('LUMP_REST')) + n('LUMP_BITE')) / max;
+    expect(peak).toBeLessThanOrEqual(1);
   });
 
   /**
@@ -582,14 +621,64 @@ describe('the index bar sizes and spaces itself', () => {
   test('the tail is cut on the panel\'s edge, with nothing between them', () => {
     // The resting depth, so the solved nose is untouched with no finger down
     // and every frame past it is joined.
-    expect(SCRUB).toMatch(/const JOIN_X = LUMP\.depth;/);
+    expect(SCRUB).toMatch(/const JOIN_X = \d+;/);
     // The clip reaches exactly to the line…
-    expect(SCRUB).toMatch(/styles\.lumpClip, \{ width: barW \+ JOIN_X/);
+    expect(SCRUB).toMatch(/styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT - LUMP_BACK, width: barW \+ JOIN_X \+ LUMP_BACK,/);
     // …and the panel's right edge is the same line.
     expect(SCRUB).toMatch(/styles\.callout, \{ right: INDEX_RIGHT \+ barW \+ JOIN_X \}/);
     // No gap constant may come back, and the reach it was measured off is
     // not a position any more.
     expect(SCRUB_CODE).not.toMatch(/CALLOUT_GAP|LUMP_MAX_REACH/);
+  });
+
+  /**
+   * BOTH SIDES WITH NO THUMB ON IT, ONE SIDE WITH.
+   *
+   * Mark, 2026-12-18: "keep the notch subtle and small and on both sides
+   * when there's no thumb covering it." The bar stands 10pt off the bezel
+   * now, which is what made a bezel-side swell possible at all — so the
+   * swell has to stay inside that gap, and it has to GO when a finger
+   * lands, or the bar grows two horns instead of one tail.
+   */
+  test('the swell is on both sides at rest and withdraws under a finger', () => {
+    // Two lobes, one mirrored: the anchor and the scale both flip.
+    expect(SCRUB).toMatch(/transform:\s*\[[\s\S]*?-notchAnchor\(LUMP\.edgeX, LUMP\.svgW, lumpBack\.value\)[\s\S]*?scaleX: -lumpBack\.value/);
+    // It never grows past the resting reach, and it goes to nothing as the
+    // front one reaches out.
+    expect(SCRUB).toMatch(/return LUMP_REST_S \* \([\s\S]*?\) \* \(1 - out\);/);
+    // …and it fits in the gap the bar left itself, bite included, or it
+    // prints on the bezel.
+    const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+    expect(Math.ceil(n('LUMP_REST') * (1 + n('LUMP_BITE') / n('LUMP_DRAG'))) + 1)
+      .toBeLessThanOrEqual(n('INDEX_RIGHT'));
+    // Scaled to nothing rather than unmounted: the tree must not change
+    // under a finger.
+    expect(SCRUB).not.toMatch(/lumpBack\.value > 0 \?|\{ ?lumpBack/);
+  });
+
+  /**
+   * THE PANEL IS PUSHED OUT BY THE TAIL, NOT BY THE SPRING.
+   *
+   * Driven off `lumpOpen` — which is how the join first shipped — the panel
+   * was fully out and opaque while the swerve was still short of the join
+   * line, because the swerve rests at 6 and has 20 to cross before it
+   * reaches the panel at all. A third of the animation was a detached tile
+   * beside a stretching tail, which is the exact thing joining them was
+   * for. It only stopped being a bug by accident, back when the resting
+   * depth and the join line were the same number.
+   */
+  test('the panel cannot show before the tail has reached it', () => {
+    expect(SCRUB).toMatch(
+      /calloutOut = useDerivedValue\(\s*\(\) => Math\.max\(0, Math\.min\(1, \(lumpGrow\.value - LUMP_JOIN_S\) \/ \(LUMP_DRAG_S - LUMP_JOIN_S\)\)\)/,
+    );
+    // Both halves of the reveal read that one value, so they cannot drift.
+    expect(SCRUB).toMatch(/opacity: Math\.min\(1, calloutOut\.value \/ CALLOUT_FADE_AT\)/);
+    expect(SCRUB).toMatch(/translateX: \(1 - calloutOut\.value\) \* CALLOUT_W/);
+    // The join line has to be inside the swerve's travel, or the two never
+    // touch at all.
+    const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+    expect(n('JOIN_X')).toBeGreaterThan(n('LUMP_REST'));
+    expect(n('JOIN_X')).toBeLessThan(n('LUMP_DRAG'));
   });
 
   /**
@@ -609,8 +698,8 @@ describe('the index bar sizes and spaces itself', () => {
    */
   test('the letter panel clears a thumb, and the bar stands off the bezel', () => {
     const right = Number(/const INDEX_RIGHT = (\d+);/.exec(SCRUB)[1]);
-    const depth = Number(/notchGeometry\(\{ depth: (\d+)/.exec(SCRUB)[1]);
-    expect(right + 19 + depth).toBeGreaterThanOrEqual(45);
+    const join = Number(/const JOIN_X = (\d+);/.exec(SCRUB)[1]);
+    expect(right + 19 + join).toBeGreaterThanOrEqual(45);
     // Off the edge in its own right: at 2 the bar sat on the bezel, and on
     // a phone with rounded sides part of it sat on the curve.
     expect(right).toBeGreaterThanOrEqual(8);
@@ -634,7 +723,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(box[1]).not.toMatch(/backgroundColor|borderRadius/);
     // And the travel is the panel's own width, so at rest it is entirely
     // behind the line and the assembly is just a bar with a swerve.
-    expect(SCRUB).toMatch(/translateX: \(1 - out\) \* CALLOUT_W/);
+    expect(SCRUB).toMatch(/translateX: \(1 - calloutOut\.value\) \* CALLOUT_W/);
     expect(SCRUB).toMatch(/styles\.calloutPanel, calloutSlideStyle/);
   });
 

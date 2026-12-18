@@ -221,25 +221,48 @@ const LENS_H = 18;
  * the edge over a long run.
  */
 /**
- * DEEP AGAIN — 20, having been cut to 12 earlier the same day when the
- * swerve gave up its letter and only had to point.
+ * ── HOW FAR IT REACHES, in points out from the bar's edge ─────────────────
  *
- * Mark, 2026-12-18: "expand the letter and notch to be more far out left
- * from index bar … so that the letter overlay won't be covered by my thumb."
+ * Mark, 2026-12-18: "keep the notch subtle and small and on both sides when
+ * there's no thumb covering it."
  *
- * The depth is now load-bearing in a way it was not then: since the panel
- * joins the swerve, THE DEPTH IS HOW FAR OUT THE PANEL SITS (see JOIN_X), so
- * "further from my thumb" is this number and the bar's inset and nothing
- * else. A thumb on the bar covers roughly 45pt in from the edge; at 10 + 21
- * + 20 the panel's near edge clears that, where at 2 + 21 + 12 it did not.
- *
- * `span` has to clear 2 × shoulderY or the profile is drawn outside its own
- * box, and shoulderY grows with the depth — 41 here, against 33 at 12. The
- * shoulder radii are left alone: scaling THEM with the depth as well would
- * put shoulderY past 55 and cost the bar a third of its run in end padding,
- * for a shape nobody can tell apart at this size.
+ * Which split the swerve's one depth into three, because the resting mark
+ * and the dragging tail stopped being the same object. At rest it is a
+ * WHERE-YOU-ARE mark on a bar nobody is touching, and it should barely
+ * register — 6, which is the agenda's own 6.5 almost exactly, and shallow
+ * enough to show on the BEZEL side too without reaching the edge. Under a
+ * thumb it is a tail that has to cross 20pt of page to the letter panel and
+ * push through it, which is 26.
  */
-const LUMP = notchGeometry({ depth: 20, tipR: 8, filletR: 44, span: 86, pad: 2 });
+const LUMP_REST = 6;
+const LUMP_DRAG = 26;
+/** The extra nip as the list crosses into a letter. */
+const LUMP_BITE = 3;
+/**
+ * …and the profile is SOLVED AT THE DEEPEST IT EVER GOES, so that every
+ * state is a scale DOWN from it. That is not tidiness.
+ *
+ * The swell is `scaleX` on a view holding an SVG, and an SVG on iOS is a
+ * layer with a bitmap in it drawn at its LAYOUT size — a transform does not
+ * redraw it, it resamples it. Scaling UP from a 6pt-deep drawing to a 26pt
+ * one is a 4.3× upsample, which is a soft, fuzzy edge on the one shape the
+ * whole control is made of. Solved at 34 and scaled down, nothing is ever
+ * magnified.
+ *
+ * 34 is the drag plus the bite plus headroom for the open spring's single
+ * overshoot (ζ 0.54, ~14%), so the scale stays under 1 at every instant.
+ */
+const LUMP_MAX = LUMP_DRAG + LUMP_BITE + 5;
+const LUMP = notchGeometry({ depth: LUMP_MAX, tipR: 7, filletR: 35, span: 86, pad: 2 });
+const LUMP_REST_S = LUMP_REST / LUMP.depth;
+const LUMP_DRAG_S = LUMP_DRAG / LUMP.depth;
+const LUMP_BITE_S = LUMP_BITE / LUMP.depth;
+/**
+ * How much room the BEZEL-side swell needs: its resting reach, bitten, plus
+ * a point so the clip is never on the nose. The bar stands 10 off the edge,
+ * so this has to stay under that or the swell prints on the bezel.
+ */
+const LUMP_BACK = Math.ceil(LUMP_REST * (1 + LUMP_BITE / LUMP_DRAG)) + 1;
 
 /**
  * ── AIR AT THE TWO ENDS, AND IT IS THE SWERVE THAT SETS IT ────────────────
@@ -273,7 +296,7 @@ const LUMP = notchGeometry({ depth: 20, tipR: 8, filletR: 44, span: 86, pad: 2 }
 const INDEX_PAD_V = Math.max(9, Math.ceil(LUMP.shoulderY - LETTER_H / 2));
 
 /**
- * ── THE MOTION, which is the agenda's, number for number ──────────────────
+ * ── THE MOTION ────────────────────────────────────────────────────────────
  *
  * Mark, 2026-12-17, on the first cut: "the notch has to be much smaller, move
  * fluidly in motion like it does in the agenda page (match that motion
@@ -283,20 +306,21 @@ const INDEX_PAD_V = Math.max(9, Math.ceil(LUMP.shoulderY - LETTER_H / 2));
  * times the agenda's depth — and it rested at NOTHING and sprang to full, so
  * every touch popped a huge lobe out of the bar and took it away again. The
  * agenda never does that. Its swerve is always lightly cut, and scrubbing
- * merely DEEPENS it by a third: a small change on a shape already there,
- * which is what reads as fluid.
+ * merely DEEPENS it: a change to a shape already there, which is what reads
+ * as fluid.
  *
- * So this now rests at its solved depth and opens on the agenda's own
- * multipliers, with the agenda's own spring. `friction`/`tension` are RN
- * Animated's names for `damping`/`stiffness` at mass 1, so the pair below is
- * the same spring the pointer uses, written in Reanimated's dialect.
+ * The RESTING DEPTH is what carries that across, and it is now the agenda's
+ * almost to the point: 6, against its 6.5. What cannot come across is the
+ * MULTIPLIER — the agenda's swerve deepens by a third because it only has to
+ * mark a line on its own band, and this one has to cross the page to a panel
+ * held clear of a thumb. So the proportion is the thing that changed and the
+ * springs are untouched: it still starts from a shape that is already cut,
+ * and it still settles rather than snapping.
  *
- * Kept at 96 span — exactly the agenda's — and 20 deep rather than its 6.5,
- * which is the one number that could not come across: that notch marks a
- * line on a 94pt band, and this one has to hold a letter clear of a 21pt bar.
+ * `friction`/`tension` are RN Animated's names for `damping`/`stiffness` at
+ * mass 1, so the pair below is the same spring the agenda's pointer uses,
+ * written in Reanimated's dialect.
  */
-const LUMP_OPEN_S = 1.32;   // NOTCH_OPEN_S
-const LUMP_BEAT_S = 0.23;   // NOTCH_BEAT_S
 
 /**
  * RN Animated's `tension`/`friction` → Reanimated's `stiffness`/`damping`.
@@ -400,29 +424,29 @@ const CALLOUT_H = 26;
  * it and TRUNCATED on it by the clip it already lives in. The cut takes the
  * nose off and leaves a flat neck the panel's edge covers exactly.
  *
- * It is the RESTING DEPTH, which is the one place it could be: there the
- * swerve's nose lands on the line and nothing is cut, so with no finger down
- * the bar wears the same solved shape it always has. Everything past that is
- * a finger deepening it, and from the first such frame the two are joined:
+ * It is 20 — a number of its own since the swerve stopped resting there, and
+ * the one that decides whether a thumb covers the reading. A thumb on the
+ * bar covers roughly 45pt in from the edge; INDEX_RIGHT + the bar + this is
+ * 51, so "move the letter further from my thumb" is this and the inset and
+ * nothing else.
  *
- *   dragging     the swerve reaches 26.4, 6.4 is cut, and the neck is 15.6pt
- *                into a 26pt panel — a tail entering a bubble
- *   on the bite  31.0, neck 19.7 — the join swells on each letter crossing
- *                and settles, which is the agenda's kick in the one place it
- *                can still be read now the tip is inside the panel
+ * What the drag does to it, with the swerve reaching 26 and 29:
  *
- * A point further out was tried and is worse: it narrows the neck and the
- * panel's edge stands proud of it top and bottom, which is a tail stuck ON
- * a tile rather than a tile the tail runs into.
+ *   dragging     6 of the swerve is past the line, and the neck it leaves is
+ *                14.7pt into a 26pt panel — a tail entering a bubble
+ *   on the bite  neck 16.4 — the join swells on each letter crossing and
+ *                settles, which is the agenda's kick in the one place it can
+ *                still be read now the tip is inside the panel
  *
- * It is also, since the two are joined, WHERE THE PANEL IS — so "move the
- * letter further from my thumb" is this number and `INDEX_RIGHT`, and
- * nothing else can do it.
+ * A line further out narrows the neck until the panel's edge stands proud of
+ * it top and bottom, which is a tail stuck ON a tile rather than a tile the
+ * tail runs into. A line further in puts the reading back under the hand.
  */
-const JOIN_X = LUMP.depth;
+const JOIN_X = 20;
+const LUMP_JOIN_S = JOIN_X / LUMP.depth;
 /**
  * …which the panel's right corners have to stay out of the way of. The neck
- * is 19.7 at the peak of the bite and the panel is 26 tall, so much over 3
+ * is 16.4 at the peak of the bite and the panel is 26 tall, so much over 4
  * leaves the tail's flat cut standing proud of the panel's silhouette above
  * and below the join — the thing the line above exists to avoid, reintroduced
  * by a radius. Rounded on the reading side, near-square on the side the tail
@@ -430,9 +454,9 @@ const JOIN_X = LUMP.depth;
  */
 const CALLOUT_R_JOIN = 3;
 /**
- * How far into the travel the panel has finished fading up.
+ * How far into the panel's OWN travel it has finished fading up.
  *
- * It fades at all only to cover the first instant, where a 22pt-tall sliver
+ * It fades at all only to cover the first instant, where a 26pt-tall sliver
  * would otherwise appear out of a neck a few points deep. Past that the fade
  * is a liability: a half-opaque panel against an opaque tail is two TONES
  * meeting at the join, which is the one thing the join was built to avoid,
@@ -1061,14 +1085,34 @@ const TimelineScrubber = ({
    * stuttered on a letter change instead of animating through it. Split, the
    * spring is built twice a drag and the bite is pure arithmetic over it.
    *
-   * It rests at ONE, not at zero: the swerve is always cut and dragging only
-   * deepens it. That is the difference between a shape that breathes and one
-   * that pops in and out, and it is what "move fluidly" meant.
+   * It rests CUT — at LUMP_REST_S, never at zero: the swerve is always there
+   * and dragging only deepens it. That is the difference between a shape
+   * that breathes and one that pops in and out, and it is what "move
+   * fluidly" meant.
    */
   const lumpOpen = useDerivedValue(
-    () => withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING),
+    () => withSpring(dragging.value === 1 ? LUMP_DRAG_S - LUMP_REST_S : 0, LUMP_SPRING),
   );
-  const lumpGrow = useDerivedValue(() => 1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
+  const lumpGrow = useDerivedValue(
+    () => LUMP_REST_S + lumpOpen.value + lumpKick.value * LUMP_BITE_S,
+  );
+  /**
+   * THE BEZEL-SIDE SWELL, which only exists with no thumb on the bar.
+   *
+   * Mark, 2026-12-18: "keep the notch subtle and small and on both sides
+   * when there's no thumb covering it." Both halves of that are here: it
+   * never grows past the resting reach, and it withdraws to nothing as the
+   * front one reaches out, so the moment a finger is down the bar has one
+   * tail and not two horns.
+   *
+   * Plain arithmetic over `lumpOpen`, deliberately — a second spring would
+   * be a second thing to get out of step with the first, and the whole
+   * point is that the two sides are one gesture.
+   */
+  const lumpBack = useDerivedValue(() => {
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_DRAG_S - LUMP_REST_S)));
+    return LUMP_REST_S * (1 + lumpKick.value * (LUMP_BITE / LUMP_DRAG)) * (1 - out);
+  });
 
   /**
    * THE TRAVEL, SMOOTHED — and all three parts ride this one value.
@@ -1112,13 +1156,29 @@ const TimelineScrubber = ({
     ],
   }));
 
+  // The bezel side, the same shape mirrored: the anchor and the scale both
+  // flip, which lands `edgeX` on the bar's RIGHT edge and reaches the other
+  // way. Same slot, so the bar swells as one waist rather than twice.
+  const lumpBackStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: slotTop + slotY.value * slotStep - LUMP.span / 2 },
+      { translateX: -notchAnchor(LUMP.edgeX, LUMP.svgW, lumpBack.value) },
+      { scaleX: -lumpBack.value },
+    ],
+  }));
+
   /**
    * The callout, in two parts that are one gesture.
    *
-   * It rides the same slot as everything else, and it comes out on the drag
-   * spring — so it arrives in step with the swerve deepening rather than on
-   * a clock of its own. `lumpOpen` runs 0 → LUMP_OPEN_S − 1; normalised here
-   * so both halves stay right if those constants move.
+   * IT IS PUSHED OUT BY THE TAIL, not by the spring. Driven off `lumpOpen`
+   * directly — which is how it shipped — it was fully out and opaque while
+   * the swerve was still 6pt from the join line, because the swerve now
+   * starts at 6 and has 20 to cross before it reaches the panel at all. A
+   * third of the animation was a detached tile beside a stretching tail,
+   * which is the exact thing joining them was for. Measured instead as how
+   * far the swerve has driven PAST the line, the panel cannot begin to show
+   * until the tail is there to carry it, and the two are one object from
+   * the first frame either is visible.
    *
    * The OUTER box holds the slot and the fade. It is also the clip, and that
    * is what makes the travel safe now the two pieces touch: a panel that
@@ -1131,17 +1191,16 @@ const TimelineScrubber = ({
    * rest it is entirely behind the cut line and the assembly is just a bar
    * with a swerve, which is what it should be with no finger on it.
    */
-  const calloutStyle = useAnimatedStyle(() => {
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-    return {
-      opacity: Math.min(1, out / CALLOUT_FADE_AT),
-      transform: [{ translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 }],
-    };
-  });
-  const calloutSlideStyle = useAnimatedStyle(() => {
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-    return { transform: [{ translateX: (1 - out) * CALLOUT_W }] };
-  });
+  const calloutOut = useDerivedValue(
+    () => Math.max(0, Math.min(1, (lumpGrow.value - LUMP_JOIN_S) / (LUMP_DRAG_S - LUMP_JOIN_S))),
+  );
+  const calloutStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, calloutOut.value / CALLOUT_FADE_AT),
+    transform: [{ translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 }],
+  }));
+  const calloutSlideStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (1 - calloutOut.value) * CALLOUT_W }],
+  }));
 
   const thumbStyle = useAnimatedStyle(() => {
     // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
@@ -1280,11 +1339,20 @@ const TimelineScrubber = ({
               of room at 'A' and 'Z', so there is nothing left to cut off
               the end unless the rail is shorter than the whole alphabet
               needs. Clamping its position instead would decouple it from
-              the letter, which is the mismatch this all started with. */}
-          <View pointerEvents="none" style={[styles.lumpClip, { width: barW + JOIN_X, borderRadius: barW / 2 }]}>
+              the letter, which is the mismatch this all started with.
+              It reaches LUMP_BACK past the bar on the bezel side too, for
+              the resting swell there — and no further, so that swell can
+              never print on the bezel however the bar measures. */}
+          <View
+            pointerEvents="none"
+            style={[
+              styles.lumpClip,
+              { right: INDEX_RIGHT - LUMP_BACK, width: barW + JOIN_X + LUMP_BACK, borderRadius: barW / 2 },
+            ]}
+          >
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { right: barW - LUMP.pad }, lumpStyle]}
+              style={[styles.lump, { right: barW + LUMP_BACK - LUMP.pad }, lumpStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
                 {/* Closed ON the edge, with NO overset into the bar. The
@@ -1296,6 +1364,21 @@ const TimelineScrubber = ({
                   size. The two abut exactly: the box is placed so its edgeX
                   lands on the bar's left edge, so there is nothing to lap. */}
               <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
+              </Svg>
+            </Reanimated.View>
+            {/* THE SAME SWELL ON THE BEZEL SIDE, and the same reasoning
+                about laps: `left` here is the mirror of the `right` above,
+                so after the flip its edgeX lands exactly on the bar's right
+                edge and abuts it. One more static SVG and one more style of
+                three numbers; it is scaled to nothing while dragging rather
+                than unmounted, so the React tree never changes under a
+                finger. */}
+            <Reanimated.View
+              pointerEvents="none"
+              style={[styles.lump, { left: barW + JOIN_X - LUMP.pad }, lumpBackStyle]}
+            >
+              <Svg width={LUMP.svgW} height={LUMP.span}>
+                <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
               </Svg>
             </Reanimated.View>
           </View>
@@ -1485,15 +1568,15 @@ const styles = StyleSheet.create({
     // reads as clean thin type while staying well past AA on this backdrop.
     color: 'rgba(255,255,255,0.88)',
   },
-  // Spans the bar's run exactly, and reaches left as far as the join line —
-  // which is what cuts the swerve off square where the panel takes over, and
-  // why it cannot be the bar itself. Width and radius are set per render
+  // Spans the bar's run exactly; reaches left as far as the join line —
+  // which is what cuts the swerve off square where the panel takes over —
+  // and right as far as the bezel-side swell needs. Which is why it cannot
+  // be the bar itself. `right`, width and radius are all set per render
   // from the measured bar; see the JSX.
   lumpClip: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: INDEX_RIGHT,
     overflow: 'hidden',
   },
   // The swerve's box. No fill of its own and no radius — the shape is the
