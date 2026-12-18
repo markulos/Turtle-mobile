@@ -38,6 +38,7 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 // render. It never carries a placeholder.
 import { Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import Reanimated, {
+  Easing,
   useSharedValue,
   useDerivedValue,
   useAnimatedStyle,
@@ -199,13 +200,37 @@ const LENS_H = 18;
  * the nose stays defined, fillets large against it so the shoulders melt into
  * the edge over a long run.
  */
-const LUMP = notchGeometry({ depth: 34, tipR: 17, filletR: 120, span: 186, pad: 2 });
-/** The lump's full extension while you drag. 0 = the bar's edge, dead straight. */
-const LUMP_OPEN = 1;
-/** The extra bite on each new letter — the agenda's NOTCH_BEAT_S by another name. */
-const LUMP_BITE = 0.18;
+const LUMP = notchGeometry({ depth: 20, tipR: 11, filletR: 52, span: 96, pad: 2 });
+
+/**
+ * ── THE MOTION, which is the agenda's, number for number ──────────────────
+ *
+ * Mark, 2026-12-17, on the first cut: "the notch has to be much smaller, move
+ * fluidly in motion like it does in the agenda page (match that motion
+ * graphics logic code if needed)."
+ *
+ * Both halves of that were one mistake. Mine was 34 deep over 186 — five
+ * times the agenda's depth — and it rested at NOTHING and sprang to full, so
+ * every touch popped a huge lobe out of the bar and took it away again. The
+ * agenda never does that. Its swerve is always lightly cut, and scrubbing
+ * merely DEEPENS it by a third: a small change on a shape already there,
+ * which is what reads as fluid.
+ *
+ * So this now rests at its solved depth and opens on the agenda's own
+ * multipliers, with the agenda's own spring. `friction`/`tension` are RN
+ * Animated's names for `damping`/`stiffness` at mass 1, so the pair below is
+ * the same spring the pointer uses, written in Reanimated's dialect.
+ *
+ * Kept at 96 span — exactly the agenda's — and 20 deep rather than its 6.5,
+ * which is the one number that could not come across: that notch marks a
+ * line on a 94pt band, and this one has to hold a letter clear of a 21pt bar.
+ */
+const LUMP_OPEN_S = 1.32;   // NOTCH_OPEN_S
+const LUMP_BEAT_S = 0.23;   // NOTCH_BEAT_S
+const LUMP_SPRING = { damping: 7, stiffness: 90 };        // friction 7, tension 90
+const LUMP_BEAT_SPRING = { damping: 5, stiffness: 140 };  // friction 5, tension 140
 /** The letter's box, centred on the same slot. */
-const LUMP_READING_H = 24;
+const LUMP_READING_H = 22;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -450,8 +475,8 @@ const TimelineScrubber = ({
           // times a second (see the note by thumbScale).
           if (indexBar && nextMark !== markIdx.value) {
             lumpKick.value = withSequence(
-              withTiming(1, { duration: 110 }),
-              withSpring(0, { damping: 12, stiffness: 220 }),
+              withTiming(1, { duration: 110, easing: Easing.out(Easing.cubic) }),
+              withSpring(0, LUMP_BEAT_SPRING),
             );
           }
           markIdx.value = nextMark;
@@ -693,11 +718,16 @@ const TimelineScrubber = ({
    */
   // Opening is a spring, not a ramp — it arrives with the smallest amount of
   // overshoot, which is what makes it feel like a part settling rather than a
-  // value being set, and closing is the same spring run backwards. Lifted
-  // from the agenda's pointer, which is the animation Mark is matching.
+  // value being set, and closing is the same spring run backwards. The
+  // agenda's, exactly.
+  //
+  // It rests at ONE, not at zero: the swerve is always cut, and dragging only
+  // deepens it. That is the difference between a shape that breathes and one
+  // that pops in and out, and it is what "move fluidly" meant.
   const lumpGrow = useDerivedValue(() => (
-    withSpring(dragging.value === 1 ? LUMP_OPEN : 0, { damping: 14, stiffness: 180 })
-    + lumpKick.value * LUMP_BITE
+    1
+    + withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING)
+    + lumpKick.value * LUMP_BEAT_S
   ));
 
   // The same slot the lens lands on, which is the whole point: a readout
@@ -715,10 +745,10 @@ const TimelineScrubber = ({
     ],
   }));
 
-  // The reading. Fades in with the swell — at rest the swerve is flat against
-  // the bar and there is nowhere for a letter to be.
+  // The reading rides the same slot. No fade of its own: the swerve is cut
+  // at rest now, so there is always somewhere for the letter to be, and the
+  // whole strip fades together on the rail's own opacity.
   const lumpTextStyle = useAnimatedStyle(() => ({
-    opacity: Math.max(0, Math.min(1, lumpGrow.value)),
     transform: [{ translateY: slotTop + markIdx.value * slotStep - LUMP_READING_H / 2 }],
   }));
 
@@ -837,7 +867,15 @@ const TimelineScrubber = ({
               style={[styles.lump, { right: barW - LUMP.pad }, lumpStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
-                <Path d={LUMP.bayD(LUMP.svgW)} fill={BAR_FILL} />
+                {/* Closed ON the edge, with NO overset into the bar. The
+                  agenda laps its bay a point past its band because that fill
+                  is opaque page-colour; this one is the bar's own
+                  translucent black, so a lapped point composites 0.92 over
+                  0.92 and prints as a dark seam straight down the bar — it
+                  did, and it was the one thing that looked wrong at this
+                  size. The two abut exactly: the box is placed so its edgeX
+                  lands on the bar's left edge, so there is nothing to lap. */}
+              <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
               </Svg>
             </Reanimated.View>
           </View>
@@ -1040,14 +1078,14 @@ const styles = StyleSheet.create({
   },
   lumpLetter: {
     color: '#FFFFFF',
-    fontSize: 17,
+    // Sized to the swerve it sits in, which is 20pt of clear width at rest.
+    // A single-line TextInput clips rather than shrinks, so this is the one
+    // number that has to come down with the depth.
+    fontSize: 14,
     fontWeight: '600',
     letterSpacing: 0.3,
     padding: 0,
     margin: 0,
-    // Wide enough for the longest label this rail ever reads — a letter here,
-    // but a month name on the photo grid's data would otherwise clip, and a
-    // right-aligned single-line TextInput clips rather than shrinks.
     width: LUMP.depth,
     textAlign: 'center',
   },

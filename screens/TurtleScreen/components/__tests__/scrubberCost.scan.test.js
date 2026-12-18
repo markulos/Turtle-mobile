@@ -343,6 +343,44 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB).toMatch(/backgroundColor: BAR_FILL/);
   });
 
+  /**
+   * THE MOTION IS THE AGENDA'S, NUMBER FOR NUMBER.
+   *
+   * Mark, 2026-12-17: "move fluidly in motion like it does in the agenda
+   * page (match that motion graphics logic code if needed)." The first cut
+   * rested at nothing and sprang to full, so every touch popped a lobe out
+   * of the bar; the agenda's is always lightly cut and only DEEPENS. These
+   * four numbers are what that difference is made of, so they are pinned
+   * against the agenda's own file rather than written down twice.
+   */
+  test('it rests cut and deepens, on the agenda\'s own constants', () => {
+    const AGENDA = require('fs').readFileSync(
+      require('path').join(__dirname, '../../../TasksScreen/components/TimelineTaskRow.jsx'),
+      'utf8',
+    );
+    const openS = AGENDA.match(/const NOTCH_OPEN_S = ([\d.]+);/)[1];
+    const beatS = AGENDA.match(/const NOTCH_BEAT_S = ([\d.]+);/)[1];
+    expect(SCRUB).toMatch(new RegExp(`const LUMP_OPEN_S = ${openS};`));
+    expect(SCRUB).toMatch(new RegExp(`const LUMP_BEAT_S = ${beatS};`));
+    // RN Animated's friction/tension are Reanimated's damping/stiffness at
+    // mass 1 — the same spring, in the other dialect.
+    expect(AGENDA).toMatch(/friction: 7,\s*\n\s*tension: 90,/);
+    expect(SCRUB).toMatch(/LUMP_SPRING = \{ damping: 7, stiffness: 90 \}/);
+    expect(AGENDA).toMatch(/friction: 5, tension: 140/);
+    expect(SCRUB).toMatch(/LUMP_BEAT_SPRING = \{ damping: 5, stiffness: 140 \}/);
+    // Rests at 1 — cut — not at 0.
+    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\(\) => \(\s*\n\s*1\s*\n/);
+  });
+
+  test('the bay closes ON the bar\'s edge, never lapped over it', () => {
+    // The agenda laps its bay a point past its band because that fill is an
+    // opaque page colour. This one is the bar's own translucent black, so a
+    // lapped point composites 0.92 over 0.92 and prints a dark seam straight
+    // down the bar.
+    expect(SCRUB).toMatch(/LUMP\.bayD\(LUMP\.edgeX\)/);
+    expect(SCRUB).not.toMatch(/LUMP\.bayD\(LUMP\.svgW\)/);
+  });
+
   test('the lump swells from the bar\'s edge, and its letter does not stretch', () => {
     // scaleX anchored on the edge — the shared helper, because deriving the
     // anchor by hand does not fail loudly: the swerve just slides along the
