@@ -32,7 +32,7 @@
  *   topInset / bottomInset — rail bounds
  *   accent — thumb color;  dark — theme mode for contrast chrome
  */
-import React, { memo, useMemo, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 // TextInput is not a field here: the month label is an Animated TextInput
 // driven by the ReText pattern, so the worklet can write it without a React
 // render. It never carries a placeholder.
@@ -108,8 +108,40 @@ const RAIL_W = 36;           // touch strip width
  * makes the index and the scrollbar one object instead of two sharing an
  * edge.
  */
-const INDEX_W = 22;          // the black bar's width
-const INDEX_RIGHT = 3;       // ...and its inset from the screen edge
+const INDEX_RIGHT = 3;       // the bar's inset from the screen edge
+/**
+ * The bar has NO WIDTH of its own. Mark, 2026-12-17: "adjust the index bar
+ * width so it auto resizes to its appropriate width".
+ *
+ * It was 22pt because 22 looked about right for a letter, which is the kind
+ * of number that is wrong on the next font scale and silently clips somebody
+ * reading at 1.4×. An absolutely-positioned View with only `right` set takes
+ * its CONTENT's width, so the column of letters measures itself and the black
+ * backdrop is exactly that plus this padding either side.
+ */
+const INDEX_PAD_H = 6;
+/** Air at the two ends, so 'A' and 'Z' are not jammed into the end caps. */
+const INDEX_PAD_V = 9;
+/** The letter's line box. Fixed, because the lens's travel is computed from it. */
+const LETTER_H = 12;
+/**
+ * The closest two letters may ever be printed.
+ *
+ * This is the whole fix for Mark's second note — "can you not have the
+ * alphabet letters collide with one another like this". They used to be laid
+ * out PROPORTIONALLY, at the fraction of the list where each letter's tracks
+ * began, which reads beautifully on an even library and piles four letters
+ * into one line on a real one: his G section is hundreds of tracks, so G owns
+ * a third of the bar and J through S shared about nine points between them.
+ *
+ * An index is not a histogram. The letters are now evenly spaced — the iOS
+ * answer, and the only one where collision is impossible — and how many of
+ * them fit is decided by measuring the rail against this pitch rather than by
+ * hoping.
+ */
+const LETTER_PITCH = 13;
+/** The lens that marks the letter you are on. Shorter than the photo thumb. */
+const LENS_H = 18;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -167,7 +199,7 @@ const TimelineScrubber = ({
   // VISUAL fraction by the caller, so marks need no flag here.
   inverted = true,
   // Draw as a solid black index bar with the marks printed down it, rather
-  // than as a hairline with ticks beside it. See INDEX_W above. Only honest
+  // than as a hairline with ticks beside it. See INDEX_PAD_H above. Only honest
   // on a list the marks actually INDEX — i.e. one sorted by the thing the
   // marks are — so it is the caller's call, not this component's.
   indexBar = false,
@@ -175,6 +207,11 @@ const TimelineScrubber = ({
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
   const [railActive, setRailActive] = useState(false);
+  // What the index bar measured itself to be. Both are written once, from an
+  // onLayout, and then sit still — the font and the rail's bounds do not
+  // change while you scroll — so this costs one render, not one per frame.
+  const [barW, setBarW] = useState(0);
+  const [railH, setRailH] = useState(0);
 
   const trackH = useSharedValue(1);
   const visible = useSharedValue(0);
@@ -182,7 +219,11 @@ const TimelineScrubber = ({
   const dragFrac = useSharedValue(0);   // dataFrac while dragging
   const frac = useSharedValue(0);       // current dataFrac (scroll- or drag-driven)
   const startFrac = useSharedValue(0);  // dataFrac captured at grab — drag is relative to it
+  const startSlot = useSharedValue(0);  // ...and the letter slot, for an index drag
   const monthIdx = useSharedValue(-1);
+  // Which printed letter the lens is resting on. A slot, not a fraction: the
+  // letters are evenly spaced, so position on the bar is an index into them.
+  const markIdx = useSharedValue(0);
   const labelText = useSharedValue('');
   const countText = useSharedValue('');
   const lastSent = useSharedValue(-1);  // throttle for drag → onJump
@@ -219,6 +260,89 @@ const TimelineScrubber = ({
     scheduleHide();
   };
 
+  // Year ticks are static per data change — cap density so a 20-year library
+  // doesn't shingle the rail. Memoised on `data` because the comment above is
+  // the whole point: it was being filtered afresh on every render.
+  /**
+   * How many marks the rail can PRINT without them touching.
+   *
+   * The index bar MEASURES: the whole alphabet when the rail is tall enough
+   * for 27 letters at LETTER_PITCH, fewer when it is not — a short rail (a
+   * small phone, a big hood, the transport bar up) drops to every second
+   * letter instead of overprinting them. The hairline rail keeps its old flat
+   * cap: its ticks sit beside the photos rather than on a bar, and 14 is
+   * about where year labels start to shingle.
+   */
+  const markCap = indexBar
+    ? Math.max(4, Math.min(27, Math.floor((railH - 2 * INDEX_PAD_V) / LETTER_PITCH) || 27))
+    : 14;
+  const marks = useMemo(() => {
+    const ms = data.yearMarks || [];
+    if (ms.length <= markCap) return ms;
+    const step = Math.ceil(ms.length / markCap);
+    return ms.filter((_, i) => i % step === 0);
+  }, [data, markCap]);
+
+  /**
+   * group index → the slot that group's letter is printed in.
+   *
+   * The lens sits on a LETTER, and the reaction above knows only which GROUP
+   * of the list it is over. Those are not the same list: '#' groups and any
+   * letter dropped by the cap above have no slot, so they map to the nearest
+   * printed one BEFORE them — the lens then rests on the last letter you
+   * actually passed rather than jumping to one you have not reached.
+   */
+  const markOfGroup = useMemo(() => {
+    const labels = data.labels || [];
+    const out = new Array(labels.length).fill(0);
+    let at = 0;
+    for (let i = 0; i < labels.length; i += 1) {
+      const found = marks.findIndex((m, j) => j >= at && m.year === labels[i]);
+      if (found >= 0) at = found;
+      out[i] = at;
+    }
+    return out;
+  }, [data, marks]);
+
+  /**
+   * WHERE EACH LETTER IS PRINTED, in points down the rail.
+   *
+   * The letters lay themselves out with `space-between`, so this is the same
+   * arithmetic Yoga is doing, written once here because the lens and the
+   * drag both have to land on exactly the slots the eye can see. Keep it in
+   * step with `indexColumn`'s padding if that ever changes.
+   */
+  const slotCount = marks.length;
+  const slotStep = slotCount > 1
+    ? Math.max(1, (railH - 2 * INDEX_PAD_V - LETTER_H) / (slotCount - 1))
+    : 1;
+  const slotTop = INDEX_PAD_V + LETTER_H / 2;
+  // The jump target behind each printed letter, as a VISUAL fraction. A plain
+  // array so the drag worklet can index it without reaching into objects.
+  const slotFracs = useMemo(() => marks.map((m) => m.frac), [marks]);
+
+  /**
+   * The slot geometry reaches the gesture through a SHARED VALUE, not through
+   * its dependency array, and that is deliberate.
+   *
+   * `marks` is memoised on `data`, and `data` is a new object on every
+   * keystroke in the music search field — so putting these in the pan's deps
+   * would rebuild the native handler on every letter typed, which is the
+   * exact regression `scrubberCost.scan` was written to prevent (a handler
+   * replaced under a finger is a drag that stops tracking). A shared value
+   * has a stable identity, so the gesture is built once and reads whatever
+   * is current.
+   */
+  const slots = useSharedValue({ on: false, n: 0, step: 1, fracs: [] });
+  useEffect(() => {
+    slots.value = {
+      on: !!indexBar && slotCount > 1,
+      n: slotCount,
+      step: slotStep,
+      fracs: slotFracs,
+    };
+  }, [slots, indexBar, slotCount, slotStep, slotFracs]);
+
   // Scroll / drag → current fraction, month label, haptic tick, reveal.
   useAnimatedReaction(
     () => {
@@ -249,6 +373,11 @@ const TimelineScrubber = ({
         }
         if (ans !== monthIdx.value) {
           monthIdx.value = ans;
+          // The lens follows the LETTER, not the raw fraction. Inside one
+          // long section (a G of two hundred tracks) it holds still on G,
+          // which is what an index does — it says where you are, not how
+          // many pixels in.
+          markIdx.value = markOfGroup[ans] || 0;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
           // Rate-limited: see TICK_MIN_MS. A boundary every 1.76 rows is not
@@ -265,7 +394,7 @@ const TimelineScrubber = ({
       // Any movement reveals the rail; idle fades it (unless dragging pins it).
       if (dragging.value !== 1) armHide();
     },
-    [data],
+    [data, markOfGroup],
   );
 
   // Mirror visibility to pointerEvents at the threshold crossing only.
@@ -390,12 +519,38 @@ const TimelineScrubber = ({
       cancelAnimation(visible);
       visible.value = withTiming(1, { duration: 80 });
       startFrac.value = frac.value; // anchor to current thumb position — no jump
+      startSlot.value = markIdx.value;
       dragFrac.value = frac.value;
       lastSent.value = -1;
       runOnJS(grabHaptic)();
     })
     .onUpdate((e) => {
       'worklet';
+      /**
+       * ── DRAGGING AN INDEX IS NOT DRAGGING A SCROLLBAR ──────────────────
+       *
+       * A scrollbar maps the finger to a FRACTION of the content, which is
+       * what the hairline rail does below. An index maps it to a LETTER —
+       * and it has to, now that the letters are evenly spaced: the two
+       * disagree wherever the library is lumpy, so a proportional drag would
+       * park the lens on 'M' while the list showed the G's. Dragging a third
+       * of the way down a printed alphabet means "take me to the letter a
+       * third of the way down the alphabet", and nothing else.
+       *
+       * Slots rather than pixels-to-fraction, anchored on the slot the lens
+       * was on when it was grabbed, so the letter under the finger does not
+       * jump on the first frame.
+       */
+      const S = slots.value;
+      if (S.on) {
+        const i = Math.min(S.n - 1, Math.max(0, Math.round(startSlot.value + e.translationY / S.step)));
+        if (i !== markIdx.value) markIdx.value = i;
+        const vf = S.fracs[i];
+        const f = inverted ? 1 - vf : vf;
+        dragFrac.value = f;
+        jumpThrottled(f);
+        return;
+      }
       const span = Math.max(1, trackH.value - THUMB);
       const startVf = inverted ? 1 - startFrac.value : startFrac.value;
       const vf = Math.min(1, Math.max(0, startVf + e.translationY / span));
@@ -444,6 +599,18 @@ const TimelineScrubber = ({
   const railStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
 
   const thumbStyle = useAnimatedStyle(() => {
+    // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
+    // the content — the letters are evenly spaced and the lens has to sit on
+    // one of them to mean anything. Inside a long section it therefore holds
+    // still, which is the honest reading: you are still under that letter.
+    if (indexBar) {
+      return {
+        transform: [
+          { translateY: slotTop + markIdx.value * slotStep - LENS_H / 2 },
+          { scale: thumbScale.value },
+        ],
+      };
+    }
     const vf = inverted ? 1 - frac.value : frac.value;
     return {
       transform: [
@@ -475,20 +642,6 @@ const TimelineScrubber = ({
   const labelProps = useAnimatedProps(() => ({ text: labelText.value }));
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
-  // Year ticks are static per data change — cap density so a 20-year library
-  // doesn't shingle the rail. Memoised on `data` because the comment above is
-  // the whole point: it was being filtered afresh on every render.
-  // The index bar is READ, not glanced at, and its marks are an alphabet —
-  // 26 of them is the whole point rather than shingling. The hairline rail
-  // keeps its tighter cap: those sit beside the photos, not on a backdrop.
-  const markCap = indexBar ? 27 : 14;
-  const marks = useMemo(() => {
-    const ms = data.yearMarks || [];
-    if (ms.length <= markCap) return ms;
-    const step = Math.ceil(ms.length / markCap);
-    return ms.filter((_, i) => i % step === 0);
-  }, [data, markCap]);
-
   const chrome = dark ? '#000' : '#fff';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
 
@@ -498,15 +651,26 @@ const TimelineScrubber = ({
     <Reanimated.View
       testID="timeline-scrubber"
       pointerEvents="box-none"
-      onLayout={(e) => { trackH.value = e.nativeEvent.layout.height; }}
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        trackH.value = h;
+        // Also to JS, once: the letter count is decided by how many fit.
+        setRailH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
+      }}
       style={[styles.strip, { top: topInset, bottom: bottomInset }, railStyle]}
     >
-      {/* THE BAR. Black in both themes on purpose: it is not a surface, it is
-          a control laid over one, and the letters on it are white in either
-          mode. A light-mode variant would make the same rail two different
-          objects and cost the thin white type its contrast. */}
+      {/* THE BACKDROP, and it has to be its own layer rather than the letter
+          column's own background. The lens rides BETWEEN the two: painted
+          over the black it reads as a lens, and the letters are painted over
+          IT so the one you are on is not washed out. Collapse backdrop and
+          letters into one view — which is how this first shipped — and the
+          column's fill covers the lens completely, so the bar has an
+          alphabet and no visible scroll position at all.
+
+          Sized from the width the letters measured, so it is still the
+          content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={styles.indexBackdrop} />
+        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barW }]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
@@ -562,34 +726,49 @@ const TimelineScrubber = ({
           onAccessibilityAction={onA11yAction}
           style={[
             indexBar ? styles.lens : styles.thumb,
-            indexBar ? null : { backgroundColor: accent, borderColor: chrome },
+            indexBar
+              // Inset one point inside the bar, whatever the bar measured
+              // itself to be.
+              ? { width: Math.max(0, barW - 2), right: INDEX_RIGHT + 1 }
+              : { backgroundColor: accent, borderColor: chrome },
             thumbStyle,
           ]}
         />
       </GestureDetector>
 
-      {/* THE ALPHABET, over the lens rather than under it.
-          Last in the tree because the lens is a translucent white capsule
-          riding inside the bar: drawn on top it would white out the one
-          letter that matters, which is the letter you are on. `box-none` all
-          the way down, so the handle underneath still takes the drag.
+      {/* ── THE BAR, which IS the alphabet ───────────────────────────────────
+          ONE View: the black backdrop is the column the letters lay out in.
+          That is what makes it measure itself — an absolutely-positioned box
+          with only `right` set takes its CONTENT's width, so the bar comes out
+          exactly as wide as the widest letter plus its padding, at whatever
+          font scale the phone is set to. It was a hardcoded 22 before, which
+          was a number that happened to look right once.
 
-          INSET BY HALF A THUMB top and bottom, which is the alignment trick —
-          the lens's centre travels from THUMB/2 to trackH - THUMB/2, so a
-          letter placed at a flat percentage of the FULL height would drift up
-          to 12pt away from the lens that is meant to be sitting on it, worst
-          at the two ends anybody checks first. */}
+          `space-between` is the other half of Mark's note: evenly spaced
+          letters CANNOT collide. The proportional placement this replaces put
+          each letter where its tracks began, which reads well on an even
+          library and piles J through S into nine points on a real one.
+
+          LAST in the tree, after the handle, because the lens is a
+          translucent capsule riding inside the bar — drawn over the letters it
+          would wash out the one letter that matters, the one you are on.
+          `pointerEvents="none"`, so the handle underneath still takes the
+          drag. Black in both themes on purpose: it is not a surface, it is a
+          control laid over one, and thin white type wants the same backdrop in
+          either mode. */}
       {indexBar ? (
-        <View pointerEvents="none" style={styles.indexLetters}>
+        <View
+          pointerEvents="none"
+          style={styles.indexColumn}
+          onLayout={(e) => {
+            const w = e.nativeEvent.layout.width;
+            setBarW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
+          }}
+        >
           {marks.map((m) => (
-            // One line, always: a letter that wrapped would shunt every other
-            // one off the position that is its whole meaning.
-            <Text
-              key={m.year}
-              testID="scrubber-index-letter"
-              numberOfLines={1}
-              style={[styles.indexLetter, { top: `${m.frac * 100}%` }]}
-            >
+            // One line, always: a wrapped letter would shunt every letter
+            // below it off the slot that is its whole meaning.
+            <Text key={m.year} testID="scrubber-index-letter" numberOfLines={1} style={styles.indexLetter}>
               {m.year}
             </Text>
           ))}
@@ -614,34 +793,38 @@ const styles = StyleSheet.create({
     width: 3,
     borderRadius: 2,
   },
-  // The black backdrop. Near-black rather than #000 so it reads as a control
-  // sitting ON the page in light mode instead of a cut-out hole in it, and so
-  // it is still distinct from a true-black dark page (see the DARK MODE IS NOT
-  // TRUE BLACK rule in docs/STYLE-RULES).
+  // The black bar itself. Near-black rather than #000 so it reads as a
+  // control sitting ON the page in light mode instead of a cut-out hole in
+  // it, and so it stays distinct from a true-black dark page (see the DARK
+  // MODE IS NOT TRUE BLACK rule in docs/STYLE-RULES). Its WIDTH is the one
+  // the letters measured — see the JSX.
   indexBackdrop: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     right: INDEX_RIGHT,
-    width: INDEX_W,
-    borderRadius: INDEX_W / 2,
+    borderRadius: 999,
     backgroundColor: 'rgba(12,12,13,0.92)',
   },
-  // The letter column, inset by half a thumb so a letter lines up with the
-  // lens that lands on it. See the JSX.
-  indexLetters: {
+  // The letters, and the thing that MEASURES. No width and no fill: with only
+  // `right` set it takes its content's width, which is the auto-sizing, and
+  // it is transparent so the lens underneath shows through.
+  indexColumn: {
     position: 'absolute',
-    top: THUMB / 2,
-    bottom: THUMB / 2,
+    top: 0,
+    bottom: 0,
     right: INDEX_RIGHT,
-    width: INDEX_W,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: INDEX_PAD_V,
+    paddingHorizontal: INDEX_PAD_H,
   },
   indexLetter: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    // Half the line box, so `top: frac%` positions the letter's CENTRE.
-    marginTop: -6,
+    // A FIXED line box, because the lens's travel is computed from it (see
+    // slotStep). Letting the font decide would drift the lens off the letters
+    // by a point per slot, which compounds all the way down the bar.
+    height: LETTER_H,
+    lineHeight: LETTER_H,
     textAlign: 'center',
     fontSize: 9.5,
     // THIN, as asked — and it genuinely is: utils/fonts maps 300 to
@@ -656,13 +839,12 @@ const styles = StyleSheet.create({
   // The scroll position, consolidated INTO the bar: a translucent lens over
   // the letter you are on, rather than a second object travelling beside the
   // letters. No border and no shadow — both would make it furniture again.
+  // Width and `right` come from the measured bar; see the JSX.
   lens: {
     position: 'absolute',
-    right: INDEX_RIGHT + 1,
     top: 0,
-    width: INDEX_W - 2,
-    height: THUMB,
-    borderRadius: THUMB / 2,
+    height: LENS_H,
+    borderRadius: LENS_H / 2,
     backgroundColor: 'rgba(255,255,255,0.26)',
   },
   tickRow: {

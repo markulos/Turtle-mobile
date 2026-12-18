@@ -282,12 +282,88 @@ describe('the handle’s grab zone', () => {
     // index bar over a list — and NEITHER may take a touch. Counted rather
     // than matched once: adding a third backdrop that forgets this is exactly
     // the regression, and it would slip past a single match.
-    const backdrops = SCRUB.match(/<View pointerEvents="none" style=\{(?:styles\.indexBackdrop|\[styles\.rail)/g) || [];
+    const backdrops = SCRUB.match(/<View\s+pointerEvents="none"\s+style=\{\[styles\.(?:indexBackdrop|rail)/g) || [];
     expect(backdrops).toHaveLength(2);
-    // And the letters, which are drawn OVER the handle so the lens does not
-    // white out the one letter that matters. Over it and untouchable, or they
-    // would swallow the drag the handle underneath is there to take.
-    expect(SCRUB).toMatch(/<View pointerEvents="none" style=\{styles\.indexLetters\}/);
+    // The index column is the one that could plausibly forget: it is a solid
+    // bar covering the handle's whole travel, drawn OVER it (so the lens does
+    // not wash out the letter you are on). Touchable, it would swallow every
+    // drag the handle exists to take.
+    expect(SCRUB).toMatch(/style=\{styles\.indexColumn\}/);
+  });
+});
+
+/**
+ * THE INDEX BAR'S TWO RULES, both asked for by Mark on 2026-12-17 after
+ * seeing the first cut: "can you not have the alphabet letters collide with
+ * one another like this, also can you adjust the index bar width so it auto
+ * resizes to its appropriate width".
+ *
+ * Scanned rather than rendered because both are facts about the LAYOUT
+ * declaration — jsdom gives every node a zero box, so a test that measured
+ * would pass on code that collides on the phone.
+ */
+describe('the index bar sizes and spaces itself', () => {
+  const column = () => {
+    const m = SCRUB.match(/indexColumn: \{([\s\S]*?)\n  \},/);
+    expect(m).toBeTruthy();
+    return m[1];
+  };
+
+  test('the lens is painted BETWEEN the backdrop and the letters', () => {
+    // Order is the whole thing. The backdrop must be its own layer: folded
+    // into the letter column (how this first shipped) its fill covers the
+    // lens, and the bar ends up with an alphabet and no visible scroll
+    // position at all. Backdrop, then handle, then letters.
+    const backdrop = SCRUB.indexOf('styles.indexBackdrop');
+    const handle = SCRUB.indexOf('<GestureDetector gesture={pan}>');
+    const letters = SCRUB.indexOf('style={styles.indexColumn}');
+    expect(backdrop).toBeGreaterThan(-1);
+    expect(backdrop).toBeLessThan(handle);
+    expect(handle).toBeLessThan(letters);
+    // And the column paints nothing, or it would cover the lens anyway.
+    expect(column()).not.toMatch(/backgroundColor/);
+  });
+
+  test('the bar declares NO width — it takes its content\'s', () => {
+    // An absolutely-positioned box with only `right` set measures itself. A
+    // hardcoded width is the bug being fixed: it was 22, which was a number
+    // that looked right at one font scale and clipped at the next.
+    expect(column()).not.toMatch(/\bwidth:/);
+    expect(column()).toMatch(/right: INDEX_RIGHT/);
+    // ...and the lens is sized FROM that measurement, not from its own guess.
+    expect(SCRUB).toMatch(/width: Math\.max\(0, barW - 2\)/);
+  });
+
+  test('the letters are evenly spaced, never placed by fraction', () => {
+    // `space-between` is what makes collision impossible. The placement it
+    // replaced put each letter at the fraction of the list where its tracks
+    // began, which piles a dozen letters into one line on a library with a
+    // single big section.
+    expect(column()).toMatch(/justifyContent: 'space-between'/);
+    // No letter may carry a per-mark `top` again.
+    expect(SCRUB).not.toMatch(/styles\.indexLetter, \{ top:/);
+  });
+
+  test('how many letters fit is MEASURED against the pitch', () => {
+    // A rail too short for the whole alphabet drops letters rather than
+    // overprinting them.
+    expect(SCRUB).toMatch(/LETTER_PITCH/);
+    expect(SCRUB).toMatch(/const markCap = indexBar/);
+  });
+
+  test('the letter box is FIXED, because the lens travel is computed from it', () => {
+    // A font-decided line height drifts the lens off the letters by a point
+    // per slot, which compounds all the way down the bar.
+    expect(SCRUB).toMatch(/height: LETTER_H,\s*\n\s*lineHeight: LETTER_H,/);
+    expect(SCRUB).toMatch(/slotTop \+ markIdx\.value \* slotStep/);
+  });
+
+  test('the slot geometry does NOT ride in the gesture\'s deps', () => {
+    // It changes with `data`, and `data` is new on every keystroke in the
+    // music search field — the one thing the memoised gesture above exists to
+    // survive. It goes through a shared value instead.
+    expect(SCRUB).toMatch(/const slots = useSharedValue\(/);
+    expect(SCRUB).toMatch(/const S = slots\.value;/);
   });
 });
 
