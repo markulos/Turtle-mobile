@@ -327,6 +327,13 @@ const CALLOUT_TRAVEL = 14;
  * sizing this to the bar would leave the letter hanging in the page.
  */
 const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W + 8;
+/**
+ * How wide the stationary, clipping strip is — see the note on it in the
+ * JSX. Wide enough for the furthest-left thing the index draws (the callout)
+ * with headroom, and no wider: it is `box-none`, but every point of it is a
+ * point the clip has to keep.
+ */
+const INDEX_STRIP_W = INDEX_SLIDE + 12;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -1031,7 +1038,7 @@ const TimelineScrubber = ({
   return (
     // box-none: the strip itself is NOT touchable, so taps/drags over empty rail
     // fall through to the photo grid underneath. Only the thumb (below) grabs.
-    <Reanimated.View
+    <View
       testID="timeline-scrubber"
       pointerEvents="box-none"
       onLayout={(e) => {
@@ -1040,8 +1047,34 @@ const TimelineScrubber = ({
         // Also to JS, once: the letter count is decided by how many fit.
         setRailH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
       }}
-      style={[styles.strip, { top: topInset, bottom: bottomInset }, railStyle]}
+      /**
+       * THE STRIP HOLDS STILL AND CLIPS; the layer inside it is what travels.
+       *
+       * Mark, 2026-12-18: "because we used translate X to hide the index bar
+       * it is now in the middle of the tab next to music."
+       *
+       * Exactly right, and the reason is that this rail lives on a PAGE OF A
+       * PAGER. There is no off-screen to the right of the Music page — the
+       * Files page is there, butted against it — so sliding the bar out by
+       * 110pt did not hide it, it posted it into the neighbour. A fade had
+       * no such problem, which is why this only appeared when the fade went.
+       *
+       * So the travelling view is now INSIDE a stationary one that is as wide
+       * as the furthest-left thing in it and clips to its own right edge. The
+       * bar slides off the page it belongs to and stops existing there, which
+       * is what "off screen" has to mean inside a pager.
+       *
+       * Only when there is an index bar: the hairline rail's bubble reaches
+       * far further left than this box and does not travel at all, so
+       * clipping it would cut the month label off.
+       */
+      style={[
+        styles.strip,
+        { top: topInset, bottom: bottomInset },
+        indexBar && { width: INDEX_STRIP_W, overflow: 'hidden' },
+      ]}
     >
+    <Reanimated.View pointerEvents="box-none" style={[styles.travel, railStyle]}>
       {/* THE BACKDROP, and it has to be its own layer rather than the letter
           column's own background. The lens rides BETWEEN the two: painted
           over the black it reads as a lens, and the letters are painted over
@@ -1234,10 +1267,20 @@ const TimelineScrubber = ({
         </View>
       ) : null}
     </Reanimated.View>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  // The layer that slides. Fills the strip, so every `right:` inside it is
+  // still measured from the screen edge exactly as before.
+  travel: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  },
   strip: {
     position: 'absolute',
     right: 0,

@@ -309,7 +309,11 @@ describe('the handle’s grab zone', () => {
   test('the strip itself is still not touchable', () => {
     // The hitbox is generous BECAUSE nothing else in the rail takes a touch.
     // Make the strip grabbable and every number above stops being safe.
-    expect(SCRUB).toMatch(/<Reanimated\.View\s+testID="timeline-scrubber"\s+pointerEvents="box-none"/);
+    // The root became a plain View when the travelling layer moved inside it
+    // (the index bar has to be clipped to its own pager page). Both are
+    // box-none; either one taking touches undoes every number above.
+    expect(SCRUB).toMatch(/<View\s+testID="timeline-scrubber"\s+pointerEvents="box-none"/);
+    expect(SCRUB).toMatch(/<Reanimated\.View pointerEvents="box-none" style=\{\[styles\.travel, railStyle\]\}/);
     // The rail has two dresses now — a hairline over the photo grid, a solid
     // index bar over a list — and NEITHER may take a touch. Counted rather
     // than matched once: adding a third backdrop that forgets this is exactly
@@ -461,6 +465,28 @@ describe('the index bar sizes and spaces itself', () => {
     // markIdx stays WHOLE — it names the letter and fires the bite, and a
     // readout that changed letter mid-section would be a lie.
     expect(SCRUB).toMatch(/labelText\.value = data\.labels\[ans\]/);
+  });
+
+  /**
+   * THE SLIDE MUST NOT POST THE BAR INTO THE NEXT PAGE.
+   *
+   * Mark, 2026-12-18: "because we used translate X to hide the index bar it
+   * is now in the middle of the tab next to music." The rail lives on a page
+   * of a PAGER — there is no off-screen to its right, the Files page is
+   * butted against it — so a 110pt slide did not hide the bar, it delivered
+   * it to the neighbour. Only the index bar travels, so only it needs this.
+   */
+  test('the travelling layer is clipped to its own page', () => {
+    expect(SCRUB).toMatch(/indexBar && \{ width: INDEX_STRIP_W, overflow: 'hidden' \}/);
+    // The clip must be on the part that HOLDS STILL. On the travelling view
+    // it would move with the content and clip nothing.
+    const root = SCRUB.indexOf('testID="timeline-scrubber"');
+    const travel = SCRUB.indexOf('styles.travel, railStyle');
+    expect(SCRUB.indexOf("overflow: 'hidden' }")).toBeGreaterThan(root);
+    expect(SCRUB.indexOf("overflow: 'hidden' }")).toBeLessThan(travel);
+    // And the strip has to be at least as wide as the slide, or the bar is
+    // clipped before it has finished leaving.
+    expect(SCRUB).toMatch(/const INDEX_STRIP_W = INDEX_SLIDE \+ \d+;/);
   });
 
   test('the bay closes ON the bar\'s edge, never lapped over it', () => {
