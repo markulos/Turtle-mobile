@@ -43,6 +43,7 @@ const GALLERY = fs.readFileSync(path.join(DIR, 'MediaGallery.jsx'), 'utf8');
  */
 const codeOnly = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 const MUSIC_CODE = codeOnly(MUSIC);
+const SCRUB_CODE = codeOnly(SCRUB);
 
 /** The body of a named `useAnimatedStyle` assignment, for per-frame checks. */
 const styleBody = (name) => {
@@ -443,6 +444,31 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
+   * THE BITE HAS TO LAND ON THE GESTURE IT WAS WRITTEN FOR.
+   *
+   * It fired only from the scroll reaction, which tests `nextMark !==
+   * markIdx` — and the pan writes `markIdx` itself as the finger moves,
+   * because the pan is what decides which letter the finger is on. So by
+   * the time the reaction looked, the crossing had already been recorded
+   * and the kick was skipped on every dragged letter: the one gesture the
+   * agenda's day-crossing kick exists for.
+   *
+   * Pinned as "both paths call it", because the failure is silent — the
+   * swerve simply travels smoothly and never nips, which looks like a
+   * design decision rather than a dropped frame.
+   */
+  test('the swerve bites on a letter crossed by DRAGGING, not only by scrolling', () => {
+    expect(SCRUB).toMatch(/const bite = \(\) => \{\s*\n\s*'worklet';/);
+    // The pan's copy, on the branch that moves markIdx…
+    const pan = SCRUB.slice(SCRUB.indexOf('const pan = useMemo'), SCRUB.indexOf('}), [scrubTotal'));
+    expect(pan).toMatch(/if \(i !== markIdx\.value\) \{\s*\n\s*markIdx\.value = i;\s*\n\s*bite\(\);/);
+    // …and the reaction's, still guarded so the two cannot double up.
+    expect(SCRUB).toMatch(/if \(indexBar && nextMark !== markIdx\.value\) bite\(\);/);
+    // One definition. Two copies of the sequence is how they drift apart.
+    expect(SCRUB_CODE.match(/withSpring\(0, LUMP_BEAT_SPRING\)/g) || []).toHaveLength(1);
+  });
+
+  /**
    * IT HAS TO MOVE WHILE YOU SCROLL ONE LETTER.
    *
    * Mark, 2026-12-17: "the notch doesn't move with the index scroll." Drawn
@@ -518,6 +544,74 @@ describe('the index bar sizes and spaces itself', () => {
     // same slot on its own node.
     expect(SCRUB).not.toMatch(/lumpReading|lumpLetter/);
     expect(SCRUB).toMatch(/styles\.callout,[\s\S]*?calloutStyle/);
+  });
+
+  /**
+   * THE SAME SWERVE AT 'A' AS AT 'H'.
+   *
+   * Mark, 2026-12-18: "fix notch styling discrepancy at ends." The air at
+   * the ends was 9pt and the swerve's curve is 33pt tall either side of its
+   * tip, so the first and last letters had no bar for it to melt into and
+   * the clip took it off square — a 4pt cliff where the shape should have
+   * been. It is the kind of number that looks arbitrary and is not: it is
+   * the shape's own `shoulderY`, so it has to be read off the shape.
+   */
+  test('the ends make room for the whole swerve, measured off the swerve', () => {
+    expect(SCRUB).toMatch(
+      /const INDEX_PAD_V = Math\.max\(\d+, Math\.ceil\(LUMP\.shoulderY - LETTER_H \/ 2\)\)/,
+    );
+    // A literal here is the regression: it was 9, and 9 is what cut the
+    // swerve in half on the first and last letters.
+    expect(SCRUB_CODE).not.toMatch(/const INDEX_PAD_V = \d+;/);
+  });
+
+  /**
+   * BAR, TAIL AND PANEL ARE ONE SILHOUETTE UNDER A FINGER.
+   *
+   * Mark, 2026-12-18: "let the notch extend out to the edges of the letter
+   * panel on thumb cover mode so the design looks unified." Two black
+   * shapes with 12pt of page between them read as a bar that had grown a
+   * pip and a tile parked beside it.
+   *
+   * They meet on ONE line, and the line has to be one number used twice:
+   * the clip's left edge, which truncates the swerve, and the panel's right
+   * edge. Derive either of them separately and the join drifts into a gap
+   * (two shapes again) or an overlap (0.92 over 0.92 — the dark seam the
+   * bay already closes on the bar's edge to avoid).
+   */
+  test('the tail is cut on the panel\'s edge, with nothing between them', () => {
+    // The resting depth, so the solved nose is untouched with no finger down
+    // and every frame past it is joined.
+    expect(SCRUB).toMatch(/const JOIN_X = LUMP\.depth;/);
+    // The clip reaches exactly to the line…
+    expect(SCRUB).toMatch(/styles\.lumpClip, \{ width: barW \+ JOIN_X/);
+    // …and the panel's right edge is the same line.
+    expect(SCRUB).toMatch(/styles\.callout, \{ right: INDEX_RIGHT \+ barW \+ JOIN_X \}/);
+    // No gap constant may come back, and the reach it was measured off is
+    // not a position any more.
+    expect(SCRUB_CODE).not.toMatch(/CALLOUT_GAP|LUMP_MAX_REACH/);
+  });
+
+  /**
+   * …AND THE PANEL ARRIVES WITHOUT CROSSING THE TAIL.
+   *
+   * It travels on the drag spring, and its old travel was a free translate
+   * from the right — which, now the two touch, would spend the whole
+   * journey lapped over the truncated tail and print that seam on every
+   * frame of the one animation somebody is watching closely. An unveil
+   * cannot: clipped at the join line, the panel slides out FROM the tail.
+   */
+  test('the panel is unveiled out of the join, not flown over it', () => {
+    const box = SCRUB.match(/callout: \{([\s\S]*?)\n {2}\},/);
+    expect(box).toBeTruthy();
+    expect(box[1]).toMatch(/overflow: 'hidden'/);
+    // The box paints nothing — the fill is on the panel inside it, or the
+    // clip's square corners would be the shape you see.
+    expect(box[1]).not.toMatch(/backgroundColor|borderRadius/);
+    // And the travel is the panel's own width, so at rest it is entirely
+    // behind the line and the assembly is just a bar with a swerve.
+    expect(SCRUB).toMatch(/translateX: \(1 - out\) \* CALLOUT_W/);
+    expect(SCRUB).toMatch(/styles\.calloutPanel, calloutSlideStyle/);
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {

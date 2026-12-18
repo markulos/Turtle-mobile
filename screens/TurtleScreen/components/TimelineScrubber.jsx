@@ -145,8 +145,6 @@ const INDEX_PAD_H = 5;
  * padding, and a point of its inset from the screen. The rest of the
  * distance comes from the notch, which is now 12 deep rather than 20.
  */
-/** Air at the two ends, so 'A' and 'Z' are not jammed into the end caps. */
-const INDEX_PAD_V = 9;
 /** The letter's line box. Fixed, because the lens's travel is computed from it. */
 const LETTER_H = 12;
 /**
@@ -222,6 +220,34 @@ const LENS_H = 18;
  * agenda's own 6.5 and takes the rail's footprint with it.
  */
 const LUMP = notchGeometry({ depth: 12, tipR: 8, filletR: 44, span: 70, pad: 2 });
+
+/**
+ * ── AIR AT THE TWO ENDS, AND IT IS THE SWERVE THAT SETS IT ────────────────
+ *
+ * Mark, 2026-12-18: "fix notch styling discrepancy at ends." At 'A' the
+ * swerve was half a swerve — cut flat, with a 4pt cliff where the curve
+ * should have been — and at 'H' it was the whole shape. Two different
+ * objects, depending where you had scrolled to.
+ *
+ * The cause is arithmetic, not style. The swerve's curve is `shoulderY` tall
+ * either side of its tip (33.2pt at this depth, because big fillets are what
+ * make it sleek and big fillets are TALL). 'A' was printed 15pt from the end
+ * of the bar, so the top 18pt of the curve had no bar to melt into and the
+ * clip below took it off square. Nothing was going to look right there: the
+ * shape was asking for room the bar had not been given.
+ *
+ * So the air at the ends is no longer a number somebody liked the look of —
+ * it is derived from the shape that has to fit in it. The first and last
+ * letters now sit at least a full shoulder from the caps, which makes the
+ * swerve identical at 'A', at 'H' and at 'Z', and takes the lens's own
+ * corners out of the bar's rounded cap while it is at it. Change the
+ * profile and this follows it.
+ *
+ * It costs letters only on a rail under ~410pt, where `markCap` was already
+ * dropping them; on a phone-sized rail there is room for 38 at this pitch
+ * and the alphabet needs 27.
+ */
+const INDEX_PAD_V = Math.max(9, Math.ceil(LUMP.shoulderY - LETTER_H / 2));
 
 /**
  * ── THE MOTION, which is the agenda's, number for number ──────────────────
@@ -303,21 +329,27 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
  * it as a separate piece that extends out so that when my finger is on it I
  * can still see what letter the index is on?"
  *
- * The letter in the swerve is 20pt from the screen edge, and a thumb on the
- * bar is about 45 across — so the one moment the reading matters most is the
- * one moment it is underneath a finger. Every index bar on the platform
- * answers this the same way, with a callout thrown clear of the hand.
- *
- * SEPARATE, as asked, and that is also what lets it be honest: merged into
- * the swerve it would have to be drawn in the bar's colour and would drag
- * the whole silhouette out into the page. A detached piece can come and go
- * with the finger while the bar itself holds still.
+ * The bar is 21pt wide and a thumb on it is about 45 across — so the one
+ * moment the reading matters most is the one moment it is underneath a
+ * finger. Every index bar on the platform answers this the same way, with a
+ * callout thrown clear of the hand.
  *
  * It only appears while DRAGGING, which is the moment it exists for: with no
  * finger on the bar the lens is already showing you the letter, and a black
  * tile parked over somebody's track titles on every scroll would be worse
  * than useless. It is also, since the swerve gave up its own letter, the
  * only place the reading is printed large.
+ *
+ * ── AND WHILE A THUMB IS ON THE BAR IT IS NOT DETACHED ────────────────────
+ *
+ * Mark, 2026-12-18: "let the notch extend out to the edges of the letter
+ * panel on thumb cover mode so the design looks unified."
+ *
+ * It shipped as two black shapes with 12pt of page between them, and read as
+ * exactly that: a bar that had grown a pip, and a tile parked beside it. A
+ * tail that stops short of the thing it is pointing at is not pointing, it
+ * is gesturing. So under a finger the swerve now reaches the panel and the
+ * three pieces — bar, tail, panel — are one silhouette.
  */
 // 30 × 22, down from 44 × 40 at first and then 34 × 30. Mark: "let the
 // letter next to it and overlay be thinner", then "less in height to match
@@ -327,18 +359,55 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
 const CALLOUT_W = 30;
 const CALLOUT_H = 22;
 /**
- * Air between the two pieces, measured from the swerve's DEEPEST reach.
+ * WHERE THE TAIL ENDS AND THE PANEL BEGINS — one number, and it is the only
+ * one the join needs.
  *
- * The agenda keeps `NOTCH_MAX_REACH` for exactly this and says why: the
- * readout has to clear the swerve at full stretch, not at rest, "or the
- * swerve grows into the text on exactly the frames you are reading it". Mine
- * was measured off the resting 20 and the drag plus a bite takes it to 31,
- * so two thirds of the gap was being eaten the moment a finger landed.
+ * The two pieces are the same translucent black, so they must not overlap:
+ * 0.92 laid over 0.92 prints as a dark patch, which is the seam the bay
+ * already closes on the bar's edge to avoid. They must not leave a gap
+ * either, or they are two shapes again. That leaves ABUTTING, over a width,
+ * which is exactly how the swerve meets the bar at the other end.
+ *
+ * So the panel's right edge is a cut line, and the swerve is drawn through
+ * it and TRUNCATED on it by the clip it already lives in. The cut takes the
+ * nose off and leaves a flat neck the panel's edge covers exactly.
+ *
+ * It is the RESTING DEPTH, which is the one place it could be: there the
+ * swerve's nose lands on the line and nothing is cut, so with no finger down
+ * the bar wears the same solved shape it always has. Everything past that is
+ * a finger deepening it, and from the first such frame the two are joined:
+ *
+ *   dragging     the swerve reaches 15.8, 3.8 is cut, and the neck is 12.9pt
+ *                into a 22pt panel — a tail entering a bubble
+ *   on the bite  18.6, neck 16.6 — the join swells on each letter crossing
+ *                and settles, which is the agenda's kick in the one place it
+ *                can still be read now the tip is inside the panel
+ *
+ * A point further out was tried and is worse: it narrows the neck to 11 and
+ * the panel's edge stands proud of it top and bottom, which is a tail stuck
+ * ON a tile rather than a tile the tail runs into.
  */
-const CALLOUT_GAP = 12;
-const LUMP_MAX_REACH = LUMP.depth * (LUMP_OPEN_S + LUMP_BEAT_S);
-/** How far it travels on its way out — small; it is a reveal, not a flight. */
-const CALLOUT_TRAVEL = 14;
+const JOIN_X = LUMP.depth;
+/**
+ * …which the panel's right corners have to stay out of the way of. The neck
+ * is 16.6 at the peak of the bite and the panel is 22 tall, so much over 3
+ * leaves the tail's flat cut standing proud of the panel's silhouette above
+ * and below the join — the thing the line above exists to avoid, reintroduced
+ * by a radius. Rounded on the reading side, near-square on the side the tail
+ * grows out of, which is what a tailed bubble is.
+ */
+const CALLOUT_R_JOIN = 3;
+/**
+ * How far into the travel the panel has finished fading up.
+ *
+ * It fades at all only to cover the first instant, where a 22pt-tall sliver
+ * would otherwise appear out of a neck a few points deep. Past that the fade
+ * is a liability: a half-opaque panel against an opaque tail is two TONES
+ * meeting at the join, which is the one thing the join was built to avoid,
+ * and it is on screen for exactly as long as the eye is following the shape
+ * out. So it is over by the time the panel is a sliver no longer.
+ */
+const CALLOUT_FADE_AT = 0.45;
 
 /**
  * How far the whole strip slides off to the right when idle.
@@ -347,7 +416,7 @@ const CALLOUT_TRAVEL = 14;
  * the bar is the nearest thing in the strip and the callout the furthest, so
  * sizing this to the bar would leave the letter hanging in the page.
  */
-const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W + 8;
+const INDEX_SLIDE = INDEX_RIGHT + 24 + JOIN_X + CALLOUT_W + 8;
 /**
  * How wide the stationary, clipping strip is — see the note on it in the
  * JSX. Wide enough for the furthest-left thing the index draws (the callout)
@@ -493,6 +562,26 @@ const TimelineScrubber = ({
     scheduleHide();
   };
 
+  /**
+   * THE BITE — the swerve taking an extra nip as the list crosses into a new
+   * letter, the same frame the phone ticks. The agenda's day-crossing kick.
+   *
+   * It has two callers because a letter can be crossed two ways, and only
+   * one of them used to land it. Scrolling, the reaction below notices.
+   * DRAGGING, the pan knows first — it is the pan that decides which letter
+   * the finger is on — and it writes `markIdx` as it goes, so by the time
+   * the reaction looked, the crossing it tests for had already happened and
+   * the bite was silently skipped on the one gesture it exists for. Now the
+   * side that knows fires it.
+   */
+  const bite = () => {
+    'worklet';
+    lumpKick.value = withSequence(
+      withTiming(1, { duration: 110, easing: Easing.out(Easing.cubic) }),
+      withSpring(0, LUMP_BEAT_SPRING),
+    );
+  };
+
   // Year ticks are static per data change — cap density so a 20-year library
   // doesn't shingle the rail. Memoised on `data` because the comment above is
   // the whole point: it was being filtered afresh on every render.
@@ -633,16 +722,12 @@ const TimelineScrubber = ({
           // which is what an index does — it says where you are, not how
           // many pixels in.
           const nextMark = markOfGroup[ans] || 0;
-          // The lump's bite, on the frame the letter changes — the agenda's
-          // day-crossing kick, on a letter. Built HERE rather than inside a
-          // per-frame style: this runs when you cross a boundary, not sixty
-          // times a second (see the note by thumbScale).
-          if (indexBar && nextMark !== markIdx.value) {
-            lumpKick.value = withSequence(
-              withTiming(1, { duration: 110, easing: Easing.out(Easing.cubic) }),
-              withSpring(0, LUMP_BEAT_SPRING),
-            );
-          }
+          // The lump's bite, on the frame the letter changes. Built HERE
+          // rather than inside a per-frame style: this runs when you cross a
+          // boundary, not sixty times a second (see the note by thumbScale).
+          // Silent while a finger is down — the pan has already fired it and
+          // already moved markIdx past the crossing.
+          if (indexBar && nextMark !== markIdx.value) bite();
           markIdx.value = nextMark;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
@@ -827,7 +912,13 @@ const TimelineScrubber = ({
       const S = slots.value;
       if (S.on) {
         const i = Math.min(S.n - 1, Math.max(0, Math.round(startSlot.value + e.translationY / S.step)));
-        if (i !== markIdx.value) markIdx.value = i;
+        // A letter crossed under the finger: bite, and record it. At most
+        // one per frame, and at most one per letter on the way down the
+        // rail — the same budget the reaction's copy has always had.
+        if (i !== markIdx.value) {
+          markIdx.value = i;
+          bite();
+        }
         const vf = S.fracs[i];
         const f = inverted ? 1 - vf : vf;
         dragFrac.value = f;
@@ -984,22 +1075,34 @@ const TimelineScrubber = ({
   }));
 
   /**
-   * The callout. Rides the same slot as everything else, and extends out on
-   * the drag spring — so it leaves and returns in step with the swerve
-   * deepening rather than on a clock of its own.
+   * The callout, in two parts that are one gesture.
    *
-   * `lumpOpen` runs 0 → LUMP_OPEN_S − 1; normalised here so the travel and
-   * the fade read as one gesture and stay right if those constants move.
+   * It rides the same slot as everything else, and it comes out on the drag
+   * spring — so it arrives in step with the swerve deepening rather than on
+   * a clock of its own. `lumpOpen` runs 0 → LUMP_OPEN_S − 1; normalised here
+   * so both halves stay right if those constants move.
+   *
+   * The OUTER box holds the slot and the fade. It is also the clip, and that
+   * is what makes the travel safe now the two pieces touch: a panel that
+   * flew in from the right would spend its whole journey lapped over the
+   * truncated tail, printing the 0.92-on-0.92 seam on every frame of the one
+   * animation anybody watches closely. Clipped at the join line instead, the
+   * panel slides out FROM the tail and can never cross it.
+   *
+   * The INNER one is the panel itself, and it travels its own width — so at
+   * rest it is entirely behind the cut line and the assembly is just a bar
+   * with a swerve, which is what it should be with no finger on it.
    */
   const calloutStyle = useAnimatedStyle(() => {
     const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
     return {
-      opacity: out,
-      transform: [
-        { translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 },
-        { translateX: (1 - out) * CALLOUT_TRAVEL },
-      ],
+      opacity: Math.min(1, out / CALLOUT_FADE_AT),
+      transform: [{ translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 }],
     };
+  });
+  const calloutSlideStyle = useAnimatedStyle(() => {
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return { transform: [{ translateX: (1 - out) * CALLOUT_W }] };
   });
 
   const thumbStyle = useAnimatedStyle(() => {
@@ -1129,15 +1232,18 @@ const TimelineScrubber = ({
               two fills overlap and leave no hairline seam. Filled in the
               bar's colour: the agenda fills the same path with the page's
               and gets a cut — the inverse, which is what was asked for. */}
-          {/* CLIPPED TO THE BAR'S OWN RUN. The swerve is 186pt tall — a
-              third of the rail — so on the first and last few letters it
-              would otherwise hang off the end of the bar as a black tendril
-              in the margin. Clamping its position instead would decouple it
-              from the letter, which is the mismatch this whole pass exists
-              to fix; clipping keeps it honest and simply lets it run off the
-              end, which is what it is doing. The radius is the bar's own cap,
-              so the cut is round where the bar is round. */}
-          <View pointerEvents="none" style={[styles.lumpClip, { width: barW + LUMP.svgW, borderRadius: barW / 2 }]}>
+          {/* THE CUT LINE, and the backstop at the bar's ends.
+              Its LEFT edge is the panel's right edge, so a swerve pushed
+              past it comes off flat exactly where the panel takes over —
+              see JOIN_X. That is the whole join: no gap to read as two
+              shapes, no overlap to print a seam.
+              Top and bottom it still clips to the bar's run, which is now
+              only a backstop: INDEX_PAD_V gives the swerve a full shoulder
+              of room at 'A' and 'Z', so there is nothing left to cut off
+              the end unless the rail is shorter than the whole alphabet
+              needs. Clamping its position instead would decouple it from
+              the letter, which is the mismatch this all started with. */}
+          <View pointerEvents="none" style={[styles.lumpClip, { width: barW + JOIN_X, borderRadius: barW / 2 }]}>
             <Reanimated.View
               pointerEvents="none"
               style={[styles.lump, { right: barW - LUMP.pad }, lumpStyle]}
@@ -1155,24 +1261,25 @@ const TimelineScrubber = ({
               </Svg>
             </Reanimated.View>
           </View>
-          {/* THE CALLOUT — the reading thrown clear of the hand. Placed off
-              the swerve's deepest reach plus a gap, which puts it past where
-              a thumb on the bar can cover. */}
+          {/* THE CALLOUT — the reading thrown clear of the hand, and the far
+              end of the one silhouette. Its right edge IS the cut line the
+              clip above makes, so the swerve runs into it rather than
+              pointing at it from across a gap. The outer box is the clip the
+              panel slides out of; the panel inside carries the fill and the
+              letter. */}
           <Reanimated.View
             pointerEvents="none"
-            style={[
-              styles.callout,
-              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP },
-              calloutStyle,
-            ]}
+            style={[styles.callout, { right: INDEX_RIGHT + barW + JOIN_X }, calloutStyle]}
           >
-            <AnimatedTextInput
-              editable={false}
-              defaultValue=""
-              animatedProps={labelProps}
-              style={styles.calloutLetter}
-              underlineColorAndroid="transparent"
-            />
+            <Reanimated.View style={[styles.calloutPanel, calloutSlideStyle]}>
+              <AnimatedTextInput
+                editable={false}
+                defaultValue=""
+                animatedProps={labelProps}
+                style={styles.calloutLetter}
+                underlineColorAndroid="transparent"
+              />
+            </Reanimated.View>
           </Reanimated.View>
         </>
       ) : null}
@@ -1340,12 +1447,10 @@ const styles = StyleSheet.create({
     // reads as clean thin type while staying well past AA on this backdrop.
     color: 'rgba(255,255,255,0.88)',
   },
-  // The scroll position, consolidated INTO the bar: a translucent lens over
-  // the letter you are on, rather than a second object travelling beside the
-  // letters. No border and no shadow — both would make it furniture again.
-  // Holds the swerve to the bar's own vertical run. Spans the rail exactly,
-  // and is wide enough for the bar plus the swerve's whole box — which is
-  // why it cannot be the bar itself.
+  // Spans the bar's run exactly, and reaches left as far as the join line —
+  // which is what cuts the swerve off square where the panel takes over, and
+  // why it cannot be the bar itself. Width and radius are set per render
+  // from the measured bar; see the JSX.
   lumpClip: {
     position: 'absolute',
     top: 0,
@@ -1361,14 +1466,26 @@ const styles = StyleSheet.create({
     width: LUMP.svgW,
     height: LUMP.span,
   },
-  // The callout: its own piece, in the bar's colour so the two read as the
-  // same control even though they are no longer one shape.
+  // The callout's box, which paints nothing: it is the slot, the fade and
+  // the clip the panel comes out of. `right` is set per render so its right
+  // edge lands on the join line — see JOIN_X.
   callout: {
     position: 'absolute',
     top: 0,
     width: CALLOUT_W,
     height: CALLOUT_H,
-    borderRadius: 9,
+    overflow: 'hidden',
+  },
+  // The panel. Same fill as the bar and the swerve, because the three are
+  // one shape while a finger is down. Rounded on the reading side and
+  // near-square where the tail joins it; see CALLOUT_R_JOIN.
+  calloutPanel: {
+    width: CALLOUT_W,
+    height: CALLOUT_H,
+    borderTopLeftRadius: 9,
+    borderBottomLeftRadius: 9,
+    borderTopRightRadius: CALLOUT_R_JOIN,
+    borderBottomRightRadius: CALLOUT_R_JOIN,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: BAR_FILL,
@@ -1387,6 +1504,9 @@ const styles = StyleSheet.create({
     width: CALLOUT_W,
     textAlign: 'center',
   },
+  // The scroll position, consolidated INTO the bar: a translucent lens over
+  // the letter you are on, rather than a second object travelling beside the
+  // letters. No border and no shadow — both would make it furniture again.
   // Width and `right` come from the measured bar; see the JSX.
   lens: {
     position: 'absolute',
