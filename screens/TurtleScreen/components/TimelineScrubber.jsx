@@ -112,7 +112,19 @@ const RAIL_W = 36;           // touch strip width
  * makes the index and the scrollbar one object instead of two sharing an
  * edge.
  */
-const INDEX_RIGHT = 2;       // the bar's inset from the screen edge
+/**
+ * The bar's inset from the screen edge — 10, and it used to be 2.
+ *
+ * Mark, 2026-12-18: "push index bar more far left with a greater space from
+ * right edge of screen so that thumb can hitbox it more easily."
+ *
+ * At 2 the bar is sitting on the bezel, and on a phone with rounded sides
+ * part of it is on the curve — which is the one place a thumb cannot land
+ * squarely. Every index on the platform stands off the edge for this reason.
+ * It is also eight free points of distance for everything the bar carries
+ * out to its left, which is the other half of the same note.
+ */
+const INDEX_RIGHT = 10;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -209,17 +221,25 @@ const LENS_H = 18;
  * the edge over a long run.
  */
 /**
- * SHALLOWER, now that it carries nothing. Mark, 2026-12-18: "make the notch
- * not have the letters in it but just point towards the letter overlay",
- * and "push the index rail further out from the left edge of the screen".
+ * DEEP AGAIN — 20, having been cut to 12 earlier the same day when the
+ * swerve gave up its letter and only had to point.
  *
- * Those are one change. The 20pt depth was never a shape decision — it was
- * the width a 14pt letter needed, and it is what pushed the whole rail into
- * the page far enough to sit on the rows' overflow menus. A notch that only
- * has to POINT can be half that, which is most of the way back to the
- * agenda's own 6.5 and takes the rail's footprint with it.
+ * Mark, 2026-12-18: "expand the letter and notch to be more far out left
+ * from index bar … so that the letter overlay won't be covered by my thumb."
+ *
+ * The depth is now load-bearing in a way it was not then: since the panel
+ * joins the swerve, THE DEPTH IS HOW FAR OUT THE PANEL SITS (see JOIN_X), so
+ * "further from my thumb" is this number and the bar's inset and nothing
+ * else. A thumb on the bar covers roughly 45pt in from the edge; at 10 + 21
+ * + 20 the panel's near edge clears that, where at 2 + 21 + 12 it did not.
+ *
+ * `span` has to clear 2 × shoulderY or the profile is drawn outside its own
+ * box, and shoulderY grows with the depth — 41 here, against 33 at 12. The
+ * shoulder radii are left alone: scaling THEM with the depth as well would
+ * put shoulderY past 55 and cost the bar a third of its run in end padding,
+ * for a shape nobody can tell apart at this size.
  */
-const LUMP = notchGeometry({ depth: 12, tipR: 8, filletR: 44, span: 70, pad: 2 });
+const LUMP = notchGeometry({ depth: 20, tipR: 8, filletR: 44, span: 86, pad: 2 });
 
 /**
  * ── AIR AT THE TWO ENDS, AND IT IS THE SWERVE THAT SETS IT ────────────────
@@ -230,10 +250,10 @@ const LUMP = notchGeometry({ depth: 12, tipR: 8, filletR: 44, span: 70, pad: 2 }
  * objects, depending where you had scrolled to.
  *
  * The cause is arithmetic, not style. The swerve's curve is `shoulderY` tall
- * either side of its tip (33.2pt at this depth, because big fillets are what
+ * either side of its tip (41pt at this depth, because big fillets are what
  * make it sleek and big fillets are TALL). 'A' was printed 15pt from the end
- * of the bar, so the top 18pt of the curve had no bar to melt into and the
- * clip below took it off square. Nothing was going to look right there: the
+ * of the bar, so most of the curve had no bar to melt into and the clip
+ * below took it off square. Nothing was going to look right there: the
  * shape was asking for room the bar had not been given.
  *
  * So the air at the ends is no longer a number somebody liked the look of —
@@ -243,9 +263,12 @@ const LUMP = notchGeometry({ depth: 12, tipR: 8, filletR: 44, span: 70, pad: 2 }
  * corners out of the bar's rounded cap while it is at it. Change the
  * profile and this follows it.
  *
- * It costs letters only on a rail under ~410pt, where `markCap` was already
- * dropping them; on a phone-sized rail there is room for 38 at this pitch
- * and the alphabet needs 27.
+ * It costs letters only on a rail under ~420pt, where `markCap` was already
+ * dropping them; on a phone-sized rail there is room for 37 at this pitch
+ * and the alphabet needs 27. Tried and rejected: allowing the cut where the
+ * shape is shallower than half a point, which would buy back 5pt of it. The
+ * swerve still ends in a visible nick rather than melting out, and 5pt of
+ * bar is not worth a nick at 'A'.
  */
 const INDEX_PAD_V = Math.max(9, Math.ceil(LUMP.shoulderY - LETTER_H / 2));
 
@@ -351,13 +374,18 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
  * is gesturing. So under a finger the swerve now reaches the panel and the
  * three pieces — bar, tail, panel — are one silhouette.
  */
-// 30 × 22, down from 44 × 40 at first and then 34 × 30. Mark: "let the
-// letter next to it and overlay be thinner", then "less in height to match
-// the notch style better". The notch beside it is a long slim taper, so a
-// tile nearly as tall as it is wide reads as a different kind of object
-// parked next to one; low and wide is the same family.
-const CALLOUT_W = 30;
-const CALLOUT_H = 22;
+// 34 × 26. It went 44 × 40 → 34 × 30 → 30 × 22 on "let the letter next to it
+// and overlay be thinner" and "less in height to match the notch style
+// better", and comes back up a size on "expand the letter and notch".
+//
+// Both moves were the same rule, which is that the panel is sized against
+// the TAIL and not against the letter: a tile nearly as tall as it is wide
+// reads as a different kind of object parked next to a slim taper, and a
+// tile the tail nearly fills reads as the tail with a box on the end. The
+// tail is 20 deep now instead of 12 and its neck at the join runs 15.6 →
+// 19.7, so the panel comes up with it. Low and wide, still.
+const CALLOUT_W = 34;
+const CALLOUT_H = 26;
 /**
  * WHERE THE TAIL ENDS AND THE PANEL BEGINS — one number, and it is the only
  * one the join needs.
@@ -377,20 +405,24 @@ const CALLOUT_H = 22;
  * the bar wears the same solved shape it always has. Everything past that is
  * a finger deepening it, and from the first such frame the two are joined:
  *
- *   dragging     the swerve reaches 15.8, 3.8 is cut, and the neck is 12.9pt
- *                into a 22pt panel — a tail entering a bubble
- *   on the bite  18.6, neck 16.6 — the join swells on each letter crossing
+ *   dragging     the swerve reaches 26.4, 6.4 is cut, and the neck is 15.6pt
+ *                into a 26pt panel — a tail entering a bubble
+ *   on the bite  31.0, neck 19.7 — the join swells on each letter crossing
  *                and settles, which is the agenda's kick in the one place it
  *                can still be read now the tip is inside the panel
  *
- * A point further out was tried and is worse: it narrows the neck to 11 and
- * the panel's edge stands proud of it top and bottom, which is a tail stuck
- * ON a tile rather than a tile the tail runs into.
+ * A point further out was tried and is worse: it narrows the neck and the
+ * panel's edge stands proud of it top and bottom, which is a tail stuck ON
+ * a tile rather than a tile the tail runs into.
+ *
+ * It is also, since the two are joined, WHERE THE PANEL IS — so "move the
+ * letter further from my thumb" is this number and `INDEX_RIGHT`, and
+ * nothing else can do it.
  */
 const JOIN_X = LUMP.depth;
 /**
  * …which the panel's right corners have to stay out of the way of. The neck
- * is 16.6 at the peak of the bite and the panel is 22 tall, so much over 3
+ * is 19.7 at the peak of the bite and the panel is 26 tall, so much over 3
  * leaves the tail's flat cut standing proud of the panel's silhouette above
  * and below the join — the thing the line above exists to avoid, reintroduced
  * by a radius. Rounded on the reading side, near-square on the side the tail
@@ -875,11 +907,17 @@ const TimelineScrubber = ({
      *
      * So the vertical slop roughly doubles (the axis a thumb misses on, and
      * the one with nothing but bar above and below), and the left reach goes
-     * out past the swerve so a finger landing on the lump grabs it. The right
-     * still only has to cover the bezel.
+     * out past the swerve so a finger landing on the lump grabs it.
+     *
+     * The RIGHT grew with the gap. It only ever had to cover the bezel and a
+     * fingertip's overhang, and at an inset of 2 that was 16. The bar now
+     * stands 10pt off the edge — Mark, 2026-12-18, "so that thumb can hitbox
+     * it more easily" — and 16 would have spent eight of those ten points
+     * covering page the bar used to occupy, leaving less overhang past the
+     * edge than before the bar moved. 24 keeps it.
      */
     .hitSlop(indexBar
-      ? { top: 56, bottom: 56, left: 44, right: 16 }
+      ? { top: 56, bottom: 56, left: 44, right: 24 }
       : { top: 30, bottom: 30, left: 26, right: 14 })
     .onBegin(() => {
       'worklet';
@@ -1492,7 +1530,10 @@ const styles = StyleSheet.create({
   },
   calloutLetter: {
     color: '#FFFFFF',
-    fontSize: 16,
+    // Up with the panel. "Expand the letter" is the ask it answers, and the
+    // reason behind the ask is that it is read at arm's length with a thumb
+    // beside it, which is the worst condition any type in the app is read in.
+    fontSize: 18,
     // THIN, like the alphabet it is reading off. At 700 it was the heaviest
     // thing on the page beside a bar of 300-weight letters — the one place
     // the index stopped looking like itself. utils/fonts maps this to

@@ -593,6 +593,30 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
+   * …AND THE WHOLE ASSEMBLY STANDS CLEAR OF THE HAND HOLDING IT.
+   *
+   * Mark, 2026-12-18: "expand the letter and notch to be more far out left
+   * from index bar and push index bar more far left with a greater space
+   * from right edge of screen so that thumb can hitbox it more easily and
+   * that the letter overlay won't be covered by my thumb."
+   *
+   * Both halves are reachable by a scan, and they have to be pinned
+   * TOGETHER because the join made them one measurement: the panel's near
+   * edge is INDEX_RIGHT + the measured bar + JOIN_X, so trimming either
+   * number puts the letter back under the thumb. A thumb on the bar covers
+   * roughly 45pt in from the edge; the bar measures 19–21 at any font scale
+   * the alphabet still fits at, so 19 is the safe stand-in here.
+   */
+  test('the letter panel clears a thumb, and the bar stands off the bezel', () => {
+    const right = Number(/const INDEX_RIGHT = (\d+);/.exec(SCRUB)[1]);
+    const depth = Number(/notchGeometry\(\{ depth: (\d+)/.exec(SCRUB)[1]);
+    expect(right + 19 + depth).toBeGreaterThanOrEqual(45);
+    // Off the edge in its own right: at 2 the bar sat on the bezel, and on
+    // a phone with rounded sides part of it sat on the curve.
+    expect(right).toBeGreaterThanOrEqual(8);
+  });
+
+  /**
    * …AND THE PANEL ARRIVES WITHOUT CROSSING THE TAIL.
    *
    * It travels on the drag spring, and its old travel was a free translate
