@@ -431,8 +431,14 @@ const SLOT_SPRING = { damping: 38, stiffness: 400, mass: 1 };
 // Both moves were the same rule, which is that the panel is sized against
 // the SWERVE and not against the letter: a tile nearly as tall as it is wide
 // reads as a different kind of object parked next to a slim taper.
-const CALLOUT_W = 34;
-const CALLOUT_H = 26;
+//
+// 41 × 31 now — Mark, 2026-12-18: "a bit larger like 1.2 its current size so
+// it can be well seen and read." 34 × 26 × 1.2, and the letter and the
+// radius go up by the same factor, because the ratio is the thing that was
+// being judged and scaling one part of it is how a shape stops looking like
+// itself. It is still wider than it is tall.
+const CALLOUT_W = 41;
+const CALLOUT_H = 31;
 /**
  * …and rounded the same on every edge. Mark, 2026-12-18: "border radius all
  * its edges subtly."
@@ -441,10 +447,11 @@ const CALLOUT_H = 26;
  * join's doing: the tail's flat cut had to stay inside the panel's
  * silhouette, so that edge had to be near-square. Nothing meets it now, so
  * nothing argues for two radii — and two radii on a free-standing tile
- * reads as a tab, which is a different object. 8 on a 26pt box is rounded
- * without being a pill.
+ * reads as a tab, which is a different object. 10 on a 31pt box is rounded
+ * without being a pill, and it is the 8-on-26 that was approved, scaled
+ * with everything else.
  */
-const CALLOUT_R = 8;
+const CALLOUT_R = 10;
 /**
  * The air between the swerve's nose and the panel, measured from the
  * swerve's DEEPEST reach.
@@ -455,11 +462,18 @@ const CALLOUT_R = 8;
  * `LUMP_MAX_REACH` here — the open AND the bite, so a letter crossing
  * cannot close the gap.
  *
- * 11, which is also what keeps the reading out from under a hand: a thumb
- * on the bar covers roughly 45pt in from the edge, and INDEX_RIGHT + the
- * bar + the reach + this is 51. Those are the only numbers that decide it.
+ * It is also the only thing left that moves the reading out from under a
+ * hand, which is what it is really for. 45pt in from the edge is a thumb's
+ * CONTACT patch; the finger behind it covers more, and 51 — INDEX_RIGHT +
+ * the bar + the reach + the 11 this was — turned out to be inside that.
+ * Mark, 2026-12-18, for the second time: "make the letter hover panel be
+ * more left of the index … so it can be well seen and read."
+ *
+ * 20, which puts the panel's near edge at 60. The swerve still points
+ * across it: 20pt is a margin between two pieces of one control, not the
+ * half-screen the first floating bubble used to sit at.
  */
-const CALLOUT_GAP = 11;
+const CALLOUT_GAP = 20;
 /** How far it travels on its way out — small; it is a reveal, not a flight. */
 const CALLOUT_TRAVEL = 12;
 
@@ -1595,10 +1609,11 @@ const styles = StyleSheet.create({
   },
   calloutLetter: {
     color: '#FFFFFF',
-    // Up with the panel. "Expand the letter" is the ask it answers, and the
-    // reason behind the ask is that it is read at arm's length with a thumb
-    // beside it, which is the worst condition any type in the app is read in.
-    fontSize: 18,
+    // Up with the panel, by the same 1.2. "So it can be well seen and read"
+    // is the ask it answers, and the reason behind the ask is that it is
+    // read at arm's length with a thumb beside it, which is the worst
+    // condition any type in the app is read in.
+    fontSize: 22,
     // THIN, like the alphabet it is reading off. At 700 it was the heaviest
     // thing on the page beside a bar of 300-weight letters — the one place
     // the index stopped looking like itself. utils/fonts maps this to
