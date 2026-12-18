@@ -60,7 +60,40 @@ const cacheKey = (parent, sort, order) => {
   return `turtle.filesCache.${h >>> 0}.${parent}.${sort}.${order}`;
 };
 
-const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' });
+/**
+ * ── PUTTING A FOLDER BACK WHERE THE LIST IS ACTUALLY ORDERED ───────────────
+ *
+ * The local transforms below re-sorted the whole folder list BY NAME, and
+ * the list is not ordered by name: the request is
+ * `/folders?...&sort=date&order=desc` and that is the default both here and
+ * in FolderPage. So making a folder, or renaming one, silently reshuffled
+ * everything on screen into A–Z until the next refresh put it back — the
+ * kind of thing you see and cannot explain, because nothing you did was
+ * about order. Mark, 2026-12-18: "see if you can fix the silent reshuffle."
+ *
+ * One comparator, keyed the same way `sortFolderItems` keys the file list,
+ * and every transform takes the sort it is operating under. A folder list
+ * has only the two keys the rows can show — a name and a made-on date; size
+ * and type are file facts, and a sort on one of those leaves the folders in
+ * date order, which is what they were in before anyone touched the control.
+ */
+// `Date.parse('')` is NaN and `Date.parse(0)` is the year 2000 — a folder
+// made before the column existed must not sort as if it were made then.
+const madeAt = (f) => {
+  const t = Date.parse(f && f.createdAt ? f.createdAt : '');
+  return Number.isNaN(t) ? 0 : t;
+};
+const FOLDER_KEYS = {
+  name: (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }),
+  date: (a, b) => madeAt(a) - madeAt(b),
+};
+export const sortFolders = (folders, sort = 'date', order = 'desc') => {
+  const cmp = FOLDER_KEYS[sort] || FOLDER_KEYS.date;
+  const sign = order === 'asc' ? 1 : -1;
+  // Tie-broken on id, like sortFolderItems — two folders made in the same
+  // second must not swap places on every re-render.
+  return [...folders].sort((a, b) => sign * cmp(a, b) || String(a.id).localeCompare(String(b.id)) * sign);
+};
 
 // ── pure transforms (exported for tests) ────────────────────────────────────
 /**
@@ -79,9 +112,19 @@ export const appendItems = (items, next) => {
   return fresh.length ? [...items, ...fresh] : items;
 };
 
-export const applyRename = (l, id, name) => ({ ...l, folders: l.folders.map((f) => (f.id === id ? { ...f, name } : f)).sort(byName) });
+export const applyRename = (l, id, name, sort, order) => ({
+  ...l,
+  folders: sortFolders(l.folders.map((f) => (f.id === id ? { ...f, name } : f)), sort, order),
+});
 export const withoutFolder = (l, id) => ({ ...l, folders: l.folders.filter((f) => f.id !== id) });
-export const withFolder = (l, folder) => ({ ...l, folders: [...l.folders.filter((f) => f.id !== folder.id), { itemCount: 0, folderCount: 0, covers: [], ...folder }].sort(byName) });
+export const withFolder = (l, folder, sort, order) => ({
+  ...l,
+  folders: sortFolders(
+    [...l.folders.filter((f) => f.id !== folder.id), { itemCount: 0, folderCount: 0, covers: [], ...folder }],
+    sort,
+    order,
+  ),
+});
 export const withoutItems = (l, ids) => {
   const gone = new Set(ids.map(String));
   const items = l.items.filter((i) => !gone.has(String(i.id)));
@@ -285,23 +328,27 @@ export default function useFolderData(parent, { sort = 'date', order = 'desc' } 
     const tempId = `tmp_${Date.now()}`;
     const parentId = parent === 'root' || parent === 'unfiled' ? null : parent;
     const r = await optimistic(
-      (l) => withFolder(l, { id: tempId, name, parentId, pending: true }),
+      // `createdAt` NOW, not left empty: under the date sort this list is
+      // actually in, a folder with no date parses to 0 and the one you just
+      // made lands at the very bottom. The server sends the real stamp back
+      // and the row below replaces this one with it.
+      (l) => withFolder(l, { id: tempId, name, parentId, pending: true, createdAt: new Date().toISOString() }, sort, order),
       { method: 'post', path: '/folders', body: { parentId, name }, label: `New folder “${name}”` },
       (l) => withoutFolder(l, tempId),
     );
     const real = r.result?.folder;
-    if (real) setData((l) => (l ? withFolder(withoutFolder(l, tempId), real) : l));
+    if (real) setData((l) => (l ? withFolder(withoutFolder(l, tempId), real, sort, order) : l));
     return { queued: r.queued, folder: real || null };
-  }, [optimistic, parent]);
+  }, [optimistic, parent, sort, order]);
 
   const renameFolder = useCallback((id, name) => {
     const before = dataRef.current?.folders.find((f) => f.id === id)?.name ?? name;
     return optimistic(
-      (l) => applyRename(l, id, name),
+      (l) => applyRename(l, id, name, sort, order),
       { method: 'patch', path: `/folders/${id}`, body: { name }, key: `folder:rename:${id}`, label: `Rename “${name}”` },
-      (l) => applyRename(l, id, before),
+      (l) => applyRename(l, id, before, sort, order),
     );
-  }, [optimistic]);
+  }, [optimistic, sort, order]);
 
   const moveFolder = useCallback((id, parentId) => {
     const snapshot = dataRef.current?.folders.find((f) => f.id === id) ?? null;
@@ -309,9 +356,9 @@ export default function useFolderData(parent, { sort = 'date', order = 'desc' } 
     return optimistic(
       (l) => withoutFolder(l, id),
       { method: 'patch', path: `/folders/${id}`, body: { parentId: target }, key: `folder:move:${id}`, label: 'Move folder' },
-      (l) => (snapshot ? withFolder(l, snapshot) : l),
+      (l) => (snapshot ? withFolder(l, snapshot, sort, order) : l),
     );
-  }, [optimistic]);
+  }, [optimistic, sort, order]);
 
   const deleteFolder = useCallback((id, moveTo = null) => {
     const snapshot = dataRef.current?.folders.find((f) => f.id === id) ?? null;
@@ -319,9 +366,9 @@ export default function useFolderData(parent, { sort = 'date', order = 'desc' } 
     return optimistic(
       (l) => withoutFolder(l, id),
       { method: 'delete', path: `/folders/${id}${q}`, key: `folder:delete:${id}`, label: 'Delete folder' },
-      (l) => (snapshot ? withFolder(l, snapshot) : l),
+      (l) => (snapshot ? withFolder(l, snapshot, sort, order) : l),
     );
-  }, [optimistic]);
+  }, [optimistic, sort, order]);
 
   /**
    * How many of `ids` are actually drawn — which is how far our place in the

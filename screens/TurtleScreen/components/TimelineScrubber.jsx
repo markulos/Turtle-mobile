@@ -151,13 +151,26 @@ const INDEX_PAD_H = 5;
  * …with a FLOOR, because a bar with no column has no content to measure.
  *
  * The letters are what size this thing, and on a list sorted by date there
- * are none (see `indexBar`): the column would come out at its two paddings
- * and the bar would be a 10pt stripe — a different object from the one next
- * to it in the other order, which is the opposite of what unifying them was
- * for. 21 is what the alphabet measures to at the default font scale, so at
- * that scale the two are identical and above it the letters still win.
+ * are none (see `indexBar`). 21 is what the alphabet measures to at the
+ * default font scale, so the lettered bar is that wide at that scale and
+ * wider above it.
  */
 const BAR_MIN_W = 21;
+/**
+ * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
+ * the dates."
+ *
+ * A 21pt slab of black down the whole page with nothing printed on it is a
+ * lot of furniture for a scroll position — the width was only ever earned
+ * by the letters, and with no letters it is unearned. 10 is a track with a
+ * lens in it, which is what this actually is in that order, and it is still
+ * the same object: same fill, same cap, same swerve, same readout. Only the
+ * part the alphabet paid for goes away with the alphabet.
+ *
+ * The grab zone does not change — it is hitSlop off the lens, and reaches
+ * 44pt to the left and past the bezel to the right either way.
+ */
+const BAR_BARE_W = 10;
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
  * index rail further out from the left edge of the screen."
@@ -1564,7 +1577,7 @@ const TimelineScrubber = ({
       {indexBar ? (
         <View
           pointerEvents="none"
-          style={styles.indexColumn}
+          style={[styles.indexColumn, { minWidth: hasSlots ? BAR_MIN_W : BAR_BARE_W }]}
           onLayout={(e) => {
             const w = e.nativeEvent.layout.width;
             setBarW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
@@ -1627,9 +1640,8 @@ const styles = StyleSheet.create({
     top: 0,
     bottom: 0,
     right: INDEX_RIGHT,
-    // A floor, not a size. It still measures itself; it just cannot
-    // collapse when there is nothing printed on it. See BAR_MIN_W.
-    minWidth: BAR_MIN_W,
+    // A floor, not a size, and set per render — the lettered bar and the
+    // bare one do not earn the same one. See BAR_MIN_W / BAR_BARE_W.
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: INDEX_PAD_V,

@@ -18,7 +18,7 @@ jest.mock('../../../../../context/ServerContext', () => ({
 const mockSendOrQueue = jest.fn();
 jest.mock('../../../../../services/offlineQueue', () => ({ sendOrQueue: (...a) => mockSendOrQueue(...a) }));
 
-import useFolderData, { appendItems, applyRename, withoutFolder, withoutItems, withFolder } from '../useFolderData';
+import useFolderData, { appendItems, applyRename, withoutFolder, withoutItems, withFolder, sortFolders } from '../useFolderData';
 
 const hashOf = (token) => { let h = 0; for (let i = 0; i < token.length; i++) h = (h * 31 + token.charCodeAt(i)) | 0; return h >>> 0; };
 const listing = () => ({
@@ -267,6 +267,60 @@ describe('useFolderData', () => {
     expect(withoutFolder(l, 'fld_bbbbbbbbbbbb').folders).toEqual([]);
     expect(withoutItems(l, ['doc-1']).items).toEqual([]);
     expect(withoutItems(l, ['doc-1']).pagination.total).toBe(0);
-    expect(withFolder(l, { id: 'x', name: 'apple' }).folders.map((f) => f.name)).toEqual(['apple', 'Taxes']);
+    expect(withFolder(l, { id: 'x', name: 'apple' }, 'name', 'asc').folders.map((f) => f.name))
+      .toEqual(['apple', 'Taxes']);
+  });
+
+  /**
+   * THE LIST IS NOT IN NAME ORDER, SO THE TRANSFORMS MAY NOT PUT IT THERE.
+   *
+   * Mark, 2026-12-18: "see if you can fix the silent reshuffle." Every local
+   * folder transform re-sorted the whole list by NAME, and the request is
+   * `/folders?…&sort=date&order=desc` — the default here and in FolderPage.
+   * So making a folder, or renaming one, flipped everything on screen into
+   * A–Z until the next refresh put it back. You see it and cannot explain
+   * it, because nothing you did was about order.
+   */
+  describe('a local change leaves the order alone', () => {
+    const dated = (folders) => ({
+      folders, items: [], pagination: { total: 0, served: 0, hasMore: false },
+    });
+    const THREE = () => dated([
+      { id: 'f1', name: 'Zebra', createdAt: '2026-11-03T00:00:00Z' },
+      { id: 'f2', name: 'Apple', createdAt: '2026-10-14T00:00:00Z' },
+      { id: 'f3', name: 'Mango', createdAt: '2026-09-28T00:00:00Z' },
+    ]);
+
+    it('a rename under the date sort does not move the row', () => {
+      // 'Zebra' → 'Aardvark' is the worst case: first by date, last by name.
+      expect(applyRename(THREE(), 'f1', 'Aardvark', 'date', 'desc').folders.map((f) => f.id))
+        .toEqual(['f1', 'f2', 'f3']);
+    });
+
+    it('…and under the name sort it does', () => {
+      expect(applyRename(THREE(), 'f1', 'Aardvark', 'name', 'asc').folders.map((f) => f.id))
+        .toEqual(['f1', 'f2', 'f3']);
+      expect(applyRename(THREE(), 'f2', 'Zucchini', 'name', 'asc').folders.map((f) => f.id))
+        .toEqual(['f3', 'f1', 'f2']);
+    });
+
+    it('a folder just made lands at the TOP of a newest-first list', () => {
+      const made = withFolder(THREE(), { id: 'new', name: 'Banking', createdAt: '2026-12-18T00:00:00Z' }, 'date', 'desc');
+      expect(made.folders.map((f) => f.id)).toEqual(['new', 'f1', 'f2', 'f3']);
+    });
+
+    it('…which is why the optimistic row carries a date at all', () => {
+      // Without one it parses to 0 and the folder you just made goes to the
+      // very bottom of its own list.
+      const undated = withFolder(THREE(), { id: 'new', name: 'Banking' }, 'date', 'desc');
+      expect(undated.folders[undated.folders.length - 1].id).toBe('new');
+    });
+
+    it('an unknown sort key leaves folders in date order', () => {
+      // The sheet offers Size and Type, which are facts about FILES. Folders
+      // have neither, so they stay where they were rather than scattering.
+      expect(sortFolders(THREE().folders, 'size', 'desc').map((f) => f.id))
+        .toEqual(['f1', 'f2', 'f3']);
+    });
   });
 });

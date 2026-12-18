@@ -329,7 +329,9 @@ describe('the handle’s grab zone', () => {
     // bar covering the handle's whole travel, drawn OVER it (so the lens does
     // not wash out the letter you are on). Touchable, it would swallow every
     // drag the handle exists to take.
-    expect(SCRUB).toMatch(/style=\{styles\.indexColumn\}/);
+    expect(SCRUB).toMatch(/style=\{\[styles\.indexColumn,/);
+    const col = SCRUB.slice(SCRUB.indexOf('styles.indexColumn, {') - 200);
+    expect(col.slice(0, col.indexOf('onLayout'))).toMatch(/pointerEvents="none"/);
   });
 });
 
@@ -804,7 +806,7 @@ describe('the index bar sizes and spaces itself', () => {
     // position at all. Backdrop, then handle, then letters.
     const backdrop = SCRUB.indexOf('styles.indexBackdrop');
     const handle = SCRUB.indexOf('<GestureDetector gesture={pan}>');
-    const letters = SCRUB.indexOf('style={styles.indexColumn}');
+    const letters = SCRUB.indexOf('styles.indexColumn,');
     expect(backdrop).toBeGreaterThan(-1);
     expect(backdrop).toBeLessThan(handle);
     expect(handle).toBeLessThan(letters);
@@ -818,10 +820,15 @@ describe('the index bar sizes and spaces itself', () => {
     // that looked right at one font scale and clipped at the next.
     expect(column()).not.toMatch(/\bwidth:/);
     expect(column()).toMatch(/right: INDEX_RIGHT/);
-    // …but it may not COLLAPSE either. On a date-sorted list there are no
-    // letters, so the column would measure to its two paddings and the bar
-    // would be a 10pt stripe beside a 21pt one in the other order.
-    expect(column()).toMatch(/minWidth: BAR_MIN_W,/);
+    // …against a FLOOR set per render, because the lettered bar and the bare
+    // one do not earn the same one: 21 is what an alphabet measures to, and
+    // a bar with nothing printed on it is a slim track. Mark, 2026-12-18:
+    // "thin out the bar if it is the dates."
+    expect(SCRUB).toMatch(/styles\.indexColumn, \{ minWidth: hasSlots \? BAR_MIN_W : BAR_BARE_W \}/);
+    const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+    expect(n('BAR_BARE_W')).toBeLessThan(n('BAR_MIN_W'));
+    // Not narrower than its own padding, or the floor is a lie.
+    expect(n('BAR_BARE_W')).toBeGreaterThanOrEqual(2 * n('INDEX_PAD_H'));
     // ...and the lens is sized FROM that measurement, not from its own guess.
     expect(SCRUB).toMatch(/width: Math\.max\(0, barW - 2\)/);
   });
