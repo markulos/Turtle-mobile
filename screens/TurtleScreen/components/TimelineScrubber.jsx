@@ -180,17 +180,40 @@ const BAR_MIN_W = 21;
  *
  * Nothing about touching it changes with the width. The target is a 44pt
  * view (`styles.grab`) and always was going to have to be — see the note
- * on it in the JSX.
+ * on it in the JSX. That is what makes a hairline reasonable at all.
  *
  * It is DECLARED, not measured, which the lettered width is not: the column
  * carries 5pt of padding either side for the letters, so a measured bare
  * bar could never go under 10 however thin it was asked to be.
- *
- * The grab zone does not change with it. That is hitSlop off the lens and
- * it is 72pt across whatever the bar is doing — a thin bar is not a small
- * target, and the two have never been the same thing here.
  */
-const BAR_BARE_W = 4;
+const BAR_LINE_W = StyleSheet.hairlineWidth;
+/**
+ * …and the line is OPAQUE where the slab is not.
+ *
+ * `BAR_FILL`'s 0.92 is there so a 21pt block of black reads as a control
+ * sitting on the page rather than a hole cut in it. One physical pixel has
+ * no such problem, and the translucency costs something here that it does
+ * not there: the dot and the swerve both sit ON the line, and two
+ * translucent fills overlapping print 0.92 over 0.92 as a darker patch —
+ * the seam the bay already closes on the bar's edge to avoid. Opaque, they
+ * can overlap as much as they like and the silhouette is one colour.
+ */
+const LINE_FILL = '#0C0C0D';
+/**
+ * WHERE YOU ARE, WHEN NOTHING IS BEING DRAGGED: a dot on the line.
+ *
+ * Mark, 2026-12-18: "only bring out the notch on thumb drag move otherwise
+ * keep it as a dot, also remove that line in the middle of the notch." The
+ * line in the middle was the LENS — a translucent capsule the width of the
+ * bar, which is right inside a 21pt slab of letters it must not wash out
+ * and is a grey stripe down the middle of a swerve when the bar is 4pt
+ * wide and has no letters to protect.
+ *
+ * So on the line there is no lens. There is a dot, which is wider than the
+ * line it rides, and it shrinks to nothing as the swerve comes out — the
+ * two are the same mark in two states rather than two marks.
+ */
+const DOT_D = 9;
 /**
  * The lens, and a BRIGHTER one on the bare bar.
  *
@@ -211,7 +234,6 @@ const BAR_BARE_W = 4;
  */
 const INDEX_GRAB_W = 44;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
-const LENS_FILL_BARE = 'rgba(255,255,255,0.62)';
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
  * index rail further out from the left edge of the screen."
@@ -338,6 +360,9 @@ const LUMP_MAX_REACH = LUMP_REST * (LUMP_OPEN_S + LUMP_BEAT_S);
 const LUMP_MAX = Math.ceil(LUMP_REST * (1 + 1.14 * (LUMP_OPEN_S - 1) + LUMP_BEAT_S));
 const LUMP = notchGeometry({ depth: LUMP_MAX, tipR: 13, filletR: 76, span: 86, pad: 2 });
 const LUMP_REST_S = LUMP_REST / LUMP.depth;
+/** Where the swerve gets to under a thumb, and its nip — see `bareBar`. */
+const LUMP_DRAG_S = (LUMP_REST * LUMP_OPEN_S) / LUMP_MAX;
+const LUMP_BITE_S = (LUMP_REST * LUMP_BEAT_S) / LUMP_MAX;
 /**
  * How much room each side of the bar needs inside the clip.
  *
@@ -1270,9 +1295,28 @@ const TimelineScrubber = ({
   // The agenda's multipliers, divided down into the box the profile was
   // solved in — which is why this reads as `REST_S × (1 + …)` rather than
   // the agenda's bare `1 + …`. See LUMP_MAX.
-  const lumpGrow = useDerivedValue(
-    () => LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S),
-  );
+  /**
+   * …and on the LINE the swerve is not there at all until you touch it.
+   *
+   * Mark, 2026-12-18: "only bring out the notch on thumb drag move,
+   * otherwise keep it as a dot." The slab could afford a swerve that is
+   * always lightly cut — that is the agenda's whole character and what
+   * "move fluidly" meant. A hairline cannot: a permanent bulge on one
+   * physical pixel of line is not a breath, it is the only thing on the
+   * rail, and the dot is doing that job better.
+   *
+   * So on the line it runs 0 → the drag reach, and the BITE goes with it
+   * — multiplied by the same progress, because a nip out of a swerve that
+   * is not there is a lobe popping out of a line every time you scroll
+   * past a month.
+   */
+  const lumpGrow = useDerivedValue(() => {
+    if (bareBar) {
+      const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+      return out * (LUMP_DRAG_S + lumpKick.value * LUMP_BITE_S);
+    }
+    return LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
+  });
   /**
    * THE BEZEL-SIDE SWELL, which only exists with no thumb on the bar.
    *
@@ -1285,8 +1329,12 @@ const TimelineScrubber = ({
    * Plain arithmetic over `lumpOpen`, deliberately — a second spring would
    * be a second thing to get out of step with the first, and the whole
    * point is that the two sides are one gesture.
+   *
+   * There is none of it on the line: nothing is cut there at rest, so
+   * there is nothing to mirror.
    */
   const lumpBack = useDerivedValue(() => {
+    if (bareBar) return 0;
     const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
     return LUMP_REST_S * (1 + lumpKick.value * LUMP_BEAT_S) * (1 - out);
   });
@@ -1343,6 +1391,25 @@ const TimelineScrubber = ({
       { scaleX: -lumpBack.value },
     ],
   }));
+
+  /**
+   * THE DOT, which is the swerve's other state rather than another mark.
+   *
+   * It rides the same slot and shrinks to nothing as the swerve comes out,
+   * so at rest the line has a dot on it and under a thumb it has a swerve,
+   * and never both. Scaled away rather than faded: a dot at scale 0 covers
+   * nothing, and two things in the bar's colour overlapping at half
+   * opacity is the seam this whole control keeps having to avoid.
+   */
+  const dotStyle = useAnimatedStyle(() => {
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return {
+      transform: [
+        { translateY: slotTop + slotY.value * slotStep - DOT_D / 2 },
+        { scale: 1 - out },
+      ],
+    };
+  });
 
   /**
    * The callout. Rides the same slot as everything else, and comes out on
@@ -1419,12 +1486,14 @@ const TimelineScrubber = ({
    *
    * With letters it is the column's own measurement — that is the whole
    * auto-sizing. Bare it is declared, because the column cannot measure
-   * under its own padding (see BAR_BARE_W). Everything that is positioned
+   * under its own padding (see BAR_LINE_W). Everything that is positioned
    * off the bar reads THIS: the backdrop, the lens, the clip, both lobes of
    * the swerve and the readout. One of them reading the other number is a
    * silhouette with a step in it.
    */
-  const barWidth = hasSlots ? barW : BAR_BARE_W;
+  const barWidth = hasSlots ? barW : BAR_LINE_W;
+  /** The dress with no alphabet on it: a hairline, a dot, and no resting swerve. */
+  const bareBar = !!indexBar && !hasSlots;
 
   // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
   const readoutW = dateReadout ? CALLOUT_W_DATE : CALLOUT_W;
@@ -1484,7 +1553,7 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barWidth }]} />
+        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barWidth, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
@@ -1653,23 +1722,30 @@ const TimelineScrubber = ({
               style={styles.grab}
             />
           </GestureDetector>
-          {/* The lens, which is now DRAWN and not touched. Inset one point
-              inside the bar, whatever the bar came out at. */}
-          <Reanimated.View
-            pointerEvents="none"
-            style={[
-              styles.lens,
-              {
-                // Inset a point inside the LETTERED bar, so it reads as a
-                // lens riding in it. There is nothing to ride in on a 4pt
-                // line, and an inset there would leave 2 points of lens.
-                width: hasSlots ? Math.max(0, barWidth - 2) : barWidth,
-                right: INDEX_RIGHT + (hasSlots ? 1 : 0),
-                backgroundColor: hasSlots ? LENS_FILL : LENS_FILL_BARE,
-              },
-              thumbStyle,
-            ]}
-          />
+          {/* WHERE YOU ARE — drawn, never touched, and a different object in
+              each dress.
+
+              On the LETTERED bar it is a lens: a translucent capsule inset a
+              point inside the slab, so the letter it is over reads through
+              it. On the LINE it is a dot wider than the line it rides —
+              there is nothing to ride inside, and a lens there was a grey
+              stripe down the middle of the swerve, which is the one Mark
+              asked to be taken out. */}
+          {hasSlots ? (
+            <Reanimated.View
+              pointerEvents="none"
+              style={[
+                styles.lens,
+                { width: Math.max(0, barWidth - 2), right: INDEX_RIGHT + 1 },
+                thumbStyle,
+              ]}
+            />
+          ) : (
+            <Reanimated.View
+              pointerEvents="none"
+              style={[styles.dot, { right: INDEX_RIGHT + barWidth / 2 - DOT_D / 2 }, dotStyle]}
+            />
+          )}
         </>
       ) : (
       <GestureDetector gesture={pan}>
@@ -1781,7 +1857,7 @@ const styles = StyleSheet.create({
     bottom: 0,
     right: INDEX_RIGHT,
     // A floor, not a size, and set per render — the lettered bar and the
-    // bare one do not earn the same one. See BAR_MIN_W / BAR_BARE_W.
+    // bare one do not earn the same one. See BAR_MIN_W / BAR_LINE_W.
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: INDEX_PAD_V,
@@ -1869,7 +1945,19 @@ const styles = StyleSheet.create({
     right: 0,
     width: INDEX_GRAB_W,
   },
-  // Fill is set per render: see LENS_FILL / LENS_FILL_BARE.
+  /**
+   * The dot. Opaque, like the line it rides — the two overlap, and two
+   * translucent fills overlapping print as a darker patch.
+   */
+  dot: {
+    position: 'absolute',
+    top: 0,
+    width: DOT_D,
+    height: DOT_D,
+    borderRadius: DOT_D / 2,
+    backgroundColor: LINE_FILL,
+  },
+  // Only the LETTERED bar has one; the line has a dot. See DOT_D.
   lens: {
     position: 'absolute',
     top: 0,

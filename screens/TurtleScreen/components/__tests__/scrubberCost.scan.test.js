@@ -480,8 +480,15 @@ describe('the index bar sizes and spaces itself', () => {
     // coming back would be worse than the lurch it is there to smooth.
     const slot = /SLOT_SPRING = \{ damping: (\d+), stiffness: (\d+)/.exec(SCRUB);
     expect(zeta(Number(slot[1]), Number(slot[2]))).toBeGreaterThanOrEqual(0.9);
-    // Rests CUT — at the resting scale — not at 0.
-    expect(SCRUB).toMatch(/const lumpGrow = useDerivedValue\(\s*\(\) => LUMP_REST_S \* \(1 \+ lumpOpen\.value/);
+    // Rests CUT on the LETTERED bar — at the resting scale, not at 0.
+    expect(SCRUB).toMatch(/return LUMP_REST_S \* \(1 \+ lumpOpen\.value \+ lumpKick\.value \* LUMP_BEAT_S\);/);
+    // …and not at all on the LINE, where the dot is the resting mark and a
+    // permanent bulge on one physical pixel is not a breath. Mark,
+    // 2026-12-18: "only bring out the notch on thumb drag move." The BITE
+    // rides the same progress, or a letter crossed while scrolling pops a
+    // lobe out of a line that has no swerve on it.
+    expect(SCRUB).toMatch(/if \(bareBar\) \{[\s\S]*?return out \* \(LUMP_DRAG_S \+ lumpKick\.value \* LUMP_BITE_S\);/);
+    expect(SCRUB).toMatch(/const bareBar = !!indexBar && !hasSlots;/);
   });
 
   /**
@@ -865,15 +872,29 @@ describe('the index bar sizes and spaces itself', () => {
      * a silhouette with a step in it, which is why the raw `barW` may not
      * appear anywhere but its own declaration.
      */
-    expect(SCRUB).toMatch(/const barWidth = hasSlots \? barW : BAR_BARE_W;/);
+    expect(SCRUB).toMatch(/const barWidth = hasSlots \? barW : BAR_LINE_W;/);
     // Twice: the state it is measured into, and the line that chooses.
     expect(SCRUB_CODE.match(/\bbarW\b/g) || []).toHaveLength(2);
     const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
-    expect(n('BAR_BARE_W')).toBeLessThan(n('BAR_MIN_W'));
+    // The line is one physical pixel, so there is no number to compare —
+    // what matters is that it is declared and not measured.
+    expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);
     // ...and the lens is sized FROM that measurement, not from its own
     // guess — inset inside the lettered bar, and the full width of the
     // line, where an inset would leave two points of it.
-    expect(SCRUB).toMatch(/width: hasSlots \? Math\.max\(0, barWidth - 2\) : barWidth,/);
+    expect(SCRUB).toMatch(/\{ width: Math\.max\(0, barWidth - 2\), right: INDEX_RIGHT \+ 1 \}/);
+    // …and the LINE has no lens at all — that grey stripe down the middle
+    // of the swerve is the thing Mark asked to be taken out. It has a dot,
+    // which is wider than the line it rides and shrinks away as the swerve
+    // comes out, so the two are one mark in two states.
+    expect(SCRUB).toMatch(/styles\.dot, \{ right: INDEX_RIGHT \+ barWidth \/ 2 - DOT_D \/ 2 \}, dotStyle/);
+    expect(SCRUB).toMatch(/\{ scale: 1 - out \}/);
+    expect(SCRUB_CODE).not.toMatch(/LENS_FILL_BARE/);
+    // The line is OPAQUE: the dot and the swerve both sit on it, and two
+    // translucent fills overlapping print as a darker patch.
+    expect(SCRUB).toMatch(/const LINE_FILL = '#[0-9A-Fa-f]{6}';/);
+    expect(SCRUB).toMatch(/backgroundColor: hasSlots \? BAR_FILL : LINE_FILL/);
+    expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);
   });
 
   test('the letters are evenly spaced, never placed by fraction', () => {
