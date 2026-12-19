@@ -52,7 +52,7 @@ import Reanimated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
 import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
 
@@ -199,6 +199,18 @@ const BAR_LINE_W = StyleSheet.hairlineWidth;
  * can overlap as much as they like and the silhouette is one colour.
  */
 const LINE_FILL = '#0C0C0D';
+/**
+ * …and the swerve lifts toward its tip. Mark, 2026-12-18: "see if you can
+ * give it a slight gradient."
+ *
+ * Two stops, right to left: the bar's own colour exactly where the two
+ * meet, and this at the nose. The direction is not a choice — the join is
+ * an abutment of two fills, so the stop AT the edge has to be the bar's
+ * colour or the gradient prints the seam three passes went into removing.
+ * Lifting rather than deepening because a tip that darkens reads as a
+ * shadow UNDER the bar, and this is the part standing out of it.
+ */
+const LUMP_TIP = '#2E2E31';
 /**
  * WHERE YOU ARE, WHEN NOTHING IS BEING DRAGGED: a dot on the line.
  *
@@ -366,13 +378,12 @@ const LUMP_BITE_S = (LUMP_REST * LUMP_BEAT_S) / LUMP_MAX;
 /**
  * How much room each side of the bar needs inside the clip.
  *
- * FRONT has to clear the deepest reach with slack — the clip is the only
- * thing that could cut the nose off, and a cut nose is what this pass is
- * undoing. BACK is the resting reach bitten, plus a point; it has to stay
- * under INDEX_RIGHT or the bezel-side swell prints on the bezel.
+ * It has to clear the deepest reach with slack — the clip is the only
+ * thing that could cut the nose off, and a cut nose is what the pass
+ * before last was undoing. There is no BACK any more: the swerve is on one
+ * side, which is the left.
  */
 const LUMP_FRONT = Math.ceil(LUMP_MAX_REACH) + 3;
-const LUMP_BACK = Math.ceil(LUMP_REST * (1 + LUMP_BEAT_S)) + 1;
 
 /**
  * ── AIR AT THE TWO ENDS, AND IT IS THE SWERVE THAT SETS IT ────────────────
@@ -1318,28 +1329,6 @@ const TimelineScrubber = ({
     return LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
   });
   /**
-   * THE BEZEL-SIDE SWELL, which only exists with no thumb on the bar.
-   *
-   * Mark, 2026-12-18: "keep the notch subtle and small and on both sides
-   * when there's no thumb covering it." Both halves of that are here: it
-   * never grows past the resting reach, and it withdraws to nothing as the
-   * front one reaches out, so the moment a finger is down the bar has one
-   * tail and not two horns.
-   *
-   * Plain arithmetic over `lumpOpen`, deliberately — a second spring would
-   * be a second thing to get out of step with the first, and the whole
-   * point is that the two sides are one gesture.
-   *
-   * There is none of it on the line: nothing is cut there at rest, so
-   * there is nothing to mirror.
-   */
-  const lumpBack = useDerivedValue(() => {
-    if (bareBar) return 0;
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-    return LUMP_REST_S * (1 + lumpKick.value * LUMP_BEAT_S) * (1 - out);
-  });
-
-  /**
    * THE TRAVEL, SMOOTHED — and all three parts ride this one value.
    *
    * Mark, 2026-12-17: "let the notch translate Y smoothly at the same spot of
@@ -1378,17 +1367,6 @@ const TimelineScrubber = ({
       { translateY: slotTop + slotY.value * slotStep - LUMP.span / 2 },
       { translateX: notchAnchor(LUMP.edgeX, LUMP.svgW, lumpGrow.value) },
       { scaleX: lumpGrow.value },
-    ],
-  }));
-
-  // The bezel side, the same shape mirrored: the anchor and the scale both
-  // flip, which lands `edgeX` on the bar's RIGHT edge and reaches the other
-  // way. Same slot, so the bar swells as one waist rather than twice.
-  const lumpBackStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: slotTop + slotY.value * slotStep - LUMP.span / 2 },
-      { translateX: -notchAnchor(LUMP.edgeX, LUMP.svgW, lumpBack.value) },
-      { scaleX: -lumpBack.value },
     ],
   }));
 
@@ -1494,6 +1472,14 @@ const TimelineScrubber = ({
   const barWidth = hasSlots ? barW : BAR_LINE_W;
   /** The dress with no alphabet on it: a hairline, a dot, and no resting swerve. */
   const bareBar = !!indexBar && !hasSlots;
+  /**
+   * The swerve's fill carries the bar's own alpha, whichever bar it is on.
+   * `BAR_FILL` is rgba(12,12,13,0.92) and `LINE_FILL` is the same colour
+   * opaque, so the gradient takes the colour from one constant and the
+   * transparency from here — a stop cannot be given an rgba() and a second
+   * opacity without multiplying them.
+   */
+  const lumpAlpha = hasSlots ? 0.92 : 1;
 
   // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
   const readoutW = dateReadout ? CALLOUT_W_DATE : CALLOUT_W;
@@ -1594,21 +1580,51 @@ const TimelineScrubber = ({
               end unless the rail is shorter than the whole alphabet needs.
               Clamping its position instead would decouple it from the
               letter, which is the mismatch this all started with.
-              On the bezel side it reaches LUMP_BACK and no further, so the
-              resting swell there can never print on the bezel however the
-              bar measures. */}
+              ONE SIDE, and it is the left. Mark, 2026-12-18: "make the
+              notch on one side (left side)." It had a mirrored lobe on the
+              bezel side for a few hours, from "on both sides when there's
+              no thumb covering it"; a swell that only ever reads as the bar
+              thickening is not worth a second SVG and a second style, and
+              on the line there is nothing cut at rest to mirror anyway. */}
           <View
             pointerEvents="none"
             style={[
               styles.lumpClip,
-              { right: INDEX_RIGHT - LUMP_BACK, width: barWidth + LUMP_FRONT + LUMP_BACK, borderRadius: barWidth / 2 },
+              { right: INDEX_RIGHT, width: barWidth + LUMP_FRONT, borderRadius: barWidth / 2 },
             ]}
           >
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { right: barWidth + LUMP_BACK - LUMP.pad }, lumpStyle]}
+              style={[styles.lump, { right: barWidth - LUMP.pad }, lumpStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
+                {/* A SLIGHT GRADIENT along its depth. Mark, 2026-12-18:
+                  "see if you can give it a slight gradient."
+
+                  Right to left — the bar's own colour exactly where the two
+                  meet, lifting toward the tip. That direction is the only
+                  one available: the join to the bar is an abutment of two
+                  fills, so the stop AT the edge has to be the bar's colour
+                  or the gradient prints the seam it took three passes to
+                  get rid of. Lifting rather than deepening because a tip
+                  that darkens reads as a shadow under the bar, and this is
+                  the part standing out of it.
+
+                  In userSpaceOnUse, so it is in the path's own coordinates
+                  and the scaleX that opens the swerve carries it along. */}
+                <Defs>
+                  <SvgGradient
+                    id={hasSlots ? 'lumpFadeBar' : 'lumpFadeLine'}
+                    x1={LUMP.edgeX}
+                    y1="0"
+                    x2={LUMP.pad}
+                    y2="0"
+                    gradientUnits="userSpaceOnUse"
+                  >
+                    <Stop offset="0" stopColor={LINE_FILL} stopOpacity={lumpAlpha} />
+                    <Stop offset="1" stopColor={LUMP_TIP} stopOpacity={lumpAlpha} />
+                  </SvgGradient>
+                </Defs>
                 {/* Closed ON the edge, with NO overset into the bar. The
                   agenda laps its bay a point past its band because that fill
                   is opaque page-colour; this one is the bar's own
@@ -1617,22 +1633,10 @@ const TimelineScrubber = ({
                   did, and it was the one thing that looked wrong at this
                   size. The two abut exactly: the box is placed so its edgeX
                   lands on the bar's left edge, so there is nothing to lap. */}
-              <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
-              </Svg>
-            </Reanimated.View>
-            {/* THE SAME SWELL ON THE BEZEL SIDE, and the same reasoning
-                about laps: `left` here is the mirror of the `right` above,
-                so after the flip its edgeX lands exactly on the bar's right
-                edge and abuts it. One more static SVG and one more style of
-                three numbers; it is scaled to nothing while dragging rather
-                than unmounted, so the React tree never changes under a
-                finger. */}
-            <Reanimated.View
-              pointerEvents="none"
-              style={[styles.lump, { left: barWidth + LUMP_FRONT - LUMP.pad }, lumpBackStyle]}
-            >
-              <Svg width={LUMP.svgW} height={LUMP.span}>
-                <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
+                <Path
+                  d={LUMP.bayD(LUMP.edgeX)}
+                  fill={`url(#${hasSlots ? 'lumpFadeBar' : 'lumpFadeLine'})`}
+                />
               </Svg>
             </Reanimated.View>
           </View>

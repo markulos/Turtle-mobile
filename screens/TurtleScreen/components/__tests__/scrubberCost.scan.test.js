@@ -400,7 +400,7 @@ describe('the index bar sizes and spaces itself', () => {
     // Filled, not stroked — and in the BAR's colour, which is the whole
     // inversion: the agenda fills the same path with the page's colour and
     // gets a cut out of its thread.
-    expect(SCRUB).toMatch(/<Path d=\{LUMP\.bayD\([\s\S]*?fill=\{BAR_FILL\}/);
+    expect(SCRUB).toMatch(/d=\{LUMP\.bayD\(LUMP\.edgeX\)\}/);
     expect(SCRUB).toMatch(/backgroundColor: BAR_FILL/);
   });
 
@@ -664,7 +664,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the clip clears the swerve\'s deepest reach, so the taper always ends in a nose', () => {
     expect(SCRUB).toMatch(/const LUMP_FRONT = Math\.ceil\(LUMP_MAX_REACH\) \+ \d+;/);
     expect(SCRUB).toMatch(
-      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT - LUMP_BACK, width: barWidth \+ LUMP_FRONT \+ LUMP_BACK,/,
+      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT, width: barWidth \+ LUMP_FRONT,/,
     );
     const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
     const reach = n('LUMP_REST') * (n('LUMP_OPEN_S') + n('LUMP_BEAT_S'));
@@ -713,28 +713,41 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
-   * BOTH SIDES WITH NO THUMB ON IT, ONE SIDE WITH.
+   * ONE SIDE, AND IT IS THE LEFT.
    *
-   * Mark, 2026-12-18: "keep the notch subtle and small and on both sides
-   * when there's no thumb covering it." The bar stands 10pt off the bezel
-   * now, which is what made a bezel-side swell possible at all — so the
-   * swell has to stay inside that gap, and it has to GO when a finger
-   * lands, or the bar grows two horns instead of one tail.
+   * Mark, 2026-12-18: "make the notch on one side (left side)." It had a
+   * mirrored lobe on the bezel side for a few hours, from "on both sides
+   * when there's no thumb covering it". A swell that only ever reads as
+   * the bar thickening is not worth a second SVG and a second animated
+   * style, and on the line there is nothing cut at rest to mirror.
    */
-  test('the swell is on both sides at rest and withdraws under a finger', () => {
-    // Two lobes, one mirrored: the anchor and the scale both flip.
-    expect(SCRUB).toMatch(/transform:\s*\[[\s\S]*?-notchAnchor\(LUMP\.edgeX, LUMP\.svgW, lumpBack\.value\)[\s\S]*?scaleX: -lumpBack\.value/);
-    // It never grows past the resting reach, and it goes to nothing as the
-    // front one reaches out.
-    expect(SCRUB).toMatch(/return LUMP_REST_S \* \([\s\S]*?\) \* \(1 - out\);/);
-    // …and it fits in the gap the bar left itself, bite included, or it
-    // prints on the bezel.
-    const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
-    expect(Math.ceil(n('LUMP_REST') * (1 + n('LUMP_BEAT_S'))) + 1)
-      .toBeLessThanOrEqual(n('INDEX_RIGHT'));
-    // Scaled to nothing rather than unmounted: the tree must not change
-    // under a finger.
-    expect(SCRUB).not.toMatch(/lumpBack\.value > 0 \?|\{ ?lumpBack/);
+  test('the swerve is on one side, and nothing mirrors it', () => {
+    expect(SCRUB_CODE).not.toMatch(/lumpBack|LUMP_BACK/);
+    // One scaled box holding the shape, and the scale is not negated.
+    expect(SCRUB_CODE.match(/scaleX: lumpGrow\.value/g) || []).toHaveLength(1);
+    expect(SCRUB_CODE).not.toMatch(/scaleX: -/);
+    // …so the clip no longer has to reach past the bar's other edge.
+    expect(SCRUB).toMatch(/\{ right: INDEX_RIGHT, width: barWidth \+ LUMP_FRONT, borderRadius: barWidth \/ 2 \}/);
+  });
+
+  /**
+   * …AND IT LIFTS TOWARD ITS TIP.
+   *
+   * Mark, 2026-12-18: "see if you can give it a slight gradient." The
+   * direction is not a free choice: the swerve ABUTS the bar rather than
+   * lapping it, so the stop at `edgeX` has to be the bar's own colour or
+   * the gradient prints the seam three passes went into removing. And it
+   * has to be in userSpaceOnUse, or the scaleX that opens the swerve
+   * slides the gradient along it instead of carrying it.
+   */
+  test('the swerve is filled with a gradient that starts at the bar\'s colour', () => {
+    expect(SCRUB).toMatch(/gradientUnits="userSpaceOnUse"/);
+    expect(SCRUB).toMatch(/x1=\{LUMP\.edgeX\}[\s\S]*?x2=\{LUMP\.pad\}/);
+    expect(SCRUB).toMatch(/<Stop offset="0" stopColor=\{LINE_FILL\} stopOpacity=\{lumpAlpha\} \/>/);
+    expect(SCRUB).toMatch(/<Stop offset="1" stopColor=\{LUMP_TIP\} stopOpacity=\{lumpAlpha\} \/>/);
+    // The alpha comes from the dress, because a stop cannot take an rgba()
+    // and a second opacity without multiplying the two.
+    expect(SCRUB).toMatch(/const lumpAlpha = hasSlots \? 0\.92 : 1;/);
   });
 
   /**
