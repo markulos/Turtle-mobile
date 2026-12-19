@@ -1774,6 +1774,28 @@ describe('a track the library does not contain', () => {
      * were written; this one never was, so it was mounted and live over
      * Boards and Files as well.
      */
+    /**
+     * THE THING YOU TOUCH IS IN THE TREE.
+     *
+     * The grab area was a gesture `hitSlop` and RNGH does not honour
+     * positive ones on iOS (apple/RNGestureHandler.mm) — the real target
+     * was the 5pt-wide lens, which is why Mark's "does not even register".
+     * A source scan pins the view; this pins that it is actually mounted,
+     * which is the half a scan cannot see.
+     */
+    test('the rail mounts a real grab target, not just a lens', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      const grab = view.getByTestId('scrubber-grab');
+      expect(grab).toBeTruthy();
+      // It is the slider, and it spans the rail rather than the handle.
+      expect(grab.props.accessibilityRole).toBe('adjustable');
+      const flat = Object.assign({}, ...[].concat(grab.props.style || {}));
+      expect(flat.top).toBe(0);
+      expect(flat.bottom).toBe(0);
+      expect(flat.width).toBeGreaterThanOrEqual(44);
+    });
+
     test('no rail while another vault page is the one on screen', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} pageActive={false} />);

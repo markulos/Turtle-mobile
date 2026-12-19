@@ -246,69 +246,87 @@ describe('what the three feeders send it per frame', () => {
 describe('the handle’s grab zone', () => {
   const HIG_MIN = 44;       // Apple Human Interface Guidelines
   const MATERIAL_MIN = 48;  // Material Design
+  const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
+
   /**
-   * There are TWO grab zones since 2026-12-18 — the photo grid's and the
-   * index bar's, which Mark asked to be bigger. `nth` picks one: 0 is the
-   * index bar's (it is written first, as the branch's true arm), 1 the photo
-   * rail's. Every rule below still runs against the photo rail, because
-   * every word of the reasoning above is about THAT one.
+   * ── hitSlop DOES NOT ENLARGE A TARGET ON iOS ─────────────────────────
+   *
+   * Mark, 2026-12-18, twice: "the hitbox is hard to come by", then "does
+   * not even register". The block of careful arithmetic that used to live
+   * here — 24 + 30 + 30 against Material's 48, and the index bar's 56 / 44
+   * on top of it — was describing something that did not exist on the
+   * phone. RNGH's own source says so, in apple/RNGestureHandler.mm's
+   * `gestureRecognizer:shouldReceiveTouch:`: hitSlop "only works for
+   * NEGATIVE values … as this method won't be triggered unless touch
+   * starts in the bounds of the attached view."
+   *
+   * Every value here is positive. So the target was the attached view: a
+   * 24pt dot on the photo rail, and on the index bar the LENS, which is
+   * 19 × 18 with letters and 5 × 18 without.
+   *
+   * It is pinned BECAUSE it reads as correct and is inert. The index bar
+   * now takes no slop at all and has a view instead; the photo rail keeps
+   * its numbers, where they are the Android half of the job, and the iOS
+   * gap there is known and deliberately not fixed by that pass.
    */
-  const slops = () => {
+  const slop = () => {
     const all = [...SCRUB.matchAll(/\{ top: (\d+), bottom: (\d+), left: (\d+), right: (\d+) \}/g)];
-    expect(all).toHaveLength(2);
-    const thumb = Number(/const THUMB = (\d+);/.exec(SCRUB)[1]);
-    return all.map((m) => {
-      const [top, bottom, left, right] = m.slice(1).map(Number);
-      return { top, bottom, left, right, thumb };
-    });
+    expect(all).toHaveLength(1);
+    const [top, bottom, left, right] = all[0].slice(1).map(Number);
+    return { top, bottom, left, right, thumb: n('THUMB') };
   };
-  const slop = () => slops()[1];
 
-  test('clears BOTH platform minimums on both axes', () => {
-    const s = slop();
-    expect(s.thumb + s.top + s.bottom).toBeGreaterThanOrEqual(MATERIAL_MIN);
-    expect(s.thumb + s.left + s.right).toBeGreaterThanOrEqual(MATERIAL_MIN);
-    expect(s.thumb + s.top + s.bottom).toBeGreaterThanOrEqual(HIG_MIN);
+  test('the index bar takes NO slop — it has a real view', () => {
+    expect(SCRUB).toMatch(/\.hitSlop\(indexBar \? \{\} : \{ top: 30, bottom: 30, left: 26, right: 14 \}\)/);
+    // A view, with the gesture on it, that paints nothing and spans the rail.
+    const held = SCRUB.slice(SCRUB.indexOf('<GestureDetector gesture={pan}>'));
+    const first = held.slice(0, held.indexOf('</GestureDetector>'));
+    expect(first).toMatch(/<View/);
+    expect(first).toMatch(/pointerEvents=\{railActive \? 'auto' : 'none'\}/);
+    expect(first).toMatch(/style=\{styles\.grab\}/);
+    const grab = SCRUB.match(/grab: \{([\s\S]*?)\n {2}\},/);
+    expect(grab).toBeTruthy();
+    expect(grab[1]).toMatch(/top: 0,/);                       // the whole rail
+    expect(grab[1]).toMatch(/bottom: 0,/);
+    expect(grab[1]).toMatch(/right: 0,/);                     // from the edge in
+    expect(grab[1]).not.toMatch(/backgroundColor/);           // and invisible
+    // At least a finger across, which is the thing that was missing.
+    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(HIG_MIN);
+    // …and it must cover the bar it is the target for, both dresses.
+    expect(n('INDEX_GRAB_W')).toBeGreaterThan(n('INDEX_RIGHT') + n('BAR_MIN_W'));
+    // The lens is DRAWN now, never touched — it is 5pt wide on the bare bar.
+    const lensAt = SCRUB.indexOf('styles.lens,');
+    expect(lensAt).toBeGreaterThan(-1);
+    expect(SCRUB.slice(lensAt - 120, lensAt)).toMatch(/pointerEvents="none"/);
   });
 
-  test('is TALLER than it is wide — the axis you miss on is the free one', () => {
-    const s = slop();
-    expect(s.top + s.bottom).toBeGreaterThan(s.left + s.right);
+  test('…and the list stands clear of that strip', () => {
+    // A 44pt strip down the edge is where a row's own overflow button was.
+    // Touchable, it would scrub the list instead of opening a menu.
+    const clearance = Number(/const RAIL_CLEARANCE = (\d+);/.exec(MUSIC)[1]);
+    expect(clearance).toBeGreaterThanOrEqual(n('INDEX_GRAB_W') - 16);
+    expect(MUSIC).toMatch(/paddingRight: musicScrubEnabled \? RAIL_CLEARANCE : 0,/);
   });
 
-  test('reaches no further into the grid than a third of a column', () => {
+  test('the photo rail clears BOTH platform minimums on both axes', () => {
+    const s2 = slop();
+    expect(s2.thumb + s2.top + s2.bottom).toBeGreaterThanOrEqual(MATERIAL_MIN);
+    expect(s2.thumb + s2.left + s2.right).toBeGreaterThanOrEqual(MATERIAL_MIN);
+    expect(s2.thumb + s2.top + s2.bottom).toBeGreaterThanOrEqual(HIG_MIN);
+  });
+
+  test('…is TALLER than it is wide — the axis you miss on is the free one', () => {
+    const s2 = slop();
+    expect(s2.top + s2.bottom).toBeGreaterThan(s2.left + s2.right);
+  });
+
+  test('…and reaches no further into the grid than a third of a column', () => {
     // A three-up grid on the narrowest phone this ships to (320pt) is ~107pt
     // a column. Past a third of that the rail stops being an edge control.
-    const s = slop();
-    const intoContent = s.thumb + s.left;   // from the screen edge inwards
+    const s2 = slop();
+    const intoContent = s2.thumb + s2.left;   // from the screen edge inwards
     expect(intoContent).toBeLessThanOrEqual(Math.round((320 / 3) / 3) * 3 + 20);
     expect(intoContent).toBeLessThan(60);
-  });
-
-  /**
-   * THE INDEX BAR'S OWN ZONE. Mark, 2026-12-18: "increase the hitbox."
-   *
-   * The reasoning above does not transfer wholesale — what is left of THIS
-   * handle is the bar's own swerve, not a photo whose tap would be stolen —
-   * but the SHAPE of the rule does: still taller than wide, because the
-   * vertical axis is the one a thumb misses on and the one with nothing but
-   * bar above and below.
-   */
-  test('the index bar grabs over a bigger area than the photo rail', () => {
-    const [index, photos] = slops();
-    expect(index.top).toBeGreaterThan(photos.top);
-    expect(index.bottom).toBeGreaterThan(photos.bottom);
-    expect(index.left).toBeGreaterThan(photos.left);
-    // Taller than wide, the same shape rule.
-    expect(index.top + index.bottom).toBeGreaterThan(index.left + index.right);
-    // And it reaches far enough left to take a finger that landed on the
-    // swerve, which is the part that stands out into the page. Measured
-    // against the DEEPEST reach, not the resting one: a finger that is
-    // already down has the swerve out at full stretch under it.
-    const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
-    expect(index.left).toBeGreaterThanOrEqual(
-      n('LUMP_REST') * (n('LUMP_OPEN_S') + n('LUMP_BEAT_S')),
-    );
   });
 
   test('the strip itself is still not touchable', () => {
@@ -506,9 +524,15 @@ describe('the index bar sizes and spaces itself', () => {
    */
   test('the swerve bites on a letter crossed by DRAGGING, not only by scrolling', () => {
     expect(SCRUB).toMatch(/const bite = \(\) => \{\s*\n\s*'worklet';/);
-    // The pan's copy, on the branch that moves markIdx…
+    // The touch path's copy, on the branch that moves markIdx. It lives in
+    // `seekTo` now rather than inline in the pan — the bar is touched
+    // absolutely, so both onBegin and onUpdate go through the one place
+    // that turns a y into a position, and the bite belongs with them.
+    const seek = SCRUB.slice(SCRUB.indexOf('const seekTo = (y)'), SCRUB.indexOf('const pan = useMemo'));
+    expect(seek).toMatch(/if \(i !== markIdx\.value\) \{\s*\n\s*markIdx\.value = i;\s*\n\s*bite\(\);/);
     const pan = SCRUB.slice(SCRUB.indexOf('const pan = useMemo'), SCRUB.indexOf('}), [scrubTotal'));
-    expect(pan).toMatch(/if \(i !== markIdx\.value\) \{\s*\n\s*markIdx\.value = i;\s*\n\s*bite\(\);/);
+    expect(pan).toMatch(/if \(slots\.value\.bar\) seekTo\(e\.y\);/);
+    expect(pan).toMatch(/if \(S\.bar\) \{\s*\n\s*seekTo\(e\.y\);/);
     // …and the reaction's, still guarded so the two cannot double up.
     expect(SCRUB).toMatch(/if \(indexBar && \(!slots\.value\.on \|\| nextMark !== markIdx\.value\)\) bite\(\);/);
     // One definition. Two copies of the sequence is how they drift apart.

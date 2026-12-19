@@ -194,6 +194,16 @@ const BAR_BARE_W = 7;
  * capsule there is 5pt, which at 0.26 is under the threshold of visible —
  * and the lens is the only thing on that bar that says where you are.
  */
+/**
+ * How wide the index bar's touch target is, from the screen edge in.
+ *
+ * 44, which is the HIG's minimum and the number the old hitSlop was
+ * reaching for before it turned out not to reach at all. It covers the bar
+ * (18 → 39 with letters, 18 → 25 without), the air outside it, and a
+ * thumb's width inside — and the music list pads its rows clear of it so a
+ * row's own overflow button is not underneath.
+ */
+const INDEX_GRAB_W = 44;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
 const LENS_FILL_BARE = 'rgba(255,255,255,0.46)';
 /**
@@ -814,7 +824,7 @@ const TimelineScrubber = ({
    * has a stable identity, so the gesture is built once and reads whatever
    * is current.
    */
-  const slots = useSharedValue({ on: false, bar: false, n: 0, step: 1, run: 1, fracs: [] });
+  const slots = useSharedValue({ on: false, bar: false, n: 0, top: 0, step: 1, run: 1, fracs: [] });
   useEffect(() => {
     slots.value = {
       // `on` is "there are printed slots to land on" — the drag maps to a
@@ -823,11 +833,15 @@ const TimelineScrubber = ({
       on: hasSlots,
       bar: !!indexBar,
       n: slotCount,
+      // `top` and `run` are what turn a touch's y into a position: the
+      // index bar is touched ABSOLUTELY, so the gesture needs the same
+      // geometry the letters are laid out on.
+      top: slotTop,
       step: slotStep,
       run: slotRun,
       fracs: slotFracs,
     };
-  }, [slots, indexBar, hasSlots, slotCount, slotStep, slotRun, slotFracs]);
+  }, [slots, indexBar, hasSlots, slotCount, slotTop, slotStep, slotRun, slotFracs]);
 
   // Scroll / drag → current fraction, month label, haptic tick, reveal.
   useAnimatedReaction(
@@ -981,6 +995,40 @@ const TimelineScrubber = ({
     }
   };
 
+  /**
+   * TOUCH Y → POSITION, for the index bar.
+   *
+   * An index is touched ABSOLUTELY: you put your thumb on the letter you
+   * want and the list goes there, and sliding moves it. That is what every
+   * index on the platform does and it is what "make it easy to touch and
+   * drag scroll" asks for. The photo rail keeps the other contract — you
+   * grab a dot that is floating over somebody's photographs, and a tap on
+   * empty rail must fall through to the picture under it.
+   *
+   * `y` is the touch inside the grab strip, which spans the rail exactly,
+   * so it is in the same units the letters are laid out in.
+   */
+  const seekTo = (y) => {
+    'worklet';
+    const S = slots.value;
+    if (S.on) {
+      const i = Math.min(S.n - 1, Math.max(0, Math.round((y - S.top) / S.step)));
+      if (i !== markIdx.value) {
+        markIdx.value = i;
+        bite();
+      }
+      const vf = S.fracs[i];
+      const f = inverted ? 1 - vf : vf;
+      dragFrac.value = f;
+      jumpThrottled(f);
+      return;
+    }
+    const vf = Math.min(1, Math.max(0, (y - S.top) / S.run));
+    const f = inverted ? 1 - vf : vf;
+    dragFrac.value = f;
+    jumpThrottled(f);
+  };
+
   // The pan is attached to the THUMB only (see JSX), so a grab always starts on
   // the dot — never on empty rail. We therefore track movement RELATIVE to the
   // grab point (translationY) instead of jumping to the raw touch Y: the thumb
@@ -1034,30 +1082,33 @@ const TimelineScrubber = ({
      * 68 × 66; the change is +16 vertical and −4 of reach into the content.
      */
     /**
-     * ON THE INDEX BAR, BIGGER. Mark, 2026-12-18: "increase the hitbox."
+     * …AND ON iOS IT DOES NOTHING, WHICH IS WHY THE INDEX BAR STOPPED
+     * RELYING ON IT.
      *
-     * Everything above is reasoned for a 24pt dot floating invisibly over
-     * somebody's photographs, where reaching left costs a photo its tap. The
-     * index bar is none of those things: the handle is an 18pt lens, six
-     * points shorter, and what is to the LEFT of it is not content you can
-     * act on — it is the bar's own swerve and then a strip of list the rail
-     * is already drawn over.
+     * Mark, 2026-12-18, twice: "the hitbox is hard to come by", then "does
+     * not even register". RNGH says why in its own source — apple/
+     * RNGestureHandler.mm, `gestureRecognizer:shouldReceiveTouch:`:
      *
-     * So the vertical slop roughly doubles (the axis a thumb misses on, and
-     * the one with nothing but bar above and below), and the left reach goes
-     * out past the swerve so a finger landing on the lump grabs it.
+     *   "If hitSlop is set we use it to determine if a given gesture
+     *    recognizer should start processing touch stream. This only works
+     *    for NEGATIVE values of hitSlop as this method won't be triggered
+     *    unless touch starts in the bounds of the attached view. To achieve
+     *    similar effect with positive values of hitSlop one should set
+     *    hitSlop for the underlying view."
      *
-     * The RIGHT grew with the gap. It only ever had to cover the bezel and a
-     * fingertip's overhang, and at an inset of 2 that was 16. The bar now
-     * stands 10pt off the edge — Mark, 2026-12-18, "so that thumb can hitbox
-     * it more easily" — and 16 would have spent eight of those ten points
-     * covering page the bar used to occupy, leaving less overhang past the
-     * edge than before the bar moved. 24 keeps it.
+     * Every number above is positive, so on iOS the target has always been
+     * the attached view and nothing more: a 24pt dot on the photo rail, and
+     * on the index bar the LENS — 19 × 18 with letters, 5 × 18 without. It
+     * reads as correct in the file and is inert on the phone, which is the
+     * worst kind of wrong.
+     *
+     * The index bar now has a real one, `styles.grab`, and takes no slop at
+     * all. What is left here is the photo rail's, where it is the Android
+     * half of the same job and where the dot is at least a dot. Leaving the
+     * iOS gap there is deliberate for now and not fixed by this pass.
      */
-    .hitSlop(indexBar
-      ? { top: 56, bottom: 56, left: 44, right: 24 }
-      : { top: 30, bottom: 30, left: 26, right: 14 })
-    .onBegin(() => {
+    .hitSlop(indexBar ? {} : { top: 30, bottom: 30, left: 26, right: 14 })
+    .onBegin((e) => {
       'worklet';
       dragging.value = 1;
       cancelAnimation(visible);
@@ -1066,6 +1117,10 @@ const TimelineScrubber = ({
       startSlot.value = markIdx.value;
       dragFrac.value = frac.value;
       lastSent.value = -1;
+      // The index goes where you PUT your thumb, on the frame you put it
+      // there — the strip is the whole rail, so there is no "grab the
+      // handle first". The photo rail's dot keeps its relative contract.
+      if (slots.value.bar) seekTo(e.y);
       runOnJS(grabHaptic)();
     })
     .onUpdate((e) => {
@@ -1086,19 +1141,11 @@ const TimelineScrubber = ({
        * jump on the first frame.
        */
       const S = slots.value;
-      if (S.on) {
-        const i = Math.min(S.n - 1, Math.max(0, Math.round(startSlot.value + e.translationY / S.step)));
-        // A letter crossed under the finger: bite, and record it. At most
-        // one per frame, and at most one per letter on the way down the
-        // rail — the same budget the reaction's copy has always had.
-        if (i !== markIdx.value) {
-          markIdx.value = i;
-          bite();
-        }
-        const vf = S.fracs[i];
-        const f = inverted ? 1 - vf : vf;
-        dragFrac.value = f;
-        jumpThrottled(f);
+      // ABSOLUTE on the bar — the thumb IS the position, printed slots or
+      // not. `seekTo` bites on each letter crossed, at most one per frame,
+      // which is the budget the reaction's copy has always had.
+      if (S.bar) {
+        seekTo(e.y);
         return;
       }
       // A FRACTION of the content, which is the honest mapping for a list
@@ -1562,6 +1609,59 @@ const TimelineScrubber = ({
       {/* Thumb — the ONLY touch target. Grab the dot to scrub; it's interactive
           only while the rail is revealed (railActive), so the idle rail never
           steals taps from the photos beneath it. */}
+      {/* ── WHAT YOU ACTUALLY TOUCH ─────────────────────────────────────
+          A REAL VIEW, and that is the whole point of it.
+
+          Mark, 2026-12-18, twice: "the hitbox is hard to come by", then
+          "does not even register". It was not the numbers. The grab area
+          was a `.hitSlop()` on the gesture, and RNGH says in its own
+          source (apple/RNGestureHandler.mm, gestureRecognizer:
+          shouldReceiveTouch:) that this "only works for NEGATIVE values …
+          as this method won't be triggered unless touch starts in the
+          bounds of the attached view. To achieve similar effect with
+          positive values of hitSlop one should set hitSlop for the
+          underlying view."
+
+          So on iOS the generous 72 × 130 zone never existed. The target
+          was the attached view, which on the index bar is the LENS: 19 × 18
+          with letters on it and 5 × 18 without. A 5pt-wide target is not a
+          target, and no amount of moving it off the bezel was going to
+          help. It is a view now, as wide as a thumb and as tall as the
+          rail — and because it is the whole rail, the index is touched
+          ABSOLUTELY, which is what an index is for.
+
+          `railActive` still gates it: an invisible 44pt strip down the
+          edge of an idle page would swallow whatever is under it. */}
+      {indexBar ? (
+        <>
+          <GestureDetector gesture={pan}>
+            <View
+              testID="scrubber-grab"
+              pointerEvents={railActive ? 'auto' : 'none'}
+              accessible
+              accessibilityRole="adjustable"
+              accessibilityLabel="Scrub the list"
+              accessibilityActions={A11Y_ACTIONS}
+              onAccessibilityAction={onA11yAction}
+              style={styles.grab}
+            />
+          </GestureDetector>
+          {/* The lens, which is now DRAWN and not touched. Inset one point
+              inside the bar, whatever the bar came out at. */}
+          <Reanimated.View
+            pointerEvents="none"
+            style={[
+              styles.lens,
+              {
+                width: Math.max(0, barWidth - 2),
+                right: INDEX_RIGHT + 1,
+                backgroundColor: hasSlots ? LENS_FILL : LENS_FILL_BARE,
+              },
+              thumbStyle,
+            ]}
+          />
+        </>
+      ) : (
       <GestureDetector gesture={pan}>
         <Reanimated.View
           pointerEvents={railActive ? 'auto' : 'none'}
@@ -1579,17 +1679,10 @@ const TimelineScrubber = ({
           accessibilityLabel="Scrub the list"
           accessibilityActions={A11Y_ACTIONS}
           onAccessibilityAction={onA11yAction}
-          style={[
-            indexBar ? styles.lens : styles.thumb,
-            indexBar
-              // Inset one point inside the bar, whatever the bar measured
-              // itself to be.
-              ? { width: Math.max(0, barWidth - 2), right: INDEX_RIGHT + 1, backgroundColor: hasSlots ? LENS_FILL : LENS_FILL_BARE }
-              : { backgroundColor: accent, borderColor: chrome },
-            thumbStyle,
-          ]}
+          style={[styles.thumb, { backgroundColor: accent, borderColor: chrome }, thumbStyle]}
         />
       </GestureDetector>
+      )}
 
       {/* ── THE BAR, which IS the alphabet ───────────────────────────────────
           ONE View: the black backdrop is the column the letters lay out in.
@@ -1751,6 +1844,21 @@ const styles = StyleSheet.create({
   // the letter you are on, rather than a second object travelling beside the
   // letters. No border and no shadow — both would make it furniture again.
   // Width and `right` come from the measured bar; see the JSX.
+  /**
+   * The grab strip: the index bar's REAL touch target.
+   *
+   * Full height of the rail and INDEX_GRAB_W across, pinned to the screen
+   * edge so it covers the bar, the gap outside it and a thumb's width
+   * inside. Paints nothing. It exists because a gesture's `hitSlop` cannot
+   * enlarge a target on iOS — see the note by it in the JSX.
+   */
+  grab: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: INDEX_GRAB_W,
+  },
   // Fill is set per render: see LENS_FILL / LENS_FILL_BARE.
   lens: {
     position: 'absolute',

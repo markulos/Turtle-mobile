@@ -250,6 +250,21 @@ const TrackSeparator = () => <View style={styles.trackSep} />;
  * fast fling outruns it trades jitter for blank rows, which is worse.
  */
 const LIST_WINDOW = 11;
+
+/**
+ * How far the library's rows stand clear of the index rail.
+ *
+ * The rail's touch target is a real 44pt strip down the screen's edge now
+ * (TimelineScrubber's `styles.grab` — a gesture's hitSlop cannot enlarge
+ * one on iOS, which is why it had to become a view). A row's "•••" sat at
+ * 19–35pt from that edge, squarely underneath it, so tapping it would have
+ * scrubbed the list instead of opening the menu.
+ *
+ * 30 puts the button at 49–65, clear of the strip with room to spare — and
+ * it settles the older complaint the bar kept making worse on its own: the
+ * bar is drawn at 18–39 and was printing over those dots.
+ */
+const RAIL_CLEARANCE = 30;
 /** A screenful and a bit, so the first paint is one batch rather than two. */
 const LIST_INITIAL = 14;
 /**
@@ -3245,7 +3260,17 @@ export default function MusicVault({
           // under it — the pushed pages (playlists, voice recordings, shared)
           // each carry their own back header and no dock, so reserving it
           // there was a screen of nothing under their titles.
-          contentContainerStyle={{ paddingTop: listTopPad, paddingBottom: libraryPadBottom }}
+          // …and the RAIL's own strip on the right. The index is touched
+          // absolutely now — the whole strip down the edge is its target —
+          // so a row's overflow button sitting under it would scrub the
+          // list instead of opening a menu. Padding the content rather
+          // than the row keeps it in one place and shortens the separators
+          // to match, which is what you want beside a rail anyway.
+          contentContainerStyle={{
+            paddingTop: listTopPad,
+            paddingBottom: libraryPadBottom,
+            paddingRight: musicScrubEnabled ? RAIL_CLEARANCE : 0,
+          }}
           ItemSeparatorComponent={TrackSeparator}
           // See LIST_WINDOW: the library is the only list here long enough for
           // the defaults to matter, and it is the one Mark is scrolling.
