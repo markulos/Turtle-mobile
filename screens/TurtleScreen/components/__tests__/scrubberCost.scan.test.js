@@ -628,7 +628,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the clip clears the swerve\'s deepest reach, so the taper always ends in a nose', () => {
     expect(SCRUB).toMatch(/const LUMP_FRONT = Math\.ceil\(LUMP_MAX_REACH\) \+ \d+;/);
     expect(SCRUB).toMatch(
-      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT - LUMP_BACK, width: barW \+ LUMP_FRONT \+ LUMP_BACK,/,
+      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT - LUMP_BACK, width: barWidth \+ LUMP_FRONT \+ LUMP_BACK,/,
     );
     const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
     const reach = n('LUMP_REST') * (n('LUMP_OPEN_S') + n('LUMP_BEAT_S'));
@@ -651,7 +651,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the panel is a margin off the swerve at full stretch, not at rest', () => {
     expect(SCRUB).toMatch(/const LUMP_MAX_REACH = LUMP_REST \* \(LUMP_OPEN_S \+ LUMP_BEAT_S\);/);
     expect(SCRUB).toMatch(
-      /styles\.callout,\s*\n\s*\{ right: INDEX_RIGHT \+ barW \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
+      /styles\.callout,\s*\n\s*\{ right: INDEX_RIGHT \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
     );
     expect(Number(/const CALLOUT_GAP = (\d+);/.exec(SCRUB)[1])).toBeGreaterThan(0);
   });
@@ -820,17 +820,29 @@ describe('the index bar sizes and spaces itself', () => {
     // that looked right at one font scale and clipped at the next.
     expect(column()).not.toMatch(/\bwidth:/);
     expect(column()).toMatch(/right: INDEX_RIGHT/);
-    // …against a FLOOR set per render, because the lettered bar and the bare
-    // one do not earn the same one: 21 is what an alphabet measures to, and
-    // a bar with nothing printed on it is a slim track. Mark, 2026-12-18:
-    // "thin out the bar if it is the dates."
-    expect(SCRUB).toMatch(/styles\.indexColumn, \{ minWidth: hasSlots \? BAR_MIN_W : BAR_BARE_W \}/);
+    // …against a floor, so a column with nothing printed on it cannot
+    // collapse to its two paddings.
+    expect(SCRUB).toMatch(/styles\.indexColumn, \{ minWidth: BAR_MIN_W \}/);
+    /**
+     * …and the BARE bar is DECLARED rather than measured. Mark,
+     * 2026-12-18: "thin out the bar if it is the dates", then "thin it out
+     * more". The column carries 5pt of padding either side for letters it
+     * is not drawing, so a measured bare bar could never go under 10
+     * however thin it was asked to be.
+     *
+     * Everything positioned off the bar has to read the DRAWN width, not
+     * the measured one — the backdrop, the lens, the clip, both lobes of
+     * the swerve and the readout. One of them reading the other number is
+     * a silhouette with a step in it, which is why the raw `barW` may not
+     * appear anywhere but its own declaration.
+     */
+    expect(SCRUB).toMatch(/const barWidth = hasSlots \? barW : BAR_BARE_W;/);
+    // Twice: the state it is measured into, and the line that chooses.
+    expect(SCRUB_CODE.match(/\bbarW\b/g) || []).toHaveLength(2);
     const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
     expect(n('BAR_BARE_W')).toBeLessThan(n('BAR_MIN_W'));
-    // Not narrower than its own padding, or the floor is a lie.
-    expect(n('BAR_BARE_W')).toBeGreaterThanOrEqual(2 * n('INDEX_PAD_H'));
     // ...and the lens is sized FROM that measurement, not from its own guess.
-    expect(SCRUB).toMatch(/width: Math\.max\(0, barW - 2\)/);
+    expect(SCRUB).toMatch(/width: Math\.max\(0, barWidth - 2\)/);
   });
 
   test('the letters are evenly spaced, never placed by fraction', () => {

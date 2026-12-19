@@ -121,10 +121,20 @@ const RAIL_W = 36;           // touch strip width
  * At 2 the bar is sitting on the bezel, and on a phone with rounded sides
  * part of it is on the curve — which is the one place a thumb cannot land
  * squarely. Every index on the platform stands off the edge for this reason.
- * It is also eight free points of distance for everything the bar carries
- * out to its left, which is the other half of the same note.
+ * It is also free distance for everything the bar carries out to its left,
+ * which is the other half of the same note.
+ *
+ * 18 now, from 10. Mark, 2026-12-18: "can you push it further out from the
+ * edge … because it doesn't register easily (hitbox is hard to come by with
+ * finger on edge)." The grab zone is 72pt wide either way — it is hitSlop
+ * off the lens and has never been the bar's width — but at an inset of 10
+ * THIRTEEN of those points fell off the screen, and the rest of its right
+ * half lay in the outermost strip, which is where a fingertip lands least
+ * reliably and where the pager is also watching for a swipe. Moving the bar
+ * in moves the whole target in: the same 72pt, with 5 wasted instead of 13
+ * and its middle somewhere a thumb actually settles.
  */
-const INDEX_RIGHT = 10;
+const INDEX_RIGHT = 18;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -158,19 +168,34 @@ const INDEX_PAD_H = 5;
 const BAR_MIN_W = 21;
 /**
  * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
- * the dates."
+ * the dates", then "thin it out more".
  *
  * A 21pt slab of black down the whole page with nothing printed on it is a
  * lot of furniture for a scroll position — the width was only ever earned
- * by the letters, and with no letters it is unearned. 10 is a track with a
+ * by the letters, and with no letters it is unearned. 7 is a track with a
  * lens in it, which is what this actually is in that order, and it is still
  * the same object: same fill, same cap, same swerve, same readout. Only the
  * part the alphabet paid for goes away with the alphabet.
  *
- * The grab zone does not change — it is hitSlop off the lens, and reaches
- * 44pt to the left and past the bezel to the right either way.
+ * It is DECLARED, not measured, which the lettered width is not: the column
+ * carries 5pt of padding either side for the letters, so a measured bare
+ * bar could never go under 10 however thin it was asked to be.
+ *
+ * The grab zone does not change with it. That is hitSlop off the lens and
+ * it is 72pt across whatever the bar is doing — a thin bar is not a small
+ * target, and the two have never been the same thing here.
  */
-const BAR_BARE_W = 10;
+const BAR_BARE_W = 7;
+/**
+ * The lens, and a BRIGHTER one on the bare bar.
+ *
+ * 0.26 white is right for a capsule 19pt wide sitting among letters it must
+ * not wash out. There are no letters to protect on the slim track and the
+ * capsule there is 5pt, which at 0.26 is under the threshold of visible —
+ * and the lens is the only thing on that bar that says where you are.
+ */
+const LENS_FILL = 'rgba(255,255,255,0.26)';
+const LENS_FILL_BARE = 'rgba(255,255,255,0.46)';
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
  * index rail further out from the left edge of the screen."
@@ -1335,6 +1360,18 @@ const TimelineScrubber = ({
   const labelProps = useAnimatedProps(() => ({ text: labelText.value }));
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
+  /**
+   * HOW WIDE THE BAR IS DRAWN, which is not always what it measured.
+   *
+   * With letters it is the column's own measurement — that is the whole
+   * auto-sizing. Bare it is declared, because the column cannot measure
+   * under its own padding (see BAR_BARE_W). Everything that is positioned
+   * off the bar reads THIS: the backdrop, the lens, the clip, both lobes of
+   * the swerve and the readout. One of them reading the other number is a
+   * silhouette with a step in it.
+   */
+  const barWidth = hasSlots ? barW : BAR_BARE_W;
+
   // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
   const readoutW = dateReadout ? CALLOUT_W_DATE : CALLOUT_W;
   const readoutFont = dateReadout ? CALLOUT_FONT_DATE : CALLOUT_FONT;
@@ -1393,7 +1430,7 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barW }]} />
+        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barWidth }]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
@@ -1441,12 +1478,12 @@ const TimelineScrubber = ({
             pointerEvents="none"
             style={[
               styles.lumpClip,
-              { right: INDEX_RIGHT - LUMP_BACK, width: barW + LUMP_FRONT + LUMP_BACK, borderRadius: barW / 2 },
+              { right: INDEX_RIGHT - LUMP_BACK, width: barWidth + LUMP_FRONT + LUMP_BACK, borderRadius: barWidth / 2 },
             ]}
           >
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { right: barW + LUMP_BACK - LUMP.pad }, lumpStyle]}
+              style={[styles.lump, { right: barWidth + LUMP_BACK - LUMP.pad }, lumpStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
                 {/* Closed ON the edge, with NO overset into the bar. The
@@ -1469,7 +1506,7 @@ const TimelineScrubber = ({
                 finger. */}
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { left: barW + LUMP_FRONT - LUMP.pad }, lumpBackStyle]}
+              style={[styles.lump, { left: barWidth + LUMP_FRONT - LUMP.pad }, lumpBackStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
                 <Path d={LUMP.bayD(LUMP.edgeX)} fill={BAR_FILL} />
@@ -1484,7 +1521,7 @@ const TimelineScrubber = ({
             pointerEvents="none"
             style={[
               styles.callout,
-              { right: INDEX_RIGHT + barW + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
+              { right: INDEX_RIGHT + barWidth + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
               calloutStyle,
             ]}
           >
@@ -1547,7 +1584,7 @@ const TimelineScrubber = ({
             indexBar
               // Inset one point inside the bar, whatever the bar measured
               // itself to be.
-              ? { width: Math.max(0, barW - 2), right: INDEX_RIGHT + 1 }
+              ? { width: Math.max(0, barWidth - 2), right: INDEX_RIGHT + 1, backgroundColor: hasSlots ? LENS_FILL : LENS_FILL_BARE }
               : { backgroundColor: accent, borderColor: chrome },
             thumbStyle,
           ]}
@@ -1577,7 +1614,7 @@ const TimelineScrubber = ({
       {indexBar ? (
         <View
           pointerEvents="none"
-          style={[styles.indexColumn, { minWidth: hasSlots ? BAR_MIN_W : BAR_BARE_W }]}
+          style={[styles.indexColumn, { minWidth: BAR_MIN_W }]}
           onLayout={(e) => {
             const w = e.nativeEvent.layout.width;
             setBarW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
@@ -1714,12 +1751,13 @@ const styles = StyleSheet.create({
   // the letter you are on, rather than a second object travelling beside the
   // letters. No border and no shadow — both would make it furniture again.
   // Width and `right` come from the measured bar; see the JSX.
+  // Fill is set per render: see LENS_FILL / LENS_FILL_BARE.
   lens: {
     position: 'absolute',
     top: 0,
     height: LENS_H,
     borderRadius: LENS_H / 2,
-    backgroundColor: 'rgba(255,255,255,0.26)',
+    backgroundColor: LENS_FILL,
   },
   tickRow: {
     position: 'absolute',
