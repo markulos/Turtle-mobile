@@ -565,25 +565,30 @@ describe('the index bar sizes and spaces itself', () => {
   });
 
   /**
-   * THE SLIDE MUST NOT POST THE BAR INTO THE NEXT PAGE.
+   * NOTHING TRAVELS, SO NOTHING CAN BE POSTED NEXT DOOR.
    *
    * Mark, 2026-12-18: "because we used translate X to hide the index bar it
    * is now in the middle of the tab next to music." The rail lives on a page
    * of a PAGER — there is no off-screen to its right, the Files page is
-   * butted against it — so a 110pt slide did not hide the bar, it delivered
-   * it to the neighbour. Only the index bar travels, so only it needs this.
+   * butted against it — so a 180pt slide did not hide the bar, it delivered
+   * it to the neighbour. That cost the strip a clip to contain.
+   *
+   * The reveal is a fade again ("make the animation be simply that it fades
+   * out"), so the whole mechanism goes: a rail that does not move cannot
+   * leave its page. What the strip keeps is its WIDTH — the readout has to
+   * have somewhere to be drawn, and a child outside its parent's bounds
+   * draws on iOS and is clipped on Android.
    */
-  test('the travelling layer is clipped to its own page', () => {
-    expect(SCRUB).toMatch(/indexBar && \{ width: INDEX_STRIP_W, overflow: 'hidden' \}/);
-    // The clip must be on the part that HOLDS STILL. On the travelling view
-    // it would move with the content and clip nothing.
-    const root = SCRUB.indexOf('testID="timeline-scrubber"');
-    const travel = SCRUB.indexOf('styles.travel, railStyle');
-    expect(SCRUB.indexOf("overflow: 'hidden' }")).toBeGreaterThan(root);
-    expect(SCRUB.indexOf("overflow: 'hidden' }")).toBeLessThan(travel);
-    // And the strip has to be at least as wide as the slide, or the bar is
-    // clipped before it has finished leaving.
-    expect(SCRUB).toMatch(/const INDEX_STRIP_W = INDEX_SLIDE \+ \d+;/);
+  test('the rail fades rather than travelling, and needs no clip for it', () => {
+    expect(SCRUB).toMatch(/const railStyle = useAnimatedStyle\(\(\) => \(\{ opacity: visible\.value \}\)\);/);
+    // No transform on the reveal, in either dress, and no clip to contain one.
+    expect(SCRUB_CODE).not.toMatch(/INDEX_SLIDE/);
+    expect(SCRUB_CODE).not.toMatch(/overflow: 'hidden' \}/);
+    expect(SCRUB).toMatch(/indexBar && \{ width: INDEX_STRIP_W \}/);
+    // The strip is still bounded by the furthest thing the index draws.
+    expect(SCRUB).toMatch(
+      /const INDEX_STRIP_W = INDEX_RIGHT \+ BAR_MIN_W \+ LUMP_MAX_REACH \+ CALLOUT_GAP \+ CALLOUT_W_DATE \+ \d+;/,
+    );
   });
 
   test('the bay closes ON the bar\'s edge, never lapped over it', () => {
@@ -865,8 +870,10 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB_CODE.match(/\bbarW\b/g) || []).toHaveLength(2);
     const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
     expect(n('BAR_BARE_W')).toBeLessThan(n('BAR_MIN_W'));
-    // ...and the lens is sized FROM that measurement, not from its own guess.
-    expect(SCRUB).toMatch(/width: Math\.max\(0, barWidth - 2\)/);
+    // ...and the lens is sized FROM that measurement, not from its own
+    // guess — inset inside the lettered bar, and the full width of the
+    // line, where an inset would leave two points of it.
+    expect(SCRUB).toMatch(/width: hasSlots \? Math\.max\(0, barWidth - 2\) : barWidth,/);
   });
 
   test('the letters are evenly spaced, never placed by fraction', () => {

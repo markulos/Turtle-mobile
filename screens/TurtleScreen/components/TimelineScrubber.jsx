@@ -172,10 +172,15 @@ const BAR_MIN_W = 21;
  *
  * A 21pt slab of black down the whole page with nothing printed on it is a
  * lot of furniture for a scroll position — the width was only ever earned
- * by the letters, and with no letters it is unearned. 7 is a track with a
- * lens in it, which is what this actually is in that order, and it is still
- * the same object: same fill, same cap, same swerve, same readout. Only the
+ * by the letters, and with no letters it is unearned. It went 21 → 10 → 7 →
+ * 4 over three looks at it ("really thin" was the last of them), and 4 is a
+ * LINE with a brighter segment on it for where you are. It is still the
+ * same object: same fill, same cap, same swerve, same readout. Only the
  * part the alphabet paid for goes away with the alphabet.
+ *
+ * Nothing about touching it changes with the width. The target is a 44pt
+ * view (`styles.grab`) and always was going to have to be — see the note
+ * on it in the JSX.
  *
  * It is DECLARED, not measured, which the lettered width is not: the column
  * carries 5pt of padding either side for the letters, so a measured bare
@@ -185,14 +190,15 @@ const BAR_MIN_W = 21;
  * it is 72pt across whatever the bar is doing — a thin bar is not a small
  * target, and the two have never been the same thing here.
  */
-const BAR_BARE_W = 7;
+const BAR_BARE_W = 4;
 /**
  * The lens, and a BRIGHTER one on the bare bar.
  *
  * 0.26 white is right for a capsule 19pt wide sitting among letters it must
- * not wash out. There are no letters to protect on the slim track and the
- * capsule there is 5pt, which at 0.26 is under the threshold of visible —
- * and the lens is the only thing on that bar that says where you are.
+ * not wash out. There are no letters to protect on the line, the segment
+ * there is 4pt, and the thinner it got the more of the fill it needed to
+ * stay above the threshold of visible — it and the swerve are the only
+ * things on that bar that say where you are.
  */
 /**
  * How wide the index bar's touch target is, from the screen edge in.
@@ -205,7 +211,7 @@ const BAR_BARE_W = 7;
  */
 const INDEX_GRAB_W = 44;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
-const LENS_FILL_BARE = 'rgba(255,255,255,0.46)';
+const LENS_FILL_BARE = 'rgba(255,255,255,0.62)';
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
  * index rail further out from the left edge of the screen."
@@ -554,20 +560,17 @@ const CALLOUT_GAP = 20;
 const CALLOUT_TRAVEL = 12;
 
 /**
- * How far the whole strip slides off to the right when idle.
+ * How wide the strip the index draws in has to be.
  *
- * Measured from the screen edge to the far side of the callout, plus slack:
- * the bar is the nearest thing in the strip and the callout the furthest, so
- * sizing this to the bar would leave the letter hanging in the page.
+ * Measured from the screen edge to the far side of the readout, plus slack:
+ * the bar is the nearest thing in it and the readout the furthest, so sizing
+ * this to the bar would leave the letter outside its own parent — which
+ * draws fine on iOS and is clipped on Android.
+ *
+ * It used to be the SLIDE distance as well, when the rail arrived by
+ * travelling; it fades now, so this is only ever a bound.
  */
-const INDEX_SLIDE = INDEX_RIGHT + 24 + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 8;
-/**
- * How wide the stationary, clipping strip is — see the note on it in the
- * JSX. Wide enough for the furthest-left thing the index draws (the callout)
- * with headroom, and no wider: it is `box-none`, but every point of it is a
- * point the clip has to keep.
- */
-const INDEX_STRIP_W = INDEX_SLIDE + 12;
+const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
@@ -1203,25 +1206,29 @@ const TimelineScrubber = ({
   );
 
   /**
-   * HOW THE RAIL ARRIVES. Mark, 2026-12-18: "make the index come into the
-   * page through smooth translation X in and out rather than fade in and
-   * out."
+   * HOW THE RAIL ARRIVES — A FADE, in both dresses.
    *
-   * A fade is right for the hairline over the photo grid — it is barely
-   * there to begin with, and a thing that is mostly transparent should
-   * arrive by becoming less so. The index bar is a solid object: fading a
-   * solid object in and out reads as it being switched on, where sliding it
-   * reads as it coming in from the edge it lives on, which is where it
-   * visibly is.
+   * Mark, 2026-12-18: "make the index come into the page through smooth
+   * translation X in and out rather than fade in and out", and then, once
+   * the bar had been thinned to a line: "make the animation be simply that
+   * it fades out."
    *
-   * The WHOLE strip travels, so the bar, the swerve and the readout arrive
-   * as one piece. INDEX_SLIDE has to clear the furthest-left thing in it —
-   * the readout, not the bar — or the index parks off screen with a letter
-   * still poking into the page.
+   * The slide was the right call for a 21pt slab — fading a solid object in
+   * and out reads as it being switched on, where sliding it reads as it
+   * coming in from the edge it lives on. A 4pt line is not a solid object.
+   * It is barely there to begin with, which is the exact case the hairline
+   * has always faded for, and a thing that is mostly not there should
+   * arrive by becoming less so.
+   *
+   * It also takes a whole mechanism out with it. The strip had to CLIP
+   * itself, because this rail lives on a page of a pager and a bar sliding
+   * out by 180pt was not going off screen, it was going onto the Files
+   * page. Nothing travels now, so nothing can be posted next door, and the
+   * clip goes. The strip keeps its WIDTH — the readout still has to have
+   * somewhere to be drawn, and on Android a child outside its parent's
+   * bounds is clipped whether you asked for it or not.
    */
-  const railStyle = useAnimatedStyle(() => (indexBar
-    ? { transform: [{ translateX: (1 - visible.value) * INDEX_SLIDE }] }
-    : { opacity: visible.value }));
+  const railStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
 
   /**
    * THE LUMP, in two layers that must not be one.
@@ -1462,7 +1469,7 @@ const TimelineScrubber = ({
       style={[
         styles.strip,
         { top: topInset, bottom: bottomInset },
-        indexBar && { width: INDEX_STRIP_W, overflow: 'hidden' },
+        indexBar && { width: INDEX_STRIP_W },
       ]}
     >
     <Reanimated.View pointerEvents="box-none" style={[styles.travel, railStyle]}>
@@ -1653,8 +1660,11 @@ const TimelineScrubber = ({
             style={[
               styles.lens,
               {
-                width: Math.max(0, barWidth - 2),
-                right: INDEX_RIGHT + 1,
+                // Inset a point inside the LETTERED bar, so it reads as a
+                // lens riding in it. There is nothing to ride in on a 4pt
+                // line, and an inset there would leave 2 points of lens.
+                width: hasSlots ? Math.max(0, barWidth - 2) : barWidth,
+                right: INDEX_RIGHT + (hasSlots ? 1 : 0),
                 backgroundColor: hasSlots ? LENS_FILL : LENS_FILL_BARE,
               },
               thumbStyle,
