@@ -82,12 +82,15 @@ describe('the rail’s per-frame worklets', () => {
     expect(SCRUB).toMatch(/const now = Date\.now\(\);\s*\n\s*if \(now - lastArm\.value < ARM_COALESCE_MS\) return;/);
     // Exactly two direct calls, both OUTSIDE the per-frame path: one inside
     // armHide itself, one on gesture release (which must always start the
-    // clock, even mid-window).
-    expect(SCRUB.match(/[^.\w]scheduleHide\(\);/g) || []).toHaveLength(2);
+    // clock, even mid-window). Each names the retract delay its path has
+    // earned the right to — see RETRACT_AFTER_DRAG_MS.
+    expect(SCRUB.match(/[^.\w]scheduleHide\(RETRACT_AFTER_\w+\);/g) || []).toHaveLength(2);
   });
 
   test('…and a release stamps the clock so the next frame does not re-arm it', () => {
-    expect(SCRUB).toMatch(/lastArm\.value = Date\.now\(\);\s*\n\s*scheduleHide\(\);/);
+    // Without the stamp, the first scroll frame after the lift would re-arm
+    // with the SCROLL delay and push the release's immediate close back out.
+    expect(SCRUB).toMatch(/lastArm\.value = Date\.now\(\);\s*\n\s*scheduleHide\(RETRACT_AFTER_DRAG_MS\);/);
   });
 
   test('the haptic tick is rate-limited, not one per group boundary', () => {
@@ -481,14 +484,140 @@ describe('the index bar sizes and spaces itself', () => {
     const slot = /SLOT_SPRING = \{ damping: (\d+), stiffness: (\d+)/.exec(SCRUB);
     expect(zeta(Number(slot[1]), Number(slot[2]))).toBeGreaterThanOrEqual(0.9);
     // Rests CUT on the LETTERED bar — at the resting scale, not at 0.
-    expect(SCRUB).toMatch(/return LUMP_REST_S \* \(1 \+ lumpOpen\.value \+ lumpKick\.value \* LUMP_BEAT_S\);/);
+    expect(SCRUB).toMatch(/return awake\.value \* LUMP_REST_S \* \(1 \+ lumpOpen\.value \+ lumpKick\.value \* LUMP_BEAT_S\);/);
     // …and not at all on the LINE, where the dot is the resting mark and a
     // permanent bulge on one physical pixel is not a breath. Mark,
     // 2026-12-18: "only bring out the notch on thumb drag move." The BITE
     // rides the same progress, or a letter crossed while scrolling pops a
     // lobe out of a line that has no swerve on it.
-    expect(SCRUB).toMatch(/if \(bareBar\) \{[\s\S]*?return out \* \(LUMP_DRAG_S \+ lumpKick\.value \* LUMP_BITE_S\);/);
+    expect(SCRUB).toMatch(/if \(bareBar\) \{[\s\S]*?return awake\.value \* out \* \(LUMP_DRAG_S \+ lumpKick\.value \* LUMP_BITE_S\);/);
     expect(SCRUB).toMatch(/const bareBar = !!indexBar && !hasSlots;/);
+  });
+
+  /**
+   * ── THE SHAPE GOES BEFORE THE LIGHT ──────────────────────────────────
+   *
+   * Mark, 2026-12-23: "on inactivity or stop scroll let the notch collapse
+   * in fluid like motion to the line before it fades out as it does on
+   * inactivity."
+   *
+   * Both halves are pinned, because either one alone is the old bug: a
+   * retract that runs WITH the fade is still a shape dissolving, and a
+   * retract on a clock of its own drifts into the middle of one.
+   */
+  describe('the notch closes into the line before the rail fades', () => {
+    const zeta = (damping, stiffness) => damping / (2 * Math.sqrt(stiffness));
+    const num = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+
+    test('one call arms both deadlines, and the retract is not on the fade clock', () => {
+      const hide = SCRUB.slice(SCRUB.indexOf('const scheduleHide = ('), SCRUB.indexOf('const armHide'));
+      // The light, unchanged — the rail is still gone on the clock it
+      // always was ("as it does on inactivity").
+      expect(hide).toContain('withDelay(HIDE_DELAY_MS, withTiming(0, { duration: 420 })),');
+      // …and the shape on a clock of its OWN, handed in by the caller that
+      // knows how the movement ended. Hanging it off HIDE_DELAY_MS is the
+      // bug Mark reported on 2026-12-24: 1040 ms of stillness before a
+      // retract that was supposed to answer the thumb lifting.
+      expect(hide).toContain('withDelay(retractDelay, withSpring(0, LUMP_CLOSE_SPRING)),');
+      expect(hide).not.toContain('HIDE_DELAY_MS -');
+      expect((hide.match(/withTiming\(1, \{ duration: 90 \}\)/g) || []).length).toBe(2);
+      // Both out of ONE function: a second place that armed only the fade
+      // would leave the swerve out through it.
+      expect(SCRUB.match(/visible\.value = withSequence\(/g) || []).toHaveLength(1);
+      expect(SCRUB.match(/awake\.value = withSequence\(/g) || []).toHaveLength(1);
+    });
+
+    test('a release retracts at once; a scroll waits only for the stop to be real', () => {
+      // The finger lifting IS the stop — onFinalize knows it on the frame it
+      // happens, so nothing is waited for beyond the shared 90 ms lead-in.
+      expect(num('RETRACT_AFTER_DRAG_MS')).toBe(0);
+      expect(SCRUB).toContain('scheduleHide(RETRACT_AFTER_DRAG_MS);');
+      expect(SCRUB).toContain('scheduleHide(RETRACT_AFTER_SCROLL_MS);');
+
+      /**
+       * A SCROLL ending is not an event, it is the absence of the next
+       * frame — and the rail only looks every ARM_COALESCE_MS, because
+       * re-arming costs 229 µs. So the retract must not be able to fire
+       * BETWEEN two arms of a scroll that never stopped: the slab's resting
+       * cut would wobble shut and snap back four times a second.
+       *
+       * This is the invariant, not the number. 100 ms of margin is one late
+       * scroll frame on a busy JS thread.
+       */
+      const retractStart = 90 + num('RETRACT_AFTER_SCROLL_MS');
+      expect(retractStart).toBeGreaterThanOrEqual(num('ARM_COALESCE_MS') + 100);
+      // …and still nowhere near the fade. "Much sooner than it does now"
+      // was 1130 ms; anything approaching that is the old bug back.
+      expect(retractStart).toBeLessThan(num('HIDE_DELAY_MS') / 2);
+    });
+
+    test('the retract is a collapse, not a switch — and it is done before the fade', () => {
+      /**
+       * INTEGRATED, not estimated. The rule of thumb (4/ζω) is for a
+       * CRITICALLY damped spring and under-reads an overdamped one by
+       * half — it said 210 ms for a spring that really took 420, which
+       * would have put the last tenth of the swerve inside the fade.
+       * Semi-implicit Euler at 1 ms, mass 1 (Reanimated's default), from
+       * the constants the file actually declares.
+       */
+      const close = /LUMP_CLOSE_SPRING = \{ stiffness: (\d+), damping: (\d+)/.exec(SCRUB);
+      const k = Number(close[1]);
+      const c = Number(close[2]);
+      let x = 1;      // full reach
+      let v = 0;
+      let t = 0;
+      const dt = 0.001;
+      while (t < 2 && Math.abs(x) > 0.01) {
+        v += (-k * x - c * v) * dt;
+        x += v * dt;
+        t += dt;
+      }
+      const settleMs = t * 1000;
+      // Not so fast that it reads as being switched off: it is a collapse,
+      // and Mark asked for a fluid one.
+      expect(settleMs).toBeGreaterThan(200);
+      // The slowest start the retract can have is the scroll one, and even
+      // that is flush well before the opacity moves — the shape still goes
+      // before the light, which is what the 2026-12-23 pass was for.
+      expect(90 + num('RETRACT_AFTER_SCROLL_MS') + settleMs).toBeLessThan(num('HIDE_DELAY_MS'));
+    });
+
+    test('closing never overshoots — a swerve cannot turn inside out', () => {
+      // scaleX below zero for a frame, which is what the OPEN spring's
+      // deliberate overshoot would do if it were reused backwards.
+      const close = /LUMP_CLOSE_SPRING = \{ stiffness: (\d+), damping: (\d+), overshootClamping: true \}/.exec(SCRUB);
+      expect(close).not.toBeNull();
+      expect(zeta(Number(close[2]), Number(close[1]))).toBeGreaterThanOrEqual(1);
+    });
+
+    test('it does not come home on the spring it went out on', () => {
+      /**
+       * The open spring overshoots once by design, so run backwards it
+       * undershoots PAST flush — and `lumpGrow` clamps that at zero, which
+       * cut the last tenth off the close and then popped a hair of the
+       * swerve back out. On the LINE, where the swerve is the only thing
+       * drawn, that WAS the collapse. Direction picks the spring.
+       */
+      const open = SCRUB.slice(SCRUB.indexOf('const lumpOpen = useDerivedValue'), SCRUB.indexOf('// The agenda\'s multipliers'));
+      expect(open).toContain('withSpring(LUMP_OPEN_S - 1, LUMP_SPRING)');
+      expect(open).toContain('withSpring(0, LUMP_CLOSE_SPRING)');
+      // One spring per direction — not the old single call with a ternary
+      // on the TARGET, which is what gave the close the open's curve.
+      expect(open).not.toMatch(/withSpring\(dragging\.value === 1 \?/);
+    });
+
+    test('a thumb landing mid-retract finds the shape there', () => {
+      const begin = SCRUB.slice(SCRUB.indexOf('.onBegin((e) => {'), SCRUB.indexOf('.onUpdate'));
+      expect(begin).toContain('cancelAnimation(awake);');
+      expect(begin).toContain('awake.value = withTiming(1, { duration: 80 });');
+    });
+
+    test('every dress closes — the reach is MULTIPLIED, not another term', () => {
+      // A term would have to be arbitrated against the drag and the bite;
+      // a multiplier means 0 is flush, whatever else is running.
+      const grow = SCRUB.slice(SCRUB.indexOf('const lumpGrow = useDerivedValue'), SCRUB.indexOf('const slotY'));
+      expect((grow.match(/awake\.value \*/g) || []).length).toBe(2);
+    });
   });
 
   /**
@@ -897,14 +1026,22 @@ describe('the index bar sizes and spaces itself', () => {
     // line, where an inset would leave two points of it.
     expect(SCRUB).toMatch(/\{ width: Math\.max\(0, barWidth - 2\), right: INDEX_RIGHT \+ 1 \}/);
     // …and the LINE has no lens at all — that grey stripe down the middle
-    // of the swerve is the thing Mark asked to be taken out. It has a dot,
-    // which is wider than the line it rides and shrinks away as the swerve
-    // comes out, so the two are one mark in two states.
-    expect(SCRUB).toMatch(/styles\.dot, \{ right: INDEX_RIGHT \+ barWidth \/ 2 - DOT_D \/ 2 \}, dotStyle/);
-    expect(SCRUB).toMatch(/\{ scale: 1 - out \}/);
+    // of the swerve is the thing Mark asked to be taken out.
     expect(SCRUB_CODE).not.toMatch(/LENS_FILL_BARE/);
-    // The line is OPAQUE: the dot and the swerve both sit on it, and two
-    // translucent fills overlapping print as a darker patch.
+    /**
+     * AND NO PERMANENT MARK EITHER. This test asked for a `dot` until
+     * 2026-12-23; the dot had already been taken out, and the assertion
+     * was simply left behind — Mark, 2026-12-18: "when there's no thumb
+     * remove the ball on the index, and on change of timeline index mark
+     * let it show the date timeline mark … only on index mark delta
+     * though." What replaced it is the readout's one-shot flash, so the
+     * answer appears exactly when it changes instead of sitting there.
+     */
+    expect(SCRUB_CODE).not.toMatch(/\bDOT_D\b|styles\.dot\b|\bdotStyle\b/);
+    expect(SCRUB).toMatch(/const markFlash = useSharedValue\(0\);/);
+    expect(SCRUB).toMatch(/markFlash\.value = withSequence\(/);
+    // The line is OPAQUE: the swerve sits on it, and two translucent fills
+    // overlapping print as a darker patch.
     expect(SCRUB).toMatch(/const LINE_FILL = '#[0-9A-Fa-f]{6}';/);
     expect(SCRUB).toMatch(/backgroundColor: hasSlots \? BAR_FILL : LINE_FILL/);
     expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);

@@ -21,6 +21,18 @@ jest.mock('../../../../utils/haptics', () => ({
   tapHaptic: jest.fn(), notifyHaptic: jest.fn(), impactHaptic: jest.fn(), markGesture: jest.fn(),
 }));
 jest.mock('../../../../components/AnimalAvatar', () => 'AnimalAvatar');
+/**
+ * The page plays a shared track through the app's ONE player, and the real
+ * context reaches @rntp/player — a native module with no resolvable types
+ * under jest. Mocked to the four things the page actually reads, the same way
+ * PhotoViewer and the music ball mock it.
+ */
+const mockPlayer = {
+  tracks: [], playMedia: jest.fn(), playRows: jest.fn(), activeTrack: null, isPlaying: false,
+};
+jest.mock('../../../../context/MusicPlayerContext', () => ({
+  useMusicPlayer: () => mockPlayer,
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, right: 0, bottom: 34, left: 0 }),
 }));
@@ -54,7 +66,7 @@ jest.mock('../../../../utils/copyText', () => ({
   default: (...args) => mockCopyText(...args),
 }));
 
-import { Linking, StyleSheet } from 'react-native';
+import { Alert, Linking, StyleSheet } from 'react-native';
 import FriendChatPage from '../FriendChatPage';
 import { FROST_OVERLAP } from '../../../../utils/frostedChat';
 import { __resetLinkPreviewCache } from '../../../../utils/useLinkPreview';
@@ -113,6 +125,11 @@ beforeEach(() => {
   // The preview cache is module-level and outlives a test, which is the whole
   // point of it in the app and a cross-test leak here.
   __resetLinkPreviewCache();
+  mockPlayer.tracks = [];
+  mockPlayer.activeTrack = null;
+  mockPlayer.isPlaying = false;
+  mockPlayer.playMedia.mockClear().mockResolvedValue(undefined);
+  mockPlayer.playRows.mockClear().mockResolvedValue(undefined);
 });
 
 describe('opening a conversation', () => {
@@ -645,6 +662,79 @@ describe('a video in a message', () => {
     });
   });
 
+  /**
+   * A MESSAGE THAT IS ONLY A PICTURE IS NOT PUT IN A BOX.
+   *
+   * Mark, 2026-12-24: "make the video preview in the message box not have a
+   * message outline but be borderless and marginless." The bubble's 13/9 of
+   * accent padding is the margin WORDS need; around a video it is a frame
+   * drawn on a frame, and in a thread of them the eye reads the yellow first.
+   */
+  describe('and nothing else in the bubble', () => {
+    const flat = (testID) => StyleSheet.flatten(screen.getByTestId(testID).props.style);
+
+    test('the bubble keeps its bounds and loses everything else', async () => {
+      pond([vid({ mine: true })], [{ id: 'media_vid', type: 'video' }]);
+      await render(<FriendChatPage {...props()} />);
+      await waitFor(() => expect(hasPlayGlyph()).toBe(true));
+
+      const bubble = flat('friend-chat-bubble-m1');
+      expect(bubble.paddingHorizontal).toBe(0);
+      expect(bubble.paddingVertical).toBe(0);
+      expect(bubble.backgroundColor).toBe('transparent');
+      // `depth` casts its shade from the BOX, so a transparent one would
+      // throw a rectangle of shadow around a rounded picture.
+      expect(bubble.shadowOpacity).toBe(0);
+      expect(bubble.elevation).toBe(0);
+    });
+
+    test('the picture loses its hairline and takes the bubble’s own corners', async () => {
+      pond([vid({ mine: true })], [{ id: 'media_vid', type: 'video' }]);
+      await render(<FriendChatPage {...props()} />);
+      await waitFor(() => expect(hasPlayGlyph()).toBe(true));
+
+      const frame = flat('message-photo-media_vid');
+      expect(frame.borderWidth).toBe(0);
+      // The bubble's radii, tail corner and all — a picture that IS the
+      // bubble has to be the same shape as the words above it.
+      expect(frame.borderRadius).toBe(18);
+      expect(frame.borderBottomRightRadius).toBe(5);
+    });
+
+    test('a video WITH words keeps the bubble it needs', async () => {
+      pond([vid({ mine: true, content: 'look at this' })], [{ id: 'media_vid', type: 'video' }]);
+      await render(<FriendChatPage {...props()} />);
+      await waitFor(() => expect(hasPlayGlyph()).toBe(true));
+
+      const bubble = flat('friend-chat-bubble-m1');
+      expect(bubble.paddingHorizontal).toBe(13);
+      expect(bubble.backgroundColor).not.toBe('transparent');
+      expect(flat('message-photo-media_vid').borderWidth).toBeGreaterThan(0);
+    });
+
+    test('a FAILED one keeps it too — the message is the line where the padding is', async () => {
+      pond([vid({ mine: true, failed: true })], [{ id: 'media_vid', type: 'video' }]);
+      await render(<FriendChatPage {...props()} />);
+      await waitFor(() => expect(hasPlayGlyph()).toBe(true));
+
+      expect(flat('friend-chat-bubble-m1').paddingHorizontal).toBe(13);
+      expect(screen.getByText('Not sent — tap to try again')).toBeTruthy();
+    });
+
+    test('the stamp moves onto the picture rather than onto nothing', async () => {
+      pond([vid({ mine: true })], [{ id: 'media_vid', type: 'video' }]);
+      await render(<FriendChatPage {...props()} />);
+      await waitFor(() => expect(hasPlayGlyph()).toBe(true));
+
+      // Still readable, and no longer inked for an accent fill that is gone.
+      const stamp = screen.getByText(/\d{1,2}:\d{2}/);
+      expect(StyleSheet.flatten(stamp.props.style).color).toBe('#fff');
+      const scrim = StyleSheet.flatten(stamp.parent.props.style);
+      expect(scrim.position).toBe('absolute');
+      expect(scrim.backgroundColor).toBe('rgba(0,0,0,0.45)');
+    });
+  });
+
   test('the image viewer counts stills only, so a photo beside a video opens itself', async () => {
     pond(
       [msg({
@@ -704,6 +794,111 @@ describe('a photo sends without waiting for the upload', () => {
     };
     walk(screen.toJSON());
     expect(found).toContain('http://pond/api/media/display/m9.webp');
+  });
+});
+
+/**
+ * ── A TRACK SOMEBODY SHARED ───────────────────────────────────────────────
+ *
+ * ORDER MATTERS, AND NOT FOR A REASON ANY OF THIS OWNS. This block sits
+ * ABOVE "the socket is a bell" deliberately: after that describe's last test
+ * (a rerender with a ping for someone else), every later `render` in this
+ * file commits a NULL tree and runs no effects — the page appears to mount
+ * and fetch nothing, which is the same symptom the note at the top of the
+ * file describes for a detached `screen` and is not that. Nothing had ever
+ * been added after it, so it had never shown. Cost an hour on 2026-12-23;
+ * if you add a describe, add it above that one until somebody fixes it.
+ *
+ * Mark, 2026-12-23: "when sharing a track from music to another user in pond
+ * share it in messages too." The pond posts it into the thread as an ordinary
+ * media attachment stamped `kind: 'audio'`, and the bubble has to tell that
+ * from a photo — a song drawn as a frame is a black square you can tap to see
+ * a black square.
+ */
+describe('a track in a bubble', () => {
+  const withTrack = (over = {}) => msg({
+    content: 'Shared a track · Caribbean Blue',
+    attachments: [{ type: 'media', mediaId: 'media_song', kind: 'audio' }],
+    ...over,
+  });
+  const thread = (rows, items = []) => mockApi.get.mockImplementation(async (path) => {
+    if (String(path).includes('by-ids')) return { items };
+    if (String(path).includes('shared-tracks')) return { success: true, tracks: [] };
+    return { success: true, messages: rows };
+  });
+  /**
+   * Read off the VIEW, never the module-level `screen` — see the note at the
+   * top of this file: something earlier detaches it, and a detached `screen`
+   * reports an empty tree, which reads as "the page mounted and fetched
+   * nothing" rather than as a stale handle.
+   */
+  const open = async () => {
+    const view = await render(<FriendChatPage {...props()} />);
+    await act(async () => {});
+    return view;
+  };
+
+  test('draws a card, not a photo frame — from the FIRST render', async () => {
+    // No by-ids answer at all: the hint on the attachment is what makes this
+    // work before the lookup lands, which is the whole reason it exists.
+    thread([withTrack({ mine: false })]);
+    const view = await open();
+    expect(view.getByTestId('message-track-media_song')).toBeTruthy();
+    expect(view.queryByTestId('message-photo-media_song')).toBeNull();
+  });
+
+  test('fills in the name when the vault answers', async () => {
+    thread([withTrack({ mine: false })], [{ id: 'media_song', type: 'audio', name: 'Caribbean Blue' }]);
+    const view = await open();
+    expect(view.getByText('Caribbean Blue')).toBeTruthy();
+  });
+
+  test('an OLD message with no hint still becomes a card once the vault says so', async () => {
+    // Nothing stamped `kind` before 2026-12-23, and a client may not set it.
+    // A missing hint must never be read as "this is a photo".
+    thread(
+      [withTrack({ mine: false, attachments: [{ type: 'media', mediaId: 'media_song' }] })],
+      [{ id: 'media_song', type: 'audio', name: 'Progeny' }],
+    );
+    const view = await open();
+    expect(view.getByTestId('message-track-media_song')).toBeTruthy();
+  });
+
+  test('one I own plays from MY library', async () => {
+    mockPlayer.tracks = [{ id: 'media_song', originalName: 'Caribbean Blue', rawUrl: '/r.mp3' }];
+    thread([withTrack({ mine: true })]);
+    const view = await open();
+    await fireEvent.press(view.getByTestId('message-track-media_song'));
+    await act(async () => {});
+    expect(mockPlayer.playMedia).toHaveBeenCalledWith('media_song');
+    expect(mockPlayer.playRows).not.toHaveBeenCalled();
+  });
+
+  test('one I was GIVEN plays from the shared row, because it is not in my library', async () => {
+    // playMedia builds its queue out of `tracks` and would refuse this one —
+    // and `runCommand` swallows that, so trying it first would fail silently.
+    const row = { id: 'media_song', originalName: 'Caribbean Blue', rawUrl: '/r.mp3' };
+    mockApi.get.mockImplementation(async (path) => {
+      if (String(path).includes('by-ids')) return { items: [] };
+      if (String(path).includes('shared-tracks')) return { success: true, tracks: [row] };
+      return { success: true, messages: [withTrack({ mine: false })] };
+    });
+    const view = await open();
+    await fireEvent.press(view.getByTestId('message-track-media_song'));
+    await act(async () => {});
+    expect(mockPlayer.playRows).toHaveBeenCalledWith([row], 'media_song');
+    expect(mockPlayer.playMedia).not.toHaveBeenCalled();
+  });
+
+  test('a track that is no longer shared says so instead of doing nothing', async () => {
+    thread([withTrack({ mine: false })]);
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await open();
+    await fireEvent.press(view.getByTestId('message-track-media_song'));
+    await act(async () => {});
+    expect(alert).toHaveBeenCalled();
+    expect(String(alert.mock.calls[0][1])).toMatch(/no longer shared/i);
+    alert.mockRestore();
   });
 });
 

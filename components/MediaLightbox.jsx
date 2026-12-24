@@ -72,6 +72,31 @@ export default function MediaLightbox({ visible, uri, isVideo = false, headers, 
   // Pull down to close, landing on the tile it was opened from. Vertical
   // only, so the player's own scrub bar keeps its horizontal drags.
   const dismiss = useDragToDismiss({ width, height, from, onClose });
+  const { reset } = dismiss;
+
+  /**
+   * A VIEWER REOPENED AFTER A DRAG MUST START FROM HOME.
+   *
+   * Mark, 2026-12-24: "on opening the video viewer the second time from a dm
+   * chat it does not display on screen, only the x button is visible and
+   * audio plays but video is nowhere to be seen."
+   *
+   * Dragging the picture away does not END at rest — it ends where the
+   * flight left it: `closing` true, `flight` at 1, so `contentStyle` is the
+   * landing frame (scaled onto the source tile, opacity 0) and
+   * `backdropStyle` is fully clear. This component only returns null while
+   * hidden; the hook above it stays mounted and keeps every one of those
+   * values. So the second open rendered the player inside an invisible,
+   * tile-sized box — which is why the sound was there and the picture was
+   * not, and why the X, a SIBLING of that box, was the one thing left.
+   *
+   * Video only, and second-open only, for a reason worth keeping: the image
+   * viewer beside this one (AttachmentViewer) has always reset here, and an
+   * image is closed by TAPPING it, which never moves the drag. A video's
+   * `nativeControls` own every tap inside the frame, so pulling it away is
+   * how you close one — the one gesture that leaves state behind.
+   */
+  useEffect(() => { if (visible) reset(); }, [visible, reset]);
 
   if (!visible || !uri) return null;
 

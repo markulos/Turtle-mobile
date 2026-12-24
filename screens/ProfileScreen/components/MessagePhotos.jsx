@@ -42,8 +42,15 @@ const TILE = 96;
 /** Reading size for a message carrying exactly one. */
 const SOLO_W = 220;
 const SOLO_H = 165;
+/**
+ * The bubble's own corners, borrowed by a picture that IS the bubble. Kept in
+ * step with `bubbleMine`/`bubbleTheirs` in FriendChatPage — a picture rounded
+ * differently from the words above it is the tell that these drifted.
+ */
+const BUBBLE_RADIUS = 18;
+const BUBBLE_TAIL_RADIUS = 5;
 
-function Photo({ frameKey, uri, video, box, frameColor, wellColor, quietFg, onPress }) {
+function Photo({ frameKey, uri, video, box, bare, frameColor, wellColor, quietFg, onPress }) {
   const [broken, setBroken] = useState(false);
   // Where this tile IS, so the viewer can close back onto it. Measured on the
   // press rather than on layout: a tile in a scrolling list moves, and the
@@ -81,7 +88,12 @@ function Photo({ frameKey, uri, video, box, frameColor, wellColor, quietFg, onPr
       accessibilityRole="imagebutton"
       accessibilityLabel={video ? 'Video' : 'Photo'}
       testID={`message-photo-${frameKey}`}
-      style={[styles.frame, box, { borderColor: frameColor, backgroundColor: wellColor }]}
+      style={[
+        styles.frame,
+        bare && styles.frameBare,
+        box,
+        { borderColor: frameColor, backgroundColor: wellColor },
+      ]}
     >
       <ExpoImage
         source={{ uri }}
@@ -111,7 +123,28 @@ function Photo({ frameKey, uri, video, box, frameColor, wellColor, quietFg, onPr
   );
 }
 
-export default function MessagePhotos({ photos, mine, theme, onOpen }) {
+/**
+ * `bare` — the message is NOTHING BUT pictures, so there is no bubble to sit
+ * inside and the picture is the bubble.
+ *
+ * Mark, 2026-12-24: "make the video preview in the message box not have a
+ * message outline but be borderless and marginless."
+ *
+ * A frame is right when a photo shares its bubble with words: it separates
+ * the picture from the prose under it, and on the accent fill a hairline is
+ * the only thing keeping a dark photo from bleeding into the edge. With
+ * nothing else in the bubble there is nothing to separate it FROM — the
+ * hairline, the 13/9 of padding and the slab of accent around it are three
+ * borders drawn around a picture that was already a rectangle.
+ *
+ * So in bare mode the frame loses its hairline and its bottom margin, and a
+ * lone picture takes the BUBBLE's radius rather than its own 12 — including
+ * the 5 pt tail corner on the sender's side, so a thread of pictures and a
+ * thread of words are the same shape. Tiles keep theirs: a wrapped row of
+ * 96 pt squares is a grid, not a bubble, and rounding them to 18 would read
+ * as four lozenges.
+ */
+export default function MessagePhotos({ photos, mine, theme, bare = false, onOpen }) {
   if (!photos || photos.length === 0) return null;
   const c = theme.colors;
 
@@ -121,10 +154,19 @@ export default function MessagePhotos({ photos, mine, theme, onOpen }) {
   const frameColor = mine ? 'rgba(255,255,255,0.3)' : c.border;
   const wellColor = mine ? 'rgba(255,255,255,0.16)' : c.surfaceHighlight || c.surfaceElevated;
   const quietFg = mine ? 'rgba(255,255,255,0.75)' : c.textTertiary;
-  const box = solo ? { width: SOLO_W, height: SOLO_H } : { width: TILE, height: TILE };
+  const size = solo ? { width: SOLO_W, height: SOLO_H } : { width: TILE, height: TILE };
+  const box = bare && solo
+    ? {
+      ...size,
+      borderRadius: BUBBLE_RADIUS,
+      ...(mine
+        ? { borderBottomRightRadius: BUBBLE_TAIL_RADIUS }
+        : { borderBottomLeftRadius: BUBBLE_TAIL_RADIUS }),
+    }
+    : size;
 
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, bare && styles.wrapBare]}>
       {photos.map((frame, index) => (
         <Photo
           key={frame.key}
@@ -132,6 +174,7 @@ export default function MessagePhotos({ photos, mine, theme, onOpen }) {
           uri={frame.uri}
           video={!!frame.video}
           box={box}
+          bare={bare}
           frameColor={frameColor}
           wellColor={wellColor}
           quietFg={quietFg}
@@ -146,7 +189,10 @@ const styles = StyleSheet.create({
   // Sits ABOVE the words, the way a photo with a caption reads. Wraps, so three
   // tiles never run past the bubble's own max width.
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginBottom: 6 },
+  // Nothing under it to be clear of, so the gap under it is just a gap.
+  wrapBare: { marginBottom: 0 },
   frame: { borderRadius: 12, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth },
+  frameBare: { borderWidth: 0 },
   playWrap: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
   playDisc: {
     width: 40, height: 40, borderRadius: 20,

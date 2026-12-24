@@ -85,6 +85,8 @@ import MessageActionsSheet from '../../../components/MessageActionsSheet';
 import AttachmentViewer from '../../../components/AttachmentViewer';
 import MediaLightbox from '../../../components/MediaLightbox';
 import MessagePhotos from './MessagePhotos';
+import MessageTrackCard from '../../../components/MessageTrackCard';
+import { trackCoverUri } from '../../TurtleScreen/components/trackCover';
 import useMessageMedia from './useMessageMedia';
 import MessageDraftPhotos, { MessageAttachKey } from './MessageDraftPhotos';
 // "Turtle photos" — the pond's own library as a source for an attachment, the
@@ -95,10 +97,12 @@ import { pickPhotos, uploadErrorMessage, uploadPickedAsset } from '../../../serv
 import {
   attachmentIdsOf,
   attachmentRoom,
+  audioIdsOf,
   canSendMessage,
   toAttachments,
 } from '../../../utils/messageAttachments';
 import { useServer, getApiAuthToken } from '../../../context/ServerContext';
+import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { useSyncSignals } from '../../../context/DownloadsContext';
 import { panelTopInset, panelBottomInset } from '../../../components/tabBarLayout';
 import { depth } from '../../../utils/surfaceDepth';
@@ -157,6 +161,12 @@ function FriendChatPage({
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const { api, getBaseUrl } = useServer();
+  // A track in a bubble is played by the app's ONE player, not by a second
+  // one living in the chat — so the lock screen, the now-playing bar and the
+  // music tab all agree about what is playing. See playTrack below.
+  const {
+    tracks: myTracks, playMedia, playRows, activeTrack, isPlaying,
+  } = useMusicPlayer();
   const { messagesVersion, messagesPing } = useSyncSignals();
 
   const [rows, setRows] = useState([]);        // what the pond says
@@ -234,9 +244,71 @@ function FriendChatPage({
   // thing that works for a photo somebody sent US.
   const photoOrigin = useMemo(() => String(serverBase || '').replace(/\/api$/, ''), [serverBase]);
 
-  // Which attachment ids in this thread are videos. Resolved beside the
-  // drawing, never in front of it — see useMessageMedia.
-  const videoIds = useMessageMedia(thread);
+  // What this thread's attachments are. Resolved beside the drawing, never in
+  // front of it — see useMessageMedia. `videoIds` earns a play disc on a
+  // frame; `trackRows` carries a song's name and cover for its card.
+  const { videos: videoIds, tracks: trackRows } = useMessageMedia(thread);
+
+  /**
+   * The TRACKS on one message.
+   *
+   * Two sources, and the union of them is the answer. The pond stamps
+   * `kind: 'audio'` on a track it posts (a music share — Mark, 2026-12-23:
+   * "when sharing a track from music to another user in pond share it in
+   * messages too"), which is what lets the card be right on the FIRST frame
+   * rather than after a round trip. Anything older, or sent by a client that
+   * never set it, is recognised the slow way once `/media/by-ids` answers.
+   *
+   * Taking only the hint would silently miss the second kind; taking only the
+   * lookup would flash a black tile on every open of the thread.
+   */
+  const trackIdsOf = useCallback((message) => {
+    const hinted = audioIdsOf(message);
+    const found = attachmentIdsOf(message).filter((id) => trackRows.has(id));
+    return hinted.concat(found.filter((id) => !hinted.includes(id)));
+  }, [trackRows]);
+
+  /**
+   * PLAYING ONE FROM THE BUBBLE — and the two ways a track gets here.
+   *
+   * `playMedia` builds its queue out of MY library, so it is the right call
+   * for a track I sent and the wrong one for a track I was GIVEN: that row is
+   * not in `tracks` and buildMusicQueue would refuse it. The context's
+   * `playRows` exists for exactly that case (it says so), and `/shared-tracks`
+   * is where the row with a URL on it lives.
+   *
+   * Which of the two is decided UP FRONT rather than by trying one and
+   * catching: `runCommand` inside the context swallows a failed command into
+   * its own error state, so there is nothing here to catch. A try/fallback
+   * would look right and silently never fall back.
+   *
+   * The queue is the ONE track. Skipping on from a song someone sent you
+   * should not walk into the rest of their library — that is the vault's job,
+   * and this is a bubble.
+   */
+  const [playingTrack, setPlayingTrack] = useState(null);
+  const playTrack = useCallback(async (mediaId) => {
+    const id = String(mediaId || '');
+    if (!id || playingTrack) return;
+    setPlayingTrack(id);
+    try {
+      if ((myTracks || []).some((t) => String(t.id) === id)) {
+        await playMedia(id);
+        return;
+      }
+      const r = await api.get('/shared-tracks');
+      const row = (Array.isArray(r?.tracks) ? r.tracks : []).find((t) => String(t.id) === id);
+      if (!row) {
+        Alert.alert('Nothing to play', 'This track is no longer shared with you.');
+        return;
+      }
+      await playRows([row], id);
+    } catch (e) {
+      Alert.alert('Could not play that', e?.message || 'The pond did not answer.');
+    } finally {
+      setPlayingTrack(null);
+    }
+  }, [api, myTracks, playMedia, playRows, playingTrack]);
 
   /**
    * The pictures of one message, as `{ key, uri, video }`.
@@ -250,12 +322,18 @@ function FriendChatPage({
   const photoFramesOf = useCallback((message) => {
     const local = Array.isArray(message?.localUris) ? message.localUris : [];
     if (local.length) return local.map((uri, i) => ({ key: `local-${i}`, uri, video: false }));
-    return attachmentIdsOf(message).map((id) => ({
-      key: id,
-      uri: viewerImageUrl(photoOrigin, { id }),
-      video: videoIds.has(id),
-    }));
-  }, [photoOrigin, videoIds]);
+    // A track is NOT a frame — it has no picture of its own, so the display
+    // tier answers for it with a cover or with nothing. It gets a card of its
+    // own below; here it is simply not one of the photos.
+    const songs = trackIdsOf(message);
+    return attachmentIdsOf(message)
+      .filter((id) => !songs.includes(id))
+      .map((id) => ({
+        key: id,
+        uri: viewerImageUrl(photoOrigin, { id }),
+        video: videoIds.has(id),
+      }));
+  }, [photoOrigin, videoIds, trackIdsOf]);
 
   /**
    * The STILLS of one message, in the shape AttachmentViewer wants.
@@ -700,6 +778,28 @@ function FriendChatPage({
     // claim a line of leading under the picture.
     const hasText = String(item.content || '').trim().length > 0;
     const onHold = () => hold(item);
+    const trackIds = trackIdsOf(item);
+    /**
+     * A MESSAGE THAT IS ONLY A PICTURE DOES NOT NEED A BOX ROUND IT.
+     *
+     * Mark, 2026-12-24: "make the video preview in the message box not have a
+     * message outline but be borderless and marginless."
+     *
+     * The bubble exists to hold words — it is a readable surface, and its
+     * padding is the margin those words need. A video arrives as a rectangle
+     * that is already its own surface, so the 13/9 of accent around it is a
+     * frame drawn on a frame: in a thread of them the eye reads the yellow
+     * before the picture.
+     *
+     * Bare only when there is genuinely nothing else in the bubble. Words, a
+     * link card or a track all need the fill back — and so does a FAILED one,
+     * whose whole message is the line of red text where the padding is.
+     */
+    const bare = photoFrames.length > 0
+      && !hasText
+      && !link
+      && trackIds.length === 0
+      && !item.failed;
     const body = (
       <View style={mine ? s.wrapMine : s.wrapTheirs}>
         <Pressable
@@ -713,6 +813,7 @@ function FriendChatPage({
           style={[
             mine ? (item.failed ? s.bubbleFailed : s.bubbleMine) : s.bubbleTheirs,
             item.local && !item.failed && s.bubbleSending,
+            bare && s.bubbleBare,
           ]}
         >
           {photoFrames.length > 0 && (
@@ -720,9 +821,35 @@ function FriendChatPage({
               photos={photoFrames}
               mine={inked}
               theme={theme}
+              bare={bare}
               onOpen={(index) => openFrame(item, index)}
             />
           )}
+          {/* A shared track, as a card rather than a frame. Above the words
+              for the same reason the pictures are: the attachment is what
+              arrived, the line underneath says what it is. */}
+          {trackIds.map((mediaId) => {
+            const row = trackRows.get(mediaId) || null;
+            return (
+              <MessageTrackCard
+                key={`track-${mediaId}`}
+                mediaId={mediaId}
+                track={row}
+                // The vault's own rule for "is there a picture behind that
+                // url" — a thumbnail path is written for every row and ~88%
+                // of audio ones serve a pure-black webp. trackCover asks the
+                // blurhash instead, and the card would rather show a disc
+                // than a black square.
+                coverUri={trackCoverUri(row, photoOrigin)}
+                mine={inked}
+                theme={theme}
+                playing={isPlaying && String(activeTrack?.mediaId || '') === String(mediaId)}
+                busy={playingTrack === mediaId}
+                onPress={playTrack}
+                onLongPress={onHold}
+              />
+            );
+          })}
           {!!link && (
             <MessageLinkCard
               url={link}
@@ -755,9 +882,20 @@ function FriendChatPage({
               )))}
             </Text>
           )}
-          <Text style={inked ? s.stampMine : s.stampTheirs}>
-            {item.failed ? 'Not sent — tap to try again' : timeLabel(item.createdAt)}
-          </Text>
+          {/* With the fill gone the stamp has nothing to sit on, and its ink
+              is mixed for the accent — on a photograph it would be a dark
+              line on whatever happens to be in that corner. So it moves ONTO
+              the picture, on a scrim of its own, which is where every other
+              messenger puts it for the same reason. */}
+          {bare ? (
+            <View style={s.stampOverWrap} pointerEvents="none">
+              <Text style={s.stampOver}>{timeLabel(item.createdAt)}</Text>
+            </View>
+          ) : (
+            <Text style={inked ? s.stampMine : s.stampTheirs}>
+              {item.failed ? 'Not sent — tap to try again' : timeLabel(item.createdAt)}
+            </Text>
+          )}
         </Pressable>
       </View>
     );
@@ -1024,6 +1162,25 @@ const makeStyles = (theme) => {
       ...depth(theme, 'card'),
     },
     bubbleSending: { opacity: 0.65 },
+    /**
+     * The bubble, with nothing left of it but its bounds — see `bare` in
+     * renderItem. The shadow goes with the fill: `depth` casts it from the
+     * BOX, and a transparent box casts a rectangle of shade around a rounded
+     * picture.
+     */
+    bubbleBare: {
+      paddingHorizontal: 0,
+      paddingVertical: 0,
+      backgroundColor: 'transparent',
+      shadowOpacity: 0,
+      elevation: 0,
+    },
+    stampOverWrap: {
+      position: 'absolute', right: 8, bottom: 8,
+      paddingHorizontal: 7, paddingVertical: 2, borderRadius: 9,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+    },
+    stampOver: { fontSize: 10, fontWeight: '600', color: '#fff' },
     // Inked against the bubble's own fill: `background` is near-white on a light
     // theme and vanishes once the accent is a pale one.
     bodyMine: { fontSize: 15, lineHeight: 20, color: inkOn(c.accentInfo) },
