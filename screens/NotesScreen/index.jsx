@@ -50,6 +50,7 @@ import { depth, insetRule } from '../../utils/surfaceDepth';
 // The card byline: the author's face first, then the people the note is shared
 // with, overlapping behind. Its own file so it can be rendered in a test.
 import NoteByline from './NoteByline';
+import ClaudeWorkChip from './ClaudeWorkChip';
 import { SCREEN_TITLE } from '../../utils/headerType';
 import AppTextInput from '../../components/AppTextInput';
 // expo-image for the link card's remote thumbnail (disk+memory cache + a soft
@@ -2193,6 +2194,12 @@ const topicSearchStyles = (theme, isDark) => StyleSheet.create({
 function NoteRowImpl({ note, onPress, onToggleDone, onLongPress, onSendToClaude, onShareAsText, showShare = false, pinned = false, onTogglePin, attachThumb, attachCount = 0, theme, isDark }) {
   const isTodo = note.type === 'todo';
   const isDone = !!note.done;
+  // Has Claude got this one? The server owns the value and only ever sets it
+  // on a to-do it was handed (ClaudeWorkChip renders nothing for anything
+  // else), so a pond that predates the field simply has no chip. A finished
+  // note arrives with this cleared and `done` true — the tick IS the ending,
+  // so a done row never also wears a status.
+  const claudeWork = !isDone ? note.claudeStatus : null;
   const styles = noteRowStyles(theme, isDark);
   const { getBaseUrl } = useServer();
   // A shared-link note has a cached preview thumbnail (relative server path);
@@ -2269,14 +2276,19 @@ function NoteRowImpl({ note, onPress, onToggleDone, onLongPress, onSendToClaude,
           {thumbUri ? (
             <Image source={{ uri: thumbUri }} style={styles.linkThumb} resizeMode="cover" />
           ) : null}
-          {Array.isArray(note.tags) && note.tags.length > 0 && (
+          {/* The tag row carries the Claude chip too, FIRST — a note's state is
+              what you are scanning for on a queued list, and it is drawn even
+              on a note with no tags at all (the row is rendered when either
+              has something to say). */}
+          {(claudeWork || (Array.isArray(note.tags) && note.tags.length > 0)) && (
             <View style={styles.tagRow}>
-              {note.tags.slice(0, 4).map((t) => (
+              {claudeWork && <ClaudeWorkChip status={claudeWork} theme={theme} />}
+              {(Array.isArray(note.tags) ? note.tags : []).slice(0, 4).map((t) => (
                 <View key={t} style={styles.tag}>
                   <Text style={styles.tagText} numberOfLines={1}>{t}</Text>
                 </View>
               ))}
-              {note.tags.length > 4 && (
+              {Array.isArray(note.tags) && note.tags.length > 4 && (
                 <Text style={styles.moreTags}>+{note.tags.length - 4}</Text>
               )}
             </View>
@@ -2361,8 +2373,13 @@ function NoteRowImpl({ note, onPress, onToggleDone, onLongPress, onSendToClaude,
         )}
 
         {/* Send-to-Claude — todos only. Queues this item for the Turtle-tab
-            Claude session to work through. */}
-        {isTodo && onSendToClaude && (
+            Claude session to work through.
+
+            GONE WHILE CLAUDE ALREADY HAS IT: the chip in the body is the
+            answer to "what is happening to this note", and leaving the key
+            there would offer the one action that must not be taken twice —
+            a second copy of the same prompt, queued behind the first. */}
+        {isTodo && onSendToClaude && !claudeWork && (
           <TouchableOpacity
             onPressIn={() => impactHaptic('medium')}
             onPress={() => onSendToClaude(note)}

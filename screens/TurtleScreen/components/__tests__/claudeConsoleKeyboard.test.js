@@ -140,10 +140,11 @@ describe('ClaudeConsole — the transcript and the keyboard', () => {
     expect(BACKDROP).toContain('bottom: 0');           // past the composer, to the edge
     expect(BACKDROP).toContain('pointerEvents="none"'); // covers the chat, disables nothing
     const backdropAt = HOST.indexOf('<ClaudeBackdrop');
-    // `dockKeyboardLift` since 2026-12-10 — one lift, on the dock, in both
-    // modes (it was `sessionDockLift`, which only moved in a session). The
-    // claim here is unchanged: the backdrop is painted BEFORE the dock.
-    const dockAt = HOST.indexOf('style={[styles.bottomDock, dockKeyboardLift]}');
+    // The dock carries no transform of its own since 2026-12-22: the lift sits
+    // on the node that holds the backdrop, the transcript AND the dock, so all
+    // three ride the keyboard as one. The claim here is unchanged: the
+    // backdrop is painted BEFORE the dock.
+    const dockAt = HOST.indexOf('style={styles.bottomDock}');
     expect(backdropAt).toBeGreaterThan(0);
     expect(dockAt).toBeGreaterThan(backdropAt);
   });

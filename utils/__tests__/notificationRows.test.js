@@ -8,7 +8,8 @@
  * no task, and the row must not claim one is missing.
  */
 import {
-  notificationLine, notificationRows, notificationsLabel, shareGlyph, shareTarget, unreadNotifications,
+  carriesSubject, notificationLine, notificationRows, notificationsLabel, rowGlyph,
+  shareGlyph, shareTarget, unreadNotifications,
 } from '../notificationRows';
 
 const comment = (over = {}) => ({
@@ -234,5 +235,77 @@ describe('a finished focus block', () => {
 
   it('opens nothing: it is a log', () => {
     expect(shareTarget(row())).toBeNull();
+  });
+});
+
+
+/**
+ * ── WHAT THE POND DID WHILE YOU WERE ELSEWHERE ───────────────────────────
+ *
+ * Mark, 2026-12-23: "notify on more actions and group uploads and any other
+ * action that is worth having in notifications."
+ *
+ * Three new kinds, and they are a third shape: no task (like a share) AND no
+ * person (like a focus block). The count is already in the label the pond
+ * composed, so the headline is the same sentence for one download or forty —
+ * which is the whole point of grouping them at the source.
+ */
+describe('the pond reporting its own work', () => {
+  const wire = (over = {}) => notificationRows({
+    notifications: [{
+      id: 'n1', type: 'download', subjectType: 'download', subjectLabel: 'Caribbean Blue',
+      createdAt: 5, readAt: null, ...over,
+    }],
+  })[0];
+
+  it('names no person — nobody did this to you', () => {
+    const row = wire();
+    expect(notificationLine(row)).toBe('Download finished');
+    expect(notificationLine(row)).not.toMatch(/Someone/);
+    expect(row.actor).toBe('');
+  });
+
+  it('says which outcome it was', () => {
+    expect(notificationLine(wire({ subjectType: 'download-failed' }))).toBe('Download failed');
+    expect(notificationLine(wire({ type: 'upload', subjectType: 'upload' }))).toBe('New upload');
+    expect(notificationLine(wire({ type: 'transcript', subjectType: 'transcript' }))).toBe('Transcription ready');
+  });
+
+  it('carries the label the pond counted, whether one thing or many', () => {
+    expect(wire().title).toBe('Caribbean Blue');
+    expect(wire({ subjectLabel: '12 downloads' }).title).toBe('12 downloads');
+  });
+
+  it('claims no task, so nothing is ever struck through', () => {
+    // The trap these all share: a kind the mapper does not know names its own
+    // subject would fall through to the task branch and draw "(deleted)".
+    for (const kind of ['download', 'upload', 'transcript']) {
+      const row = wire({ type: kind, subjectType: kind });
+      expect(carriesSubject(row.kind)).toBe(true);
+      expect(row.taskId).toBeNull();
+      expect(row.taskExists).toBe(false);
+      expect(row.title).not.toBe('(deleted)');
+    }
+  });
+
+  it('has a glyph of its own, per outcome', () => {
+    expect(rowGlyph(wire())).toBe('download');
+    expect(rowGlyph(wire({ subjectType: 'download-failed' }))).toBe('download-off');
+    expect(rowGlyph(wire({ type: 'upload', subjectType: 'upload' }))).toBe('tray-arrow-up');
+    // …and falls back to the KIND, so a pond that sends no grain still draws
+    // a download rather than the share icon.
+    expect(rowGlyph({ kind: 'download', subjectType: null })).toBe('download');
+    expect(shareGlyph('transcript')).toBe('text-recognition');
+  });
+
+  it('opens nothing: it is a log, like a finished focus block', () => {
+    // There is no actor, and every vault target is addressed by (owner, id).
+    expect(shareTarget(wire())).toBeNull();
+    expect(shareTarget(wire({ type: 'upload', subjectType: 'upload' }))).toBeNull();
+  });
+
+  it('is still counted as unread, so the bell is honest', () => {
+    expect(unreadNotifications([wire()])).toBe(1);
+    expect(unreadNotifications([wire({ readAt: 9 })])).toBe(0);
   });
 });

@@ -45,7 +45,7 @@ import { insetRule } from '../../../utils/surfaceDepth';
 import { useServer } from '../../../context/ServerContext';
 import { threadWhen } from '../../../utils/messageThreads';
 import {
-  notificationLine, notificationRows, shareGlyph, shareTarget, unreadNotifications,
+  carriesSubject, notificationLine, notificationRows, rowGlyph, shareTarget, unreadNotifications,
 } from '../../../utils/notificationRows';
 import { requestAttentionRefresh, setAttention } from '../../../utils/attention';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -53,10 +53,12 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 function NotificationRow({ row, theme, onPress }) {
   const c = theme.colors;
   const line = notificationLine(row);
-  // Rows that name their own subject rather than a task: a share, and a
-  // finished focus block. Both draw a glyph beside the label and neither can
-  // be "gone" — the label is a snapshot of what happened.
-  const shared = row.kind === 'share' || row.kind === 'focus';
+  // Rows that name their own subject rather than a task: a share, a finished
+  // focus block, and the things the pond did while you were elsewhere (a
+  // burst of downloads, an upload, a transcription). All draw a glyph beside
+  // the label and none can be "gone" — the label is a snapshot of what
+  // happened, which stays true however the subject ends up.
+  const shared = carriesSubject(row.kind);
   // A task that has since been deleted: struck through, and nothing to open.
   // A SHARE is never "gone" — its label is a snapshot of what you were given,
   // which stays true even after the owner takes the board back.
@@ -98,7 +100,7 @@ function NotificationRow({ row, theme, onPress }) {
           <View style={styles.rowBottom}>
             {shared ? (
               <Icon
-                name={shareGlyph(row.subjectType)}
+                name={rowGlyph(row)}
                 size={14}
                 color={c.listGlyphInk || c.textTertiary}
                 testID={`notification-glyph-${row.id}`}

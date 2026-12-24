@@ -6,6 +6,7 @@
 // counts as an image or where its bytes live.
 import {
   chunkIds,
+  isAudio,
   isImage,
   mediaUrl,
   splitAttachments,
@@ -119,5 +120,29 @@ describe('chunkIds', () => {
   it('leaves a list inside the cap as one request', () => {
     expect(chunkIds(['a', 'b'], 200)).toEqual([['a', 'b']]);
     expect(chunkIds([], 200)).toEqual([]);
+  });
+});
+
+/**
+ * A TRACK, which is the one kind that cannot be drawn as a frame: the display
+ * tier answers for a song with its cover or with nothing, so a message
+ * carrying one needs a card (Mark, 2026-12-23 — a shared track now lands in
+ * the conversation).
+ */
+describe('isAudio', () => {
+  it('trusts the server type first, like its two siblings', () => {
+    expect(isAudio({ type: 'audio', mimeType: 'image/jpeg' })).toBe(true);
+    expect(isAudio({ type: 'image', mimeType: 'audio/mpeg' })).toBe(false);
+    expect(isAudio({ type: 'video' })).toBe(false);
+  });
+
+  it('falls back to the mime for a row typed before that column', () => {
+    expect(isAudio({ mimeType: 'audio/mp4' })).toBe(true);
+    expect(isAudio({ mimeType: 'image/png' })).toBe(false);
+  });
+
+  it('is false for nothing at all', () => {
+    expect(isAudio(null)).toBe(false);
+    expect(isAudio({})).toBe(false);
   });
 });

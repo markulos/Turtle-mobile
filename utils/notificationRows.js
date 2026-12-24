@@ -57,6 +57,13 @@ export function shareGlyph(subjectType) {
     // Same two glyphs the chat's finished-block line uses (utils/focusLog).
     case 'focus': return 'brain';
     case 'break': return 'coffee';
+    // …nor are the things the POND did while you were elsewhere. One glyph
+    // per outcome, because "finished" and "could not" are the two answers a
+    // person is looking for and a single arrow makes them read the same.
+    case 'download': return 'download';
+    case 'download-failed': return 'download-off';
+    case 'upload': return 'tray-arrow-up';
+    case 'transcript': return 'text-recognition';
     default: return 'share-variant';
   }
 }
@@ -79,7 +86,19 @@ export function shareGlyph(subjectType) {
  * for itself (the pond stamps `read_at`).
  */
 /** Does this row name its own subject rather than a task? */
-const carriesSubject = (kind) => kind === 'share' || kind === 'focus';
+const SUBJECT_KINDS = new Set([
+  'share',
+  'focus',
+  // The pond reporting its own work (server services/batchNotices.js): a
+  // burst of downloads, an upload that landed through one of your links, a
+  // transcription that is ready. Like a focus row they name no task — and
+  // unlike a share they name no PERSON either, so the sentence never starts
+  // with "Someone".
+  'download',
+  'upload',
+  'transcript',
+]);
+export const carriesSubject = (kind) => SUBJECT_KINDS.has(kind);
 
 /** What happened, as the row's headline. */
 export function notificationLine(row) {
@@ -87,6 +106,23 @@ export function notificationLine(row) {
   if (row.kind === 'focus') {
     return row.subjectType === 'break' ? 'Break finished' : 'Focus session finished';
   }
+  /**
+   * ── WHAT THE POND DID WHILE YOU WERE ELSEWHERE ───────────────────────
+   *
+   * Mark, 2026-12-23: "notify on more actions and group uploads". These
+   * rows are a burst reported ONCE — the count is already in the label the
+   * pond composed ("3 downloads"), so the headline is the same short
+   * sentence whether it was one track or forty.
+   *
+   * No actor: a download finishing is not somebody doing something to you,
+   * and "Someone finished a download" about your own queue would be the one
+   * kind of wrong a notification must never be.
+   */
+  if (row.kind === 'download') {
+    return row.subjectType === 'download-failed' ? 'Download failed' : 'Download finished';
+  }
+  if (row.kind === 'upload') return 'New upload';
+  if (row.kind === 'transcript') return 'Transcription ready';
   if (row.kind === 'share') {
     // The whole of somebody's list is not a thing with a name.
     if (row.subjectType === 'all-tasks') return `${who} shared their calendar with you`;
@@ -176,6 +212,20 @@ export function shareTarget(row) {
     case 'all-tasks': return { kind: null, id: '', ownerId, tab: 'Tasks' };
     default: return null;
   }
+}
+
+/**
+ * The glyph for one ROW, which is not always its subject's.
+ *
+ * A download row's grain lives in `subjectType` ('download' / the failed
+ * one), but a row written by an older pond may carry none — and a glyph is
+ * the only thing on the row that is not words, so falling through to the
+ * share icon would make a finished download look like somebody handing you
+ * something.
+ */
+export function rowGlyph(row) {
+  if (!row) return shareGlyph(null);
+  return shareGlyph(row.subjectType || row.kind);
 }
 
 /** How many of these have not been seen. */

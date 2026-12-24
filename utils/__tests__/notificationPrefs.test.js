@@ -79,3 +79,53 @@ describe('writing one switch', () => {
     expect(next.messages).toBe(true);
   });
 });
+
+
+/**
+ * ── THE SWITCHES THE POND'S OWN WORK NEEDS ───────────────────────────────
+ *
+ * Mark, 2026-12-23. The failure mode as this list grows is a push type with
+ * no switch: unlisted means ungated means always-on, and the only recourse
+ * left to a person is to silence the whole app. These are the keys the pond
+ * gates on (NOTIF_TYPE_TO_PREF in server.js).
+ */
+describe('a switch for everything the pond can send', () => {
+  const keys = NOTIFICATION_PREFS.map((p) => p.key);
+
+  it('offers the grouped ones', () => {
+    expect(keys).toEqual(expect.arrayContaining(['downloads', 'uploads', 'transcripts']));
+  });
+
+  it('…and the urgent-email one the pond has gated all along', () => {
+    expect(keys).toContain('mail');
+  });
+
+  it('has ONE switch for downloads, both outcomes', () => {
+    // "Tell me about downloads" is one question; a separate row for failures
+    // would be a switch nobody can answer.
+    expect(keys.filter((k) => k.startsWith('download'))).toEqual(['downloads']);
+  });
+
+  it('still refuses a switch for the vault unlock', () => {
+    // It is a request, not news — see the module header.
+    expect(keys).not.toContain('vaultUnlock');
+  });
+
+  it('every switch says what it is for, in words', () => {
+    for (const p of NOTIFICATION_PREFS) {
+      expect(p.label.length).toBeGreaterThan(2);
+      expect(p.description.length).toBeGreaterThan(20);
+      expect(p.description.endsWith('.')).toBe(true);
+    }
+  });
+
+  it('a new key defaults ON and survives a flip of another', () => {
+    const settings = { notifications: { downloads: false } };
+    expect(prefsFromSettings(settings).downloads).toBe(false);
+    expect(prefsFromSettings(settings).uploads).toBe(true);
+    const next = nextPrefs(settings, 'uploads', false);
+    expect(next.downloads).toBe(false);
+    expect(next.uploads).toBe(false);
+    expect(next.shares).toBe(true);
+  });
+});

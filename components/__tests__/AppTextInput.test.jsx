@@ -106,6 +106,119 @@ describe('AppTextInput box', () => {
   });
 });
 
+/**
+ * ── A SCROLL IS NOT A TAP ──────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-22: "on scrolling down a page don't let a tap open the
+ * keyboard if finger motion is a scroll motion." A bar that floats OVER a list
+ * — the chat composer, the vault's search dock — is not inside the scroller,
+ * so nothing cancels a touch that lands on it and drags. An empty field takes
+ * the touch itself and only focuses if the finger stayed put.
+ */
+describe('AppTextInput does not open the keyboard for a scroll', () => {
+  const touch = (x, y) => ({ nativeEvent: { pageX: x, pageY: y } });
+
+  /** Renders an empty guarded field and spies on the real field's focus(). */
+  const field = async (props) => {
+    const ref = React.createRef();
+    const view = await render(
+      <AppTextInput ref={ref} placeholder="Message…" tapGuardTestID="guard" testID="in" {...props} />,
+    );
+    // `focus` is inherited from the mocked TextInput's PROTOTYPE, so the spy
+    // is shared by every field in the file and survives the test that made it
+    // — jest.spyOn hands back the existing mock, call count and all. Clear it,
+    // or the first test's tap is counted against the second's.
+    const focus = jest.spyOn(ref.current, 'focus').mockImplementation(() => {});
+    focus.mockClear();
+    return { view, focus, guard: () => view.getByTestId('guard') };
+  };
+
+  test('a finger that stays put still opens it', async () => {
+    const { focus, guard } = await field();
+    await fireEvent(guard(), 'responderGrant', touch(100, 700));
+    await fireEvent(guard(), 'responderMove', touch(102, 701));
+    await fireEvent(guard(), 'responderRelease', touch(102, 701));
+    expect(focus).toHaveBeenCalled();
+  });
+
+  test('a finger that travelled does not — that was a scroll', async () => {
+    const { focus, guard } = await field();
+    await fireEvent(guard(), 'responderGrant', touch(100, 700));
+    await fireEvent(guard(), 'responderMove', touch(100, 640));
+    await fireEvent(guard(), 'responderRelease', touch(100, 640));
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  test('…not even if it comes back to where it started', async () => {
+    // The MAXIMUM distance, not the distance at release: a drag down and back
+    // up ends where it began and is still a drag.
+    const { focus, guard } = await field();
+    await fireEvent(guard(), 'responderGrant', touch(100, 700));
+    await fireEvent(guard(), 'responderMove', touch(100, 600));
+    await fireEvent(guard(), 'responderMove', touch(100, 700));
+    await fireEvent(guard(), 'responderRelease', touch(100, 700));
+    expect(focus).not.toHaveBeenCalled();
+  });
+
+  test('a parent scroller may take the touch away', async () => {
+    // The half that keeps a list scrollable when the finger lands on a field
+    // inside it: the scroller asks for the touch as its pan starts, this says
+    // yes, and the release that would have focused never arrives.
+    const { guard } = await field();
+    expect(guard().props.onResponderTerminationRequest()).toBe(true);
+  });
+
+  test('a field with text in it keeps the native touch, so the caret lands where you tap', async () => {
+    const view = await render(
+      <AppTextInput value="half a sentence" placeholder="Message…" tapGuardTestID="guard" />,
+    );
+    expect(view.queryByTestId('guard')).toBeNull();
+  });
+
+  test('and so does a focused one, a disabled one, or one that opted out', async () => {
+    const focused = await render(<AppTextInput value="" placeholder="p" tapGuardTestID="guard" testID="in" />);
+    await fireEvent(focused.getByTestId('in'), 'focus');
+    expect(focused.queryByTestId('guard')).toBeNull();
+
+    const off = await render(<AppTextInput value="" placeholder="p" tapGuard={false} tapGuardTestID="guard" />);
+    expect(off.queryByTestId('guard')).toBeNull();
+
+    const disabled = await render(<AppTextInput value="" placeholder="p" editable={false} tapGuardTestID="guard" />);
+    expect(disabled.queryByTestId('guard')).toBeNull();
+  });
+
+  test('the guard goes once focused and comes back on blur', async () => {
+    const view = await render(<AppTextInput value="" placeholder="p" tapGuardTestID="guard" testID="in" />);
+    await fireEvent(view.getByTestId('in'), 'focus');
+    expect(view.queryByTestId('guard')).toBeNull();
+    await fireEvent(view.getByTestId('in'), 'blur');
+    expect(view.getByTestId('guard')).toBeTruthy();
+  });
+
+  test('the caller still hears focus and blur', async () => {
+    const onFocus = jest.fn();
+    const onBlur = jest.fn();
+    const view = await render(
+      <AppTextInput value="" placeholder="p" testID="in" onFocus={onFocus} onBlur={onBlur} />,
+    );
+    await fireEvent(view.getByTestId('in'), 'focus');
+    await fireEvent(view.getByTestId('in'), 'blur');
+    expect(onFocus).toHaveBeenCalled();
+    expect(onBlur).toHaveBeenCalled();
+  });
+
+  test('the caller\'s ref still reaches the field', async () => {
+    const ref = React.createRef();
+    await render(<AppTextInput value="" placeholder="p" ref={ref} />);
+    expect(typeof ref.current.focus).toBe('function');
+  });
+
+  test('editable still reaches the field', async () => {
+    const view = await render(<AppTextInput value="" placeholder="p" testID="in" editable={false} />);
+    expect(view.getByTestId('in').props.editable).toBe(false);
+  });
+});
+
 describe('AppTextInput placeholder placement', () => {
   // The placeholder sits in the field's CONTENT box — inside the border and the
   // padding — because that is where the field's own text sits. The chat

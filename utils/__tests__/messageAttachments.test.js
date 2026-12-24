@@ -8,6 +8,7 @@ import {
   attachmentIdsOf,
   attachmentRoom,
   attachmentSummary,
+  audioIdsOf,
   canSendMessage,
   messagePreviewLine,
   removeDraftPhoto,
@@ -118,5 +119,41 @@ describe('attachmentSummary / messagePreviewLine', () => {
     expect(messagePreviewLine({ content: '', attachments: [media('a')] })).toBe('Photo');
     expect(messagePreviewLine({ content: '  ', attachments: [media('a'), media('b')] })).toBe('2 photos');
     expect(messagePreviewLine({ content: '' })).toBe('');
+  });
+});
+
+/**
+ * ── WHICH ONES ARE SONGS ──────────────────────────────────────────────────
+ *
+ * A track shared from the music vault lands in the conversation as an
+ * ordinary media attachment carrying `kind: 'audio'` (Mark, 2026-12-23). The
+ * hint exists so the bubble can draw a card on the FIRST frame instead of a
+ * black tile for the ~300 ms /media/by-ids takes — and it is only a hint, so
+ * nothing may treat its absence as "not a track".
+ */
+describe('audioIdsOf', () => {
+  const song = (mediaId) => ({ type: 'media', mediaId, kind: 'audio' });
+
+  it('picks out the attachments that say they are tracks', () => {
+    expect(audioIdsOf({ attachments: [media('a'), song('b'), media('c')] })).toEqual(['b']);
+  });
+
+  it('is empty for a message that carries no hint — the lookup answers those', () => {
+    expect(audioIdsOf({ attachments: [media('a'), media('b')] })).toEqual([]);
+    expect(audioIdsOf({ attachments: ['a'] })).toEqual([]);
+    expect(audioIdsOf({})).toEqual([]);
+    expect(audioIdsOf(null)).toEqual([]);
+  });
+
+  it('ignores a kind it has never heard of', () => {
+    expect(audioIdsOf({ attachments: [{ type: 'media', mediaId: 'a', kind: 'hologram' }] })).toEqual([]);
+  });
+
+  it('de-dupes, like every other reader here', () => {
+    expect(audioIdsOf({ attachments: [song('b'), song('b')] })).toEqual(['b']);
+  });
+
+  it('leaves a FOLDER alone whatever it claims to be', () => {
+    expect(audioIdsOf({ attachments: [{ type: 'folder', folderId: 'f1', kind: 'audio' }] })).toEqual([]);
   });
 });

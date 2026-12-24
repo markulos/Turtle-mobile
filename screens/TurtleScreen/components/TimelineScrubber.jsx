@@ -212,20 +212,27 @@ const LINE_FILL = '#0C0C0D';
  */
 const LUMP_TIP = '#2E2E31';
 /**
- * WHERE YOU ARE, WHEN NOTHING IS BEING DRAGGED: a dot on the line.
+ * WHERE YOU ARE, WHEN NOTHING IS BEING DRAGGED: nothing, until a month
+ * changes under you.
  *
- * Mark, 2026-12-18: "only bring out the notch on thumb drag move otherwise
- * keep it as a dot, also remove that line in the middle of the notch." The
- * line in the middle was the LENS — a translucent capsule the width of the
- * bar, which is right inside a 21pt slab of letters it must not wash out
- * and is a grey stripe down the middle of a swerve when the bar is 4pt
- * wide and has no letters to protect.
+ * Mark, 2026-12-18: first "keep it as a dot", then "when there's no thumb
+ * remove the ball on the index, and on change of timeline index mark let it
+ * show the date timeline mark — the same one the thumb over would have
+ * shown — only on index mark delta though."
  *
- * So on the line there is no lens. There is a dot, which is wider than the
- * line it rides, and it shrinks to nothing as the swerve comes out — the
- * two are the same mark in two states rather than two marks.
+ * So the line carries no permanent mark at all. Scrolling, the readout
+ * itself appears for a moment each time you cross into a new month and
+ * then goes; a mark that is always there is a thing to read, and a mark
+ * that appears exactly when the answer changes IS the answer.
+ *
+ * The three numbers are a flash, not an animation: up fast enough to catch
+ * the crossing, held long enough to read a date, and gone. Crossings
+ * restart it, so it simply stays up through a run of months and fades once
+ * you settle.
  */
-const DOT_D = 9;
+const FLASH_IN_MS = 110;
+const FLASH_HOLD_MS = 600;
+const FLASH_OUT_MS = 260;
 /**
  * The lens, and a BRIGHTER one on the bare bar.
  *
@@ -608,6 +615,44 @@ const CALLOUT_TRAVEL = 12;
  */
 const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
+/**
+ * ── THE SHAPE GOES BEFORE THE LIGHT ────────────────────────────────────────
+ *
+ * Mark, 2026-12-23: "on inactivity or stop scroll let the notch collapse in
+ * fluid like motion to the line before it fades out as it does on inactivity."
+ *
+ * The rail used to put its light out with its shape still out: the swerve sat
+ * at full reach and the whole silhouette — bar, notch and all — dissolved on
+ * one opacity ramp. A shape that vanishes mid-gesture reads as the app
+ * dropping it rather than as the rail finishing.
+ *
+ * So the notch now closes FIRST, on its own spring, and the fade it has
+ * always had carries off a plain line. The fade's clock is untouched: the
+ * rail is still gone HIDE_DELAY_MS + 420 after the last movement, which is
+ * what "as it does on inactivity" asks for. The retract just starts this far
+ * ahead of it.
+ *
+ * Long enough for the close spring below to actually be FLUSH before the
+ * opacity moves — 360 against its ~330 ms settle. Shorter and the two overlap
+ * and it is one motion again, which is the thing being fixed. The scan
+ * INTEGRATES the spring rather than trusting a formula: 4/(ζω) is the rule
+ * for a critically damped one and it under-reads an overdamped one by half.
+ */
+const RETRACT_LEAD_MS = 360;
+/**
+ * The close: critically damped, and clamped.
+ *
+ * It is NOT the open spring run backwards (LUMP_SPRING, ζ = 0.54). That one
+ * overshoots by design — right for a shape arriving, wrong for one leaving,
+ * where the overshoot is a scaleX below zero, i.e. the swerve turning itself
+ * inside out through the bar for a frame. `overshootClamping` makes that
+ * impossible even if the numbers are ever retuned.
+ *
+ * ζ = 1 exactly (ω = 20 rad/s), which is the slowest curve that cannot
+ * bounce: it leaves at its own pace and arrives without a tick, where a
+ * stiffer one would read as the notch being switched off.
+ */
+const LUMP_CLOSE_SPRING = { stiffness: 400, damping: 40, overshootClamping: true };
 // How long the thumb holds the position the finger released at, while the grid
 // finishes its jump and starts reporting its own scroll offset again. Long
 // enough to cover a scrollToOffset plus the resulting onScroll, short enough
@@ -689,6 +734,15 @@ const TimelineScrubber = ({
 
   const trackH = useSharedValue(1);
   const visible = useSharedValue(0);
+  /**
+   * How much SHAPE the rail is wearing — 1 while it is in use, 0 once it has
+   * put the swerve away. Separate from `visible`, which is only its light.
+   *
+   * Armed by the same call as the fade so the two can never disagree about
+   * when the rail went idle (see scheduleHide), and read by `lumpGrow`, which
+   * multiplies every dress's reach by it. See RETRACT_LEAD_MS.
+   */
+  const awake = useSharedValue(1);
   const dragging = useSharedValue(0);
   const dragFrac = useSharedValue(0);   // dataFrac while dragging
   const frac = useSharedValue(0);       // current dataFrac (scroll- or drag-driven)
@@ -718,6 +772,13 @@ const TimelineScrubber = ({
   const slotPos = useSharedValue(0);
   // The lump's one-shot kick as the list crosses into a new letter.
   const lumpKick = useSharedValue(0);
+  /**
+   * …and the readout's own one-shot, for the LINE, which has no permanent
+   * mark on it. See FLASH_IN_MS. Separate from `lumpKick` because the two
+   * are different lengths and different jobs: that one is a nip in a shape
+   * you are already looking at, this one is the only thing that appears.
+   */
+  const markFlash = useSharedValue(0);
   const labelText = useSharedValue('');
   const countText = useSharedValue('');
   const lastSent = useSharedValue(-1);  // throttle for drag → onJump
@@ -737,11 +798,25 @@ const TimelineScrubber = ({
   const lastArm = useSharedValue(0);
   const lastTick = useSharedValue(0);
 
+  /**
+   * ONE CALL ARMS BOTH DEADLINES, and that is why they are in one function.
+   *
+   * The shape and the light leave on the same clock, RETRACT_LEAD_MS apart:
+   * the swerve melts back into the line, and then the line fades. Armed from
+   * the same instant with the same 90 ms lead-in, so they cannot drift — two
+   * sequences started a frame apart would put the retract in the middle of
+   * the fade on a busy JS thread, which is the one arrangement that looks
+   * worse than not retracting at all.
+   */
   const scheduleHide = () => {
     'worklet';
     visible.value = withSequence(
       withTiming(1, { duration: 90 }),
       withDelay(HIDE_DELAY_MS, withTiming(0, { duration: 420 })),
+    );
+    awake.value = withSequence(
+      withTiming(1, { duration: 90 }),
+      withDelay(HIDE_DELAY_MS - RETRACT_LEAD_MS, withSpring(0, LUMP_CLOSE_SPRING)),
     );
   };
 
@@ -766,6 +841,26 @@ const TimelineScrubber = ({
    * the bite was silently skipped on the one gesture it exists for. Now the
    * side that knows fires it.
    */
+  /**
+   * THE READOUT'S FLASH, raised by the SCROLL path only.
+   *
+   * Under a thumb the callout is already out and held there by the drag,
+   * so firing this as well would only fight it; `Math.max` in the style
+   * means it could not win anyway, but not firing it keeps the clock from
+   * being rebuilt once a month-crossing during a scrub.
+   *
+   * Read off the shared value rather than the captured `bareBar`: this
+   * runs inside the scroll reaction, which is rebuilt on `data`, and the
+   * dress can change without `data` doing so.
+   */
+  const flashMark = () => {
+    'worklet';
+    markFlash.value = withSequence(
+      withTiming(1, { duration: FLASH_IN_MS, easing: Easing.out(Easing.cubic) }),
+      withDelay(FLASH_HOLD_MS, withTiming(0, { duration: FLASH_OUT_MS })),
+    );
+  };
+
   const bite = () => {
     'worklet';
     lumpKick.value = withSequence(
@@ -951,6 +1046,10 @@ const TimelineScrubber = ({
           // there is no mark to change, so the GROUP boundary is the
           // crossing — which is the one this block already ran for.
           if (indexBar && (!slots.value.on || nextMark !== markIdx.value)) bite();
+          // …and on the LINE, the month you have just crossed into, said
+          // once. This is the index mark delta and nothing else: no mark
+          // is carried between them.
+          if (slots.value.bar && !slots.value.on && dragging.value !== 1) flashMark();
           markIdx.value = nextMark;
           labelText.value = data.labels[ans] || '';
           countText.value = data.countLabels[ans] || '';
@@ -1152,6 +1251,11 @@ const TimelineScrubber = ({
       dragging.value = 1;
       cancelAnimation(visible);
       visible.value = withTiming(1, { duration: 80 });
+      // A thumb landing DURING a retract has to find the shape there, not
+      // halfway into the line: the drag's own spring opens the swerve, and
+      // anything still closing underneath it would multiply that to nothing.
+      cancelAnimation(awake);
+      awake.value = withTiming(1, { duration: 80 });
       startFrac.value = frac.value; // anchor to current thumb position — no jump
       startSlot.value = markIdx.value;
       dragFrac.value = frac.value;
@@ -1300,9 +1404,28 @@ const TimelineScrubber = ({
    * that breathes and one that pops in and out, and it is what "move
    * fluidly" meant.
    */
-  const lumpOpen = useDerivedValue(
-    () => withSpring(dragging.value === 1 ? LUMP_OPEN_S - 1 : 0, LUMP_SPRING),
-  );
+  /**
+   * …AND IT DOES NOT COME BACK ON THE SPRING IT WENT OUT ON.
+   *
+   * LUMP_SPRING has one deliberate overshoot — right for a shape arriving,
+   * and on the way home it undershoots PAST flush. `lumpGrow` clamps that at
+   * zero, so the swerve's last tenth was being cut off rather than eased
+   * out, it sat flush for a few frames, and then a hair of it popped back.
+   * A closing clipped at both ends is the opposite of Mark's "collapse in
+   * fluid like motion to the line" (2026-12-23) — and on the LINE, where the
+   * swerve is the only thing drawn, it was the whole of what you see.
+   *
+   * So the direction picks the spring: out on the lively one, home on the
+   * critically damped LUMP_CLOSE_SPRING, which cannot cross zero and so has
+   * nothing to clamp. Same spring the idle retract uses, so a notch that
+   * leaves because the thumb lifted and one that leaves because the rail
+   * went idle leave the same way.
+   */
+  const lumpOpen = useDerivedValue(() => (
+    dragging.value === 1
+      ? withSpring(LUMP_OPEN_S - 1, LUMP_SPRING)
+      : withSpring(0, LUMP_CLOSE_SPRING)
+  ));
   // The agenda's multipliers, divided down into the box the profile was
   // solved in — which is why this reads as `REST_S × (1 + …)` rather than
   // the agenda's bare `1 + …`. See LUMP_MAX.
@@ -1321,12 +1444,24 @@ const TimelineScrubber = ({
    * is not there is a lobe popping out of a line every time you scroll
    * past a month.
    */
+  /**
+   * …and on the way out it closes to the line, whichever dress it is in.
+   *
+   * `awake` is the retract (see RETRACT_LEAD_MS). It multiplies the whole
+   * reach rather than being another term in it, so there is nothing to
+   * arbitrate: at 0 the swerve is exactly flush, which is the shape the LINE
+   * has at rest and the shape the BAR has never had — the slab's resting cut
+   * used to fade away still cut, which is what Mark asked to be fixed.
+   *
+   * Under a thumb it is pinned at 1 (the pan's onBegin), so the drag's own
+   * spring is never scaled by a retract that is still running.
+   */
   const lumpGrow = useDerivedValue(() => {
     if (bareBar) {
       const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-      return out * (LUMP_DRAG_S + lumpKick.value * LUMP_BITE_S);
+      return awake.value * out * (LUMP_DRAG_S + lumpKick.value * LUMP_BITE_S);
     }
-    return LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
+    return awake.value * LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
   });
   /**
    * THE TRAVEL, SMOOTHED — and all three parts ride this one value.
@@ -1371,25 +1506,6 @@ const TimelineScrubber = ({
   }));
 
   /**
-   * THE DOT, which is the swerve's other state rather than another mark.
-   *
-   * It rides the same slot and shrinks to nothing as the swerve comes out,
-   * so at rest the line has a dot on it and under a thumb it has a swerve,
-   * and never both. Scaled away rather than faded: a dot at scale 0 covers
-   * nothing, and two things in the bar's colour overlapping at half
-   * opacity is the seam this whole control keeps having to avoid.
-   */
-  const dotStyle = useAnimatedStyle(() => {
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-    return {
-      transform: [
-        { translateY: slotTop + slotY.value * slotStep - DOT_D / 2 },
-        { scale: 1 - out },
-      ],
-    };
-  });
-
-  /**
    * The callout. Rides the same slot as everything else, and comes out on
    * the drag spring — so it arrives in step with the swerve deepening
    * rather than on a clock of its own.
@@ -1405,7 +1521,13 @@ const TimelineScrubber = ({
    * the fade read as one gesture and stay right if those constants move.
    */
   const calloutStyle = useAnimatedStyle(() => {
-    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    // Whichever is further out: the drag, or a month crossing saying
+    // itself. They cannot both be mid-way — the flash only fires with no
+    // finger down — so a max is the whole arbitration.
+    const out = Math.max(
+      Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1))),
+      markFlash.value,
+    );
     return {
       opacity: out,
       transform: [
@@ -1726,15 +1848,15 @@ const TimelineScrubber = ({
               style={styles.grab}
             />
           </GestureDetector>
-          {/* WHERE YOU ARE — drawn, never touched, and a different object in
-              each dress.
+          {/* WHERE YOU ARE, on the LETTERED bar: a lens. A translucent
+              capsule inset a point inside the slab, so the letter it is
+              over reads through it.
 
-              On the LETTERED bar it is a lens: a translucent capsule inset a
-              point inside the slab, so the letter it is over reads through
-              it. On the LINE it is a dot wider than the line it rides —
-              there is nothing to ride inside, and a lens there was a grey
-              stripe down the middle of the swerve, which is the one Mark
-              asked to be taken out. */}
+              The LINE has nothing. It had a dot for an hour — "when
+              there's no thumb remove the ball on the index" — and what
+              replaced it is the readout flashing on each month crossed;
+              see FLASH_IN_MS. A line with no mark on it and an answer that
+              appears when the answer changes. */}
           {hasSlots ? (
             <Reanimated.View
               pointerEvents="none"
@@ -1744,12 +1866,7 @@ const TimelineScrubber = ({
                 thumbStyle,
               ]}
             />
-          ) : (
-            <Reanimated.View
-              pointerEvents="none"
-              style={[styles.dot, { right: INDEX_RIGHT + barWidth / 2 - DOT_D / 2 }, dotStyle]}
-            />
-          )}
+          ) : null}
         </>
       ) : (
       <GestureDetector gesture={pan}>
@@ -1949,19 +2066,7 @@ const styles = StyleSheet.create({
     right: 0,
     width: INDEX_GRAB_W,
   },
-  /**
-   * The dot. Opaque, like the line it rides — the two overlap, and two
-   * translucent fills overlapping print as a darker patch.
-   */
-  dot: {
-    position: 'absolute',
-    top: 0,
-    width: DOT_D,
-    height: DOT_D,
-    borderRadius: DOT_D / 2,
-    backgroundColor: LINE_FILL,
-  },
-  // Only the LETTERED bar has one; the line has a dot. See DOT_D.
+  // Only the LETTERED bar has one; the line carries no mark at all.
   lens: {
     position: 'absolute',
     top: 0,

@@ -76,12 +76,21 @@ export function ClaudeQueueProvider({ children }) {
   // POST one item onto the server-side queue. Returns the server result (or
   // throws on failure so callers can surface it). The endpoint is JWT-gated
   // (the queue feeds a session that can edit files / run commands).
-  const enqueue = useCallback(async ({ label, text }) => {
+  const enqueue = useCallback(async ({ label, text, noteId, confirmOnComplete }) => {
     if (!text || !text.trim()) return { ok: false };
     if (!token) throw new Error('Not signed in.');
     return api.post(
       '/claude/queue',
-      { sessionId: SESSION_ID, label, text },
+      {
+        sessionId: SESSION_ID,
+        label,
+        text,
+        // Only sent when the item CAME from a note. The server uses it to badge
+        // that row 'queued' → 'working' and to cross it off when the turn ends;
+        // a server that predates that ignores both fields, so an un-updated
+        // pond keeps queueing exactly as it did.
+        ...(noteId ? { noteId, confirmOnComplete } : {}),
+      },
       { Authorization: `Bearer ${token}` },
     );
   }, [api, token]);
@@ -92,9 +101,19 @@ export function ClaudeQueueProvider({ children }) {
   }, [enqueue]);
 
   // Same, for a Notes-page todo/note (uses `content`, not `title`).
+  //
+  // It carries its own id, which is what lets the row say Claude has it and
+  // tick itself when the turn finishes. `confirmOnComplete: false` is Mark's
+  // ask of 2026-12-23 — "on completion let them be checked off" — and it is
+  // safe to be literal about: the checkbox is one tap to undo.
   const enqueueNote = useCallback((note) => {
     if (!note) return Promise.resolve({ ok: false });
-    return enqueue({ label: note.content || 'Todo', text: formatNoteForClaude(note) });
+    return enqueue({
+      label: note.content || 'Todo',
+      text: formatNoteForClaude(note),
+      noteId: note.id,
+      confirmOnComplete: false,
+    });
   }, [enqueue]);
 
   const value = useMemo(() => ({ enqueueTask, enqueueNote }), [enqueueTask, enqueueNote]);

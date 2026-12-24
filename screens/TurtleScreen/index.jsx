@@ -931,51 +931,56 @@ export default function TurtleScreen() {
   // ever added back: swapping an animated style for `null` in a style array
   // does not reliably clear the last-committed transform.)
   /**
-   * ── ONE THING MOVES: THE DOCK ────────────────────────────────────────────
+   * ── ONE THING MOVES, AND IT IS EVERYTHING UNDER THE HEADER ───────────────
    *
    * Mark, 2026-12-10: "the chatbox push up on keyboard come up is so broken —
    * rewrite that logic all together and match it to keyboard behaviour found
    * in messaging and the claude chat orchestrator."
    *
-   * Both of those already do the same simple thing, and this screen was the
-   * only one that did not:
+   * That rewrite replaced three cancelling worklets — the whole column lifted,
+   * the header translated back by exactly the same amount to undo it, and an
+   * atomic hand-off between the two gated on a shared bool (`sessionSV`) — with
+   * ONE. All of that stands. What it got wrong was WHICH ONE: it left the lift
+   * on the dock alone and held the transcript still.
    *
-   *   ProfileScreen/components/FriendChatPage (messaging)
-   *     one style, on the composer:
-   *       translateY: -keyboardLift(height, 1, dockRest, KEYBOARD_GAP)
-   *     The message list does not move. The header does not move. The list
-   *     keeps a STATIC bottom padding and the composer rides over it.
+   * Mark, 2026-12-22, with a screenshot of Notes to self: "why … pushes the
+   * orchestrator up but the messages in the chat don't go up with it?" They
+   * don't, and the composer rising on its own lands it on top of the newest
+   * message — exactly what the shot shows.
    *
-   *   The Claude console, on this very screen
-   *     the same shape — `sessionDockLift` moved the dock and nothing else,
-   *     over a backdrop held dead still.
+   * Messaging was never the surface that holds its list still: FriendChatPage
+   * lifts ONE column carrying the conversation AND the composer
+   * (`style={[s.column, keyboardRide]}`), which is why the newest line there
+   * stays over the composer with no scroll of its own. This now matches it.
    *
-   * What normal chat did instead: translate THE WHOLE COLUMN, then translate
-   * the header back by exactly the same amount to undo it. Three worklets,
-   * two of them cancelling out, with an atomic hand-off between them gated on
-   * a shared bool so the composer did not jump when a session minimised — a
-   * whole mechanism built to keep a header still, which it could have done by
-   * never moving it. Everything inside the column rode the keyboard: the
-   * inverted message list, the header, the dock, each cancelling or
-   * compounding, and any disagreement between the two springs showed up as
-   * the chat shearing under the status bar.
+   * So: one transform, on one node — `chatRide`, which holds the transcript,
+   * the jump pill, the session backdrop and the dock. Everything below the
+   * header rides together, rigidly, on the keyboard's own spring; nothing is
+   * laid out again while it moves. The header is not in it and has no keyboard
+   * style at all — not "a style that computes zero", none — so there is
+   * nothing to cancel and nothing to hand off.
    *
-   * Now there is ONE lift and it is on the dock, in both modes. The column
-   * and the header have no keyboard style at all — not "a style that computes
-   * zero", none — so there is nothing to hand off, nothing to cancel, and
-   * `sessionSV` is no longer needed for keyboard motion.
+   * Two views given the same style are two things that can settle at
+   * different times, so the dock does NOT keep a lift of its own: it is inside
+   * the ride, at `bottom: 0` of a node that is the full height of the screen,
+   * which puts it exactly where its own transform used to. The console's
+   * height arithmetic (`dockLiftBase`) is unchanged for the same reason.
+   *
+   * What rises out of the top is the OLDEST message, which is the right end to
+   * lose — the transcript rests against the composer, not against the header.
+   * Same trade messaging makes.
    *
    * `keyboardLift` rather than the hand-rolled `Math.max(kb - dockH, 0)` for
    * the same reason every other surface uses it: it is the one definition of
    * "pushed by the keyboard's edge", it eases in a gap larger than the rest,
    * and it is the curve the owner picked off the phone.
    */
-  const dockKeyboardLift = useAnimatedStyle(() => {
+  const keyboardRide = useAnimatedStyle(() => {
     'worklet';
     // `dockH` is how far the dock already sits above the bottom, so the
     // keyboard has to climb past that before it carries anything; progress 1
     // because COMPOSER_MARGIN is smaller than dockH, so there is no shortfall
-    // to ease in. Compositor-only: the dock slides rigidly, no relayout.
+    // to ease in. Compositor-only: the chat slides rigidly, no relayout.
     return {
       transform: [{ translateY: -keyboardLift(keyboard.height.value, 1, dockH, COMPOSER_MARGIN) }],
     };
@@ -3286,6 +3291,14 @@ export default function TurtleScreen() {
         </View>
       </Modal>
 
+      {/* ── THE RIDE ──────────────────────────────────────────────────────
+          Everything under the header, on ONE keyboard transform: the
+          transcript, the jump pill, the session backdrop and the dock. They
+          move as one object, so the newest message keeps its place above the
+          composer instead of being covered by it (see keyboardRide above).
+          Full height, so the dock's `bottom: 0` lands where it always did. */}
+      <Reanimated.View style={[styles.chatRide, keyboardRide]} testID="chat-ride">
+
       {/* Messages (Inverted Physics) — FlashList for windowed, recycled rows.
           FlashList ignores a `style` prop, so the flex:1 sizing that used to
           live on the list now lives on this wrapper View. */}
@@ -3408,15 +3421,15 @@ export default function TurtleScreen() {
           FULL height behind it, so chat reads through the composer's blur
           (true Telegram frosted bar). Its measured height insets the list. */}
       <Reanimated.View
-        // In a Claude session the dock (the opaque console window + composer)
-        // is the ONLY thing that tracks the keyboard — it lifts on its own while
-        // the background stays still. In normal chat the whole column already
-        // lifts the dock, so no transform of its own there.
+        // NO keyboard transform of its own: the dock is inside the ride (see
+        // keyboardRide), which carries it and the transcript together. It had
+        // one until 2026-12-22, and a composer that rises alone is a composer
+        // that lands on the newest message.
         // bottom: 0 — the card clearance is applied ONCE, by the composer's own
         // marginBottom (dockOccupied + COMPOSER_MARGIN) further down. Reserving
         // it here as well double-counted it and left the composer floating a
         // card's height too high.
-        style={[styles.bottomDock, dockKeyboardLift]}
+        style={styles.bottomDock}
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h === dockHeight) return;
@@ -3917,6 +3930,8 @@ export default function TurtleScreen() {
       </View>
       </View>{/* /below-console measuring wrapper */}
       </Reanimated.View>{/* /bottom dock */}
+
+      </Reanimated.View>{/* /the ride */}
 
       {/* Vault Overlay — wrapped in EdgeSwipePage (overlay form: it's in-tree
           over the chat, and a sibling Modal wouldn't present on iOS anyway) so
@@ -4594,6 +4609,11 @@ const createStyles = (theme, insets) =>
     },
     historyErrorText: { flex: 1, fontSize: 13, color: theme.colors.textSecondary },
     historyErrorRetry: { fontSize: 13, fontWeight: '700', color: theme.colors.accentInk },
+    // Everything under the header, on one keyboard transform. Full height, so
+    // the dock inside it keeps resolving `bottom: 0` against the screen.
+    chatRide: {
+      flex: 1,
+    },
     messagesContainer: {
       flex: 1,
     },

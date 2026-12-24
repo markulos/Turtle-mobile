@@ -42,6 +42,32 @@ export function attachmentIdsOf(message) {
   return out;
 }
 
+/**
+ * The ids this message SAYS are tracks.
+ *
+ * `kind: 'audio'` is a drawing hint the pond puts on a shared track (server
+ * routes/messages.js sanitizeAttachments, written by a track share). It is
+ * worth having because a song cannot be drawn as a frame: without it the
+ * bubble shows a black tile for the ~300 ms `/media/by-ids` takes to say what
+ * the id is, every single time the thread is opened.
+ *
+ * It is a HINT and not the truth — an older message, or one from a client
+ * that never set it, carries no kind and is recognised the slow way instead
+ * (useMessageMedia). So a caller takes the union of the two and never treats
+ * a missing hint as "not a track".
+ */
+export function audioIdsOf(message) {
+  const list = message?.attachments;
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const a of list) {
+    if (!a || typeof a === 'string' || a.kind !== 'audio') continue;
+    const id = String(a.mediaId || '').trim();
+    if (id && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
 /** Ids → the shape the POST body wants. */
 export function toAttachments(ids) {
   return (ids || []).map((mediaId) => ({ type: 'media', mediaId }));
