@@ -81,7 +81,7 @@ import {
   StatusBar,
 } from 'react-native';
 import Reanimated, {
-  Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
+  Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming,
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import AppTextInput from '../components/AppTextInput';
@@ -107,6 +107,7 @@ import { useLinkPreviewState } from '../utils/useLinkPreview';
 import BoardLetterRail, { RAIL_WIDTH } from '../components/BoardLetterRail';
 import ShareMediaChoice from './ShareMediaChoice';
 import { boardAlphabet, sortBoardsByName, rankBoardMatches, groupBoardsByName, boardForShare, SCRUB_MIN_BOARDS } from '../utils/boardIndex';
+import { musicPlaylists } from '../utils/musicBoards';
 
 /**
  * ── THE SHEET IS BLACK, WHATEVER THE APP IS ────────────────────────────
@@ -177,6 +178,20 @@ const SKELETON_WASH = ['rgba(255,255,255,0.03)', 'rgba(255,255,255,0.10)', 'rgba
 // instead of waiting on the network — we show the cached list immediately and
 // refresh /boards in the background. Bumped suffix if the row shape changes.
 const BOARDS_CACHE_KEY = 'shareBoardsCache:v1';
+/**
+ * The playlist names, kept so the second share of a track paints them
+ * instantly. Only the NAMES and counts are stored, never the library they
+ * were derived from — this is a few hundred bytes beside the ~300 media rows
+ * it came out of, and the rows themselves are nobody's business to cache.
+ */
+const PLAYLISTS_CACHE_KEY = 'sharePlaylistsCache:v1';
+/**
+ * The same page the music tab's own library is read on
+ * (context/MusicPlayerContext). Deliberately the same call, so the playlists
+ * offered here are the playlists Mark sees there rather than a second
+ * opinion built from a different window onto the library.
+ */
+const AUDIO_LIBRARY_QUERY = '/media/gallery?kind=audio&limit=300&order=desc&sortBy=upload';
 
 /** Which icon to show for each board kind. Keeps the per-kind config
  *  in one place so a future "folder" or "saved-search" kind only
@@ -362,6 +377,69 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
     loadBoards();
   }, [loadBoards]);
 
+  /**
+   * ── A TRACK GOES IN A PLAYLIST, NOT ON A BOARD ───────────────────────
+   *
+   * Mark, 2026-12-24: "if music vault is chosen, let the choice of picks on
+   * where to store be the music playlists."
+   *
+   * Answering "Just the sound" and then being shown `Egypt 2022`, `Recipes`
+   * and eighty-eight other boards is being asked the right question against
+   * the wrong list. A playlist IS a board — the same tag — so the rows
+   * render identically; it is only the SET that has to narrow.
+   *
+   * Which set, it cannot ask the rest of the app. `MusicPlayerContext` holds
+   * the whole audio library and derives exactly this (its `playlistIndex`),
+   * but this screen is mounted ABOVE that provider in App.js — the share
+   * sheet renders instead of the tab navigator, not inside it — so the
+   * library has to be read here.
+   *
+   * Read LATE and read once: not on mount, because the overwhelming majority
+   * of shares are not audio and this is ~300 rows; only when the Music Vault
+   * has actually been chosen, by which point the person is already looking at
+   * the list and the cached names are usually already under them.
+   */
+  const [playlists, setPlaylists] = useState([]);
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false);
+  const playlistsAskedRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const raw = await AsyncStorage.getItem(PLAYLISTS_CACHE_KEY);
+        if (cancelled || !raw) return;
+        const cached = JSON.parse(raw);
+        if (Array.isArray(cached) && cached.length > 0) {
+          setPlaylists((prev) => (prev.length > 0 ? prev : cached));
+        }
+      } catch (e) { /* a corrupt cache costs one fetch, nothing more */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const loadPlaylists = useCallback(async () => {
+    if (!isConnected || playlistsAskedRef.current) return;
+    playlistsAskedRef.current = true;
+    setLoadingPlaylists(true);
+    try {
+      const res = await api.get(AUDIO_LIBRARY_QUERY);
+      const rows = Array.isArray(res?.items) ? res.items : (Array.isArray(res?.media) ? res.media : []);
+      const found = musicPlaylists(rows)
+        .sort((a, b) => b.trackCount - a.trackCount);
+      if (found.length === 0) return;   // keep whatever the cache had
+      setPlaylists(found);
+      AsyncStorage.setItem(PLAYLISTS_CACHE_KEY, JSON.stringify(found)).catch(() => {});
+    } catch (e) {
+      // No error state of its own: the board list below is a working
+      // fallback, and a share that cannot reach the pond has a louder
+      // problem than which names it offers.
+      playlistsAskedRef.current = false;
+    } finally {
+      setLoadingPlaylists(false);
+    }
+  }, [api, isConnected]);
+
   // ── Derived: search + sections ──────────────────────────────
   // When the user is searching we collapse to one flat result list across
   // every board. Otherwise we split into Suggested (pinned, quick-send)
@@ -370,11 +448,50 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const isAudioBoard = (board) => (
     board?.kind === 'album' && String(board?.name || '').toLowerCase() === 'audio'
   );
+  /**
+   * Is the Music Vault the answer to "what should happen to it"? Then the
+   * answer to "where should it live" is a playlist. See loadPlaylists.
+   */
+  const filingAudio = mediaChoice === 'audio';
+  useEffect(() => { if (filingAudio) loadPlaylists(); }, [filingAudio, loadPlaylists]);
+
+  /**
+   * The playlists as BOARD ROWS, so everything below renders unchanged.
+   *
+   * A playlist is a tag, so most of these already exist in `boards` and the
+   * registered row is the better one to use — it carries the cover art and
+   * the `kinds` that `boardForShare` files under. A playlist with no row
+   * (a tag only audio carries, which the boards registry need not list) is
+   * synthesised as an album, which is the kind the vault's own registry
+   * keeps playlists under.
+   */
+  const audioDestinations = useMemo(() => {
+    if (!filingAudio) return [];
+    const byName = new Map();
+    for (const row of groupBoardsByName(boards)) {
+      byName.set(String(row?.name || '').trim().toLowerCase(), row);
+    }
+    return playlists.map(({ name }) => {
+      const existing = byName.get(name.trim().toLowerCase());
+      // `isPlaylist` only picks the glyph — see KIND_ICONS at the row. It is
+      // NOT carried into the pick: `boardForShare` files under the kinds the
+      // name really has, and inventing one here would change where it lands.
+      return { ...(existing || { kind: 'album', name }), isPlaylist: true };
+    });
+  }, [filingAudio, playlists, boards]);
+
   // One row per name (2026-12-12): see groupBoardsByName. A pick files it
   // under every kind the name has, see boardForShare.
-  const visibleBoards = hasStandardContent
-    ? groupBoardsByName(boards.filter((board) => !(showAudioDestination && isAudioBoard(board))))
-    : [];
+  //
+  // Filing audio narrows this to the playlists — but only once there ARE
+  // any. A pond with no playlists yet (or a library that could not be read)
+  // falls back to every board rather than to an empty sheet: "Audio" is a
+  // board too, so the share still has somewhere to go.
+  const visibleBoards = !hasStandardContent
+    ? []
+    : (filingAudio && audioDestinations.length > 0)
+      ? audioDestinations
+      : groupBoardsByName(boards.filter((board) => !(showAudioDestination && isAudioBoard(board))));
   // Ranked by relevance, not alphabet (2026-12-12): see rankBoardMatches.
   const matches = q ? rankBoardMatches(visibleBoards, q) : null;
   const pinned = visibleBoards.filter((b) => b.isPinned);
@@ -405,7 +522,12 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   //     tagged with the board name, and a board made of words belongs in the
   //     topic namespace the Notes rail reads — not in the photo vault's album
   //     registry, which would list an album with no photos in it.
-  const newBoardKind = (imageFiles.length > 0 && !text && !url) ? 'album' : 'tag';
+  //   a track → 'album'. A playlist is a registered album the same way a
+  //     photo board is — it is what the vault's registry lists and what the
+  //     music tab reads back. A new playlist made as a 'tag' would hold the
+  //     song and appear in no playlist list, which is the photo bug above
+  //     with the screens swapped.
+  const newBoardKind = (filingAudio || (imageFiles.length > 0 && !text && !url)) ? 'album' : 'tag';
   // Only block the UI on the network when we have NOTHING cached to paint. Once
   // the cache (or a fetch) has populated boards, refreshes happen silently.
   const busyEmpty = hasStandardContent && loadingBoards && boards.length === 0;
@@ -448,6 +570,40 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   const searchingRef = useRef(false);
   searchingRef.current = searching;
   const SEARCH_GAP = 10;
+  /**
+   * ── AND IT TRAVELS THERE, RATHER THAN BEING THERE ────────────────────
+   *
+   * Mark, 2026-12-24: "in keyboard open have an animation for it going up
+   * to show search results."
+   *
+   * The collapse above is a good final state and arrived at it in one
+   * frame: the preview and the tiles unmount, and the field with the whole
+   * list behind it is just suddenly a third of a screen higher. Nothing
+   * connects where it was to where it is, so it reads as the sheet being
+   * replaced rather than opening up.
+   *
+   * COMMIT FIRST, THEN ANIMATE FROM WHERE IT WAS. The layout change lands
+   * exactly as before — same unmount, same final position — and the content
+   * is then put back by the distance it jumped and eased home. Doing it in
+   * that order is what makes it safe: the measurement only decides where the
+   * glide STARTS, so a wrong one costs a short or long slide, never a sheet
+   * left sitting at the wrong offset. (Animating first and committing after
+   * is the version where a bad measure is permanent.)
+   *
+   * The distance is not guessed or summed from the heights of the things
+   * that left — it is the field's OWN y, before against after, which is by
+   * definition how far everything below it moved. One translateY on the
+   * native driver, so none of this crosses the bridge per frame and no
+   * height is animated (STYLE-RULES, and the ScrollView mounts every board
+   * row — a height here would re-lay-out all ninety of them each frame).
+   */
+  const rise = useSharedValue(0);
+  const riseStyle = useAnimatedStyle(() => ({ transform: [{ translateY: rise.value }] }));
+  const RISE_MS = 260;
+  // Only the focus/blur transition glides. The field's y also moves when a
+  // link preview resolves and makes the hero taller, and sliding the sheet
+  // for that would be motion nobody asked for.
+  const roseFor = useRef(searching);
   const settleSearchField = useCallback(() => {
     const y = searchBoxTop.current;
     if (typeof y !== 'number') return;
@@ -458,9 +614,25 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // preview above it leaves in the same commit, so a y read one frame early
   // is the old one, and scrolling to it throws the field off the top.
   const onSearchBoxLayout = useCallback((e) => {
-    searchBoxTop.current = e?.nativeEvent?.layout?.y ?? null;
+    const y = e?.nativeEvent?.layout?.y ?? null;
+    const was = searchBoxTop.current;
+    searchBoxTop.current = y;
+    // The commit has already happened — this IS the layout pass it caused.
+    // Put the content back where the eye last saw it and ease it home.
+    if (roseFor.current !== searchingRef.current) {
+      roseFor.current = searchingRef.current;
+      if (typeof was === 'number' && typeof y === 'number' && was !== y) {
+        // One write, not two: separate JS-side writes to a shared value are
+        // separate jobs and are not guaranteed to land in order, so the
+        // jump-back and the glide are collapsed into a single sequence.
+        rise.value = withSequence(
+          withTiming(was - y, { duration: 0 }),
+          withTiming(0, { duration: RISE_MS, easing: Easing.out(Easing.cubic) }),
+        );
+      }
+    }
     if (searchingRef.current) settleSearchField();
-  }, [settleSearchField]);
+  }, [settleSearchField, rise]);
   useEffect(() => {
     if (!searching) return undefined;
     const sub = Keyboard.addListener('keyboardDidShow', settleSearchField);
@@ -641,7 +813,13 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
       >
         <View style={[styles.boardIcon, { backgroundColor: SHEET.tile }]}>
           <Icon
-            name={KIND_ICONS[b.kind] || 'circle-outline'}
+            // A playlist wears the music glyph whatever KIND of board it is
+            // underneath — the same mark the vault puts on a music board
+            // (Mark, 2026-12-17, "have an indicator when an album/board is a
+            // music album/board"). Here it is also the confirmation that the
+            // list narrowed: a sheet of playlists that looked like a sheet of
+            // albums would read as the Audio choice having been ignored.
+            name={b.isPlaylist ? 'playlist-music' : (KIND_ICONS[b.kind] || 'circle-outline')}
             size={22}
             color={SHEET.inkSecondary}
           />
@@ -705,11 +883,11 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           { borderColor: theme.colors.accentSuccess },
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`Create ${makesAlbum ? 'album' : 'board'} ${name} and send here`}
+        accessibilityLabel={`Create ${filingAudio ? 'playlist' : makesAlbum ? 'album' : 'board'} ${name} and send here`}
         testID="share-create-board"
       >
         <View style={[styles.boardIcon, { backgroundColor: SHEET.tile }]}>
-          <Icon name={makesAlbum ? 'image-plus' : 'plus'} size={22} color={theme.colors.accentSuccess} />
+          <Icon name={filingAudio ? 'playlist-plus' : makesAlbum ? 'image-plus' : 'plus'} size={22} color={theme.colors.accentSuccess} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.boardName, { color: SHEET.ink }]} numberOfLines={1}>
@@ -806,12 +984,19 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
         ref={listRef}
         onScroll={onListScroll}
         scrollEventThrottle={64}
-        contentContainerStyle={[styles.scrollContent, showScrub && styles.scrollContentRailed]}
+        // The padding rides on the animated wrapper BELOW, not here: a row's
+        // onLayout y is measured from its parent's border box, so keeping the
+        // pad on the outer container and the rows inside a wrapper would put
+        // every letter-rail jump one PAGE_PAD too high.
+        contentContainerStyle={styles.scrollRoot}
         keyboardShouldPersistTaps="handled"
         // 2026-12-12: dragging the list closes the keyboard, so it stops
         // covering the results. The tap on a row still lands first time.
         keyboardDismissMode="on-drag"
       >
+      {/* Everything the sheet scrolls, as ONE node — so the collapse to the
+          search field is a single translateY instead of a jump. See `rise`. */}
+      <Reanimated.View style={[styles.scrollContent, showScrub && styles.scrollContentRailed, riseStyle]}>
         {/* Preview — show what is about to be sent. It stands down while
             the search field has focus: see `searching`. What is being
             shared is already known to the person who shared it; which
@@ -916,7 +1101,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
                 looking at is a line of the list you cannot see. */}
             {!searching && (
               <Text style={[styles.sectionLabel, { color: theme.colors.textSecondary }]}>
-                {showActionTiles ? 'Or file it on a board' : 'Save to'}
+                {filingAudio ? 'Add to a playlist' : (showActionTiles ? 'Or file it on a board' : 'Save to')}
               </Text>
             )}
           {/* Pinterest's is a full-width outlined pill, and the outline is
@@ -931,10 +1116,10 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             <AppTextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search boards, or type a new name"
+              placeholder={filingAudio ? 'Search playlists, or name a new one' : 'Search boards, or type a new name'}
               // The placeholder is painted transparent under the hood, so
               // without this VoiceOver finds a field with no name.
-              accessibilityLabel="Search boards, or type a new name"
+              accessibilityLabel={filingAudio ? 'Search playlists, or name a new one' : 'Search boards, or type a new name'}
               placeholderTextColor={SHEET.inkMuted}
               style={[styles.searchInput, { color: SHEET.ink }]}
               autoCapitalize="none"
@@ -1045,6 +1230,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             )}
           </>
         )}
+      </Reanimated.View>
       </ScrollView>
 
       {/* The A–Z rail. It indexes the ALPHABETICAL section only, which is why
@@ -1474,6 +1660,8 @@ const styles = StyleSheet.create({
   // screen rather than the centre of what is left beside the key.
   headerKey: { width: 40, alignItems: 'flex-start' },
   headerTitle: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
+  // The scroller itself holds no padding — see the note at contentContainerStyle.
+  scrollRoot: {},
   scrollContent: { padding: PAGE_PAD, paddingBottom: 40 },
   // Room for the letter rail, so the longest board name stops short of the
   // alphabet instead of running under it.

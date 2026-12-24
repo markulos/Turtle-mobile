@@ -622,3 +622,72 @@ describe('2026-12-12 share picker fixes', () => {
     expect(code).toMatch(/rankBoardMatches\(visibleBoards, q\)/);
   });
 });
+
+/**
+ * ── THE COLLAPSE TRAVELS ───────────────────────────────────────────────
+ *
+ * Mark, 2026-12-24: "in keyboard open have an animation for it going up to
+ * show search results."
+ *
+ * A Reanimated style cannot be read back in jest — useAnimatedStyle is
+ * evaluated once at mount and never again — so the WIRING is what gets
+ * pinned, which is also where each of these would actually break.
+ */
+describe('the collapse to the search field', () => {
+  test('is a transform, never an animated height', () => {
+    expect(code).toMatch(/const rise = useSharedValue\(0\);/);
+    expect(code).toMatch(/riseStyle = useAnimatedStyle\(\(\) => \(\{ transform: \[\{ translateY: rise\.value \}\] \}\)\);/);
+    // This ScrollView mounts every board row, so an animated height would
+    // re-lay-out all ninety of them per frame.
+    expect(code).not.toMatch(/withTiming\(\s*\{?\s*height/);
+  });
+
+  test('commits the layout FIRST and glides from where it was', () => {
+    // The distance is the field's OWN y, before against after — not a sum
+    // of the heights of the things that left. Committing first is what
+    // makes a wrong measure cost a short slide rather than a sheet parked
+    // at the wrong offset for good.
+    expect(code).toMatch(/const was = searchBoxTop\.current;/);
+    expect(code).toMatch(/withTiming\(was - y, \{ duration: 0 \}\)/);
+  });
+
+  test('is ONE shared-value write, because two would not be ordered', () => {
+    expect(code).toMatch(/rise\.value = withSequence\(/);
+    expect((code.match(/rise\.value =/g) || []).length).toBe(1);
+  });
+
+  test('only the focus/blur transition glides', () => {
+    // The field's y also moves when a link preview resolves and makes the
+    // hero taller; sliding the whole sheet for that is motion nobody asked
+    // for.
+    expect(code).toMatch(/if \(roseFor\.current !== searchingRef\.current\)/);
+  });
+
+  test('the padding rides on the animated node, so letter jumps stay exact', () => {
+    // A row's onLayout y is measured from its parent's border box. Padding
+    // left on the outer container with the rows inside a wrapper would put
+    // every letter-rail jump one PAGE_PAD too high.
+    expect(code).toMatch(/contentContainerStyle=\{styles\.scrollRoot\}/);
+    expect(code).toMatch(/<Reanimated\.View style=\{\[styles\.scrollContent, showScrub && styles\.scrollContentRailed, riseStyle\]\}>/);
+    expect(code).toMatch(/scrollRoot: \{\},/);
+  });
+});
+
+/**
+ * ── A TRACK GOES IN A PLAYLIST ─────────────────────────────────────────
+ *
+ * The behaviour is covered by sharePlaylists.test.jsx, which mounts the
+ * screen. These are the two facts that file would not notice losing.
+ */
+describe('filing audio', () => {
+  test('reads the library on the SAME page the music tab does', () => {
+    // A different window onto the library would be a second opinion about
+    // which playlists exist.
+    expect(code).toMatch(/kind=audio&limit=300&order=desc&sortBy=upload/);
+  });
+
+  test('and only once the Music Vault has been chosen', () => {
+    expect(code).toMatch(/const filingAudio = mediaChoice === 'audio';/);
+    expect(code).toMatch(/if \(filingAudio\) loadPlaylists\(\);/);
+  });
+});

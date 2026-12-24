@@ -53,17 +53,52 @@ const voiceTag = String(VOICE_RECORDINGS_TAG).trim().toLowerCase();
  */
 export function musicBoardCounts(...rowLists) {
   const counts = new Map();
+  for (const { name, trackCount } of musicPlaylists(...rowLists)) {
+    counts.set(name.trim().toLowerCase(), trackCount);
+  }
+  return counts;
+}
+
+/**
+ * The same pass, answering the other question: WHICH PLAYLISTS ARE THERE?
+ *
+ * Mark, 2026-12-24: "on sharing something to the app, if music vault is
+ * chosen, let the choice of picks on where to store be the music playlists."
+ * The share sheet offers every board in the pond, which for a track is
+ * mostly wrong — `Egypt 2022` is not somewhere a song goes — and the one
+ * list that IS right is this one.
+ *
+ * A playlist is a tag on an audio row and nothing else, which is exactly
+ * what the music vault's own `playlistIndex` is built from, so these are the
+ * names Mark sees on the Music tab rather than a second opinion about them.
+ *
+ * NOT the all-or-nothing test `musicBoardFacts` applies. That one decides
+ * whether tapping a board should hijack you to the player, where being wrong
+ * costs you a screen you cannot get back from; this one decides what to
+ * OFFER, where a holiday board with one song already in it is a perfectly
+ * reasonable place to put a second. Voice recordings stays excluded — it is
+ * audio, but it is not a playlist.
+ *
+ * Keeps the first spelling it sees. The counts map lower-cases because it is
+ * looked up by key; a list that is going to be READ has to carry the name as
+ * its owner typed it.
+ */
+export function musicPlaylists(...rowLists) {
+  const byKey = new Map();
   for (const rows of rowLists) {
     if (!Array.isArray(rows)) continue;
     for (const row of rows) {
       for (const tag of audioTags(row)) {
-        const key = String(tag).trim().toLowerCase();
+        const name = String(tag).trim();
+        const key = name.toLowerCase();
         if (!key || key === voiceTag) continue;
-        counts.set(key, (counts.get(key) || 0) + 1);
+        const seen = byKey.get(key);
+        if (seen) seen.trackCount += 1;
+        else byKey.set(key, { name, trackCount: 1 });
       }
     }
   }
-  return counts;
+  return Array.from(byKey.values());
 }
 
 /**
