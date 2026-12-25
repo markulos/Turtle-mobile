@@ -273,7 +273,8 @@ describe('PhotoViewer', () => {
     await user.press(screen.getByTestId('tag-suggest-Trip'));
     expect(props.onCommitTags).toHaveBeenCalledWith('m1', ['Favourites', 'Trip']);
     await user.type(screen.getByTestId('tags-input'), 'Beach', { submitEditing: true });
-    expect(props.onCommitTags).toHaveBeenLastCalledWith('m1', ['Favourites', 'Beach']);
+    // The gallery has not handed the new tags back yet; the first add is kept.
+    expect(props.onCommitTags).toHaveBeenLastCalledWith('m1', ['Favourites', 'Trip', 'Beach']);
     // Favourites can't be removed from here.
     await user.press(screen.getByTestId('tag-chip-Favourites'));
     expect(props.onCommitTags).toHaveBeenCalledTimes(2);
@@ -486,7 +487,7 @@ describe('TagsSheet over a selection (list mode)', () => {
     await user.press(screen.getByTestId('tag-suggest-Beach'));
     expect(onChange).toHaveBeenCalledWith(['Trip', 'Beach']);
     await user.press(screen.getByTestId('tag-chip-Trip'));
-    expect(onChange).toHaveBeenLastCalledWith([]);
+    expect(onChange).toHaveBeenLastCalledWith(['Beach']);
 
     expect(screen.getByTestId('tags-sheet-grab').props.accessibilityLabel).toBe('Expand sheet');
     await user.press(screen.getByTestId('tags-sheet-grab'));
