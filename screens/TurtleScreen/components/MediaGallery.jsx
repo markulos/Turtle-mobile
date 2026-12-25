@@ -154,6 +154,7 @@ import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { sendOrQueue } from '../../../services/offlineQueue';
 import { buildSlots, patchSlots, patchCost, landedEntries, pageIndices } from '../../../utils/virtualSlots';
 import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
+import { createTagWriter, loadedTagNames, patchPageTags, patchRowTags } from '../../../utils/vaultTags';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
@@ -1794,20 +1795,17 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const selectedAlbumIsLive = selectedAlbum !== 'All'
     && liveAlbums.has(String(selectedAlbum || '').toLowerCase());
 
-  // === O(1) HASH MAP FILTERING ===
-  // 1. Build the O(1) Dictionary ONCE when data loads (MUST be before pinnedAlbums)
-  const tagDictionary = useMemo(() => {
-    const dict = { 'All': currentItems };
-    currentItems.forEach(item => {
-      // tagsOf caches the parse per item object — this rebuild runs on every
-      // pagination append, and re-JSON.parsing thousands of unchanged items
-      // was the dominant cost of each append.
-      tagsOf(item).forEach(tag => {
-        if (!dict[tag]) dict[tag] = [];
-        dict[tag].push(item);
-      });
-    });
-    return dict;
+  // The tag NAMES carried by the loaded photos, for boards the server's album
+  // list has not caught up with yet. The array keeps its identity while the
+  // set of names is the same, which is nearly always: a page landing or a tag
+  // tapped used to hand everything below (the album index, the sorted list,
+  // every board model) a fresh object and rebuild a few hundred boards to
+  // arrive at the same ones.
+  const localTagsRef = useRef([]);
+  const localTags = useMemo(() => {
+    const names = loadedTagNames(currentItems, tagsOf, localTagsRef.current);
+    localTagsRef.current = names;
+    return names;
   }, [currentItems]);
 
   // Intercept global albums to forcefully pin "Favourites" to the beginning of the list
@@ -1819,11 +1817,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // O(n) substring tests over a few hundred short strings = instant, "Everything"
   // -app responsiveness, with no per-keystroke re-normalization.
   const albumIndex = useMemo(() => {
-    const localTags = Object.keys(tagDictionary).filter(k => k !== 'All' && k !== 'image' && k !== 'video');
     const names = Array.from(new Set([...globalAlbums, ...localTags]))
       .filter(name => !HIDDEN_ALBUMS.has(String(name).toLowerCase()));
     return names.map(name => ({ name, norm: name.toLowerCase().replace(/[-_\s]/g, '') }));
-  }, [globalAlbums, tagDictionary]);
+  }, [globalAlbums, localTags]);
 
   const pinnedAlbums = useMemo(() => {
     const q = (activeTab === 'albums' ? albumSearchQuery : '').toLowerCase().replace(/[-_\s]/g, '');
@@ -1932,15 +1929,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
 
 
-  // 2. Derive dropdown list instantly from the dictionary + global DB
-  const availableAlbums = useMemo(() => {
-    const loadedTags = Object.keys(tagDictionary).filter(k => k !== 'All');
-    const allUnique = new Set([...pinnedAlbums, ...loadedTags]);
-    const sortedUnique = Array.from(allUnique).sort();
-    return ['All', ...sortedUnique];
-  }, [tagDictionary, pinnedAlbums]);
-
-  // 3. The server natively filters the payload, so the "filtered" list IS the
+  // The server natively filters the payload, so the "filtered" list IS the
   // current list — these were two pass-through useMemos wrapping an identity.
   const filteredItems = currentItems || [];
   const displayItems = filteredItems;
@@ -2092,10 +2081,17 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // the loaded prefix plus any sparse pages already fetched; skeletons are
   // dropped so you never swipe onto a blank placeholder. Other tabs use the
   // plain filtered list.
-  const viewerSourceItems = useMemo(() => {
-    const base = activeTab === 'uploads'
-      ? (uploadDisplayItems || []).filter((it) => it && !it.isSkeleton)
-      : (displayItems || []);
+  //
+  // Built when somebody LOOKS, not when the grid changes. It walks the whole
+  // library (~38k slots) three times over, and it used to do that for every
+  // page that landed mid-fling with no viewer open to read the answer.
+  const viewerSourceCacheRef = useRef({ items: [] });
+  const viewerSourceFor = useCallback((tab, gridItems, plainItems) => {
+    const cached = viewerSourceCacheRef.current;
+    if (cached.tab === tab && cached.gridItems === gridItems && cached.plainItems === plainItems) return cached.items;
+    const base = tab === 'uploads'
+      ? (gridItems || []).filter((it) => it && !it.isSkeleton)
+      : (plainItems || []);
     // ── PAGER SWIPE DIRECTION — DEVICE-CONFIRMED; do NOT "fix" back
     //    (see memory note photo-viewer-swipe-direction) ───────────────────
     // RULE: swipe-RIGHT → LATEST, swipe-LEFT → OLDEST (English reading order,
@@ -2111,13 +2107,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // openViewer / initialScrollIndex / momentum / parallax all index into THIS
     // reversed array, so the tapped photo still opens correctly; only traversal
     // flips. VIEWER-ONLY — the grid array (uploadDisplayItems) is never reversed.
-    return base.slice().reverse();
-  }, [activeTab, uploadDisplayItems, displayItems]);
-  // Mirror for openViewer to read without depending on (and thus re-creating
-  // on) this frequently-changing array — keeps openViewer/renderItem stable so
-  // the grid doesn't re-render every cell as sparse pages land mid-scroll.
-  const viewerSourceItemsRef = useRef(viewerSourceItems);
-  viewerSourceItemsRef.current = viewerSourceItems;
+    const items = base.slice().reverse();
+    viewerSourceCacheRef.current = { tab, gridItems, plainItems, items };
+    return items;
+  }, []);
+  // Closed: whatever was last looked at, untouched, so nothing below moves.
+  const viewerSourceItems = selectedMedia !== null
+    ? viewerSourceFor(activeTab, uploadDisplayItems, displayItems)
+    : viewerSourceCacheRef.current.items;
+  // For openViewer, which runs while the viewer is still closed: the same
+  // inputs, so the same array the next render hands the pager. Behind a ref so
+  // openViewer/renderItem stay stable and the grid doesn't re-render every
+  // cell as sparse pages land mid-scroll.
+  const readViewerSourceRef = useRef(null);
+  readViewerSourceRef.current = () => viewerSourceFor(activeTab, uploadDisplayItems, displayItems);
   const viewerItems = useMemo(
     () => (viewerListOverride ? viewerListOverride : viewerSoloItem ? [viewerSoloItem] : viewerSourceItems),
     [viewerSourceItems, viewerSoloItem, viewerListOverride],
@@ -3069,7 +3072,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       // loaded set. Only fall back to a solo list if it's genuinely absent.
       // Read via ref (not the closed-over value) so this callback stays STABLE
       // as the list grows — its identity feeds every grid cell's props.
-      const index = viewerSourceItemsRef.current.findIndex(i => i.id === item.id);
+      const index = readViewerSourceRef.current().findIndex(i => i.id === item.id);
       // NOT IN THE LIST, AND THE LIST IS BEHIND. A tile is filled the moment
       // its page lands, but this component's own data (and so the list the
       // viewer swipes through) waits until the grid is still. A tap inside
@@ -3123,11 +3126,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   useEffect(() => {
     const waiting = pendingOpenRef.current;
     if (!waiting) return;
-    if (viewerSourceItems.findIndex((i) => i.id === waiting.item.id) === -1) return; // the timer has it
+    // Asked for here, not watched: the viewer is closed, so its list is not
+    // built until somebody wants it. The grid's own data is what moves.
+    if (readViewerSourceRef.current().findIndex((i) => i.id === waiting.item.id) === -1) return; // the timer has it
     clearTimeout(waiting.timer);
     pendingOpenRef.current = null;
     openViewer(waiting.item, waiting.origin, true);
-  }, [viewerSourceItems, openViewer]);
+  }, [activeTab, uploadDisplayItems, displayItems, openViewer]);
   useEffect(() => () => { if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current.timer); }, []);
 
   // Files tab: open the viewer over a FOLDER's media (not the grid's list).
@@ -3816,20 +3821,22 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const m = sparsePagesRef.current;
     if (!m || m.size === 0) return;
     let touched = false;
-    for (const [pageIdx, arr] of m) {
-      if (!Array.isArray(arr)) continue;
-      let pageTouched = false;
-      const next = arr.map((it) => {
-        if (it && it.id && tagsById[it.id] != null && it.tags !== tagsById[it.id]) { pageTouched = true; return { ...it, tags: tagsById[it.id] }; }
-        return it;
-      });
-      if (pageTouched) { m.set(pageIdx, next); markSparseDirty(pageIdx); touched = true; }
+    for (const [pageIdx, next] of patchPageTags(m, tagsById)) {
+      m.set(pageIdx, next);
+      markSparseDirty(pageIdx);
+      touched = true;
     }
     if (touched) setSparseVersion((v) => v + 1);
   }, [markSparseDirty]);
 
-  /** { mediaId: string[] } → every local copy of those photos carries those tags. */
-  const applyTagsLocally = useCallback((tagsById) => {
+  /**
+   * { mediaId: string[] } → every local copy of those photos carries those tags.
+   *
+   * `beforeById` is what they carried until now. The caller knows it even for
+   * a photo the grid does not hold (one opened from a folder), and the album
+   * counts are the difference between the two.
+   */
+  const applyTagsLocally = useCallback((tagsById, beforeById = {}) => {
     const byId = displayById();
     const strById = {};
     const albumDelta = {};
@@ -3839,21 +3846,26 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       const clean = Array.from(new Set((raw || []).filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim())));
       strById[id] = JSON.stringify(clean);
       const prev = byId.get(id);
-      const before = prev ? tagsOf(prev) : [];
+      const before = beforeById[id] || (prev ? tagsOf(prev) : []);
+      // The next tap may come before the next render, and it starts from here.
+      byId.set(id, { ...(prev || { id }), tags: strById[id] });
       for (const t of clean) if (!before.includes(t)) { albumDelta[t] = (albumDelta[t] || 0) + 1; newAlbums.push(t); }
       for (const t of before) if (!clean.includes(t)) albumDelta[t] = (albumDelta[t] || 0) - 1;
       if (album !== 'All' && before.includes(album) && !clean.includes(album)) pendingAlbumDropRef.current.add(id);
       else if (album !== 'All' && clean.includes(album)) pendingAlbumDropRef.current.delete(id);
     }
     setSelectedMedia((prev) => (prev && strById[prev.id] != null && prev.tags !== strById[prev.id] ? { ...prev, tags: strById[prev.id] } : prev));
-    setUploadItems((list) => {
-      let changed = false;
-      const next = list.map((it) => {
-        if (it && strById[it.id] != null && it.tags !== strById[it.id]) { changed = true; return { ...it, tags: strById[it.id] }; }
-        return it;
-      });
-      return changed ? next : list;
+    setUploadItems((list) => patchRowTags(list, strById));
+    // The viewer also walks lists that are not the grid's: search results, a
+    // folder's files, one photo on its own. Unpatched, the chips and the heart
+    // there did not move, and the next tap started from the old tags.
+    setServerSearch((found) => {
+      if (!found) return found;
+      const items = patchRowTags(found.items, strById);
+      return items === found.items ? found : { ...found, items };
     });
+    setViewerListOverride((list) => patchRowTags(list, strById));
+    setViewerSoloItem((it) => (it && strById[it.id] != null && it.tags !== strById[it.id] ? { ...it, tags: strById[it.id] } : it));
     patchSparseTags(strById);
     if (newAlbums.length) {
       setGlobalAlbums((prev) => {
@@ -3908,26 +3920,44 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     setUploadItems((list) => (
       list.some((it) => it && it.id === mediaId) ? list.map(merge) : list
     ));
+    setServerSearch((found) => (
+      found && found.items.some((it) => it && it.id === mediaId) ? { ...found, items: found.items.map(merge) } : found
+    ));
     setSelectedMedia((prev) => (prev && prev.id === mediaId ? { ...prev, ...fields } : prev));
   }, [markSparseDirty]);
 
+  // One save at a time per photo, last tap wins (utils/vaultTags). Offline →
+  // parked in the outbox, and the tags stand; rolled back only when the pond
+  // says no for good, and never over a newer tap.
+  const tagSinkRef = useRef(null);
+  tagSinkRef.current = { api, applyTagsLocally };
+  const tagWriterRef = useRef(null);
+  if (tagWriterRef.current === null) {
+    tagWriterRef.current = createTagWriter({
+      send: async (id, tags, label) => {
+        const r = await sendOrQueue(tagSinkRef.current.api, {
+          method: 'put', path: `/media/${id}/tags`, body: { tags }, key: `tags:${id}`, label, replaces: true,
+        });
+        if (!r.queued && (!r.result || !r.result.success)) throw new Error(r.result?.error || 'rejected');
+      },
+      onRejected: (id, saved, label, err) => {
+        console.error('[MediaGallery] Tag save failed, reverting:', err?.message);
+        tagSinkRef.current.applyTagsLocally({ [id]: saved });
+        if (label === 'tags') Alert.alert('Tags not saved', 'That change could not be saved and was reverted.');
+      },
+    });
+  }
+
   // Commit ONE photo's tags OPTIMISTICALLY: local state instantly, the PUT in
-  // the background through the outbox (offline → parked, the tags stand),
-  // rolled back only on a permanent rejection.
+  // the background.
   const commitTags = useCallback((mediaId, finalTags) => {
     if (!mediaId) return;
     const tags = Array.from(new Set(finalTags));
     const prevItem = displayById().get(mediaId);
     const before = prevItem ? tagsOf(prevItem) : (selectedMedia && selectedMedia.id === mediaId ? tagsOf(selectedMedia) : []);
-    applyTagsLocally({ [mediaId]: tags });
-    sendOrQueue(api, { method: 'put', path: `/media/${mediaId}/tags`, body: { tags }, key: `tags:${mediaId}`, label: 'tags' })
-      .then((r) => { if (!r.queued && (!r.result || !r.result.success)) throw new Error(r.result?.error || 'rejected'); })
-      .catch((err) => {
-        console.error('[MediaGallery] Tag save failed, reverting:', err?.message);
-        applyTagsLocally({ [mediaId]: before });
-        Alert.alert('Tags not saved', 'That change could not be saved and was reverted.');
-      });
-  }, [api, selectedMedia, displayById, applyTagsLocally]);
+    applyTagsLocally({ [mediaId]: tags }, { [mediaId]: before });
+    tagWriterRef.current.write(mediaId, tags, before, 'tags');
+  }, [selectedMedia, displayById, applyTagsLocally]);
 
   // The heart. Reads the photo's CURRENT tags from the gallery's own data (the
   // viewer hands over the page it holds, which may be a render behind), flips
@@ -3941,14 +3971,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const next = current.includes('Favourites')
       ? current.filter((t) => t !== 'Favourites')
       : [...current, 'Favourites'];
-    applyTagsLocally({ [handed.id]: next });
-    sendOrQueue(api, { method: 'put', path: `/media/${handed.id}/tags`, body: { tags: next }, key: `tags:${handed.id}`, label: 'favourite' })
-      .then((r) => { if (!r.queued && (!r.result || !r.result.success)) throw new Error(r.result?.error || 'rejected'); })
-      .catch((err) => {
-        console.error('[MediaGallery] Favourites toggle failed, reverting:', err?.message);
-        applyTagsLocally({ [handed.id]: current });
-      });
-  }, [api, selectedMedia, displayById, applyTagsLocally]);
+    applyTagsLocally({ [handed.id]: next }, { [handed.id]: current });
+    tagWriterRef.current.write(handed.id, next, current, 'favourite');
+  }, [selectedMedia, displayById, applyTagsLocally]);
 
   // ── Bulk tags: the selection bar's "Tag" opens the SAME sheet ──────────
   // The sheet shows the tags every selected photo shares; each chip tap is a
@@ -4294,7 +4319,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       tagsById[it.id] = before.includes(add[0]) ? before : [...before, add[0]];
     }
     // On screen first — the photo is in the album the moment you tap it.
-    applyTagsLocally(tagsById);
+    applyTagsLocally(tagsById, snapshot);
     setAlbumPickerBusy(true);
     try {
       const r = await sendOrQueue(api, {
@@ -4319,7 +4344,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       // NOT cleared here, deliberately: nothing was filed, and the selection
       // is the only thing standing between you and picking all of them again.
       console.warn('[MediaGallery] album add failed:', e?.message || e);
-      applyTagsLocally(snapshot);
+      applyTagsLocally(snapshot, tagsById);
       Alert.alert('Not added', `Could not put ${ids.length === 1 ? 'that photo' : 'those photos'} in “${add[0]}”.`);
     } finally {
       closeAlbumPicker();
@@ -4386,6 +4411,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const remove = prev.filter((t) => !next.includes(t));
     if (add.length === 0 && remove.length === 0) return;
     setBulkCommonTags(next);
+    bulkCommonTagsRef.current = next; // a second chip can be tapped before the render
     bulkDirtyRef.current = true;
     const ids = bulkIdsRef.current;
     const grid = displayById();
@@ -4404,7 +4430,16 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       tagsById[id] = t;
       snapshot[id] = before;
     }
-    applyTagsLocally(tagsById);
+    // A folder's selection is not in the grid, so its own copies move too:
+    // the next chip adds to these tags, not to the ones the sheet opened with.
+    const patchExternal = (tags) => {
+      for (const [id, t] of Object.entries(tags)) {
+        const it = externalBulkItemsRef.current.get(id);
+        if (it) externalBulkItemsRef.current.set(id, { ...it, tags: JSON.stringify(t) });
+      }
+    };
+    patchExternal(tagsById);
+    applyTagsLocally(tagsById, snapshot);
     (async () => {
       try {
         const r = await sendOrQueue(api, { method: 'put', path: '/media/tags/bulk', body: { ids, add, remove }, label: 'bulk tags' });
@@ -4419,7 +4454,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           }
         } catch (e2) {
           console.error('[MediaGallery] Bulk tag save failed, reverting:', e2?.message);
-          applyTagsLocally(snapshot);
+          patchExternal(snapshot);
+          applyTagsLocally(snapshot, tagsById);
           Alert.alert('Tags not saved', 'The bulk tag update failed and was reverted.');
         }
       }

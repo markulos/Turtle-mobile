@@ -496,6 +496,23 @@ describe('TagsSheet over a selection (list mode)', () => {
   });
 });
 
+describe('TagsSheet tapped faster than it renders', () => {
+  test('the second tap keeps the first one\'s tag', async () => {
+    // The parent never re-renders with the new tags here: that IS the gap.
+    const onChange = jest.fn();
+    const user = userEvent.setup();
+    await render(
+      <TagsSheet tags={['Trip']} suggestions={['Beach', 'Home']} onChange={onChange} onClose={jest.fn()} theme={theme} />,
+    );
+    await user.press(screen.getByTestId('tag-suggest-Beach'));
+    await user.press(screen.getByTestId('tag-suggest-Home'));
+    await user.press(screen.getByTestId('tag-chip-Trip'));
+    expect(onChange.mock.calls.map((c) => c[0])).toEqual([
+      ['Trip', 'Beach'], ['Trip', 'Beach', 'Home'], ['Beach', 'Home'],
+    ]);
+  });
+});
+
 describe('TagsSheet with its own Done action (the upload sheet)', () => {
   test('Done runs onDone and never onClose; the scrim still closes', async () => {
     const onDone = jest.fn();

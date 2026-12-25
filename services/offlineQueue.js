@@ -160,23 +160,26 @@ export async function flushQueue(api) {
 
   let sent = 0;
   let dropped = 0;
+  // Taken out by identity, not off the front: while one is on its way a newer
+  // write can collapse into its place, and that one still has to be sent.
+  const settle = (entry) => { queue = queue.filter((e) => e !== entry); };
   while (queue.length) {
     const entry = queue[0];
     const call = api[entry.method];
     if (typeof call !== 'function') {
       // Unknown verb — nothing will ever send it.
-      queue.shift();
+      settle(entry);
       dropped += 1;
       continue;
     }
     try {
       await (entry.body == null ? call(entry.path) : call(entry.path, entry.body));
-      queue.shift();
+      settle(entry);
       sent += 1;
     } catch (e) {
       if (isPermanentFailure(e)) {
         console.warn(`[offlineQueue] dropping ${entry.method.toUpperCase()} ${entry.path}:`, e?.message || e);
-        queue.shift();
+        settle(entry);
         dropped += 1;
         continue;
       }
@@ -197,13 +200,28 @@ export async function flushQueue(api) {
  * when it was parked. Only PERMANENT failures reject — a call site that
  * already updated its UI optimistically should revert on a reject and leave
  * the optimistic state alone on a queued result.
+ *
+ * `replaces` says the body is the WHOLE value (a photo's full tag list, not a
+ * patch of one field). When it goes through, an older one still parked under
+ * the same key is dropped: flushed later, it would put the old value back.
  */
-export async function sendOrQueue(api, { method, path, body = null, key = null, label = '' }) {
+export async function sendOrQueue(api, {
+  method, path, body = null, key = null, label = '', replaces = false,
+}) {
   const verb = String(method).toLowerCase();
   const call = api?.[verb];
   if (typeof call !== 'function') throw new Error(`offlineQueue: unsupported method ${method}`);
   try {
     const result = await (body == null ? call(path) : call(path, body));
+    if (replaces && key) {
+      await loadQueue();
+      const kept = queue.filter((e) => e.key !== key);
+      if (kept.length !== queue.length) {
+        queue = kept;
+        await persist();
+        notify();
+      }
+    }
     return { queued: false, result };
   } catch (e) {
     if (isPermanentFailure(e)) throw e;

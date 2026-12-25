@@ -18,7 +18,7 @@
  * `onChange(next)`; the gallery turns the difference into add/remove for the
  * whole selection). Same sheet, same chips, same immediate commits.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import AppTextInput from '../../../../components/AppTextInput';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -68,25 +68,32 @@ export default function TagsSheet({
   onDone,
 }) {
   const tags = useMemo(() => (Array.isArray(tagsProp) ? tagsProp : parseTags(item)), [tagsProp, item]);
+  // The tags as of the last TAP, which can be ahead of the last render. Each
+  // tap commits the photo's whole list, so one that started from the rendered
+  // tags would leave out the tap just before it.
+  const latest = useRef({ rendered: tags, tags });
+  if (latest.current.rendered !== tags) latest.current = { rendered: tags, tags };
   const [draft, setDraft] = useState('');
   const colors = sheetColors(theme, dark);
 
   const commit = useCallback((next) => {
+    latest.current.tags = next;
     if (Array.isArray(tagsProp)) { onChange?.(next); return; }
     if (!item?.id) return;
     onCommitTags?.(item.id, next);
   }, [tagsProp, onChange, item?.id, onCommitTags]);
 
   const add = useCallback((raw) => {
-    const next = mergeTags(tags, Array.isArray(raw) ? raw : [raw]);
+    const now = latest.current.tags;
+    const next = mergeTags(now, Array.isArray(raw) ? raw : [raw]);
     setDraft('');
-    if (next.length !== tags.length) commit(next);
-  }, [tags, commit]);
+    if (next.length !== now.length) commit(next);
+  }, [commit]);
 
   const remove = useCallback((tag) => {
     if (tag === FAVOURITES_TAG) return;
-    commit(tags.filter((t) => t !== tag));
-  }, [tags, commit]);
+    commit(latest.current.tags.filter((t) => t !== tag));
+  }, [commit]);
 
   const handleChange = useCallback((text) => {
     // A comma boxes what was typed, like the composer always did.

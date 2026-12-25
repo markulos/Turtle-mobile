@@ -141,3 +141,38 @@ describe('offlineQueue', () => {
     expect(getPending()).toEqual([]);
   });
 });
+
+describe('newer writes against older parked ones', () => {
+  test('a whole-value write that goes through drops the older one parked under its key', async () => {
+    const put = jest.fn().mockRejectedValueOnce(networkError()).mockResolvedValue({ success: true });
+    const write = (tags) => sendOrQueue({ put }, { method: 'put', path: '/media/p/tags', body: { tags }, key: 'tags:p', replaces: true });
+    expect((await write(['A'])).queued).toBe(true);
+    expect((await write(['A', 'B'])).queued).toBe(false);
+    expect(getPending()).toHaveLength(0);
+    expect(JSON.parse(mockStore.get(STORAGE_KEY))).toHaveLength(0);
+    await flushQueue({ put });
+    expect(put.mock.calls.map((c) => c[1].tags)).toEqual([['A'], ['A', 'B']]);
+  });
+
+  test('a partial write leaves it alone: it may carry a different field', async () => {
+    const patch = jest.fn().mockRejectedValueOnce(networkError()).mockResolvedValue({ success: true });
+    const write = (body) => sendOrQueue({ patch }, { method: 'patch', path: '/n/1', body, key: 'note:1' });
+    await write({ content: 'typed offline' });
+    await write({ done: true });
+    expect(getPending()).toHaveLength(1);
+  });
+
+  test('a write that collapses in while its elder is being sent is sent as well', async () => {
+    let release;
+    const sent = [];
+    const put = jest.fn((p, body) => { sent.push(body.v); return sent.length === 1 ? new Promise((r) => { release = r; }) : Promise.resolve({}); });
+    await enqueue({ method: 'put', path: '/x', body: { v: 1 }, key: 'k' });
+    const flushing = flushQueue({ put });
+    await new Promise((r) => { setImmediate(r); });
+    await enqueue({ method: 'put', path: '/x', body: { v: 2 }, key: 'k' });
+    release({});
+    await flushing;
+    expect(sent).toEqual([1, 2]);
+    expect(getPending()).toHaveLength(0);
+  });
+});
