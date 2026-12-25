@@ -265,6 +265,11 @@ const LIST_WINDOW = 11;
  * bar is drawn at 18–39 and was printing over those dots.
  */
 const RAIL_CLEARANCE = 30;
+/**
+ * The gutter every row in this file keeps, named because the rail clearance
+ * is now expressed as "the gutter plus the strip" and the two have to agree.
+ */
+const ROW_PAD_H = 16;
 /** A screenful and a bit, so the first paint is one batch rather than two. */
 const LIST_INITIAL = 14;
 /**
@@ -920,6 +925,31 @@ export default function MusicVault({
   // A rail over a handful of tracks is noise — same threshold the Boards rail
   // uses — and only on the page you are looking at; see `pageActive`.
   const musicScrubEnabled = pageActive && visibleTracks.length >= 20;
+
+  /**
+   * ── THE RAIL'S ROOM, TAKEN BY THE ROW AND NOT BY THE LIST ───────────────
+   *
+   * Mark, 2026-12-25: "make the music tracks list be full width."
+   *
+   * The clearance used to be `paddingRight` on the list's CONTENT, which
+   * shortens the rows themselves: the playing row's dark panel stopped 30pt
+   * shy of the screen and every separator with it, so the library read as a
+   * column floating in a right-hand margin.
+   *
+   * The clearance still has to exist — the index is touched ABSOLUTELY, so
+   * the whole 44pt strip down the edge belongs to the rail, and a row's ⋯
+   * button sitting under it scrubs the list instead of opening a menu (see
+   * RAIL_CLEARANCE). Moving it onto the row's own PADDING keeps the button
+   * where it was while the row's background, its highlight and its separator
+   * run edge to edge, which is what "full width" means here.
+   *
+   * Null rather than a zero padding so the row style array collapses to the
+   * one object when the rail is down.
+   */
+  const railRowPad = useMemo(
+    () => (musicScrubEnabled ? { paddingRight: ROW_PAD_H + RAIL_CLEARANCE } : null),
+    [musicScrubEnabled],
+  );
 
   const handleMusicScroll = useCallback((e) => {
     const ne = e && e.nativeEvent;
@@ -2238,7 +2268,7 @@ export default function MusicVault({
    * out, the queue is built from the library exactly as before, so a tap in
    * the library still walks the library.
    */
-  const renderTrack = useCallback(({ item, queue, onOptions }) => {
+  const renderTrack = useCallback(({ item, queue, onOptions, railPad }) => {
     // Active is decided by the PLAYING id, not by list position, so the same row
     // highlights correctly in the library and inside a playlist.
     const active = String(item.id) === String(activeTrack?.mediaId);
@@ -2269,6 +2299,12 @@ export default function MusicVault({
         onPress={() => playTrack(item, queue)}
         style={[
           styles.row,
+          // Only the LIBRARY passes this: it is the one list with the index
+          // rail down its edge. The pushed pages (playlists, voice
+          // recordings, shared with you) paint OVER the rail, so a row there
+          // standing off the edge would be standing off nothing. See
+          // railRowPad.
+          railPad,
           kept && trackStyles.keptRow,
           unreachable && trackStyles.unreachableRow,
         ]}
@@ -2410,6 +2446,21 @@ export default function MusicVault({
       </TouchableOpacity>
     );
   }, [c, trackStyles, activeTrack, isPlaying, playTrack, ready, transcribedIds, trackAccess, theme, getBaseUrl, mediaBase, offline, toggleOffline, isConnected, reserveOfflineSlot]);
+
+  /**
+   * The library's own renderer: `renderTrack` with the rail's clearance.
+   *
+   * MEMOISED, not an inline arrow in the JSX. The library is the list Mark
+   * is scrolling and the one whose frames were measured (see LIST_WINDOW) —
+   * a fresh `renderItem` identity every render makes FlatList re-render
+   * every mounted cell, which is exactly the cost those constants were tuned
+   * to avoid. The pushed pages below still call `renderTrack` inline; they
+   * are short, and they pass a queue of their own.
+   */
+  const renderLibraryTrack = useCallback(
+    ({ item }) => renderTrack({ item, railPad: railRowPad }),
+    [renderTrack, railRowPad],
+  );
 
   /**
    * One search result, in the vault's shared row.
@@ -2599,7 +2650,7 @@ export default function MusicVault({
         accessibilityRole="button"
         accessibilityLabel={`${VOICE_RECORDINGS_LABEL}, ${voiceRecordings.length}`}
         onPress={() => { tapHaptic(); setRecordingsOpen(true); }}
-        style={styles.row}
+        style={[styles.row, railRowPad]}
       >
         <View style={[styles.art, trackStyles.artTint]}>
           <Icon name="microphone" size={22} color={glyphInk.onTile} />
@@ -2629,7 +2680,7 @@ export default function MusicVault({
           accessibilityRole="button"
           accessibilityLabel={`On this device, ${offline.downloaded.size}`}
           onPress={() => { tapHaptic(); setDownloadsOpen(true); }}
-          style={styles.row}
+          style={[styles.row, railRowPad]}
         >
           <View style={[styles.art, trackStyles.artTint]}>
             <Icon name="cloud-check-outline" size={22} color={glyphInk.onTile} />
@@ -2650,7 +2701,7 @@ export default function MusicVault({
         accessibilityRole="button"
         accessibilityLabel={`Playlists, ${playlists.length}`}
         onPress={() => { tapHaptic(); setPlaylistsOpen(true); }}
-        style={styles.row}
+        style={[styles.row, railRowPad]}
       >
         <View style={[styles.art, trackStyles.artTint]}>
           <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
@@ -2678,7 +2729,7 @@ export default function MusicVault({
           accessibilityRole="button"
           accessibilityLabel={`Shared with you, ${pondTracks.length} ${pondTracks.length === 1 ? 'track' : 'tracks'}`}
           onPress={() => { tapHaptic(); setSharedOpen(true); }}
-          style={styles.row}
+          style={[styles.row, railRowPad]}
         >
           <View style={[styles.art, trackStyles.artTint]}>
             <Icon name="account-music" size={22} color={glyphInk.onTile} />
@@ -2703,7 +2754,7 @@ export default function MusicVault({
         accessibilityLabel="Transcribe audio"
         testID="music-transcribe-row"
         onPress={() => { tapHaptic(); openTranscribe(null); }}
-        style={styles.row}
+        style={[styles.row, railRowPad]}
       >
         <View style={[styles.art, trackStyles.artTint]}>
           {/* A nib with a written stroke under it — a scribe taking it down,
@@ -2731,7 +2782,7 @@ export default function MusicVault({
           nowhere (see musicScrubData). This is the visible half of that — the
           rail changed the order, so something on screen has to say so and let
           you put it back. */}
-      <View style={trackStyles.sortRow}>
+      <View style={[trackStyles.sortRow, railRowPad]}>
         <Text style={trackStyles.sortCount} numberOfLines={1}>
           {`${visibleTracks.length} track${visibleTracks.length === 1 ? '' : 's'}`}
         </Text>
@@ -2754,7 +2805,7 @@ export default function MusicVault({
         </TouchableOpacity>
       </View>
     </>
-  ), [c, trackStyles, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
+  ), [c, trackStyles, railRowPad, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
     voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
     sortAZ, visibleTracks.length]);
 
@@ -3219,7 +3270,7 @@ export default function MusicVault({
           // and have no `id`, so the key comes off the video.
           data={searching ? (webScope ? web.results : displayTracks) : visibleTracks}
           keyExtractor={(t) => String(t.id ?? t.videoId)}
-          renderItem={searching ? (webScope ? renderWebRow : renderSearchRow) : renderTrack}
+          renderItem={searching ? (webScope ? renderWebRow : renderSearchRow) : renderLibraryTrack}
           onScroll={chromeScrollMain}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
@@ -3260,16 +3311,18 @@ export default function MusicVault({
           // under it — the pushed pages (playlists, voice recordings, shared)
           // each carry their own back header and no dock, so reserving it
           // there was a screen of nothing under their titles.
-          // …and the RAIL's own strip on the right. The index is touched
-          // absolutely now — the whole strip down the edge is its target —
-          // so a row's overflow button sitting under it would scrub the
-          // list instead of opening a menu. Padding the content rather
-          // than the row keeps it in one place and shortens the separators
-          // to match, which is what you want beside a rail anyway.
+          // …and the RAIL's own strip on the right, but ONLY over the search
+          // results. The index is touched absolutely — the whole strip down
+          // the edge is its target — so a row's overflow button sitting under
+          // it would scrub the list instead of opening a menu. The LIBRARY
+          // rows take that clearance as their own padding now (railRowPad),
+          // so they stay full width; the result rows are drawn by the shared
+          // VaultResultRow, which pads at the container the way its other
+          // nine surfaces do, so here the container is still the right place.
           contentContainerStyle={{
             paddingTop: listTopPad,
             paddingBottom: libraryPadBottom,
-            paddingRight: musicScrubEnabled ? RAIL_CLEARANCE : 0,
+            paddingRight: musicScrubEnabled && searching ? RAIL_CLEARANCE : 0,
           }}
           ItemSeparatorComponent={TrackSeparator}
           // See LIST_WINDOW: the library is the only list here long enough for
@@ -3297,9 +3350,39 @@ export default function MusicVault({
           drags between the strip and the full panel on one value. */}
 
       {/* A–Z scrub rail for the track list — the Music page's own, so the rail
-          no longer vanishes when you swipe over from Boards. Bounded by the
-          vault header above and the transport bar below, so the thumb can't run
-          under either. */}
+          no longer vanishes when you swipe over from Boards.
+
+          ── IT IS AS TALL AS THE SCREEN ──────────────────────────────────
+          Mark, 2026-12-25: "make the sidebar be full height but be behind
+          the navbar dock bar."
+
+          It used to be bounded by the vault header above and the transport
+          bar below, and both of those are WRONG for an index. The header
+          SLIDES AWAY as you scroll, so its height was a dead strip at the
+          top of the rail with tracks beside it the letters could not reach;
+          the transport bar is a floating card, and standing off it left the
+          rail a stub ending a third of the way up the page. An index is the
+          whole list, so it is the whole edge.
+
+          Nothing had to be restacked to put it BEHIND the chrome:
+
+          • the vault header is absolute, opaque and drawn by MediaGallery
+            AFTER this pager, so it masks the rail's top for exactly as long
+            as it is up and uncovers it as it goes — the reveal is free, no
+            animated inset, nothing to keep in step with the scroll.
+          • the dock is the navigator's own child and paints above every
+            screen (see App.js), so the rail passes under it by construction.
+
+          The hood is the one real bound, and it is a bound rather than
+          chrome to hide under: a letter printed behind the clock is not a
+          letter you can read or reach, so the strip starts where the status
+          bar ends.
+
+          THE COST, so the next person does not read it as a bug: the dock's
+          press layer covers the bottom ~110pt of the strip, so a scrub
+          cannot BEGIN down there. It can be dragged into — once the pan has
+          activated on the rail the dock cannot take it — and the letters are
+          still drawn, which is what they are for. */}
       {musicScrubEnabled && (
         <TimelineScrubber
           scrollY={musicScrollY}
@@ -3307,8 +3390,8 @@ export default function MusicVault({
           data={musicScrubData}
           onJump={handleMusicScrubJump}
           inverted={false}
-          topInset={topInset + 8}
-          bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          topInset={insets.top}
+          bottomInset={0}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}
           // The black bar in BOTH orders — one scroller, so switching the
@@ -4087,10 +4170,13 @@ const styles = StyleSheet.create({
   // Hangs BELOW the dock (negative bottom) so it dissolves the page under it
   // without eating into the dock's own room.
   dockFade: { position: 'absolute', left: 0, right: 0, bottom: -14, height: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: ROW_PAD_H, paddingVertical: 10 },
   // Hairline grey rule, inset EQUALLY on both sides so it sits centred between
   // rows rather than hanging off the artwork's left edge (row padding is 16).
-  trackSep: { height: StyleSheet.hairlineWidth, marginHorizontal: 16, backgroundColor: 'rgba(142,142,147,0.4)' },
+  // It measures from the SCREEN's edge, not the rail's: the rail's clearance
+  // is the row's padding now, so the rule runs the list's full width like the
+  // rows it divides. See railRowPad.
+  trackSep: { height: StyleSheet.hairlineWidth, marginHorizontal: ROW_PAD_H, backgroundColor: 'rgba(142,142,147,0.4)' },
   // "6 tracks" / "Nothing matches …", above the result rows.
   resultCount: { fontSize: 12, fontWeight: '700', paddingHorizontal: 18, paddingTop: 2, paddingBottom: 10 },
   // The search header: the scope toggle, then the status line. 16 to line the

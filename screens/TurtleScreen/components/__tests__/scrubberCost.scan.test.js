@@ -306,9 +306,33 @@ describe('the handle’s grab zone', () => {
   test('…and the list stands clear of that strip', () => {
     // A 44pt strip down the edge is where a row's own overflow button was.
     // Touchable, it would scrub the list instead of opening a menu.
+    const rowPad = Number(/const ROW_PAD_H = (\d+);/.exec(MUSIC)[1]);
     const clearance = Number(/const RAIL_CLEARANCE = (\d+);/.exec(MUSIC)[1]);
-    expect(clearance).toBeGreaterThanOrEqual(n('INDEX_GRAB_W') - 16);
-    expect(MUSIC).toMatch(/paddingRight: musicScrubEnabled \? RAIL_CLEARANCE : 0,/);
+    expect(clearance).toBeGreaterThanOrEqual(n('INDEX_GRAB_W') - rowPad);
+    // THE ROW KEEPS IT, not the list — that is what makes the library full
+    // width (Mark, 2026-12-25) without putting the ⋯ back under the rail.
+    // The row's background runs to the edge; only its contents stand off.
+    expect(MUSIC).toMatch(/paddingRight: ROW_PAD_H \+ RAIL_CLEARANCE/);
+    // Every row of the library takes it: the four destination rows at the
+    // top, the sort caption, and the tracks.
+    expect(MUSIC).toMatch(/style=\{\[styles\.row, railRowPad\]\}/);
+    expect(MUSIC).toMatch(/style=\{\[trackStyles\.sortRow, railRowPad\]\}/);
+    expect(MUSIC).toMatch(/renderTrack\(\{ item, railPad: railRowPad \}\)/);
+    // …and the SEARCH results still take it at the container, because they
+    // are drawn by the shared VaultResultRow, which pads there.
+    expect(MUSIC).toMatch(/paddingRight: musicScrubEnabled && searching \? RAIL_CLEARANCE : 0,/);
+  });
+
+  test('the music rail is as tall as the screen, hood aside', () => {
+    // Mark, 2026-12-25: "make the sidebar be full height but be behind the
+    // navbar dock bar." An index that stops short of the list it indexes
+    // points at the wrong rows; the dock paints over it by tree order, so
+    // going under it costs no restacking. The hood is the one real bound —
+    // a letter behind the clock cannot be read or reached.
+    const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
+    const props = call.slice(0, call.indexOf('/>'));
+    expect(props).toMatch(/topInset=\{insets\.top\}/);
+    expect(props).toMatch(/bottomInset=\{0\}/);
   });
 
   test('the photo rail clears BOTH platform minimums on both axes', () => {
