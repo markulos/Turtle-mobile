@@ -132,6 +132,44 @@
  * if the music has not come back. Music that stops for good (no track) lets
  * go at once.
  *
+ * --- …BUT IT HOLDS QUIETLY, OR THE CARD LIES ---------------------------------
+ *
+ * Mark, 2026-12-25, of the lock-screen widget with the music paused at 0:00:
+ * "the play and pause icons are flipped in function, pressing pause plays the
+ * track".
+ *
+ * The glyph was not flipped; it was the TRUTH ABOUT THE WRONG PLAYER. Read
+ * the screenshot: the elapsed time sat frozen at 0:00. iOS extrapolates that
+ * clock from the published rate ([[now-playing-card-counts-on-its-own]]), so
+ * a frozen clock proves @rntp had correctly published rate 0 — the glyph was
+ * never coming from the rate at all.
+ *
+ * It comes from whether iOS believes the APP is outputting audio, and the
+ * section above is the whole reason it believes that: an UNMUTED keeper
+ * playing silence is a player that really outputs audio, which is exactly
+ * what we want it to say while the music plays. Linger it past the pause and
+ * it keeps saying it — so the system draws "this app is playing", i.e. a
+ * PAUSE glyph, over a paused track.
+ *
+ * The press was always right, which is why only the icon looked wrong:
+ * @rntp's togglePlayPause handler reads the player's real state at press
+ * time (ios/TrackPlayer.swift) and finds `.paused`, so it plays.
+ *
+ * So the linger now holds QUIETLY: the keepers keep playing, keep their
+ * `doNotMix`, and are MUTED. That split is exactly what expo-video's
+ * recompute is built on (ios/VideoManager.swift `setAudioSession`) —
+ * `findAudioMixingMode` and the `setActive(true)` both key off `isPlaying`
+ * alone, so `doNotMixOverride` still removes `.mixWithOthers` and still
+ * keeps the session up, while `isOutputtingAudio` (`isPlaying && !isMuted`)
+ * goes false and the app stops claiming to play. The card keeps its session;
+ * it stops claiming to be playing.
+ *
+ * This is NOT a contradiction of "NOT MUTED" below, and the distinction is
+ * the whole fix: muted is wrong while the music PLAYS (the system then names
+ * nobody and there is no card at all) and right while it is PAUSED (there is
+ * no card to win, only a glyph to tell the truth). `quiet` is which of the
+ * two we are in.
+ *
  * It must NOT set `showNowPlayingNotification`: assigning that property, even
  * to false, makes expo-video's NowPlayingManager clear the system's Now
  * Playing info when its own list is empty (ios/NowPlayingManager.swift
@@ -174,6 +212,9 @@ let first = null;
 let second = null;
 let broken = false;
 let holding = false;
+// Holding for a PAUSED track: still playing, still doNotMix, but muted, so
+// the app stops telling iOS it is outputting audio. See "HOLDS QUIETLY".
+let quiet = false;
 // Has the second keeper been started half a lap behind the first?
 let staggered = false;
 let staggerTimer = null;
@@ -197,6 +238,25 @@ function build() {
   p.audioMixingMode = 'doNotMix';
   p.staysActiveInBackground = true;
   return p;
+}
+
+/**
+ * Put the keepers' mute where `quiet` says it should be.
+ *
+ * Called from `start()` as well as from the linger, and that half is the
+ * load-bearing one: it is what UN-mutes a pair the linger quieted when the
+ * music comes back. Leave it out and a track resumed inside the ten minutes
+ * plays behind a muted keeper, which is the original 2026-12-16 bug — iOS
+ * names nobody and there is no card at all.
+ */
+function applyQuiet() {
+  if (!first || !second) return;
+  try {
+    first.muted = quiet;
+    second.muted = quiet;
+  } catch {
+    drop();
+  }
 }
 
 function ensurePlayers() {
@@ -311,6 +371,7 @@ function start() {
     drop();
     return;
   }
+  applyQuiet();
   if (!staggered) beginStagger();
   if (gapTimer == null) watchGap();
 }
@@ -342,8 +403,14 @@ export function holdAudioSession(on) {
   lingerTimer = clearTimer(lingerTimer);
   if (!want && !holding) return;
   holding = want;
-  if (want) start();
-  else stop();
+  // Music again: hold OUT LOUD. This is also how a linger is un-quieted —
+  // the same call that cancels its timer, so the two can never disagree.
+  if (want) {
+    quiet = false;
+    start();
+  } else {
+    stop();
+  }
 }
 
 /**
@@ -353,6 +420,10 @@ export function holdAudioSession(on) {
  */
 export function lingerAudioSession(ms = LINGER_MS) {
   if (!holding || lingerTimer != null) return;
+  // Go quiet FIRST, before the ten minutes start: the wrong glyph is wrong
+  // from the instant the music stops, not ten minutes later.
+  quiet = true;
+  applyQuiet();
   lingerTimer = setTimeout(() => {
     lingerTimer = null;
     holdAudioSession(false);
@@ -368,4 +439,5 @@ export function _resetAudioSessionKeeper() {
   drop();
   broken = false;
   holding = false;
+  quiet = false;
 }

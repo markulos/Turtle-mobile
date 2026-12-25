@@ -313,6 +313,57 @@ describe('a pause lingers', () => {
     expect(made[0].pause).not.toHaveBeenCalled();
   });
 
+  /**
+   * Mark, 2026-12-25: the lock-screen glyph said PAUSE over a track paused at
+   * 0:00, and pressing it played. The press read the player's real state and
+   * was right; the glyph read whether the APP was outputting audio, and an
+   * unmuted keeper lingering past the pause was still saying yes.
+   *
+   * So the linger goes quiet. The keepers keep PLAYING — that is what holds
+   * `doNotMix` and the session (expo-video keys both off `isPlaying` alone) —
+   * and only their mute changes.
+   */
+  test('a lingering keeper goes MUTED, and keeps playing so the session holds', () => {
+    const { holdAudioSession, lingerAudioSession } = load();
+    holdAudioSession(true);
+    made.forEach((p) => expect(p.muted).toBe(false));
+    lingerAudioSession();
+    made.forEach((p) => {
+      expect(p.muted).toBe(true);
+      // Muted, never paused: a paused keeper hands the session straight back.
+      expect(p.pause).not.toHaveBeenCalled();
+      expect(p.audioMixingMode).toBe('doNotMix');
+    });
+  });
+
+  test('the music coming back un-quiets them in the same call that cancels the linger', () => {
+    const { holdAudioSession, lingerAudioSession } = load();
+    holdAudioSession(true);
+    lingerAudioSession();
+    expect(made[0].muted).toBe(true);
+    holdAudioSession(true);
+    made.forEach((p) => expect(p.muted).toBe(false));
+  });
+
+  /**
+   * The other direction, and it is the one that matters: a rebuild only ever
+   * happens on a hold, so a pair replaced after the system took the old one
+   * back must come back LOUD even if the pair it replaces had gone quiet.
+   * A silent keeper under playing music is the original 2026-12-16 bug.
+   */
+  test('a pair rebuilt after a quiet spell comes back loud', () => {
+    const { holdAudioSession, lingerAudioSession } = load();
+    holdAudioSession(true);
+    lingerAudioSession();
+    expect(made[0].muted).toBe(true);
+    // The system takes them back: the next play throws and the pair is dropped.
+    made[0].play.mockImplementationOnce(() => { throw new Error('taken back'); });
+    holdAudioSession(true);
+    holdAudioSession(true);
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+    made.slice(2).forEach((p) => expect(p.muted).toBe(false));
+  });
+
   test('lingering again does not restart the clock; lingering unheld does nothing', () => {
     const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
     lingerAudioSession();
