@@ -161,6 +161,8 @@ import { record as recordPerf } from '../../../services/perfTelemetry';
 import { createScrollMeter, isFlying, FLYING_FRESH_MS } from '../../../utils/gridPerf';
 import { createLiveValue } from '../../../utils/liveValue';
 import GridJumpPill from './PhotoGrid/GridJumpPill';
+import AuthContext from '../../../context/AuthContext';
+import { firstPaintKey, packFirstPaint, readFirstPaint, writeFirstPaint } from '../../../utils/vaultFirstPaint';
 
 // Create an animated version of FlashList to match our existing architecture.
 //
@@ -451,6 +453,32 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // Data state
   const [uploadItems, setUploadItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  // ── The vault opens from what it showed last time (utils/vaultFirstPaint) ──
+  // Whose library, on which pond: read off the sign-in token, so it is known
+  // on the first render. Through the context itself and not useAuth(), which
+  // throws where there is no provider (this gallery also renders in the share
+  // target); no identity is simply no cache.
+  const authIdentity = useContext(AuthContext)?.authIdentity || null;
+  const firstPaintKeyRef = useRef(null);
+  firstPaintKeyRef.current = firstPaintKey({ origin: getBaseUrl(), identity: authIdentity, kind });
+  // The newest page and the timeline as the pond last gave them, each with
+  // the filters it was fetched under; stored together once both are in hand
+  // and agree.
+  const firstPaintRef = useRef({ items: null, itemsSig: null, timeline: null, timelineSig: null, timer: null });
+  const saveFirstPaintSoon = useCallback(() => {
+    const fp = firstPaintRef.current;
+    if (fp.timer) clearTimeout(fp.timer);
+    // Later, and once: both halves usually land within a second of each
+    // other, and writing is not worth a frame of anybody's scroll.
+    fp.timer = setTimeout(() => {
+      fp.timer = null;
+      if (fp.itemsSig == null || fp.itemsSig !== fp.timelineSig) return;
+      writeFirstPaint(firstPaintKeyRef.current, packFirstPaint({
+        signature: fp.itemsSig, items: fp.items, timeline: fp.timeline,
+      }));
+    }, 1500);
+  }, []);
+  useEffect(() => () => { if (firstPaintRef.current.timer) clearTimeout(firstPaintRef.current.timer); }, []);
   // Mounted to first real photos, once (grid:first).
   const gridMountedAtRef = useRef(Date.now());
   const gridFirstSentRef = useRef(false);
@@ -2590,6 +2618,22 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     loadedSignatureRef.current = filterSignature;
     if (first) {
       setLoading(true);
+      // What it showed last time, while the pond is asked. Into an EMPTY grid
+      // only: if the pond has already answered, its answer stands. The same
+      // goes for an album or a filter chosen in the meantime, which is what
+      // the three checks are.
+      if (selectedAlbum === 'All' && !(filters.q || '').trim()) {
+        const epoch = galleryEpochRef.current;
+        const signature = filterSignature;
+        readFirstPaint(firstPaintKeyRef.current, { signature }).then((hit) => {
+          if (!hit) return;
+          if (epoch !== galleryEpochRef.current) return;
+          if (loadedSignatureRef.current !== signature || selectedAlbumRef.current !== 'All') return;
+          setUploadItems((prev) => (prev.length ? prev : hit.items));
+          setUploadTimeline((prev) => (prev.total ? prev : hit.timeline));
+          recordPerf('grid:first_cached', Date.now() - gridMountedAtRef.current);
+        });
+      }
       fetchUploads(true).finally(() => setLoading(false));
       fetchAlbums();
       fetchBuckets();
@@ -2647,9 +2691,19 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
         setGlobalUploadsTotalKnown(true);
         
         if (isRefresh) {
-          // Pure refresh - just set the items
-          setUploadItems(response.items || []);
+          // Pure refresh - just set the items. FOLDED IN (utils/softReload):
+          // when the grid opened from what it showed last time and the pond
+          // agrees, this hands back the same array and nothing renders; where
+          // a row changed, the others keep their objects and their cells hold.
+          // Content and order are the pond's either way, and into an empty
+          // grid it is the plain assignment it always was.
+          setUploadItems((prev) => reconcileRows(prev, response.items || []));
           setUploadOffset(LIMIT);
+          if (selectedAlbum === 'All' && !(filters.q || '').trim() && (response.items || []).length) {
+            firstPaintRef.current.items = response.items;
+            firstPaintRef.current.itemsSig = filterSignature;
+            saveFirstPaintSoon();
+          }
         } else {
           // Pagination - merge and strictly deduplicate by ID to prevent jumping
           setUploadItems(prev => {
@@ -2713,6 +2767,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
         return { monthKey: b.monthKey, count: b.count || 0, start, label, year };
       });
       setUploadTimeline({ months, total: cum });
+      if (selectedAlbum === 'All' && !(filters.q || '').trim()) {
+        firstPaintRef.current.timeline = { months, total: cum };
+        firstPaintRef.current.timelineSig = filterSignature;
+        saveFirstPaintSoon();
+      }
     } catch (e) {
       // Non-fatal — the scrubber just falls back to loaded-items labels.
     }
