@@ -163,6 +163,26 @@ const RAIL_W = 36;           // touch strip width
  */
 const INDEX_RIGHT = 36;
 /**
+ * …and the BARE dress does not want that inset at all.
+ *
+ * Mark, 2026-12-26: "make the edge scroll line for index be all the way to
+ * the right edge […] panel for alphabet should be between the three dots
+ * and the timestamp for each track, the notch should come out from the
+ * total right edge."
+ *
+ * Two dresses, two places, and that is the point rather than an
+ * inconsistency. The LETTERED bar is a panel you read, so it sits in the
+ * row's own lane between the ⋯ and the duration (INDEX_RIGHT, 36). The
+ * LINE is a scroll indicator, and an indicator belongs on the edge it is
+ * indicating — with the notch swelling out of it from there.
+ *
+ * 2 rather than 0 so the hairline is not half-lost to a rounded phone's
+ * curve. The 8pt floor the scan pins is about the LETTERED bar, which is
+ * 21pt of letters a thumb has to land on squarely; a 0.33pt line you only
+ * read has no such problem.
+ */
+const INDEX_LINE_RIGHT = 2;
+/**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
  * exactly the same colour.
@@ -319,6 +339,14 @@ const INDEX_GRAB_W = 48;
  * row's ⋯ lives, so spending the width there would bury a real button
  * under a strip that takes a tap. Inward it only costs the duration text,
  * which is not a control, on a row that is tappable everywhere else.
+ *
+ * AND IT DOES NOT FOLLOW THE LINE DRESS OUT TO THE BEZEL. INDEX_RIGHT, not
+ * `barRight`: the grab is in the same place in both dresses, which is what
+ * Mark asked for on 2026-12-18 ("make the index side scroller the same
+ * between different index arrangements"). The band the rows leave free at
+ * the bezel is 12pt, so a target that chased the line there would be both
+ * a third of this one and sitting on the ⋯. The line is an INDICATOR in
+ * that dress; what you drag stays where the letters would be.
  */
 const INDEX_GRAB_RIGHT = INDEX_RIGHT;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
@@ -1685,6 +1713,18 @@ const TimelineScrubber = ({
   /** The dress with no alphabet on it: a hairline, a dot, and no resting swerve. */
   const bareBar = !!indexBar && !hasSlots;
   /**
+   * WHERE THAT BAR SITS, which the two dresses no longer agree about —
+   * INDEX_LINE_RIGHT for the line, INDEX_RIGHT for the lettered panel.
+   *
+   * Everything positioned OFF the bar has to read this and not the
+   * constant, for the same reason `barWidth` exists above: the backdrop,
+   * the swerve's clip and the readout are three views that have to describe
+   * one silhouette, and one of them reading the other number is a step in
+   * it. The lens and the letter column are lettered-only, so they still
+   * take INDEX_RIGHT directly.
+   */
+  const barRight = bareBar ? INDEX_LINE_RIGHT : INDEX_RIGHT;
+  /**
    * The swerve's fill carries the bar's own alpha, whichever bar it is on.
    * `BAR_FILL` is rgba(12,12,13,0.92) and `LINE_FILL` is the same colour
    * opaque, so the gradient takes the colour from one constant and the
@@ -1751,7 +1791,7 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={[styles.indexBackdrop, { width: barWidth, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
+        <View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
@@ -1802,7 +1842,7 @@ const TimelineScrubber = ({
             pointerEvents="none"
             style={[
               styles.lumpClip,
-              { right: INDEX_RIGHT, width: barWidth + LUMP_FRONT, borderRadius: barWidth / 2 },
+              { right: barRight, width: barWidth + LUMP_FRONT, borderRadius: barWidth / 2 },
             ]}
           >
             <Reanimated.View
@@ -1860,7 +1900,7 @@ const TimelineScrubber = ({
             pointerEvents="none"
             style={[
               styles.callout,
-              { right: INDEX_RIGHT + barWidth + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
+              { right: barRight + barWidth + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
               calloutStyle,
             ]}
           >

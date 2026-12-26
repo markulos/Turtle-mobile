@@ -834,7 +834,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the clip clears the swerve\'s deepest reach, so the taper always ends in a nose', () => {
     expect(SCRUB).toMatch(/const LUMP_FRONT = Math\.ceil\(LUMP_MAX_REACH\) \+ \d+;/);
     expect(SCRUB).toMatch(
-      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_RIGHT, width: barWidth \+ LUMP_FRONT,/,
+      /styles\.lumpClip,\s*\n\s*\{ right: barRight, width: barWidth \+ LUMP_FRONT,/,
     );
     const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
     const reach = n('LUMP_REST') * (n('LUMP_OPEN_S') + n('LUMP_BEAT_S'));
@@ -857,7 +857,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the panel is a margin off the swerve at full stretch, not at rest', () => {
     expect(SCRUB).toMatch(/const LUMP_MAX_REACH = LUMP_REST \* \(LUMP_OPEN_S \+ LUMP_BEAT_S\);/);
     expect(SCRUB).toMatch(
-      /styles\.callout,\s*\n\s*\{ right: INDEX_RIGHT \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
+      /styles\.callout,\s*\n\s*\{ right: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
     );
     expect(Number(/const CALLOUT_GAP = (\d+);/.exec(SCRUB)[1])).toBeGreaterThan(0);
   });
@@ -897,7 +897,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB_CODE.match(/scaleX: lumpGrow\.value/g) || []).toHaveLength(1);
     expect(SCRUB_CODE).not.toMatch(/scaleX: -/);
     // …so the clip no longer has to reach past the bar's other edge.
-    expect(SCRUB).toMatch(/\{ right: INDEX_RIGHT, width: barWidth \+ LUMP_FRONT, borderRadius: barWidth \/ 2 \}/);
+    expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT, borderRadius: barWidth \/ 2 \}/);
   });
 
   /**
@@ -1016,6 +1016,26 @@ describe('the index bar sizes and spaces itself', () => {
     // Off the edge in its own right: at 2 the bar sat on the bezel, and on
     // a phone with rounded sides part of it sat on the curve.
     expect(n('INDEX_RIGHT')).toBeGreaterThanOrEqual(8);
+  });
+
+  test('the two dresses sit in different places, and every part agrees', () => {
+    // Mark, 2026-12-26: "the edge scroll line … all the way to the right
+    // edge", "panel for alphabet should be between the three dots and the
+    // timestamp", "the notch should come out from the total right edge".
+    // The lettered panel keeps the row's lane; the line is an indicator and
+    // goes on the edge it indicates.
+    const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
+    expect(n('INDEX_LINE_RIGHT')).toBeLessThan(n('INDEX_RIGHT'));
+    expect(SCRUB).toMatch(/const barRight = bareBar \? INDEX_LINE_RIGHT : INDEX_RIGHT;/);
+    // THE SILHOUETTE IS THREE VIEWS. The backdrop, the swerve's clip and
+    // the readout describe one shape between them, so all three read
+    // `barRight`; one of them reading the constant is a step in the bar.
+    expect(SCRUB).toMatch(/styles\.indexBackdrop, \{ right: barRight,/);
+    expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT/);
+    expect(SCRUB).toMatch(/\{ right: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP/);
+    // …but the GRAB does not move with it: same place in both dresses
+    // (2026-12-18), and the bezel band is the rows' ⋯.
+    expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {
