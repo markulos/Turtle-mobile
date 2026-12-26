@@ -291,45 +291,53 @@ describe('the handle’s grab zone', () => {
     expect(grab).toBeTruthy();
     expect(grab[1]).toMatch(/top: 0,/);                       // the whole rail
     expect(grab[1]).toMatch(/bottom: 0,/);
-    expect(grab[1]).toMatch(/right: 0,/);                     // from the edge in
     expect(grab[1]).not.toMatch(/backgroundColor/);           // and invisible
-    // IT MUST COVER THE BAR IT IS THE TARGET FOR, both dresses. This is the
-    // real invariant and the one that cannot be traded: a strip that stops
-    // short of the bar is a bar you cannot touch. The two constants move
-    // together or not at all.
-    expect(n('INDEX_GRAB_W')).toBeGreaterThan(n('INDEX_RIGHT') + n('BAR_MIN_W'));
-    // DELIBERATELY UNDER THE HIG's 44 (2026-12-25, Mark: the music rows'
-    // duration and ⋯ nearer the edge — this strip was what held them out).
-    // 44 is for a discrete control; this is a full-height strip pinned to
-    // the bezel, so it cannot be overshot rightward and there is nothing to
-    // miss vertically. Still well over the 5pt lens the December fix
-    // replaced, and floored here so it cannot drift back toward it.
-    expect(n('INDEX_GRAB_W')).toBeLessThan(HIG_MIN);
-    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(28);
+    // At least a finger across, which is the thing that was missing.
+    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(HIG_MIN);
+    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(MATERIAL_MIN);
+    // IT MUST COVER THE BAR IT IS THE TARGET FOR, both dresses — and that
+    // is now a statement about WHERE it starts as well as how wide it is,
+    // because it is anchored to the bar rather than to the screen edge.
+    // A strip that stops short of the bar is a bar you cannot touch.
+    expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
+    expect(n('INDEX_GRAB_W')).toBeGreaterThan(n('BAR_MIN_W'));
+    // …and it grows INWARD, leaving the bezel band to the rows. Outboard of
+    // the bar is where the music rows' ⋯ lives (Mark, 2026-12-26), and this
+    // strip takes a TAP, so spending width there would bury a real button.
+    const grabStyle = SCRUB.match(/grab: \{([\s\S]*?)\n {2}\},/)[1];
+    expect(grabStyle).toMatch(/right: INDEX_GRAB_RIGHT,/);
     // The lens is DRAWN now, never touched — it is 5pt wide on the bare bar.
     const lensAt = SCRUB.indexOf('styles.lens,');
     expect(lensAt).toBeGreaterThan(-1);
     expect(SCRUB.slice(lensAt - 120, lensAt)).toMatch(/pointerEvents="none"/);
   });
 
-  test('…and the list stands clear of that strip', () => {
-    // A 44pt strip down the edge is where a row's own overflow button was.
-    // Touchable, it would scrub the list instead of opening a menu.
-    const rowPad = Number(/const ROW_PAD_H = (\d+);/.exec(MUSIC)[1]);
-    const clearance = Number(/const RAIL_CLEARANCE = (\d+);/.exec(MUSIC)[1]);
-    expect(clearance).toBeGreaterThanOrEqual(n('INDEX_GRAB_W') - rowPad);
-    // THE ROW KEEPS IT, not the list — that is what makes the library full
-    // width (Mark, 2026-12-25) without putting the ⋯ back under the rail.
-    // The row's background runs to the edge; only its contents stand off.
-    expect(MUSIC).toMatch(/paddingRight: ROW_PAD_H \+ RAIL_CLEARANCE/);
-    // Every row of the library takes it: the four destination rows at the
-    // top, the sort caption, and the tracks.
-    expect(MUSIC).toMatch(/style=\{\[styles\.row, railRowPad\]\}/);
-    expect(MUSIC).toMatch(/style=\{\[trackStyles\.sortRow, railRowPad\]\}/);
-    expect(MUSIC).toMatch(/renderTrack\(\{ item, railPad: railRowPad \}\)/);
-    // …and the SEARCH results still take it at the container, because they
-    // are drawn by the shared VaultResultRow, which pads there.
-    expect(MUSIC).toMatch(/paddingRight: musicScrubEnabled && searching \? RAIL_CLEARANCE : 0,/);
+  test('…and the rows keep the edge, with the bar inboard of their ⋯', () => {
+    /**
+     * The three passes before this one all traded the same points back and
+     * forth, because the bar and the row's controls were stacked on one
+     * edge and the strip takes a TAP as well as a drag. Mark settled it
+     * (2026-12-26) by moving the BAR in: "make it 36pt and make its hitbox
+     * be 48 but let the triple dots be more to the right".
+     *
+     * So the invariant is no longer "the rows stand clear by N". It is that
+     * the ⋯ sits OUTBOARD of where the strip begins — which is the bar's
+     * own inset — and therefore stays pressable.
+     */
+    const edgePad = Number(/const ROW_EDGE_PAD = (\d+);/.exec(MUSIC)[1]);
+    const moreW = Number(/const MORE_BTN_W = (\d+);/.exec(MUSIC)[1]);
+    expect(edgePad + moreW).toBeLessThanOrEqual(n('INDEX_RIGHT'));
+    // …and the DURATION, which is inboard of the ⋯ and would otherwise be
+    // sliced in half by the lettered bar, gets a lane past its reach.
+    expect(SCRUB).toMatch(/export const INDEX_BAR_REACH = INDEX_RIGHT \+ BAR_MIN_W;/);
+    expect(MUSIC).toMatch(/const DUR_LANE = Math\.max\(0, \(INDEX_BAR_REACH \+ 4\)/);
+    expect(MUSIC).toMatch(/moreBtn: \{[^}]*marginLeft: DUR_LANE/);
+    // Nothing stands off the rail any more: no clearance const, and the
+    // list does not inset its content on the right for one.
+    expect(MUSIC).not.toMatch(/RAIL_CLEARANCE/);
+    expect(MUSIC).not.toMatch(/paddingRight: musicScrubEnabled/);
+    // The rows' own right gutter is the only thing setting that distance.
+    expect(MUSIC).toMatch(/paddingRight: ROW_EDGE_PAD,/);
   });
 
   test('the music rail is BOUNDED, not full height', () => {

@@ -144,10 +144,24 @@ const RAIL_W = 36;           // touch strip width
  *
  * 8 is the FLOOR, not a free number: at 2 the bar sits on a rounded phone's
  * curve, which is the one place a thumb cannot land squarely, and the scan
- * pins it. This spends the standoff that 2026-12-18 bought and keeps the
- * part of it that was load-bearing.
+ * pins it.
+ *
+ * 36 now, and the other way about. Mark, 2026-12-26: "make it 36pt and make
+ * its hitbox be 48 but let the triple dots be more to the right even if it
+ * oversets from underneath the scroll line."
+ *
+ * Which settles the fight the last three passes were losing: the rail and
+ * the row's controls were both trying to own the same edge, and every
+ * compromise cost one of them. They are no longer stacked — the ROW takes
+ * the edge (12pt, see MusicVault's ROW_EDGE_PAD) and the BAR stands off it
+ * far enough to sit INBOARD of the dots, so the dots poke out from under it
+ * rather than being held away from it.
+ *
+ * The bar is therefore drawn over the row's duration text where the two
+ * meet. That is the "even if it oversets", and it is a decision rather than
+ * an oversight.
  */
-const INDEX_RIGHT = 8;
+const INDEX_RIGHT = 36;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -179,6 +193,21 @@ const INDEX_PAD_H = 5;
  * wider above it.
  */
 const BAR_MIN_W = 21;
+/**
+ * How far the drawn bar reaches in from the screen edge, for the ONE caller
+ * that has to lay out around it.
+ *
+ * Exported because the music rows now sit UNDER this rail rather than
+ * beside it (Mark, 2026-12-26: the ⋯ out to the edge "even if it oversets
+ * from underneath the scroll line"), and a row that does not know where the
+ * bar falls lays its duration straight through it. The ⋯ is outboard of the
+ * bar and needs no help; the duration is inboard and does.
+ *
+ * The floor, not the measured width — the bar grows past this at larger
+ * font scales, where the duration simply loses a little more of its lane.
+ * A measured value would mean the rows relayout as the letters settle.
+ */
+export const INDEX_BAR_REACH = INDEX_RIGHT + BAR_MIN_W;
 /**
  * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
  * the dates", then "thin it out more".
@@ -263,21 +292,35 @@ const FLASH_OUT_MS = 260;
  * without), so this is that plus air on the inside. The scan pins the
  * relation rather than the number, because the two cannot be moved apart.
  *
- * 32 now, from 44. Mark, 2026-12-25, wanted the music rows' duration and ⋯
- * nearer the edge, and this strip is what was holding them out: it takes a
- * TAP, not just a drag (`onBegin` seeks on touch-down), so anything under
- * it scrubs the list instead of being pressed. 32 and a bar at 8 move the
- * whole assembly 10pt out and let the rows come in 12.
+ * 48 now (Mark, 2026-12-26), which is Material's minimum and over the HIG's
+ * 44 — the most generous this has ever been. It can afford to be, because
+ * with the bar moved inboard to 36 the strip no longer has to share the
+ * edge with a row's ⋯ button.
  *
- * It is UNDER the HIG's 44, deliberately, and that is a judgement about
- * which axis can be missed. 44 is for a discrete control; this is a strip
- * pinned to the bezel and as tall as the rail, so there is no overshooting
- * it rightward (the finger cannot land off-screen) and nothing to miss
- * vertically. The December failure it replaced was a 5pt LENS that also
- * moved — a different thing entirely. If "hard to grab" comes back, this
- * number and INDEX_RIGHT go back up together and the rows go back out.
+ * AND IT IS NO LONGER PINNED TO THE SCREEN EDGE. A 48pt strip measured from
+ * the bezel would reach 48 and the bar now ENDS at 57, so the far side of
+ * the bar — the half a thumb reaches first coming off the letters — would
+ * not be touchable at all. See INDEX_GRAB_RIGHT.
  */
-const INDEX_GRAB_W = 32;
+const INDEX_GRAB_W = 48;
+/**
+ * …so the strip starts at the bar's OUTER edge and grows INWARD from it.
+ *
+ * A target that does not cover the thing it targets is not a target, and
+ * that relation is what the scan pins — not either number on its own. With
+ * the bar at 36 → 57 and 48 points to spend, the strip runs 36 → 84: the
+ * whole bar, plus 27pt on the inboard side.
+ *
+ * INWARD IS NOW THE CHEAP DIRECTION, AND IT USED TO BE THE DEAR ONE. The
+ * old note by the hitSlop says to be mean leftward because every point
+ * there is a point of content that scrubs instead of opening — written
+ * when the bar was at the bezel and the only thing outboard of it was
+ * bezel. It is the other way round now: outboard of the bar is where the
+ * row's ⋯ lives, so spending the width there would bury a real button
+ * under a strip that takes a tap. Inward it only costs the duration text,
+ * which is not a control, on a row that is tappable everywhere else.
+ */
+const INDEX_GRAB_RIGHT = INDEX_RIGHT;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
@@ -2101,16 +2144,21 @@ const styles = StyleSheet.create({
   /**
    * The grab strip: the index bar's REAL touch target.
    *
-   * Full height of the rail and INDEX_GRAB_W across, pinned to the screen
-   * edge so it covers the bar, the gap outside it and a thumb's width
-   * inside. Paints nothing. It exists because a gesture's `hitSlop` cannot
-   * enlarge a target on iOS — see the note by it in the JSX.
+   * Full height of the rail and INDEX_GRAB_W across, anchored to the bar's
+   * inner edge (INDEX_GRAB_RIGHT) rather than to the screen's, so it covers
+   * the whole bar and spends the rest of its width on the thumb's side.
+   * Paints nothing. It exists because a gesture's `hitSlop` cannot enlarge
+   * a target on iOS — see the note by it in the JSX.
+   *
+   * The band it leaves bare at the bezel is deliberate now: that is where
+   * the music rows' duration and ⋯ live (Mark, 2026-12-26), and it is also
+   * where the system's own back-swipe is watching.
    */
   grab: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: 0,
+    right: INDEX_GRAB_RIGHT,
     width: INDEX_GRAB_W,
   },
   // Only the LETTERED bar has one; the line carries no mark at all.
