@@ -1,0 +1,151 @@
+/**
+ * One square of the photo grid.
+ *
+ * Mark, 2026-12-26: "fix why scroll of all photos is not always 60 fps smooth
+ * on drag scroll". A cell is recycled: the same component is handed a
+ * different photo as the grid moves, so what a cell costs per photo is paid
+ * for every row a scroll brings in. These are over that cost, and over the
+ * things a cell must forget when its photo changes.
+ */
+const mockImages = [];
+jest.mock('expo-image', () => ({
+  Image: (props) => { mockImages.push(props); return null; },
+}));
+jest.mock('expo-video', () => ({ useVideoPlayer: () => ({}), VideoView: 'VideoView' }));
+jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
+jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+const mockRecord = jest.fn();
+jest.mock('../../../../../services/perfTelemetry', () => ({ record: (...a) => mockRecord(...a) }));
+
+import React from 'react';
+import { act, render } from '@testing-library/react-native';
+import { GridItem } from '../GridCell';
+import { createLiveValue } from '../../../../../utils/liveValue';
+
+const styles = {
+  thumbnailContainer: {}, thumbnail: {}, failedThumbnail: {}, failedText: {},
+  largeFileBadge: {}, largeFileText: {}, durationBadge: {}, durationText: {}, documentOverlay: {},
+};
+const theme = { mode: 'light', colors: { primary: '#111', background: '#fff' } };
+const props = {
+  openViewer: jest.fn(), handleDelete: jest.fn(), onToggleSelect: jest.fn(), onTouchDown: jest.fn(),
+  registerCell: jest.fn(),
+  getFullUrl: (p) => `http://pond${p}`,
+  getBaseUrl: () => 'http://pond/api',
+  activeTab: 'uploads', styles, theme,
+  isSelectMode: false, isSelected: false, cellSize: 130,
+};
+const photo = (id, extra) => ({
+  id, type: 'image', thumbnailUrl: `/t/${id}.webp`, filename: `${id}.jpg`, tags: ['kept'], ...extra,
+});
+const cell = (item, gridIndex = 1) => <GridItem {...props} item={item} gridIndex={gridIndex} />;
+const lastImage = () => mockImages[mockImages.length - 1];
+
+beforeEach(() => {
+  mockImages.length = 0;
+  mockRecord.mockClear();
+  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ success: false }) }));
+});
+
+test('A RECYCLED CELL RENDERS ONCE for its new photo, not twice', async () => {
+  const view = await render(cell(photo('a')));
+  expect(mockImages).toHaveLength(1);
+  // The cell used to reset three pieces of state during render whenever the
+  // id changed, and React answered each recycle with a second render.
+  await view.rerender(cell(photo('b')));
+  expect(mockImages).toHaveLength(2);
+  expect(lastImage().source).toEqual({ uri: 'http://pond/t/b.webp' });
+  expect(lastImage().recyclingKey).toBe('b');
+  await view.rerender(cell(photo('c')));
+  expect(mockImages).toHaveLength(3);
+});
+
+test('a thumbnail that failed is not held against the next photo, and is tried again on the way back', async () => {
+  const view = await render(cell(photo('a')));
+  await act(async () => { lastImage().onError(); });
+  expect(view.queryByText('Image')).toBeTruthy();
+  const shown = mockImages.length;
+  // A different photo in the same cell: its image is asked for.
+  await view.rerender(cell(photo('b')));
+  expect(view.queryByText('Image')).toBeNull();
+  expect(mockImages.length).toBe(shown + 1);
+  // Back to the first: a fresh attempt, not the old verdict.
+  await view.rerender(cell(photo('a')));
+  expect(view.queryByText('Image')).toBeNull();
+  expect(lastImage().recyclingKey).toBe('a');
+});
+
+test('a duration the cell fetched belongs to the video it fetched it for', async () => {
+  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ success: true, duration: 75 }) }));
+  const video = (id) => photo(id, { type: 'video', filename: `${id}.mp4` });
+  const view = await render(cell(video('gridcell-v1')));
+  await act(async () => {});
+  expect(view.queryByText('1:15')).toBeTruthy();
+  expect(global.fetch.mock.calls[0][0]).toContain('/media/duration?');
+  // The next video has no duration and nothing comes back for it: the cell
+  // must not go on showing the last one's.
+  global.fetch = jest.fn(() => Promise.resolve({ json: () => Promise.resolve({ success: false }) }));
+  await view.rerender(cell(video('gridcell-v2')));
+  await act(async () => {});
+  expect(view.queryByText('1:15')).toBeNull();
+  // …and a video that came with its own is shown from the row, with no fetch.
+  global.fetch.mockClear();
+  await view.rerender(cell(photo('gridcell-v3', { type: 'video', duration: 9 })));
+  expect(view.queryByText('0:09')).toBeTruthy();
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
+test('the photo’s own tags win: a tagged photo is never asked about again', async () => {
+  const view = await render(cell(photo('gridcell-t1', { tags: [] })));
+  // Untagged: one lazy check, a second after the cell settles.
+  jest.useFakeTimers();
+  await view.rerender(cell(photo('gridcell-t2', { tags: ['trip'] })));
+  jest.advanceTimersByTime(1500);
+  jest.useRealTimers();
+  const asked = global.fetch.mock.calls.map((c) => String(c[0]));
+  expect(asked.some((u) => u.includes('id=gridcell-t2'))).toBe(false);
+});
+
+test('one cell in six times its thumbnail, and says where it came from', async () => {
+  await render(cell(photo('a'), 1));
+  expect(lastImage().onLoad).toBeUndefined();
+  await render(cell(photo('b'), 6));
+  const onLoad = lastImage().onLoad;
+  expect(typeof onLoad).toBe('function');
+  onLoad({ cacheType: 'memory' });
+  expect(mockRecord).not.toHaveBeenCalled();
+  onLoad({ cacheType: 'disk' });
+  onLoad({ cacheType: 'none' });
+  expect(mockRecord.mock.calls.map((c) => c[0])).toEqual(['grid:thumb_disk', 'grid:thumb_net']);
+  expect(mockRecord.mock.calls.every((c) => Number.isFinite(c[1]) && c[1] >= 0 && c.length === 2)).toBe(true);
+});
+
+test('an empty slot draws no image and takes no press', async () => {
+  const view = await render(cell({ id: 'vskel-4', isSkeleton: true }, 4));
+  expect(mockImages).toHaveLength(0);
+  // The same mounted cell, once its page lands.
+  await view.rerender(cell(photo('a'), 4));
+  expect(mockImages).toHaveLength(1);
+});
+
+test('THE PREVIEW STARTS AND STOPS IN THE CELL IT CONCERNS, and nowhere else', async () => {
+  // Which video is playing is a live value the cell asks about, not a prop:
+  // as a prop it took a render of the gallery and of every visible cell to
+  // tell two of them that one stopped and one started.
+  const activeVideo = createLiveValue(null);
+  const video = photo('gridcell-p1', { type: 'video', duration: 12, rawUrl: '/raw/p1.mp4' });
+  const other = photo('gridcell-p2', { type: 'video', duration: 30, rawUrl: '/raw/p2.mp4' });
+  const playing = (view) => JSON.stringify(view.toJSON()).includes('VideoView');
+  const a = await render(<GridItem {...props} item={video} gridIndex={1} activeVideo={activeVideo} />);
+  const b = await render(<GridItem {...props} item={other} gridIndex={2} activeVideo={activeVideo} />);
+  expect([playing(a), playing(b)]).toEqual([false, false]);
+  const before = mockImages.length;
+  await act(async () => { activeVideo.set('gridcell-p1'); });
+  expect([playing(a), playing(b)]).toEqual([true, false]);
+  // One cell rendered: the one that started.
+  expect(mockImages.length).toBe(before + 1);
+  await act(async () => { activeVideo.set('gridcell-p2'); });
+  expect([playing(a), playing(b)]).toEqual([false, true]);
+  await act(async () => { activeVideo.set(null); });
+  expect([playing(a), playing(b)]).toEqual([false, false]);
+});

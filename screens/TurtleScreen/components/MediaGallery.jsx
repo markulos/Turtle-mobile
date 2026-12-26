@@ -158,7 +158,9 @@ import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
 import { record as recordPerf } from '../../../services/perfTelemetry';
-import { createScrollMeter } from '../../../utils/gridPerf';
+import { createScrollMeter, isFlying, FLYING_FRESH_MS } from '../../../utils/gridPerf';
+import { createLiveValue } from '../../../utils/liveValue';
+import GridJumpPill from './PhotoGrid/GridJumpPill';
 
 // Create an animated version of FlashList to match our existing architecture.
 //
@@ -345,6 +347,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // rows never appear in the photo grid.
   // (The old `kindParam` string-concat is gone: every request now goes through
   // buildGalleryUrl / buildBucketsUrl, which take `kind` as an option.)
+  // What one render of this screen costs, start to committed (grid:render).
+  // FIRST, so the layout effect below it runs after every child's: the number
+  // is the whole subtree. Only the slow ones are reported.
+  const galleryRenderAt = Date.now();
+  useLayoutEffect(() => {
+    const ms = Date.now() - galleryRenderAt;
+    if (ms >= 32) recordPerf('grid:render', ms);
+  });
   const { theme } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const insets = useSafeAreaInsets();
@@ -394,12 +404,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const activeTab = photosOpen ? 'uploads' : pagerTab;
   // "Jump to newest" pill — shown once the uploads grid is scrolled a screenful
   // away from the newest item (offset 0 = newest, since the grid is scaleY(-1)).
-  // Toggled from handleGridScroll with a functional updater so we only re-render
-  // on the threshold crossing, not every scroll frame.
-  const [showGridJump, setShowGridJump] = useState(false);
-  // Fade the jump pill in/out instead of popping it. Stays mounted (taps off)
-  // while it fades to 0, so "no scroll → no button" reads as a gentle fade-out.
-  const gridJumpAnim = useRef(new Animated.Value(0)).current;
+  // A LIVE VALUE, not state of this component (utils/liveValue): it flips as
+  // the scroll changes direction, and as state each flip rendered the whole
+  // gallery mid-fling. The pill (PhotoGrid/GridJumpPill) is its one reader,
+  // and owns its own fade.
+  const [gridJumpWanted] = useState(() => createLiveValue(false));
   // Direction tracking: the grid is scaleY(-1) mirrored so offset 0 = newest
   // (visual bottom). Moving TOWARD the newest = offset DECREASING = a downward
   // visual swipe; that's the only direction that reveals the pill.
@@ -410,6 +419,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // True between the first scroll frame and the settle that follows it. The
   // video preview reads it to avoid mounting a decoder mid-fling.
   const gridMovingRef = useRef(false);
+  // How fast the grid is moving, in points a millisecond, and when that was
+  // last measured. See `isFlying` in utils/gridPerf.
+  const gridSpeedRef = useRef({ speed: 0, at: 0, y: 0 });
   // ── The grid measures itself (utils/gridPerf has the why) ───────────────
   // The UI-thread half: a frame callback that is OFF except while the grid is
   // moving, adding up what each late frame overran by. 20 and 16.667 are
@@ -432,9 +444,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     });
   }
   useEffect(() => () => { gridMeterRef.current.drop(); }, []);
-  // The pill's fade lives lower down (see `gridJumpVisible`): besides the scroll
-  // intent it also folds in "is an overlay covering the grid?", and those
-  // overlay states (viewer / select mode / upload sheet) are declared further below.
+  // What else hides the pill is lower down (see `gridJumpCovered`): "is an
+  // overlay covering the grid?", from states (viewer / select mode / upload
+  // sheet) that are declared further below.
 
   // Data state
   const [uploadItems, setUploadItems] = useState([]);
@@ -939,19 +951,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const [rangeSelectMode, setRangeSelectMode] = useState(false);
   const [rangeAnchorIdx, setRangeAnchorIdx] = useState(null); // drives the hint label
 
-  // Jump-to-latest pill visibility: the scroll logic wants it (showGridJump)
+  // Jump-to-latest pill visibility: the scroll logic wants it (gridJumpWanted)
   // AND nothing is covering the grid — the full-screen viewer (selectedMedia),
   // select mode's bottom action bar (isSelectMode), or the upload sheet
-  // (uploadModalVisible). Fades between states; the pill's pointerEvents uses the
-  // same flag so a faded-out pill is never tappable.
-  const gridJumpVisible = showGridJump && !selectedMedia && !isSelectMode && !uploadModalVisible;
-  useEffect(() => {
-    Animated.timing(gridJumpAnim, {
-      toValue: gridJumpVisible ? 1 : 0,
-      duration: gridJumpVisible ? 200 : 160,
-      useNativeDriver: true,
-    }).start();
-  }, [gridJumpVisible, gridJumpAnim]);
+  // (uploadModalVisible). This is the covering half; GridJumpPill puts the two
+  // together and fades between states.
+  const gridJumpCovered = !!selectedMedia || isSelectMode || uploadModalVisible;
   // Clear any pending idle-hide timer on unmount.
   useEffect(() => () => { if (gridJumpIdleTimer.current) clearTimeout(gridJumpIdleTimer.current); }, []);
 
@@ -1512,8 +1517,23 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // and tiles popping in at slightly staggered moments; batched, a region
   // resolves together as a single wave.
   const sparseCommitRafRef = useRef(null);
+  // …and not at all while the grid is flying (utils/gridPerf, `isFlying`):
+  // the commit renders this whole screen, and a page that lands mid-fling is
+  // for rows that are already gone. It looks again a moment later, so a held
+  // page is shown as soon as the grid slows, with no scroll event needed.
+  const sparseHoldTimerRef = useRef(null);
   const commitSparsePages = useCallback(() => {
     if (sparseCommitRafRef.current != null) return;
+    const moving = gridSpeedRef.current;
+    if (isFlying({ speed: moving.speed, lastEventAt: moving.at, now: Date.now() })) {
+      if (sparseHoldTimerRef.current == null) {
+        sparseHoldTimerRef.current = setTimeout(() => {
+          sparseHoldTimerRef.current = null;
+          commitSparsePages();
+        }, FLYING_FRESH_MS);
+      }
+      return;
+    }
     sparseCommitRafRef.current = requestAnimationFrame(() => {
       sparseCommitRafRef.current = null;
       setSparseVersion((v) => v + 1);
@@ -1521,6 +1541,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   }, []);
   useEffect(() => () => {
     if (sparseCommitRafRef.current != null) cancelAnimationFrame(sparseCommitRafRef.current);
+    if (sparseHoldTimerRef.current != null) clearTimeout(sparseHoldTimerRef.current);
   }, []);
 
   const pumpSparseQueue = useCallback(() => {
@@ -2172,9 +2193,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // remounting the preview reloads it from frame 0, which was the "video
   // restarts on every scroll" bug. The active id is read in renderItem via a
   // ref and re-renders only the two affected cells via gridSelectionExtra.
-  const [activeVideoId, setActiveVideoId] = useState(null);
-  const activeVideoIdRef = useRef(null);
-  activeVideoIdRef.current = activeVideoId;
+  // A LIVE VALUE, not state of this component (utils/liveValue). As state,
+  // each change rendered the whole gallery and handed every visible cell a
+  // new extraData, to tell two cells that one stopped and one started. Each
+  // cell now asks "is it me?" and only those two render.
+  const [activeVideo] = useState(() => createLiveValue(null));
   // The centermost viewable video on the last viewability pass — a backstop the
   // settle handler can seed from if nothing is playing yet.
   const viewableVideoRef = useRef(null);
@@ -2191,7 +2214,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // Median index of the viewable window ≈ screen centre (works regardless of
     // the scaleY(-1) flip — it's about WHICH items are on screen, not pixels).
     const midIdx = items.length ? (items[Math.floor(items.length / 2)]?.index ?? null) : null;
-    const active = activeVideoIdRef.current;
+    const active = activeVideo.get();
     let best = null, bestDist = Infinity, activeStillVisible = false;
     for (const v of items) {
       const it = v.item;
@@ -2218,16 +2241,16 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // handleGridScrollSettled commits it the moment motion stops — which is
     // what the preview was always documented to do.
     if (gridMovingRef.current) {
-      if (active) setActiveVideoId(null);   // the active one left the screen
+      if (active) activeVideo.set(null);   // the active one left the screen
       return;
     }
-    if (active !== best) setActiveVideoId(best);
+    if (active !== best) activeVideo.set(best);
   }).current;
 
   // Leaving the uploads grid (album swipe / tab change) must release the
   // decoder so it never plays off-screen.
   useEffect(() => {
-    if (activeTab !== 'uploads' && activeVideoIdRef.current !== null) setActiveVideoId(null);
+    if (activeTab !== 'uploads' && activeVideo.get() !== null) activeVideo.set(null);
   }, [activeTab]);
 
   const handleGridScroll = useCallback((e) => {
@@ -2239,6 +2262,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // it stays on screen and only hands off when it scrolls out (see
     // onViewableItemsChanged), so scrolling past a visible video never reloads it.
     scrubLastY.current = (ne.contentOffset && ne.contentOffset.y) || 0;
+    {
+      const moving = gridSpeedRef.current;
+      const nowMs = Date.now();
+      const dt = nowMs - moving.at;
+      if (moving.at && dt > 0) moving.speed = Math.abs(scrubLastY.current - moving.y) / dt;
+      moving.at = nowMs;
+      moving.y = scrubLastY.current;
+    }
     if (ne.contentSize && ne.contentSize.height) gridContentH.current = ne.contentSize.height;
     if (ne.layoutMeasurement && ne.layoutMeasurement.height) gridLayoutH.current = ne.layoutMeasurement.height;
     scrollYSv.value = scrubLastY.current;
@@ -2265,28 +2296,29 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (gridJumpingRef.current) {
       // Animating to newest from a tap — stay hidden until we arrive.
       if (y < 80) gridJumpingRef.current = false;
-      setShowGridJump((prev) => (prev === false ? prev : false));
+      gridJumpWanted.set(false);
     } else {
       const farEnough = y > (gridLayoutH.current || 600) * 1.5;
       let wantJump;
       if (!farEnough) wantJump = false;       // near newest → hide
       else if (delta < -1) wantJump = true;   // toward newest (down) → show
       else if (delta > 1) wantJump = false;   // into older (up) → hide
-      // Functional updater → React bails out when the flag is unchanged.
-      if (wantJump !== undefined) setShowGridJump((prev) => (prev === wantJump ? prev : wantJump));
+      // A live value: nothing renders but the pill, and not even that when
+      // the flag is unchanged.
+      if (wantJump !== undefined) gridJumpWanted.set(wantJump);
     }
     // Idle auto-hide: re-arm so the timer only fires once the grid goes still
     // (no more frames), fading the pill out a brief moment later.
     if (gridJumpIdleTimer.current) clearTimeout(gridJumpIdleTimer.current);
     gridJumpIdleTimer.current = setTimeout(() => {
-      setShowGridJump((prev) => (prev === false ? prev : false));
+      gridJumpWanted.set(false);
     }, GRID_JUMP_IDLE_MS);
     if (!virtualEnabledRef.current || sparseRaf.current != null) return;
     sparseRaf.current = requestAnimationFrame(() => {
       sparseRaf.current = null;
       ensureVisibleRegionNow();
     });
-  }, [ensureVisibleRegionNow, scrollYSv, maxScrollSv]);
+  }, [ensureVisibleRegionNow, scrollYSv, maxScrollSv, gridJumpWanted]);
 
   // Settle triggers: the moment a drag releases or a fling's momentum dies,
   // resolve exactly what the user is looking at — no touch required.
@@ -2295,6 +2327,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const handleGridScrollSettled = useCallback((e) => {
     gridMeterRef.current.stop();
     gridMovingRef.current = false;
+    // Stopped: nothing is flying, and a page held back during the fling is due.
+    gridSpeedRef.current.speed = 0;
+    if (sparseHoldTimerRef.current != null) {
+      clearTimeout(sparseHoldTimerRef.current);
+      sparseHoldTimerRef.current = null;
+      commitSparsePages();
+    }
     const ne = e && e.nativeEvent;
     if (ne) {
       if (ne.contentOffset) scrubLastY.current = ne.contentOffset.y || 0;
@@ -2307,10 +2346,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // onViewableItemsChanged) — so a decoder is mounted once, here, on a still
     // grid. A preview that stayed visible through the scroll is still playing
     // and `active` is not null, which is what keeps this from restarting it.
-    if (GRID_VIDEO_PREVIEW && activeVideoIdRef.current == null && viewableVideoRef.current) {
-      setActiveVideoId(viewableVideoRef.current);
+    if (GRID_VIDEO_PREVIEW && activeVideo.get() == null && viewableVideoRef.current) {
+      activeVideo.set(viewableVideoRef.current);
     }
-  }, [ensureVisibleRegionNow]);
+  }, [ensureVisibleRegionNow, commitSparsePages, activeVideo]);
 
   // Scrubber drag → jump the grid to a data fraction (0 = newest … 1 = oldest)
   // and pre-load that region. With the virtual full-length grid, offset math is
@@ -4785,21 +4824,22 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           onToggleSelect={handleSelectPress}
           gridIndex={index}
           onTouchDown={onCellTouchDown}
-          isActiveVideo={GRID_VIDEO_PREVIEW && activeVideoIdRef.current === item.id}
+          activeVideo={activeVideo}
           // Pinch-to-zoom columns: cell edge tracks the live column count.
           cellSize={width / gridCols - 0.5}
           registerCell={registerCell}
         />
       </View>
     );
-  }, [activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, isSelectMode, handleSelectPress, onCellTouchDown, gridCols, registerCell]);
+  }, [activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, isSelectMode, handleSelectPress, onCellTouchDown, gridCols, registerCell, activeVideo]);
 
   // Identity changes exactly when selection state does — drives the lists'
   // extraData (see the contract on renderItem above). gridCols rides along so a
-  // pinch column change re-renders every visible cell at its new size.
+  // pinch column change re-renders every visible cell at its new size. (The
+  // playing video is NOT in here any more: each cell reads it for itself.)
   const gridSelectionExtra = useMemo(
-    () => ({ isSelectMode, selectedGridItems, activeVideoId, gridCols }),
-    [isSelectMode, selectedGridItems, activeVideoId, gridCols],
+    () => ({ isSelectMode, selectedGridItems, gridCols }),
+    [isSelectMode, selectedGridItems, gridCols],
   );
 
   // Render empty state
@@ -6323,46 +6363,18 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               from the newest item and fades OUT when back near it (no abrupt pop).
               Tapping animates back to offset 0 (the visual bottom). */}
           {activeTab === 'uploads' && (
-            <Animated.View
-              pointerEvents={gridJumpVisible ? 'auto' : 'none'}
-              style={{
-                position: 'absolute',
-                // Clears the floating tab bar — a pinned control under it can't
-                // be tapped and can't be scrolled away from.
-                bottom: Math.max(insets.bottom + 24, tabBarH + 12),
-                alignSelf: 'center',
-                opacity: gridJumpAnim,
-                transform: [{ scale: gridJumpAnim.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }],
-                zIndex: 60,
-              }}
-            >
-            <TouchableOpacity
-              activeOpacity={0.85}
+            <GridJumpPill
+              wanted={gridJumpWanted}
+              covered={gridJumpCovered}
+              bottom={Math.max(insets.bottom + 24, tabBarH + 12)}
+              theme={theme}
               onPress={() => {
                 gridJumpingRef.current = true; // suppress re-show during the animation
                 if (gridJumpIdleTimer.current) { clearTimeout(gridJumpIdleTimer.current); gridJumpIdleTimer.current = null; }
                 try { gridRef.current?.scrollToOffset?.({ offset: 0, animated: true }); } catch (e) { /* mid-layout */ }
-                setShowGridJump(false);
+                gridJumpWanted.set(false);
               }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                paddingVertical: 9,
-                paddingHorizontal: 16,
-                borderRadius: 22,
-                backgroundColor: theme.colors.primary,
-                shadowColor: '#000',
-                shadowOpacity: 0.3,
-                shadowRadius: 8,
-                shadowOffset: { width: 0, height: 3 },
-                elevation: 6,
-              }}
-            >
-              <Icon name="chevron-double-down" size={18} color={theme.colors.background} />
-              <Text style={{ color: theme.colors.background, fontSize: 13, fontWeight: '700' }}>Latest</Text>
-            </TouchableOpacity>
-            </Animated.View>
+            />
           )}
 
           {/* Filter & arrange. IN-TREE, inside the photos page — a sibling

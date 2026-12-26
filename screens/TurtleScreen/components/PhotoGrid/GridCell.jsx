@@ -18,6 +18,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
 import { record as recordPerf } from '../../../../services/perfTelemetry';
 import { timesItsThumb } from '../../../../utils/gridPerf';
+import { useLiveSelector } from '../../../../utils/liveValue';
 
 const { width, height } = Dimensions.get('window');
 
@@ -140,7 +141,7 @@ export const GridVideoPreview = ({ uri }) => {
   );
 };
 
-export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl, getBaseUrl, activeTab, styles, theme, isSelectMode, isSelected, onToggleSelect, gridIndex, onTouchDown, isActiveVideo, cellSize, registerCell }) => {
+export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl, getBaseUrl, activeTab, styles, theme, isSelectMode, isSelected, onToggleSelect, gridIndex, onTouchDown, activeVideo, cellSize, registerCell }) => {
   // The cell's native view, for the viewer's open-from / fly-back-into-this-
   // tile animation. Registered while mounted so the viewer can measure the
   // cell of whichever photo it is closing on.
@@ -158,43 +159,43 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
   // slot is just a re-render whose image fades in over the resting tile.
   const isSkeleton = !!item.isSkeleton;
   const isVideo = !isSkeleton && item.type === 'video';
-  const [duration, setDuration] = useState(item.duration);
-  const [hasFailed, setHasFailed] = useState(false);
-  const [localTags, setLocalTags] = useState(item.tags || []);
+  // "Is the video playing its preview ME?" Asked of a live value rather than
+  // handed down as a prop, so a preview starting or stopping renders the two
+  // cells it concerns and not the gallery above them (utils/liveValue).
+  const isActiveVideo = useLiveSelector(activeVideo, (id) => GRID_VIDEO_PREVIEW && id != null && id === item.id);
+  /**
+   * ── WHAT THE CELL LEARNED BELONGS TO THE PHOTO IT LEARNED IT ABOUT ─────
+   *
+   * A cell is recycled: the same component is handed a different photo as the
+   * grid scrolls. It keeps three things of its own (the thumbnail failed, a
+   * duration it fetched, tags it fetched) and each must be forgotten when the
+   * photo changes.
+   *
+   * That used to be done by calling three setters during render whenever the
+   * id changed, which is correct and costs a SECOND RENDER of the cell, every
+   * time, for every cell a scroll recycles (Mark, 2026-12-26: "not always 60
+   * fps smooth"). Nothing had usually changed: the three were being reset from
+   * their initial values to their initial values.
+   *
+   * So each is stamped with the cell's GENERATION, a counter that moves when
+   * the photo does, and is simply not believed once the stamp is old. Coming
+   * back to the same photo is a new generation, so a thumbnail that failed
+   * once is tried again, as before.
+   */
+  const genRef = useRef(0);
+  const genIdRef = useRef(item.id);
+  if (genIdRef.current !== item.id) { genIdRef.current = item.id; genRef.current += 1; }
+  const gen = genRef.current;
+  const [failedGen, setFailedGen] = useState(-1);
+  const [healedDuration, setHealedDuration] = useState(null); // { gen, value }
+  const [healedTags, setHealedTags] = useState(null);         // { gen }
+  const hasFailed = failedGen === gen;
+  const duration = item.duration || (healedDuration && healedDuration.gen === gen ? healedDuration.value : null);
+  // The photo's own tags win; the fetched ones only ever stood in for none.
+  const ownTags = item.tags;
+  const hasMissingTags = (!ownTags || (Array.isArray(ownTags) && ownTags.length === 0) || ownTags === '[]')
+    && !(healedTags && healedTags.gen === gen);
 
-  // ── State reset on FlashList recycle ─────────────────────────
-  // FlashList recycles this component when a cell scrolls off-screen
-  // and a new item takes its place. `useState(initial)` initializers
-  // only run on the FIRST mount, so without this reset the recycled
-  // cell carries the previous item's state (stale hasFailed /
-  // duration / tags) into the new render. That's why the OLD
-  // image stays visible at full opacity for a beat after scroll, then
-  // crossfades to the new one — exactly the "supersede" symptom we
-  // were chasing.
-  //
-  // Pattern: track the most recent item id in a ref; if it changes,
-  // call all the relevant setters during render. React queues a
-  // single re-render with the new initial values — no useEffect lag,
-  // no flash of stale state.
-  const prevItemIdRef = useRef(item.id);
-  const prevTagsRef = useRef(item.tags);
-  if (prevItemIdRef.current !== item.id) {
-    prevItemIdRef.current = item.id;
-    prevTagsRef.current = item.tags;
-    setHasFailed(false);
-    setDuration(item.duration);
-    setLocalTags(item.tags || []);
-  } else if (prevTagsRef.current !== item.tags) {
-    // SAME cell, tags changed in place — e.g. a bulk-tag assignment updated THIS
-    // item (same id, new tags JSON). Without re-syncing here, localTags stays at
-    // the pre-assignment value, so the self-heal below still treats the item as
-    // "untagged" and can overwrite the freshly-assigned tags with the file's
-    // EXIF keywords (the "my tags don't stick / silently revert" bug).
-    prevTagsRef.current = item.tags;
-    setLocalTags(item.tags || []);
-  }
-  
-  
   // Self-healing: Fetch missing duration independently without parent re-render
   useEffect(() => {
     let isMounted = true;
@@ -215,7 +216,7 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
           const res = await fetch(url);
           const data = await res.json();
           if (data.success && data.duration && isMounted) {
-            setDuration(data.duration);
+            setHealedDuration({ gen, value: data.duration });
           }
         } catch (err) {
           // Duration fetch failed silently
@@ -225,14 +226,13 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
     }
     
     return () => { isMounted = false; };
-  }, [isVideo, duration, item, activeTab, getBaseUrl]);
+  }, [isVideo, duration, item, activeTab, getBaseUrl, gen]);
 
   // Self-Healing Tag Check - lazy background sync for missing tags
   useEffect(() => {
     let isMounted = true;
     
     // Only for uploads tab, with missing tags, and has filename
-    const hasMissingTags = !localTags || (Array.isArray(localTags) && localTags.length === 0) || localTags === '[]';
     
     if (activeTab === 'uploads' && hasMissingTags && item.filename && !tagHealAttempted.has(item.id)) {
       const healTags = async () => {
@@ -247,7 +247,7 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
           const data = await res.json();
           
           if (data.success && data.tags?.length > 0 && isMounted) {
-            setLocalTags(data.tags);
+            setHealedTags({ gen });
           }
         } catch (err) {
           // Silent fail - this is a lazy background check
@@ -261,7 +261,7 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
     }
     
     return () => { isMounted = false; };
-  }, [item.id, item.filename, localTags, activeTab, getBaseUrl]);
+  }, [item.id, item.filename, hasMissingTags, activeTab, getBaseUrl, gen]);
   
   // ONE thumbnail per cell (sm ≈ 200px WebP), loaded in place. We removed the
   // separate hi-res (lg) overlay tier: it mounted on an idle timer and, under
@@ -366,7 +366,7 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
           cachePolicy="memory-disk"
           placeholder={item.blurhash ? { blurhash: item.blurhash } : null}
           placeholderContentFit="cover"
-          onError={() => setHasFailed(true)}
+          onError={() => setFailedGen(gen)}
           onLoad={timesThumb ? onThumbLoad : undefined}
         />
       )}

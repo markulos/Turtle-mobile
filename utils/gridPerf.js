@@ -107,6 +107,32 @@ export function createScrollMeter({
 }
 
 /**
+ * ── A PAGE THAT LANDS MID-FLING WAITS FOR THE FLING ─────────────────────
+ *
+ * A page of the library landing is the one piece of scroll-time state that
+ * cannot move out of the gallery: it changes the list's data. Showing it
+ * renders the gallery, and measured on the phone that is about a quarter of
+ * a second of JS, which is a quarter of a second in which the list cannot
+ * hand any cell its photo.
+ *
+ * While the grid is moving faster than three points a millisecond (three and
+ * a half screens a second) a row is on screen for about forty milliseconds
+ * and the page that just arrived is for somewhere the finger has already
+ * left. So it is held, and shown the moment the grid slows down or stops.
+ * Nothing is dropped: the page is in the cache either way.
+ *
+ * "Moving" has to be recent. A jump made with the scrubber is one enormous
+ * step and then silence, and a speed read off that step would hold the pages
+ * for the place it landed on for ever.
+ */
+export const FLYING_PX_PER_MS = 3;
+export const FLYING_FRESH_MS = 120;
+
+export function isFlying({ speed, lastEventAt, now }) {
+  return speed > FLYING_PX_PER_MS && now - lastEventAt < FLYING_FRESH_MS;
+}
+
+/**
  * Which cells time their thumbnail. One in six: an `onLoad` handler is an
  * event from native to JS per image, and timing every tile would put that
  * cost on every tile to measure it.
