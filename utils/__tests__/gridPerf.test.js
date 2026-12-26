@@ -104,6 +104,24 @@ describe('the scroll meter', () => {
     // …and a later stop does not report it a second time.
     r.meter.stop();
     expect(r.sent).toHaveLength(3);
+    // The long wait that ended it is NOT time lost from the scroll: the grid
+    // had stopped. Only a late frame the scroll carries on after counts.
+    expect(r.sent[2]).toEqual(['grid:js_hitch', 0]);
+  });
+
+  test('what JS does after the grid stops is not the scroll\'s loss; a stall mid-scroll is', () => {
+    const r = rig();
+    r.meter.touch();
+    for (let i = 0; i < 20; i++) { r.frame(16); r.meter.touch(); }
+    r.frame(250);            // the gallery catching up, say: no scroll event follows
+    // Frames on time for long enough after it that it cannot be the scroll's.
+    for (let i = 0; i < 5; i++) r.frame(16);
+    r.meter.touch();         // …and then the grid is moved again
+    r.frame(16); r.meter.touch();
+    r.frame(150); r.meter.touch();   // a stall with the scroll going on after it
+    for (let i = 0; i < 5; i++) { r.frame(16); r.meter.touch(); }
+    r.meter.stop();
+    expect(r.sent[2]).toEqual(['grid:js_hitch', Math.round(150 - FRAME_MS)]);
   });
 
   test('a touch that barely moved is not a scroll', () => {

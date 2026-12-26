@@ -36,6 +36,9 @@ export const LATE_MS = 20;
 // A scroll with no event for this long is over, whether or not the list said
 // so: a jump made by the scrubber ends with no momentum event at all.
 export const QUIET_MS = 400;
+// How soon after a late JS frame a scroll event has to arrive for that frame
+// to be the scroll's (see the meter's tick).
+export const CONFIRM_MS = 50;
 // Stretches shorter than this are a tap that moved, not a scroll.
 export const MIN_SCROLL_MS = 250;
 
@@ -70,6 +73,8 @@ export function createScrollMeter({
   let jsHitch = 0;
   let jsWorst = 0;
   let jsWorstAt = 0;
+  // A late frame that has not yet been shown to belong to the scroll. See tick.
+  let late = null;
   let frame = null;
 
   const finish = (send) => {
@@ -103,10 +108,23 @@ export function createScrollMeter({
     frame = null;
     if (!on) return;
     const t = now();
+    // A LATE FRAME COUNTS ONLY IF THE SCROLL WENT ON AFTER IT. When the grid
+    // simply stops, this loop idles until the quiet is long enough to call
+    // it over, and whatever JS does in that wait (the gallery catching up,
+    // a preview starting) is not time lost from a scroll. A stall DURING a
+    // scroll is followed at once by the scroll events it held up, so a late
+    // frame is kept aside here and counted by the next `touch()`.
+    if (late && t - late.seenAt > CONFIRM_MS) late = null;
     if (lastFrameAt) {
       const dt = t - lastFrameAt;
-      jsHitch += lateBy(dt);
-      if (dt > LATE_MS && dt > jsWorst) { jsWorst = dt; jsWorstAt = Math.max(0, lastFrameAt - startedAt); }
+      if (dt > LATE_MS) {
+        late = {
+          lost: (late ? late.lost : 0) + lateBy(dt),
+          worst: late && late.worst > dt ? late.worst : dt,
+          at: late && late.worst > dt ? late.at : Math.max(0, lastFrameAt - startedAt),
+          seenAt: t,
+        };
+      }
     }
     lastFrameAt = t;
     if (t - lastEventAt > QUIET_MS) { finish(true); return; }
@@ -117,6 +135,13 @@ export function createScrollMeter({
     touch() {
       const t = now();
       lastEventAt = t;
+      if (on && late) {
+        if (t - late.seenAt <= CONFIRM_MS) {
+          jsHitch += late.lost;
+          if (late.worst > jsWorst) { jsWorst = late.worst; jsWorstAt = late.at; }
+        }
+        late = null;
+      }
       if (on) return;
       on = true;
       startedAt = t;
@@ -124,6 +149,7 @@ export function createScrollMeter({
       jsHitch = 0;
       jsWorst = 0;
       jsWorstAt = 0;
+      late = null;
       try { resetUiHitch(); setUiActive(true); } catch { /* no UI half: JS still counts */ }
       frame = requestFrame(tick);
     },
