@@ -6388,10 +6388,24 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 // the unified cell has one unconditional shape, one pool.)
                 keyExtractor={gridKeyExtractor}
                 numColumns={gridCols}
-                // Mount + start loading cells ~1.5 screens beyond the viewport so
-                // tiles resolve BEFORE they scroll into view (the iCloud feel),
-                // instead of FlashList's default ~250px overdraw.
-                drawDistance={Math.round(height * 1.5)}
+                // Mount + start loading cells beyond the viewport so tiles resolve
+                // BEFORE they scroll into view (the iCloud feel), instead of
+                // FlashList's default ~250px overdraw.
+                //
+                // THREE QUARTERS OF A SCREEN each way, down from one and a half
+                // (2026-12-26, measured on an iPhone 13). At 1.5 the list kept
+                // about 84 tiles mounted, and two things were paid for all of
+                // them: every step of a fling reconciles the whole mounted set
+                // on the JS thread (flings through fresh photos were losing a
+                // fifth to a third of their JS frames, none of them long), and
+                // when a fling comes to rest every mounted tile's thumbnail
+                // arrives and is put on screen within the same few frames (a
+                // 300ms freeze of the UI thread, once per fling, at the end).
+                // Mounting early is not what gets thumbnails here ahead of the
+                // finger any more: prefetchNearbyThumbs warms a page either
+                // side of the viewport by itself. So the overdraw only has to
+                // cover the tiles about to appear, and half of it does.
+                drawDistance={Math.round(height * 0.75)}
                 // Drag-to-dismiss the keyboard when scrolling the grid
                 // while the per-tab search input is up.
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
