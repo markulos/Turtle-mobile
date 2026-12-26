@@ -21,6 +21,13 @@ jest.mock('../EdgeSwipePage', () => {
   return ({ visible, children }) => (visible ? React.createElement(View, null, children) : null);
 });
 
+// A picture the tests can find: expo-image's native view has no public query.
+jest.mock('expo-image', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return { Image: ({ source }) => React.createElement(View, { testID: 'picture', uri: source?.uri }) };
+});
+
 import React from 'react';
 import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
@@ -155,5 +162,40 @@ describe('SharedBoardPage', () => {
     await waitFor(() => expect(view.getByTestId('shared-item-m3')).toBeTruthy());
     // m2 arrived in both pages and must appear once.
     expect(view.getAllByTestId('shared-item-m2')).toHaveLength(1);
+  });
+
+  describe('a cell with no thumbnail', () => {
+    // What the pond's /shared-albums/:id/items sends for a track with no cover.
+    const track = (over = {}) => item('t1', {
+      type: 'audio', originalName: 'Song.mp3', rawUrl: '/api/media/raw/t1.mp3',
+      compressedUrl: null, thumbnailLgUrl: null, blurhash: null, ...over,
+    });
+    const pictures = (view) => view.queryAllByTestId('picture').map((n) => n.props.uri);
+    const open = async (row) => {
+      const view = await draw(okApi([row]));
+      await waitFor(() => expect(view.getByTestId(`shared-item-${row.id}`)).toBeTruthy());
+      return view;
+    };
+
+    test.each([['empty', ''], ['null', null]])(
+      'audio with thumbnail = %s draws the music placeholder, not the song',
+      async (_, thumbnailUrl) => {
+        const view = await open(track({ thumbnailUrl }));
+        expect(pictures(view)).toEqual([]);
+        expect(view.getByTestId('shared-item-no-cover-t1')).toBeTruthy();
+      },
+    );
+
+    test('audio with a real cover still shows it', async () => {
+      const view = await open(track({ blurhash: 'U57msPx?04900zV]}stiNMX7xnr?,?oLE#WV' }));
+      expect(pictures(view)).toEqual(['https://pond/api/media/thumbnails/t1.jpg']);
+      expect(view.queryByTestId('shared-item-no-cover-t1')).toBeNull();
+    });
+
+    test.each(['image', 'video'])('%s keeps falling back to the raw file', async (type) => {
+      const view = await open(item('m1', { type, thumbnailUrl: '' }));
+      expect(pictures(view)).toEqual(['https://pond/api/media/raw/m1.jpg']);
+      expect(view.queryByTestId('shared-item-no-cover-m1')).toBeNull();
+    });
   });
 });

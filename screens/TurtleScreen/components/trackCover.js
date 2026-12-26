@@ -65,6 +65,14 @@ export function hasTrackCover(row) {
   return !isEmptyFrame(row.blurhash);
 }
 
+/** The stored path of a row's cover, best first for the size asked for. */
+function coverPath(row, large) {
+  const generated = large
+    ? (row.thumbnailLgUrl || row.thumbnailUrl || row.thumbUrl)
+    : (row.thumbnailUrl || row.thumbUrl || row.thumbnailLgUrl);
+  return row.artworkUrl || generated || null;
+}
+
 /**
  * The cover to draw, resolved against the media base, or null when there
  * isn't one.
@@ -76,10 +84,25 @@ export function hasTrackCover(row) {
  */
 export function trackCoverUri(row, base, { large = false } = {}) {
   if (!hasTrackCover(row)) return null;
-  const generated = large
-    ? (row.thumbnailLgUrl || row.thumbnailUrl || row.thumbUrl)
-    : (row.thumbnailUrl || row.thumbUrl || row.thumbnailLgUrl);
-  return resolveMediaUrl(row.artworkUrl || generated, base) || null;
+  return resolveMediaUrl(coverPath(row, large), base) || null;
 }
 
-export default { hasTrackCover, trackCoverUri };
+/**
+ * The picture for an audio row on a board that mixes it with photos, as a
+ * stored path, or null for the music placeholder.
+ *
+ * A photo without a thumbnail falls back to its raw file. An audio row must
+ * not: its raw file is the song, and an Image given a song draws nothing.
+ *
+ * Not every board payload carries the blurhash `hasTrackCover` reads (the
+ * board conversation's rows do not). A row without the FIELD has not said it
+ * has no cover, so it keeps the thumbnail it came with; `blurhash: null` is
+ * the pond saying there is none.
+ */
+export function audioPicturePath(row) {
+  if (!row) return null;
+  if (row.blurhash !== undefined && !hasTrackCover(row)) return null;
+  return coverPath(row, false);
+}
+
+export default { hasTrackCover, trackCoverUri, audioPicturePath };

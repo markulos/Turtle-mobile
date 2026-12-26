@@ -1,4 +1,4 @@
-import { hasTrackCover, trackCoverUri } from '../trackCover';
+import { audioPicturePath, hasTrackCover, trackCoverUri } from '../trackCover';
 
 /**
  * The numbers in these tests are MEASURED, not imagined — 2026-12-10, against
@@ -96,5 +96,40 @@ describe('trackCoverUri', () => {
       .toBe('http://pond.local/api/media/thumbnails/a-lg.webp');
     expect(trackCoverUri({ ...WITH_COVER, thumbnailLgUrl: null }, BASE, { large: true }))
       .toBe('http://pond.local/api/media/thumbnails/a.webp');
+  });
+});
+
+
+/**
+ * A board mixes audio with photos, and a photo with no thumbnail falls back
+ * to its raw file. For audio the raw file is the SONG, so it must never be
+ * what comes back from here.
+ */
+describe('audioPicturePath', () => {
+  const RAW = '/api/media/raw/a.mp3';
+
+  test.each([['an empty string', ''], ['null', null], ['missing', undefined]])(
+    'no picture when the thumbnail is %s, whatever the raw file is',
+    (_, thumbnailUrl) => {
+      expect(audioPicturePath({ type: 'audio', thumbnailUrl, rawUrl: RAW, compressedUrl: RAW })).toBeNull();
+      expect(audioPicturePath({ type: 'audio', thumbnailUrl, rawUrl: RAW, blurhash: null })).toBeNull();
+    },
+  );
+
+  test('with a blurhash in the row, the same rule as the music pages', () => {
+    expect(audioPicturePath(WITH_COVER)).toBe('/api/media/thumbnails/a.webp');
+    expect(audioPicturePath(NO_COVER)).toBeNull();
+    expect(audioPicturePath(BLACK_COVER)).toBeNull();
+  });
+
+  test('a row that never carried a blurhash keeps the thumbnail it has', () => {
+    // The board conversation's rows have no blurhash field. Reading that as
+    // "no cover" would take the real covers off that page.
+    expect(audioPicturePath({ thumbnailUrl: '/api/media/thumbnails/a.webp', rawUrl: RAW }))
+      .toBe('/api/media/thumbnails/a.webp');
+  });
+
+  test('no row is no picture', () => {
+    expect(audioPicturePath(null)).toBeNull();
   });
 });

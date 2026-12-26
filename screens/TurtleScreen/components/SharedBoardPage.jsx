@@ -30,6 +30,8 @@ import {
 import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
+import TrackSleeve from './TrackSleeve';
+import { audioPicturePath } from './trackCover';
 import { tapHaptic, notifyHaptic } from '../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
@@ -37,9 +39,14 @@ const COLUMNS = 3;
 const GAP = 2;
 const PAGE_SIZE = 200;
 
-/** A media row's best thumbnail, falling back the way the owner's own grid does. */
-const thumbOf = (item) => item?.thumbnailUrl || item?.thumbnailLgUrl || item?.compressedUrl || item?.rawUrl;
-/** …and its best full-size source, for the lightbox. */
+/** A media row's best thumbnail, falling back the way the owner's own grid does.
+ *  Null for a track with no cover: its raw file is the song, not a picture. */
+const thumbOf = (item) => (item?.type === 'audio'
+  ? audioPicturePath(item)
+  : item?.thumbnailUrl || item?.thumbnailLgUrl || item?.compressedUrl || item?.rawUrl);
+/** A track the grid has no picture for, which gets the music placeholder. */
+const hasNoCover = (item) => item?.type === 'audio' && !thumbOf(item);
+/** A media row's best full-size source, for the lightbox. */
 const fullOf = (item) => item?.compressedUrl || item?.rawUrl || item?.thumbnailLgUrl || item?.thumbnailUrl;
 
 /**
@@ -282,14 +289,22 @@ export default function SharedBoardPage({
                 accessibilityLabel={item.originalName || 'Photo'}
                 style={{ width: cell, height: cell, backgroundColor: c.surfaceHighlight }}
               >
-                <Image
-                  source={{ uri: getFullUrl(thumbOf(item)) }}
-                  style={{ width: '100%', height: '100%' }}
-                  contentFit="cover"
-                  transition={120}
-                  recyclingKey={`shared:${item.id}`}
-                />
-                {item.type === 'video' || item.type === 'audio' ? (
+                {hasNoCover(item) ? (
+                  <View testID={`shared-item-no-cover-${item.id}`} style={styles.noCover}>
+                    <TrackSleeve cover={null} size={28} idleInk={c.textSecondary} />
+                  </View>
+                ) : (
+                  <Image
+                    source={{ uri: getFullUrl(thumbOf(item)) }}
+                    style={{ width: '100%', height: '100%' }}
+                    contentFit="cover"
+                    transition={120}
+                    recyclingKey={`shared:${item.id}`}
+                  />
+                )}
+                {/* The badge says what a PICTURE belongs to; the placeholder
+                    is already a note. */}
+                {item.type === 'video' || (item.type === 'audio' && !hasNoCover(item)) ? (
                   <View style={styles.kindBadge}>
                     <MaterialCommunityIcons
                       name={item.type === 'video' ? 'play' : 'music-note'}
@@ -330,6 +345,7 @@ const makeStyles = (theme) => {
     headerAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     empty: { paddingHorizontal: 28, paddingTop: 48, alignItems: 'center' },
     emptyText: { fontSize: 13.5, color: c.textSecondary, textAlign: 'center', lineHeight: 19 },
+    noCover: { flex: 1, alignItems: 'center', justifyContent: 'center' },
     kindBadge: {
       position: 'absolute', right: 4, bottom: 4,
       width: 18, height: 18, borderRadius: 9,

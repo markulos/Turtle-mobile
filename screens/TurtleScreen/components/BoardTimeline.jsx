@@ -13,6 +13,8 @@ import { useTheme } from '../../../context/ThemeContext';
 import { useServer } from '../../../context/ServerContext';
 import { tapHaptic } from '../../../utils/haptics';
 import EdgeSwipePage from './EdgeSwipePage';
+import TrackSleeve from './TrackSleeve';
+import { audioPicturePath } from './trackCover';
 import ChatComposer, { ComposerAction } from '../../../components/ChatComposer';
 import MediaLightbox from '../../../components/MediaLightbox';
 import { TaskForm } from '../../TasksScreen/components/TaskForm';
@@ -402,14 +404,23 @@ export default function BoardTimeline({ visible, board, onClose }) {
 
     // Media rows show the ACTUAL uploaded image inline (thumbnail → raw
     // fallback), rendered as a photo card on the feed side — not a bare
-    // icon+name row. A video keeps a play badge over its poster frame.
+    // icon+name row. A video keeps a play badge over its poster frame. Audio
+    // never takes the raw fallback (that file is the song): with no cover it
+    // shows the music placeholder, and still opens and plays.
     if (item.kind === 'media') {
-      const uri = getFullUrl(item.thumbnailUrl || item.rawUrl);
+      const isAudio = item.mediaType === 'audio';
+      const uri = getFullUrl(isAudio ? audioPicturePath(item) : (item.thumbnailUrl || item.rawUrl));
+      const canOpen = !!(item.rawUrl || item.thumbnailUrl);
       const isVideo = item.mediaType && item.mediaType !== 'image';
       return (
         <View style={rowStyles.mediaWrap}>
           <View style={rowStyles.mediaCard}>
-            <TouchableOpacity activeOpacity={0.9} disabled={!uri} onPress={() => openLightbox(item)}>
+            <TouchableOpacity
+              testID={`timeline-media-${item.id}`}
+              activeOpacity={0.9}
+              disabled={!canOpen}
+              onPress={() => openLightbox(item)}
+            >
               {uri ? (
                 <Image
                   source={{ uri }}
@@ -419,12 +430,16 @@ export default function BoardTimeline({ visible, board, onClose }) {
                   recyclingKey={uri}
                   cachePolicy="memory-disk"
                 />
+              ) : isAudio ? (
+                <View testID={`timeline-no-cover-${item.id}`} style={rowStyles.mediaMissing}>
+                  <TrackSleeve cover={null} size={28} idleInk={c.textSecondary} />
+                </View>
               ) : (
                 <View style={rowStyles.mediaMissing}>
                   <Icon name="image-off-outline" size={28} color={c.textTertiary} />
                 </View>
               )}
-              {isVideo && !!uri && (
+              {isVideo && canOpen && (
                 <View style={rowStyles.videoBadge}>
                   <Icon name="play" size={16} color="#fff" />
                 </View>
