@@ -1066,13 +1066,45 @@ describe('the index bar sizes and spaces itself', () => {
     // Tint INVERTED against the theme — a control is found, not blended in.
     expect(SCRUB).toMatch(/tint=\{dark \? 'light' : 'dark'\}/);
     // LINE DRESS ONLY: the lettered bar has the lens for this.
-    expect(SCRUB.slice(handleAt - 400, handleAt)).toMatch(/bareBar \?/);
+    expect(SCRUB.slice(handleAt - 700, handleAt)).toMatch(/bareBar \?/);
     // It must not steal the strip's touches — the strip is the target.
     expect(SCRUB.slice(handleAt - 200, handleAt)).toMatch(/pointerEvents="none"/);
     // …and it rides the same point the notch does, so the two move as one.
     expect(SCRUB).toMatch(
-      /const handleStyle = useAnimatedStyle\(\(\) => \(\{\s*\n\s*transform: \[\{ translateY: slotTop \+ slotY\.value \* slotStep - HANDLE_D \/ 2 \}\],/,
+      /transform: \[\s*\n\s*\{ translateY: slotTop \+ slotY\.value \* slotStep - HANDLE_D \/ 2 \},/,
     );
+  });
+
+  test('…on a thin track, centred under it, that arrives with the rail', () => {
+    // Mark, 2026-12-26: "make the scroll handler drag be on a thin rail".
+    // Without a track the handle is a chip floating in a row — nothing says
+    // how far it can travel, so its position means nothing.
+    expect(SCRUB).toMatch(/ {2}handleRail: \{/);
+    // CENTRED ON THE HANDLE, so the chip sits ON the line and not beside it.
+    expect(SCRUB).toMatch(/right: INDEX_RIGHT \+ \(HANDLE_D - HANDLE_RAIL_W\) \/ 2,/);
+    expect(Number(/const HANDLE_RAIL_W = (\d+);/.exec(SCRUB)[1])).toBeLessThan(4);
+    // A plain View inside the travelling layer: it fades with the rail and
+    // owns no animation of its own.
+    const railAt = SCRUB.indexOf('styles.handleRail,');
+    expect(railAt).toBeGreaterThan(-1);
+    expect(SCRUB.slice(railAt - 400, railAt)).toMatch(/bareBar \?/);
+    expect(SCRUB.slice(railAt - 200, railAt)).toMatch(/pointerEvents="none"/);
+  });
+
+  test('…and the handle answers a thumb on its OWN spring', () => {
+    // A derived value, never a withSpring inside the animated style — the
+    // note by thumbScale measured that mistake at ~6ms of UI-thread work
+    // per second of scrolling, to animate nothing.
+    expect(SCRUB).toMatch(/const handleScale = useDerivedValue\(/);
+    expect(SCRUB).toMatch(/\{ scale: handleScale\.value \},/);
+    // Its own number, not thumbScale's 1.45: that is tuned for a 24pt dot,
+    // and 1.45 of a 26pt square is a 38pt slab over a row of text.
+    const swell = Number(
+      /handleScale = useDerivedValue\(\s*\n\s*\(\) => withSpring\(dragging\.value === 1 \? ([\d.]+)/
+        .exec(SCRUB)[1],
+    );
+    expect(swell).toBeGreaterThan(1);
+    expect(swell).toBeLessThan(1.45);
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {

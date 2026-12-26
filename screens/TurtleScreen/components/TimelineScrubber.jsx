@@ -232,6 +232,22 @@ const HANDLE_R = 9;
  */
 const HANDLE_BLUR = 40;
 /**
+ * THE TRACK THE HANDLE RUNS ON. Mark, 2026-12-26: "make the scroll handler
+ * drag be on a thin rail".
+ *
+ * Without it the handle is a chip floating in the middle of a row — it
+ * reads as something stuck to the list rather than as something that
+ * slides, and there is nothing on screen saying how far it can go. A
+ * hairline behind it turns it into a scrollbar: the travel is visible, so
+ * the position means something.
+ *
+ * Thin on purpose, and under the handle rather than beside it — centred on
+ * the handle's own middle so the chip sits ON the line instead of next to
+ * one. It is NOT the bezel line: that one is the index's own mark and
+ * stays flush at the edge (INDEX_LINE_RIGHT).
+ */
+const HANDLE_RAIL_W = 2;
+/**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
  * exactly the same colour.
@@ -1511,6 +1527,14 @@ const TimelineScrubber = ({
   const bubbleScale = useDerivedValue(
     () => withSpring(dragging.value === 1 ? 1.12 : 0.94, { damping: 18, stiffness: 240 }),
   );
+  // The handle's own swell under a thumb. Its own value rather than
+  // `thumbScale` because that one is tuned for a 24pt dot and 1.45 of a
+  // 26pt square is a 38pt slab — too much shape for something sitting over
+  // a row of text. Same contract as the two above, and for the same reason:
+  // built on grab and on release, never inside an animated style.
+  const handleScale = useDerivedValue(
+    () => withSpring(dragging.value === 1 ? 1.22 : 1, { damping: 17, stiffness: 250 }),
+  );
 
   /**
    * HOW THE RAIL ARRIVES — A FADE, in both dresses.
@@ -1733,7 +1757,10 @@ const TimelineScrubber = ({
    * Centred on its own height, which is the only thing that differs.
    */
   const handleStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: slotTop + slotY.value * slotStep - HANDLE_D / 2 }],
+    transform: [
+      { translateY: slotTop + slotY.value * slotStep - HANDLE_D / 2 },
+      { scale: handleScale.value },
+    ],
   }));
 
   const bubbleStyle = useAnimatedStyle(() => {
@@ -1801,7 +1828,15 @@ const TimelineScrubber = ({
   // than settling into it. Carries the bar's own near-black in light mode so
   // the two read as one object; goes pale on a dark page for the same reason.
   const handleFrost = dark ? 'rgba(255,255,255,0.14)' : 'rgba(12,12,13,0.38)';
-  const handleEdge = dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.28)';
+  // A BRIGHT RIM, not an outline. On the smoked chip in light mode this is
+  // the highlight along a thickness of glass, which is what makes it read as
+  // glass rather than as a grey square; in dark mode it is what separates it
+  // from the page at all. Raised from 0.28/0.22 — "improve its style with a
+  // border" (2026-12-26) — where it was too faint to find the edge.
+  const handleEdge = dark ? 'rgba(255,255,255,0.30)' : 'rgba(255,255,255,0.50)';
+  // The track it runs on: present enough to show the travel, quiet enough
+  // that a still list is not striped. Matches the hairline rail's weight.
+  const handleTrack = dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.12)';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
 
   return (
@@ -2066,6 +2101,22 @@ const TimelineScrubber = ({
               underneath is the real target — this only has to say where it
               is. It is a later sibling than the grab, so it paints over it
               without taking anything from it. */}
+          {/* The track, under the handle and centred on it, so the chip
+              sits ON a line rather than beside one. Inside the travelling
+              layer like everything else here, so it arrives and leaves with
+              the rail and needs no fade of its own. */}
+          {bareBar ? (
+            <View
+              pointerEvents="none"
+              style={[
+                styles.handleRail,
+                {
+                  right: INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2,
+                  backgroundColor: handleTrack,
+                },
+              ]}
+            />
+          ) : null}
           {bareBar ? (
             <Reanimated.View
               pointerEvents="none"
@@ -2302,6 +2353,13 @@ const styles = StyleSheet.create({
   },
   // The line dress's grab, off the bar and to the left of the notch. Same
   // fill as the bar so the two read as one control. See HANDLE_D.
+  handleRail: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: HANDLE_RAIL_W,
+    borderRadius: HANDLE_RAIL_W / 2,
+  },
   handle: {
     position: 'absolute',
     top: 0,
