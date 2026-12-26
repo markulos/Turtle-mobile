@@ -86,13 +86,69 @@ function vmStats() {
   } catch { return null; }
 }
 let probeVmAtStart = null;
+/**
+ * WHICH LAYER ALLOCATES. The first reading: deep in the library a scroll
+ * allocates about 10MB of JS heap a second, roughly 264KB per tile brought
+ * in (one copy of a library-sized array), and none of the TIME is in the
+ * tile's own code or the scroll handler. So the heap counter is read at
+ * named points, and the bytes allocated between one mark and the next are
+ * booked to the earlier one (grid:probe:a_<mark>, in KB):
+ *
+ *   a_frame        after a frame callback: the list's own scroll handling, up to…
+ *   a_key          …its first key lookup, through the rest of its handler
+ *   a_scroll       this screen's scroll handler
+ *   a_after_scroll after it: the list rendering, up to its first item
+ *   a_item         the list asking for an item, up to the tile
+ *   a_cell         the tile's own render
+ *   a_after_cell   after a tile: the next item, or the commit
+ *   a_tile_laid    after the tiles are laid out: the list measuring them
+ *   a_view         the viewability callback
+ *
+ * Reading the counter allocates too; a_self_b is what one read costs, and
+ * marks is how many there were. Nothing on screen changes.
+ */
+let probeOn = false;
+let markTag = null;
+let markBytes = 0;
+function allocatedNow() {
+  try {
+    const s = global.HermesInternal.getInstrumentedStats();
+    const b = Number(s.js_totalAllocatedBytes);
+    return Number.isFinite(b) ? b : -1;
+  } catch { return -1; }
+}
+export function probeMark(tag) {
+  if (!GRID_PROBE || !probeOn) return;
+  const b = allocatedNow();
+  if (b < 0) return;
+  if (markTag != null) {
+    const k = `a_${markTag}`;
+    probeSums[k] = (probeSums[k] || 0) + (b - markBytes) / 1024;
+  }
+  markTag = tag;
+  markBytes = b;
+  probeSums.marks = (probeSums.marks || 0) + 1;
+}
+/** The list looks keys up hundreds of times a pass; only the first of a run is a mark. */
+export function probeKeyMark() {
+  if (!GRID_PROBE || !probeOn) return;
+  probeSums.keys = (probeSums.keys || 0) + 1;
+  if (markTag !== 'key') probeMark('key');
+}
 function probeBegin() {
   if (!GRID_PROBE) return;
   for (const k in probeSums) probeSums[k] = 0;
   probeVmAtStart = vmStats();
+  const a = allocatedNow();
+  const b = allocatedNow();
+  probeSums.a_self_b = a >= 0 && b >= 0 ? b - a : 0;
+  markTag = null;
+  probeOn = true;
 }
 function probeReport(record) {
   if (!GRID_PROBE) return;
+  probeOn = false;
+  markTag = null;
   for (const k in probeSums) record(`grid:probe:${k}`, probeSums[k]);
   for (const k in probeGauges) record(`grid:probe:${k}`, Math.max(0, probeGauges[k]));
   const a = probeVmAtStart;
@@ -183,6 +239,7 @@ export function createScrollMeter({
     // frame is kept aside here and counted by the next `touch()`.
     if (late && t - late.seenAt > CONFIRM_MS) late = null;
     probeAdd('frames');
+    probeMark('frame');
     if (lastFrameAt) {
       const dt = t - lastFrameAt;
       if (dt > LATE_MS) {

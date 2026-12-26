@@ -9,7 +9,7 @@
  *   • ShimmerSkeleton  — the loading placeholder rows.
  * Nothing here reads gallery state directly: everything arrives as props.
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, Animated, StyleSheet, Dimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -17,7 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
 import { record as recordPerf } from '../../../../services/perfTelemetry';
-import { timesItsThumb, probeNow, probeAdd, probeGauge } from '../../../../utils/gridPerf';
+import { timesItsThumb, probeNow, probeAdd, probeGauge, probeMark } from '../../../../utils/gridPerf';
 import { useLiveSelector, useLiveMapEntry } from '../../../../utils/liveValue';
 
 const { width, height } = Dimensions.get('window');
@@ -148,8 +148,10 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
   // (utils/gridPerf, `isMoving`). Once the gallery catches up the slot itself
   // holds the same photo and this reads nothing. Everything below works on
   // `item`, whichever way it arrived.
+  probeMark('cell');
   const probeAt = probeNow();
   useEffect(() => { probeGauge('mounted', 1); return () => probeGauge('mounted', -1); }, []);
+  useLayoutEffect(() => { probeMark('tile_laid'); });
   const landed = useLiveMapEntry(landedSlots, gridIndex, !!slotItem.isSkeleton);
   const item = landed || slotItem;
   // The cell's native view, for the viewer's open-from / fly-back-into-this-
@@ -409,5 +411,6 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
   );
   probeAdd('cells');
   probeAdd('cell_ms', probeNow() - probeAt);
+  probeMark('after_cell');
   return tile;
 });

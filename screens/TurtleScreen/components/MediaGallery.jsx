@@ -158,7 +158,7 @@ import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
 import { record as recordPerf } from '../../../services/perfTelemetry';
-import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd } from '../../../utils/gridPerf';
+import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd, probeMark, probeKeyMark } from '../../../utils/gridPerf';
 import { createLiveValue, createLiveMap } from '../../../utils/liveValue';
 import GridJumpPill from './PhotoGrid/GridJumpPill';
 import AuthContext from '../../../context/AuthContext';
@@ -2267,6 +2267,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65, minimumViewTime: 120 }).current;
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     probeAdd('viewability');
+    probeMark('view');
     const items = viewableItems || [];
     // Median index of the viewable window ≈ screen centre (works regardless of
     // the scaleY(-1) flip — it's about WHICH items are on screen, not pixels).
@@ -2367,16 +2368,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     sparseRaf.current = requestAnimationFrame(() => {
       sparseRaf.current = null;
       const at = probeNow();
+      probeMark('ensure');
       ensureVisibleRegionNow();
+      probeMark('frame');
       probeAdd('ensure_ms', probeNow() - at);
     });
   }, [ensureVisibleRegionNow, scrollYSv, maxScrollSv, gridJumpWanted]);
   // The probe's view of the handler above: how long it takes, and how often.
   const handleGridScrollTimed = useCallback((e) => {
+    probeMark('scroll');
     const at = probeNow();
     handleGridScroll(e);
     probeAdd('events');
     probeAdd('handler_ms', probeNow() - at);
+    probeMark('after_scroll');
   }, [handleGridScroll]);
 
   // Declared for the drag-end handler below; cleared by a settle.
@@ -4958,11 +4963,15 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   //     re-run when selection state changes; GridItem's memo then limits the
   //     actual re-renders to cells whose `isSelected` flipped.
   const gridKeyExtractor = useCallback(
-    (item, index) => ((virtualEnabledRef.current || item.isSkeleton) ? `i${index}` : item.id),
+    (item, index) => {
+      probeKeyMark();
+      return (virtualEnabledRef.current || item.isSkeleton) ? `i${index}` : item.id;
+    },
     [],
   );
   const renderItem = useCallback(({ item, index }) => {
     probeAdd('items');
+    probeMark('item');
     // One path for slots AND loaded items — GridItem renders both shapes
     // (see its UNIFIED CELL note), so a resolving slot is a re-render of the
     // same mounted cell, never a component swap.
