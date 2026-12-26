@@ -133,8 +133,21 @@ const RAIL_W = 36;           // touch strip width
  * reliably and where the pager is also watching for a swipe. Moving the bar
  * in moves the whole target in: the same 72pt, with 5 wasted instead of 13
  * and its middle somewhere a thumb actually settles.
+ *
+ * 8 now, from 18. Mark, 2026-12-25, of the music rows: "make the three dots
+ * and the timestamp for the tracks be on the right side of the tracks closer
+ * to the edge", then 12pt. There is only one right edge and the rail and the
+ * row's controls were both asking for it — the rows stood 46pt off because
+ * INDEX_GRAB_W had to cover a bar that started 18pt in. Bringing the bar out
+ * is what buys the rows those 12 points; the grab came in with it (see
+ * INDEX_GRAB_W), so the target still covers the bar exactly as before.
+ *
+ * 8 is the FLOOR, not a free number: at 2 the bar sits on a rounded phone's
+ * curve, which is the one place a thumb cannot land squarely, and the scan
+ * pins it. This spends the standoff that 2026-12-18 bought and keeps the
+ * part of it that was load-bearing.
  */
-const INDEX_RIGHT = 18;
+const INDEX_RIGHT = 8;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -245,13 +258,26 @@ const FLASH_OUT_MS = 260;
 /**
  * How wide the index bar's touch target is, from the screen edge in.
  *
- * 44, which is the HIG's minimum and the number the old hitSlop was
- * reaching for before it turned out not to reach at all. It covers the bar
- * (18 → 39 with letters, 18 → 25 without), the air outside it, and a
- * thumb's width inside — and the music list pads its rows clear of it so a
- * row's own overflow button is not underneath.
+ * It must COVER THE BAR IT TARGETS and then some: the bar runs from
+ * INDEX_RIGHT to INDEX_RIGHT + BAR_MIN_W (8 → 29 with letters, 8 → 12
+ * without), so this is that plus air on the inside. The scan pins the
+ * relation rather than the number, because the two cannot be moved apart.
+ *
+ * 32 now, from 44. Mark, 2026-12-25, wanted the music rows' duration and ⋯
+ * nearer the edge, and this strip is what was holding them out: it takes a
+ * TAP, not just a drag (`onBegin` seeks on touch-down), so anything under
+ * it scrubs the list instead of being pressed. 32 and a bar at 8 move the
+ * whole assembly 10pt out and let the rows come in 12.
+ *
+ * It is UNDER the HIG's 44, deliberately, and that is a judgement about
+ * which axis can be missed. 44 is for a discrete control; this is a strip
+ * pinned to the bezel and as tall as the rail, so there is no overshooting
+ * it rightward (the finger cannot land off-screen) and nothing to miss
+ * vertically. The December failure it replaced was a 5pt LENS that also
+ * moved — a different thing entirely. If "hard to grab" comes back, this
+ * number and INDEX_RIGHT go back up together and the rows go back out.
  */
-const INDEX_GRAB_W = 44;
+const INDEX_GRAB_W = 32;
 const LENS_FILL = 'rgba(255,255,255,0.26)';
 /**
  * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the

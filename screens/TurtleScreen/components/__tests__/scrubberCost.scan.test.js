@@ -293,10 +293,19 @@ describe('the handle’s grab zone', () => {
     expect(grab[1]).toMatch(/bottom: 0,/);
     expect(grab[1]).toMatch(/right: 0,/);                     // from the edge in
     expect(grab[1]).not.toMatch(/backgroundColor/);           // and invisible
-    // At least a finger across, which is the thing that was missing.
-    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(HIG_MIN);
-    // …and it must cover the bar it is the target for, both dresses.
+    // IT MUST COVER THE BAR IT IS THE TARGET FOR, both dresses. This is the
+    // real invariant and the one that cannot be traded: a strip that stops
+    // short of the bar is a bar you cannot touch. The two constants move
+    // together or not at all.
     expect(n('INDEX_GRAB_W')).toBeGreaterThan(n('INDEX_RIGHT') + n('BAR_MIN_W'));
+    // DELIBERATELY UNDER THE HIG's 44 (2026-12-25, Mark: the music rows'
+    // duration and ⋯ nearer the edge — this strip was what held them out).
+    // 44 is for a discrete control; this is a full-height strip pinned to
+    // the bezel, so it cannot be overshot rightward and there is nothing to
+    // miss vertically. Still well over the 5pt lens the December fix
+    // replaced, and floored here so it cannot drift back toward it.
+    expect(n('INDEX_GRAB_W')).toBeLessThan(HIG_MIN);
+    expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(28);
     // The lens is DRAWN now, never touched — it is 5pt wide on the bare bar.
     const lensAt = SCRUB.indexOf('styles.lens,');
     expect(lensAt).toBeGreaterThan(-1);
@@ -323,16 +332,16 @@ describe('the handle’s grab zone', () => {
     expect(MUSIC).toMatch(/paddingRight: musicScrubEnabled && searching \? RAIL_CLEARANCE : 0,/);
   });
 
-  test('the music rail is as tall as the screen, hood aside', () => {
-    // Mark, 2026-12-25: "make the sidebar be full height but be behind the
-    // navbar dock bar." An index that stops short of the list it indexes
-    // points at the wrong rows; the dock paints over it by tree order, so
-    // going under it costs no restacking. The hood is the one real bound —
-    // a letter behind the clock cannot be read or reached.
+  test('the music rail is BOUNDED, not full height', () => {
+    // It ran the whole edge for a day and Mark sent it back the same day
+    // (2026-12-25): "dont make the scroll edge bar be full height." Pinned
+    // so the next pass does not re-derive full height from the dead strip
+    // the sliding header leaves at the top — that is a real problem and
+    // this is not its answer.
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
-    expect(props).toMatch(/topInset=\{insets\.top\}/);
-    expect(props).toMatch(/bottomInset=\{0\}/);
+    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
+    expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
   });
 
   test('the photo rail clears BOTH platform minimums on both axes', () => {

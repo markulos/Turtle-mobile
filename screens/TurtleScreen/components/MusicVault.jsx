@@ -254,17 +254,25 @@ const LIST_WINDOW = 11;
 /**
  * How far the library's rows stand clear of the index rail.
  *
- * The rail's touch target is a real 44pt strip down the screen's edge now
+ * The rail's touch target is a real strip down the screen's edge
  * (TimelineScrubber's `styles.grab` — a gesture's hitSlop cannot enlarge
- * one on iOS, which is why it had to become a view). A row's "•••" sat at
- * 19–35pt from that edge, squarely underneath it, so tapping it would have
- * scrubbed the list instead of opening the menu.
+ * one on iOS, which is why it had to become a view), and it takes a TAP,
+ * not just a drag: `onBegin` seeks on touch-down, because an index goes
+ * where you put your thumb. So a row's "⋯" underneath it scrubs the list
+ * instead of opening the menu. That is the whole reason this number exists.
  *
- * 30 puts the button at 49–65, clear of the strip with room to spare — and
- * it settles the older complaint the bar kept making worse on its own: the
- * bar is drawn at 18–39 and was printing over those dots.
+ * 18, from 30. Mark, 2026-12-25: the duration and the ⋯ were too far in;
+ * then "make it 12 pt" against the 34pt I had measured for them. The 12
+ * could not come out of this number alone — at 30 the button already sat
+ * 2pt outside a 44pt strip, so the strip is what was holding it. The rail
+ * moved out to the bezel with it (INDEX_RIGHT 18 → 8, INDEX_GRAB_W 44 →
+ * 32), and this fell to match: ROW_PAD_H + 18 = 34, which is 2pt clear of
+ * the 32pt strip, exactly as before, and 12pt nearer the edge.
+ *
+ * It is NOT free to lower on its own. Below `INDEX_GRAB_W - ROW_PAD_H` the
+ * ⋯ goes back under the strip; the scan pins that relation.
  */
-const RAIL_CLEARANCE = 30;
+const RAIL_CLEARANCE = 18;
 /**
  * The gutter every row in this file keeps, named because the rail clearance
  * is now expressed as "the gutter plus the strip" and the two have to agree.
@@ -3352,37 +3360,20 @@ export default function MusicVault({
       {/* A–Z scrub rail for the track list — the Music page's own, so the rail
           no longer vanishes when you swipe over from Boards.
 
-          ── IT IS AS TALL AS THE SCREEN ──────────────────────────────────
-          Mark, 2026-12-25: "make the sidebar be full height but be behind
-          the navbar dock bar."
+          ── IT IS BOUNDED, NOT FULL HEIGHT ───────────────────────────────
+          It ran the whole edge for a day (2026-12-25) and Mark sent it
+          back the same day: "dont make the scroll edge bar be full height."
+          So it is bounded again, by the vault header above and whatever is
+          playing below — the same two numbers it had before.
 
-          It used to be bounded by the vault header above and the transport
-          bar below, and both of those are WRONG for an index. The header
-          SLIDES AWAY as you scroll, so its height was a dead strip at the
-          top of the rail with tracks beside it the letters could not reach;
-          the transport bar is a floating card, and standing off it left the
-          rail a stub ending a third of the way up the page. An index is the
-          whole list, so it is the whole edge.
-
-          Nothing had to be restacked to put it BEHIND the chrome:
-
-          • the vault header is absolute, opaque and drawn by MediaGallery
-            AFTER this pager, so it masks the rail's top for exactly as long
-            as it is up and uncovers it as it goes — the reveal is free, no
-            animated inset, nothing to keep in step with the scroll.
-          • the dock is the navigator's own child and paints above every
-            screen (see App.js), so the rail passes under it by construction.
-
-          The hood is the one real bound, and it is a bound rather than
-          chrome to hide under: a letter printed behind the clock is not a
-          letter you can read or reach, so the strip starts where the status
-          bar ends.
-
-          THE COST, so the next person does not read it as a bug: the dock's
-          press layer covers the bottom ~110pt of the strip, so a scrub
-          cannot BEGIN down there. It can be dragged into — once the pan has
-          activated on the rail the dock cannot take it — and the letters are
-          still drawn, which is what they are for. */}
+          Worth keeping in mind if this is ever revisited: the top bound is
+          the header's MEASURED height, and the header slides away as you
+          scroll, so once it has gone there is a dead strip at the top of
+          the rail with tracks beside it the letters cannot reach. Full
+          height fixed that and cost the look, which was the wrong trade.
+          A top that FOLLOWS the chrome would be the honest fix, and it is
+          an animated inset on a view whose height also decides how many
+          letters are printed (`markCap`) — not a number change. */}
       {musicScrubEnabled && (
         <TimelineScrubber
           scrollY={musicScrollY}
@@ -3390,8 +3381,8 @@ export default function MusicVault({
           data={musicScrubData}
           onJump={handleMusicScrubJump}
           inverted={false}
-          topInset={insets.top}
-          bottomInset={0}
+          topInset={topInset + 8}
+          bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}
           // The black bar in BOTH orders — one scroller, so switching the

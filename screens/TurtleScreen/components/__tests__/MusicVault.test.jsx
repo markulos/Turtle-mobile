@@ -1793,7 +1793,12 @@ describe('a track the library does not contain', () => {
       const flat = Object.assign({}, ...[].concat(grab.props.style || {}));
       expect(flat.top).toBe(0);
       expect(flat.bottom).toBe(0);
-      expect(flat.width).toBeGreaterThanOrEqual(44);
+      // A real strip, not the 5pt lens. The number came down from 44 to 32
+      // on 2026-12-25 so the rows' duration and ⋯ could reach the edge; what
+      // it must still do is COVER THE BAR, and scrubberCost.scan pins that
+      // relation against the bar's own constants. This half only pins that
+      // something strip-shaped is really mounted.
+      expect(flat.width).toBeGreaterThanOrEqual(28);
     });
 
     test('no rail while another vault page is the one on screen', async () => {
