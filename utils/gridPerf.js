@@ -14,6 +14,12 @@
  *   grid:ui_hitch   of that, the time lost to UI-thread frames that came late
  *   grid:js_hitch   the same for the JS thread, which is what leaves tiles
  *                   blank: a list cannot hand a cell its photo while JS is busy
+ *   grid:ui_worst   the longest single frame in a stretch that lost any, and
+ *   grid:ui_worst_at  how far into the stretch it came (and js_ the same):
+ *                   one long freeze and thirty slightly late frames lose the
+ *                   same time and are not the same problem
+ *   grid:render:<x> what one render of the whole gallery cost, by what
+ *                   changed to cause it
  *   grid:page       wanted-to-landed time of one page of the library
  *   grid:thumb_net  url-to-painted time of a thumbnail that came over the
  *   grid:thumb_disk network, or off the disk cache (a sample of the cells)
@@ -50,6 +56,7 @@ export function lateBy(dt) {
 export function createScrollMeter({
   record,
   readUiHitch,
+  readUiWorst = () => null,
   resetUiHitch,
   setUiActive,
   requestFrame = (cb) => requestAnimationFrame(cb),
@@ -61,6 +68,8 @@ export function createScrollMeter({
   let lastEventAt = 0;
   let lastFrameAt = 0;
   let jsHitch = 0;
+  let jsWorst = 0;
+  let jsWorstAt = 0;
   let frame = null;
 
   const finish = (send) => {
@@ -75,13 +84,30 @@ export function createScrollMeter({
     record('grid:scroll', lasted);
     record('grid:ui_hitch', ui);
     record('grid:js_hitch', jsHitch);
+    // Only for a stretch that lost something: a smooth one has no worst frame.
+    if (ui > 0) {
+      let w = null;
+      try { w = readUiWorst(); } catch { /* unreadable */ }
+      if (w && w.worst > 0) {
+        record('grid:ui_worst', w.worst);
+        record('grid:ui_worst_at', Math.max(0, Number(w.at) || 0));
+      }
+    }
+    if (jsHitch > 0) {
+      record('grid:js_worst', jsWorst);
+      record('grid:js_worst_at', jsWorstAt);
+    }
   };
 
   const tick = () => {
     frame = null;
     if (!on) return;
     const t = now();
-    if (lastFrameAt) jsHitch += lateBy(t - lastFrameAt);
+    if (lastFrameAt) {
+      const dt = t - lastFrameAt;
+      jsHitch += lateBy(dt);
+      if (dt > LATE_MS && dt > jsWorst) { jsWorst = dt; jsWorstAt = Math.max(0, lastFrameAt - startedAt); }
+    }
     lastFrameAt = t;
     if (t - lastEventAt > QUIET_MS) { finish(true); return; }
     frame = requestFrame(tick);
@@ -96,6 +122,8 @@ export function createScrollMeter({
       startedAt = t;
       lastFrameAt = 0;
       jsHitch = 0;
+      jsWorst = 0;
+      jsWorstAt = 0;
       try { resetUiHitch(); setUiActive(true); } catch { /* no UI half: JS still counts */ }
       frame = requestFrame(tick);
     },
@@ -128,7 +156,11 @@ export function createScrollMeter({
  * list's settle callback, because a jump made with the scrubber ends with no
  * settle at all.
  */
-export const STILL_AFTER_MS = 120;
+// A quarter of a second: longer than the gap between two flings in a row. The
+// list calls a fling "ended" the moment the next finger lands on it, and a
+// gallery render started then is 237ms of JS at the start of the next fling
+// (seen on the phone, in rapid flings: one render per touch).
+export const STILL_AFTER_MS = 250;
 
 export function isMoving({ lastEventAt, now }) {
   return lastEventAt > 0 && now - lastEventAt < STILL_AFTER_MS;

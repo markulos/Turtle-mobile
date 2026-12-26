@@ -353,9 +353,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // FIRST, so the layout effect below it runs after every child's: the number
   // is the whole subtree. Only the slow ones are reported.
   const galleryRenderAt = Date.now();
+  // …and what changed to cause it, worked out near the foot of this component
+  // (see `galleryRenderCauseRef`), where everything it compares is declared.
+  const galleryRenderCauseRef = useRef({ seen: null, cause: 'first' });
   useLayoutEffect(() => {
     const ms = Date.now() - galleryRenderAt;
-    if (ms >= 32) recordPerf('grid:render', ms);
+    if (ms >= 32) recordPerf(`grid:render:${galleryRenderCauseRef.current.cause}`, ms);
   });
   const { theme } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
@@ -430,17 +433,26 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // what it can see when it is defined, and an imported constant is one more
   // thing that can arrive undefined in a release build.
   const gridUiHitch = useSharedValue(0);
+  const gridUiWorst = useSharedValue(0);
+  const gridUiWorstAt = useSharedValue(0);
   const gridUiFrames = useFrameCallback((info) => {
     'worklet';
     const dt = info.timeSincePreviousFrame;
-    if (dt != null && dt > 20) gridUiHitch.value += dt - 16.667;
+    if (dt != null && dt > 20) {
+      gridUiHitch.value += dt - 16.667;
+      if (dt > gridUiWorst.value) {
+        gridUiWorst.value = dt;
+        gridUiWorstAt.value = info.timeSinceFirstFrame || 0;
+      }
+    }
   }, false);
   const gridMeterRef = useRef(null);
   if (!gridMeterRef.current) {
     gridMeterRef.current = createScrollMeter({
       record: recordPerf,
       readUiHitch: () => gridUiHitch.value,
-      resetUiHitch: () => { gridUiHitch.value = 0; },
+      readUiWorst: () => ({ worst: gridUiWorst.value, at: gridUiWorstAt.value }),
+      resetUiHitch: () => { gridUiHitch.value = 0; gridUiWorst.value = 0; gridUiWorstAt.value = 0; },
       setUiActive: (on) => gridUiFrames.setActive(on),
     });
   }
@@ -2368,14 +2380,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const handleGridScrollSettled = useCallback((e) => {
     gridMeterRef.current.stop();
     gridMovingRef.current = false;
-    // Stopped: the gallery's own data, held back while the grid moved, is due.
-    gridLastScrollAtRef.current = 0;
+    // Stopped — but the list says that the moment the NEXT finger lands on a
+    // fling, too. So the gallery's own data, held back while the grid moved,
+    // is NOT released here: it waits out STILL_AFTER_MS from this moment (the
+    // hold timer in commitSparsePages is already running), and a fling that
+    // follows straight on keeps it waiting. Nothing on screen waits with it:
+    // the tiles were filled as their pages landed.
+    gridLastScrollAtRef.current = Date.now();
     if (gridDragEndTimerRef.current != null) { clearTimeout(gridDragEndTimerRef.current); gridDragEndTimerRef.current = null; }
-    if (sparseHoldTimerRef.current != null) {
-      clearTimeout(sparseHoldTimerRef.current);
-      sparseHoldTimerRef.current = null;
-      commitSparsePages();
-    }
     const ne = e && e.nativeEvent;
     if (ne) {
       if (ne.contentOffset) scrubLastY.current = ne.contentOffset.y || 0;
@@ -2391,7 +2403,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (GRID_VIDEO_PREVIEW && activeVideo.get() == null && viewableVideoRef.current) {
       activeVideo.set(viewableVideoRef.current);
     }
-  }, [ensureVisibleRegionNow, commitSparsePages, activeVideo]);
+  }, [ensureVisibleRegionNow, activeVideo]);
 
   /**
    * ── A FINGER LIFTING IS NOT THE GRID STOPPING ──────────────────────────
@@ -3020,7 +3032,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // screen centre. Everything else about opening (the pop, the stores, the
   // zoom reset) is PhotoViewer's; this only decides WHAT opens, and warns
   // before a very large file.
-  const openViewer = useCallback((item, origin) => {
+  // A photo tapped before the gallery has caught up with the page it came in
+  // (see `landedSlots`), waiting for that render. { item, origin, timer }.
+  const pendingOpenRef = useRef(null);
+  const openViewerRef = useRef(null);
+  const openViewer = useCallback((item, origin, caughtUp = false) => {
     // Dev probe: the tap-to-open path is the most latency-visible in the app.
     gestureProbe.respond('grid:openPhoto');
     // Same reason the boards page drops it when a result is opened: the grid
@@ -3039,6 +3055,31 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       // Read via ref (not the closed-over value) so this callback stays STABLE
       // as the list grows — its identity feeds every grid cell's props.
       const index = viewerSourceItemsRef.current.findIndex(i => i.id === item.id);
+      // NOT IN THE LIST, AND THE LIST IS BEHIND. A tile is filled the moment
+      // its page lands, but this component's own data (and so the list the
+      // viewer swipes through) waits until the grid is still. A tap inside
+      // that wait used to be impossible; now it would open the photo ALONE,
+      // with nothing to swipe to. So the gallery is told to catch up at once
+      // and the open follows it (the effect below), a render later. If it
+      // still is not there after that, it opens alone as it always could.
+      if (index === -1 && !caughtUp && (sparseHoldTimerRef.current != null || sparseCommitRafRef.current != null)) {
+        if (sparseHoldTimerRef.current != null) {
+          clearTimeout(sparseHoldTimerRef.current);
+          sparseHoldTimerRef.current = null;
+          setSparseVersion((v) => v + 1);
+        }
+        if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current.timer);
+        pendingOpenRef.current = {
+          item,
+          origin,
+          timer: setTimeout(() => {
+            const waiting = pendingOpenRef.current;
+            pendingOpenRef.current = null;
+            if (waiting && openViewerRef.current) openViewerRef.current(waiting.item, waiting.origin, true);
+          }, 700),
+        };
+        return;
+      }
       setViewerSoloItem(index !== -1 ? null : item);
       setViewerInitialIndex(index !== -1 ? index : 0);
       // A cell rect (centre + size) when the grid measured one, a bare tap
@@ -3062,6 +3103,17 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       executeOpen();
     }
   }, []);
+  openViewerRef.current = openViewer;
+  // The gallery has caught up: open what was tapped while it was behind.
+  useEffect(() => {
+    const waiting = pendingOpenRef.current;
+    if (!waiting) return;
+    if (viewerSourceItems.findIndex((i) => i.id === waiting.item.id) === -1) return; // the timer has it
+    clearTimeout(waiting.timer);
+    pendingOpenRef.current = null;
+    openViewer(waiting.item, waiting.origin, true);
+  }, [viewerSourceItems, openViewer]);
+  useEffect(() => () => { if (pendingOpenRef.current) clearTimeout(pendingOpenRef.current.timer); }, []);
 
   // Files tab: open the viewer over a FOLDER's media (not the grid's list).
   // A document must never enter the photo viewer — filter it out, and if
@@ -4938,6 +4990,25 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // extraData (see the contract on renderItem above). gridCols rides along so a
   // pinch column change re-renders every visible cell at its new size. (The
   // playing video is NOT in here any more: each cell reads it for itself.)
+  // WHY DID THIS SCREEN RENDER? The first of these that is not the object it
+  // was last render. Named for the telemetry (grid:render:<cause>), so the
+  // quarter second a render costs can be traced to what asked for it.
+  {
+    const now = {
+      sparseVersion, uploadItems, uploadTimeline, loading, refreshing, isPaginating,
+      selectedMedia, isSelectMode, selectedGridItems, activeTab, hasMoreUploads,
+      uploadOffset, globalUploadsTotal, facets, gridCols, theme, vaultHeaderH,
+      mediaVersion, albumCovers, globalAlbums, filters,
+    };
+    const before = galleryRenderCauseRef.current.seen;
+    let cause = before ? 'other' : 'first';
+    if (before) {
+      for (const name in now) {
+        if (before[name] !== now[name]) { cause = name; break; }
+      }
+    }
+    galleryRenderCauseRef.current = { seen: now, cause };
+  }
   const gridSelectionExtra = useMemo(
     () => ({ isSelectMode, selectedGridItems, gridCols }),
     [isSelectMode, selectedGridItems, gridCols],

@@ -59,6 +59,37 @@ describe('the scroll meter', () => {
     r.meter.stop();
     expect(r.sent[1]).toEqual(['grid:ui_hitch', 42]);
     expect(r.sent[2]).toEqual(['grid:js_hitch', Math.round(116 - FRAME_MS)]);
+    // …and for a stretch that lost something, the single worst frame and how
+    // far in it came: one freeze and many slightly late frames lose the same
+    // time and are different problems. (No UI worst here: this rig has none.)
+    expect(r.sent.slice(3)).toEqual([['grid:js_worst', 116], ['grid:js_worst_at', 16]]);
+  });
+
+  test('the worst UI frame is asked for only when the UI thread lost something', () => {
+    let ui = 0;
+    const sent = [];
+    let t = 0;
+    let queued = null;
+    const readUiWorst = jest.fn(() => ({ worst: 350, at: 1200 }));
+    const meter = createScrollMeter({
+      record: (k, ms) => sent.push([k, Math.round(ms)]),
+      readUiHitch: () => ui,
+      readUiWorst,
+      resetUiHitch: () => { ui = 0; },
+      setUiActive: () => {},
+      requestFrame: (cb) => { queued = cb; return 1; },
+      cancelFrame: () => { queued = null; },
+      now: () => t,
+    });
+    const run = () => { meter.touch(); for (let i = 0; i < 30; i++) { t += 16; const cb = queued; queued = null; cb(); meter.touch(); } };
+    run();
+    meter.stop();
+    expect(readUiWorst).not.toHaveBeenCalled();
+    t += 1000;
+    run();
+    ui = 333;
+    meter.stop();
+    expect(sent.slice(-2)).toEqual([['grid:ui_worst', 350], ['grid:ui_worst_at', 1200]]);
   });
 
   test('it ends itself when the events go quiet: a scrubber jump never settles', () => {
@@ -97,6 +128,7 @@ describe('the scroll meter', () => {
   test('each stretch starts from nothing', () => {
     const r = rig();
     r.meter.touch();
+    r.frame(16); r.meter.touch();
     r.frame(200); r.meter.touch();
     for (let i = 0; i < 20; i++) { r.frame(16); r.meter.touch(); }
     r.meter.stop();
@@ -104,7 +136,9 @@ describe('the scroll meter', () => {
     r.meter.touch();
     for (let i = 0; i < 20; i++) { r.frame(16); r.meter.touch(); }
     r.meter.stop();
-    expect(r.sent[5]).toEqual(['grid:js_hitch', 0]);
+    const lost = r.sent.filter(([k]) => k === 'grid:js_hitch').map(([, ms]) => ms);
+    expect(lost[0]).toBeGreaterThan(100);
+    expect(lost[1]).toBe(0);
   });
 });
 
@@ -121,6 +155,8 @@ describe('isMoving', () => {
   const { isMoving, STILL_AFTER_MS } = require('../gridPerf');
   test('a scroll event a moment ago is moving, at any speed', () => {
     expect(isMoving({ lastEventAt: 1000, now: 1010 })).toBe(true);
+    // Longer than the gap between two flings in a row.
+    expect(STILL_AFTER_MS).toBeGreaterThanOrEqual(200);
     expect(isMoving({ lastEventAt: 1000, now: 1000 + STILL_AFTER_MS - 1 })).toBe(true);
   });
   test('quiet for a moment is still: a scrubber jump, or a finger resting on the glass', () => {
