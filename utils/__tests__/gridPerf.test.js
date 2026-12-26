@@ -114,21 +114,20 @@ test('one cell in six times its thumbnail', () => {
 });
 
 /**
- * A page that lands mid-fling waits for the fling: showing it renders the
- * whole gallery, and the rows it is for are already gone.
+ * The gallery does not render while the grid is moving: a landed page's photos
+ * go straight to the cells, and the gallery's own data waits until it is still.
  */
-describe('isFlying', () => {
-  const { isFlying, FLYING_PX_PER_MS, FLYING_FRESH_MS } = require('../gridPerf');
-  test('fast AND recent', () => {
-    expect(isFlying({ speed: FLYING_PX_PER_MS + 1, lastEventAt: 1000, now: 1010 })).toBe(true);
-    // A finger dragging, however long it has been going, is not flying.
-    expect(isFlying({ speed: 0.8, lastEventAt: 1000, now: 1010 })).toBe(false);
+describe('isMoving', () => {
+  const { isMoving, STILL_AFTER_MS } = require('../gridPerf');
+  test('a scroll event a moment ago is moving, at any speed', () => {
+    expect(isMoving({ lastEventAt: 1000, now: 1010 })).toBe(true);
+    expect(isMoving({ lastEventAt: 1000, now: 1000 + STILL_AFTER_MS - 1 })).toBe(true);
   });
-  test('a scrubber jump is one enormous step and then silence: that is not flying either', () => {
-    expect(isFlying({ speed: 500, lastEventAt: 1000, now: 1000 + FLYING_FRESH_MS })).toBe(false);
-    expect(isFlying({ speed: 500, lastEventAt: 1000, now: 5000 })).toBe(false);
+  test('quiet for a moment is still: a scrubber jump, or a finger resting on the glass', () => {
+    expect(isMoving({ lastEventAt: 1000, now: 1000 + STILL_AFTER_MS })).toBe(false);
+    expect(isMoving({ lastEventAt: 1000, now: 5000 })).toBe(false);
   });
-  test('a grid that has never moved is not flying', () => {
-    expect(isFlying({ speed: 0, lastEventAt: 0, now: 1000 })).toBe(false);
+  test('a grid that has never moved, or has settled, is still', () => {
+    expect(isMoving({ lastEventAt: 0, now: 50 })).toBe(false);
   });
 });

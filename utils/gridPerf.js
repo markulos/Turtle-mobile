@@ -107,29 +107,31 @@ export function createScrollMeter({
 }
 
 /**
- * ── A PAGE THAT LANDS MID-FLING WAITS FOR THE FLING ─────────────────────
+ * ── THE GALLERY DOES NOT RENDER WHILE THE GRID IS MOVING ────────────────
  *
  * A page of the library landing is the one piece of scroll-time state that
- * cannot move out of the gallery: it changes the list's data. Showing it
- * renders the gallery, and measured on the phone that is about a quarter of
- * a second of JS, which is a quarter of a second in which the list cannot
- * hand any cell its photo.
+ * cannot simply move out of the gallery: it changes the list's data, and the
+ * gallery owns the list. Measured on the phone (grid:render), one render of
+ * the gallery is about 237 milliseconds of JS, in which the list cannot hand
+ * any cell its photo. Holding it back only while the grid was FLYING was not
+ * enough: the page then landed in the fling's slow-down, which is exactly
+ * where the eye is back on the tiles.
  *
- * While the grid is moving faster than three points a millisecond (three and
- * a half screens a second) a row is on screen for about forty milliseconds
- * and the page that just arrived is for somewhere the finger has already
- * left. So it is held, and shown the moment the grid slows down or stops.
- * Nothing is dropped: the page is in the cache either way.
+ * So the two things a landing does are split. The photos go straight to the
+ * cells that are waiting for them (a live map the cells read, see
+ * utils/liveValue and `landedEntries` in utils/virtualSlots): no gallery
+ * render, nothing held, tiles fill as their page arrives even mid-fling. The
+ * gallery's own data catches up once the grid has been still for a moment,
+ * which is when a quarter of a second of JS costs nobody a frame.
  *
- * "Moving" has to be recent. A jump made with the scrubber is one enormous
- * step and then silence, and a speed read off that step would hold the pages
- * for the place it landed on for ever.
+ * "Still" is measured from the last scroll event rather than taken from the
+ * list's settle callback, because a jump made with the scrubber ends with no
+ * settle at all.
  */
-export const FLYING_PX_PER_MS = 3;
-export const FLYING_FRESH_MS = 120;
+export const STILL_AFTER_MS = 120;
 
-export function isFlying({ speed, lastEventAt, now }) {
-  return speed > FLYING_PX_PER_MS && now - lastEventAt < FLYING_FRESH_MS;
+export function isMoving({ lastEventAt, now }) {
+  return lastEventAt > 0 && now - lastEventAt < STILL_AFTER_MS;
 }
 
 /**

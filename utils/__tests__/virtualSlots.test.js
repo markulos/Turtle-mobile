@@ -140,3 +140,42 @@ describe('patchCost', () => {
     expect(patchCost({ pageIndices: [], prefixLen: 0, total: TOTAL, pageSize: PAGE })).toBe(0);
   });
 });
+
+/**
+ * A landed page's photos are handed straight to the cells that are waiting.
+ * What a cell is handed early must be exactly what the next build puts in its
+ * slot, so these two are checked against each other.
+ */
+describe('landedEntries', () => {
+  const { landedEntries, pageIndices, buildSlots: build } = require('../virtualSlots');
+  const slot = (i) => ({ id: `vskel-${i}`, isSkeleton: true });
+  const page = (p, size) => Array.from({ length: size }, (_, j) => ({ id: `p${p}-${j}` }));
+
+  test('the same slots, with the same photos, as the full build', () => {
+    const prefix = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const pages = new Map([[1, page(1, 4)]]);
+    const { slots, prefixIds } = build({ prefix, total: 10, pageSize: 4, pages, slotAt: slot });
+    const entries = landedEntries({ pageIndex: 1, items: pages.get(1), pageSize: 4, prefixLen: 3, prefixIds, total: 10 });
+    expect(entries.map(([i]) => i)).toEqual([4, 5, 6, 7]);
+    for (const [i, it] of entries) expect(slots[i]).toBe(it);
+  });
+
+  test('never inside the prefix, never past the end, never a photo the prefix already shows', () => {
+    const prefixIds = new Set(['a', 'b', 'c', 'p0-3']);
+    // Page 0 overlaps a prefix of 3: only slot 3 is the page's, and that
+    // photo is one the prefix already has.
+    expect(landedEntries({ pageIndex: 0, items: page(0, 4), pageSize: 4, prefixLen: 3, prefixIds, total: 10 })).toEqual([]);
+    // The last page runs past a library of 10.
+    const tail = landedEntries({ pageIndex: 2, items: page(2, 4), pageSize: 4, prefixLen: 3, prefixIds, total: 10 });
+    expect(tail.map(([i]) => i)).toEqual([8, 9]);
+  });
+
+  test('rows with no id, or no rows at all, hand over nothing', () => {
+    expect(landedEntries({ pageIndex: 1, items: [null, {}], pageSize: 4, prefixLen: 0, prefixIds: null, total: 10 })).toEqual([]);
+    expect(landedEntries({ pageIndex: 1, items: undefined, pageSize: 4, prefixLen: 0, prefixIds: null, total: 10 })).toEqual([]);
+  });
+
+  test('pageIndices is every slot of the page, for taking it back', () => {
+    expect(pageIndices(2, 4)).toEqual([8, 9, 10, 11]);
+  });
+});

@@ -38,6 +38,50 @@ export function createLiveValue(initial) {
   };
 }
 
+/**
+ * The same idea for many values under keys: a map that tells its readers when
+ * any entry moves, and a hook that renders its caller only when ITS entry
+ * does. The photo grid uses one for the photos of pages that have landed but
+ * are not yet in the gallery's data (utils/gridPerf, `isMoving`).
+ */
+export function createLiveMap() {
+  const map = new Map();
+  const listeners = new Set();
+  const tell = () => listeners.forEach((fn) => fn());
+  return {
+    get: (key) => map.get(key),
+    get size() { return map.size; },
+    setMany(entries) {
+      if (!entries || entries.length === 0) return;
+      for (let i = 0; i < entries.length; i += 1) map.set(entries[i][0], entries[i][1]);
+      tell();
+    },
+    deleteMany(keys) {
+      let hit = false;
+      for (const key of keys) if (map.delete(key)) hit = true;
+      if (hit) tell();
+    },
+    clear() {
+      if (map.size === 0) return;
+      map.clear();
+      tell();
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+  };
+}
+
+const NO_MAP = createLiveMap();
+
+/** The entry under `key`, or null. With `wanted` false it reads nothing. */
+export function useLiveMapEntry(liveMap, key, wanted = true) {
+  const source = liveMap || NO_MAP;
+  const read = () => (wanted ? source.get(key) : undefined) ?? null;
+  return useSyncExternalStore(source.subscribe, read, read);
+}
+
 // For a component that may be rendered with no live value at all: hooks
 // cannot be skipped, so it subscribes to one that never changes.
 const NEVER = createLiveValue(null);

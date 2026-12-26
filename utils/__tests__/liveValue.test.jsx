@@ -1,7 +1,7 @@
 import React from 'react';
 import { Text } from 'react-native';
 import { act, render } from '@testing-library/react-native';
-import { createLiveValue, useLiveValue, useLiveSelector } from '../liveValue';
+import { createLiveValue, createLiveMap, useLiveValue, useLiveSelector, useLiveMapEntry } from '../liveValue';
 
 /**
  * State that changes while a list is moving, kept out of the screen's own
@@ -61,5 +61,47 @@ describe('reading one from a component', () => {
     const Cell = () => <Text>{useLiveSelector(undefined, (v) => v === 'x') ? 'yes' : 'no'}</Text>;
     const view = await render(<Cell />);
     expect(view.queryByText('no')).toBeTruthy();
+  });
+});
+
+describe('a live map', () => {
+  test('only the cells whose entry moved render, and an entry taken back is gone', async () => {
+    const landed = createLiveMap();
+    const renders = new Map();
+    const Cell = ({ index }) => {
+      renders.set(index, (renders.get(index) || 0) + 1);
+      const photo = useLiveMapEntry(landed, index);
+      return <Text>{photo ? `photo ${photo.id}` : `empty ${index}`}</Text>;
+    };
+    const view = await render(<>{[0, 1, 2, 3].map((i) => <Cell key={i} index={i} />)}</>);
+    await act(async () => { landed.setMany([[1, { id: 'a' }], [2, { id: 'b' }]]); });
+    expect(view.queryByText('photo a')).toBeTruthy();
+    expect(view.queryByText('photo b')).toBeTruthy();
+    expect(view.queryByText('empty 0')).toBeTruthy();
+    expect([0, 1, 2, 3].map((i) => renders.get(i))).toEqual([1, 2, 2, 1]);
+    await act(async () => { landed.deleteMany([1, 99]); });
+    expect(view.queryByText('empty 1')).toBeTruthy();
+    expect(view.queryByText('photo b')).toBeTruthy();
+    await act(async () => { landed.clear(); });
+    expect(view.queryByText('empty 2')).toBeTruthy();
+    expect(landed.size).toBe(0);
+  });
+
+  test('nothing is said when nothing changed', () => {
+    const landed = createLiveMap();
+    const seen = jest.fn();
+    landed.subscribe(seen);
+    landed.setMany([]);
+    landed.deleteMany([5]);
+    landed.clear();
+    expect(seen).not.toHaveBeenCalled();
+  });
+
+  test('a cell that is not asking reads nothing, and so does one with no map', async () => {
+    const landed = createLiveMap();
+    landed.setMany([[0, { id: 'a' }]]);
+    const Cell = ({ map, wanted }) => <Text>{useLiveMapEntry(map, 0, wanted) ? 'has' : 'none'}</Text>;
+    expect((await render(<Cell map={landed} wanted={false} />)).queryByText('none')).toBeTruthy();
+    expect((await render(<Cell map={undefined} wanted />)).queryByText('none')).toBeTruthy();
   });
 });

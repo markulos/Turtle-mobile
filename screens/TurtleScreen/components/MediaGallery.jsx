@@ -152,14 +152,14 @@ import {
 import { musicBoardCounts, tracksForBoard } from '../../../utils/musicBoards';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { sendOrQueue } from '../../../services/offlineQueue';
-import { buildSlots, patchSlots, patchCost } from '../../../utils/virtualSlots';
+import { buildSlots, patchSlots, patchCost, landedEntries, pageIndices } from '../../../utils/virtualSlots';
 import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
 import { record as recordPerf } from '../../../services/perfTelemetry';
-import { createScrollMeter, isFlying, FLYING_FRESH_MS } from '../../../utils/gridPerf';
-import { createLiveValue } from '../../../utils/liveValue';
+import { createScrollMeter, isMoving, STILL_AFTER_MS } from '../../../utils/gridPerf';
+import { createLiveValue, createLiveMap } from '../../../utils/liveValue';
 import GridJumpPill from './PhotoGrid/GridJumpPill';
 import AuthContext from '../../../context/AuthContext';
 import { firstPaintKey, packFirstPaint, readFirstPaint, writeFirstPaint } from '../../../utils/vaultFirstPaint';
@@ -421,9 +421,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // True between the first scroll frame and the settle that follows it. The
   // video preview reads it to avoid mounting a decoder mid-fling.
   const gridMovingRef = useRef(false);
-  // How fast the grid is moving, in points a millisecond, and when that was
-  // last measured. See `isFlying` in utils/gridPerf.
-  const gridSpeedRef = useRef({ speed: 0, at: 0, y: 0 });
+  // When the grid last moved. See `isMoving` in utils/gridPerf.
+  const gridLastScrollAtRef = useRef(0);
   // ── The grid measures itself (utils/gridPerf has the why) ───────────────
   // The UI-thread half: a frame callback that is OFF except while the grid is
   // moving, adding up what each late frame overran by. 20 and 16.667 are
@@ -1545,20 +1544,27 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // and tiles popping in at slightly staggered moments; batched, a region
   // resolves together as a single wave.
   const sparseCommitRafRef = useRef(null);
-  // …and not at all while the grid is flying (utils/gridPerf, `isFlying`):
-  // the commit renders this whole screen, and a page that lands mid-fling is
-  // for rows that are already gone. It looks again a moment later, so a held
-  // page is shown as soon as the grid slows, with no scroll event needed.
+  // The photos of pages that have landed, by slot index, for the cells to
+  // read directly (utils/liveValue, `createLiveMap`). A cell showing an empty
+  // slot takes its photo from here, so a landing fills tiles without this
+  // component rendering. Entries leave with their page (eviction, or a change
+  // of album, filter or sort), and are simply ignored once the slot itself
+  // holds the photo.
+  const [landedSlots] = useState(() => createLiveMap());
+  // …and not at all while the grid is MOVING (utils/gridPerf, `isMoving`):
+  // the commit renders this whole screen. The photos themselves are not held:
+  // they went to their cells through `landedSlots` the moment the page
+  // landed. It looks again a moment later, so the gallery catches up as soon
+  // as the grid is still, with no scroll event needed.
   const sparseHoldTimerRef = useRef(null);
   const commitSparsePages = useCallback(() => {
     if (sparseCommitRafRef.current != null) return;
-    const moving = gridSpeedRef.current;
-    if (isFlying({ speed: moving.speed, lastEventAt: moving.at, now: Date.now() })) {
+    if (isMoving({ lastEventAt: gridLastScrollAtRef.current, now: Date.now() })) {
       if (sparseHoldTimerRef.current == null) {
         sparseHoldTimerRef.current = setTimeout(() => {
           sparseHoldTimerRef.current = null;
           commitSparsePages();
-        }, FLYING_FRESH_MS);
+        }, STILL_AFTER_MS);
       }
       return;
     }
@@ -1609,6 +1615,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           if (epoch === sparseEpochRef.current && res && res.success && Array.isArray(res.items)) {
             sparsePagesRef.current.set(best, res.items);
             markSparseDirty(best);
+            landedSlots.setMany(landedEntries({
+              pageIndex: best,
+              items: res.items,
+              pageSize: SPARSE_PAGE,
+              prefixLen: prefixLenRef.current,
+              prefixIds: slotsCacheRef.current ? slotsCacheRef.current.prefixIds : null,
+              total: uploadTotalRef.current,
+            }));
             if (sparsePagesRef.current.size > SPARSE_MAX_PAGES) {
               const keys = Array.from(sparsePagesRef.current.keys())
                 .sort((a, b) => Math.abs(b - sparseCenterRef.current) - Math.abs(a - sparseCenterRef.current));
@@ -1621,6 +1635,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 sparsePagesRef.current.delete(k);
                 sparseThumbsPrefetchedRef.current.delete(k);
                 markSparseDirty(k);
+                landedSlots.deleteMany(pageIndices(k, SPARSE_PAGE));
               }
             }
             commitSparsePages();
@@ -1645,7 +1660,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           pumpSparseQueue(); // ← self-draining: each settled fetch pulls the next
         });
     }
-  }, [api, commitSparsePages, markSparseDirty]);
+  }, [api, commitSparsePages, markSparseDirty, landedSlots]);
 
   const ensureSparseRegion = useCallback((firstIdx, lastIdx, centerIdx) => {
     if (!virtualEnabledRef.current) return;
@@ -2117,6 +2132,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (sparseResetFirstRun.current) { sparseResetFirstRun.current = false; return; }
     sparseEpochRef.current += 1;
     sparsePagesRef.current.clear();
+    landedSlots.clear();
     sparseInflightRef.current.clear();
     sparseThumbsPrefetchedRef.current.clear();
     // Every slot changed at once, so the next build cannot be a patch of the
@@ -2290,14 +2306,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // it stays on screen and only hands off when it scrolls out (see
     // onViewableItemsChanged), so scrolling past a visible video never reloads it.
     scrubLastY.current = (ne.contentOffset && ne.contentOffset.y) || 0;
-    {
-      const moving = gridSpeedRef.current;
-      const nowMs = Date.now();
-      const dt = nowMs - moving.at;
-      if (moving.at && dt > 0) moving.speed = Math.abs(scrubLastY.current - moving.y) / dt;
-      moving.at = nowMs;
-      moving.y = scrubLastY.current;
-    }
+    gridLastScrollAtRef.current = Date.now();
     if (ne.contentSize && ne.contentSize.height) gridContentH.current = ne.contentSize.height;
     if (ne.layoutMeasurement && ne.layoutMeasurement.height) gridLayoutH.current = ne.layoutMeasurement.height;
     scrollYSv.value = scrubLastY.current;
@@ -2348,6 +2357,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     });
   }, [ensureVisibleRegionNow, scrollYSv, maxScrollSv, gridJumpWanted]);
 
+  // Declared for the drag-end handler below; cleared by a settle.
+  const gridDragEndTimerRef = useRef(null);
+  useEffect(() => () => { if (gridDragEndTimerRef.current != null) clearTimeout(gridDragEndTimerRef.current); }, []);
+
   // Settle triggers: the moment a drag releases or a fling's momentum dies,
   // resolve exactly what the user is looking at — no touch required.
   // The event comes with them, so the refs are synced from the EXACT resting
@@ -2355,8 +2368,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const handleGridScrollSettled = useCallback((e) => {
     gridMeterRef.current.stop();
     gridMovingRef.current = false;
-    // Stopped: nothing is flying, and a page held back during the fling is due.
-    gridSpeedRef.current.speed = 0;
+    // Stopped: the gallery's own data, held back while the grid moved, is due.
+    gridLastScrollAtRef.current = 0;
+    if (gridDragEndTimerRef.current != null) { clearTimeout(gridDragEndTimerRef.current); gridDragEndTimerRef.current = null; }
     if (sparseHoldTimerRef.current != null) {
       clearTimeout(sparseHoldTimerRef.current);
       sparseHoldTimerRef.current = null;
@@ -2378,6 +2392,33 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       activeVideo.set(viewableVideoRef.current);
     }
   }, [ensureVisibleRegionNow, commitSparsePages, activeVideo]);
+
+  /**
+   * ── A FINGER LIFTING IS NOT THE GRID STOPPING ──────────────────────────
+   *
+   * The list calls this when the drag ends, and it used to be wired straight
+   * to the settle above. But a fling is a drag that ends with speed: the grid
+   * carries on, and "settled" was being declared at the start of every fling.
+   * That mounted the video preview's decoder (a native player, set up on the
+   * main thread) on the first frames of the fling, and tore it down again as
+   * the video left the screen. Measured on the phone, fast flings were losing
+   * UI-thread frames that slow drags were not.
+   *
+   * So a lift with speed is left to the momentum's own end. A lift without
+   * speed is a stop, and settles as before. The timer is for the lift that
+   * reports speed and then produces no momentum at all: if nothing has moved
+   * shortly after, that was a stop too.
+   */
+  const handleGridDragEnd = useCallback((e) => {
+    const v = e && e.nativeEvent && e.nativeEvent.velocity;
+    const carriesOn = !!v && Math.abs(Number(v.y) || 0) > 0.05;
+    if (!carriesOn) { handleGridScrollSettled(e); return; }
+    if (gridDragEndTimerRef.current != null) clearTimeout(gridDragEndTimerRef.current);
+    gridDragEndTimerRef.current = setTimeout(() => {
+      gridDragEndTimerRef.current = null;
+      if (gridMovingRef.current && Date.now() - gridLastScrollAtRef.current > 200) handleGridScrollSettled();
+    }, 400);
+  }, [handleGridScrollSettled]);
 
   // Scrubber drag → jump the grid to a data fraction (0 = newest … 1 = oldest)
   // and pre-load that region. With the virtual full-length grid, offset math is
@@ -4884,13 +4925,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           gridIndex={index}
           onTouchDown={onCellTouchDown}
           activeVideo={activeVideo}
+          landedSlots={landedSlots}
           // Pinch-to-zoom columns: cell edge tracks the live column count.
           cellSize={width / gridCols - 0.5}
           registerCell={registerCell}
         />
       </View>
     );
-  }, [activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, isSelectMode, handleSelectPress, onCellTouchDown, gridCols, registerCell, activeVideo]);
+  }, [activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, isSelectMode, handleSelectPress, onCellTouchDown, gridCols, registerCell, activeVideo, landedSlots]);
 
   // Identity changes exactly when selection state does — drives the lists'
   // extraData (see the contract on renderItem above). gridCols rides along so a
@@ -6322,7 +6364,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 // Settle triggers — resolve the resting viewport the moment
                 // motion ends (drag release or momentum death), instead of
                 // waiting for the next touch to generate a scroll event.
-                onScrollEndDrag={handleGridScrollSettled}
+                onScrollEndDrag={handleGridDragEnd}
                 onMomentumScrollEnd={handleGridScrollSettled}
                 scrollEventThrottle={16}
                 // Track the centermost video for the autoplay preview (committed

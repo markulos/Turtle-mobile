@@ -86,3 +86,30 @@ export function patchCost({ pageIndices, prefixLen, total, pageSize }) {
   }
   return n;
 }
+
+/**
+ * The slots one landed page fills, as `[index, item]` pairs, for handing the
+ * photos straight to the cells that are waiting (see utils/gridPerf,
+ * `isMoving`). The SAME rule as `fillRange`, on purpose: never inside the
+ * prefix, never past the end, and never a photo the prefix already shows, so
+ * what a cell is handed early is exactly what the next build puts in its slot.
+ */
+export function landedEntries({ pageIndex, items, pageSize, prefixLen, prefixIds, total }) {
+  const out = [];
+  if (!Array.isArray(items)) return out;
+  const start = pageIndex * pageSize;
+  for (let j = 0; j < items.length && j < pageSize; j += 1) {
+    const i = start + j;
+    if (i < prefixLen || i >= total) continue;
+    const it = items[j];
+    if (it && it.id && !(prefixIds && prefixIds.has(it.id))) out.push([i, it]);
+  }
+  return out;
+}
+
+/** Every slot index of one page, for taking its photos back when it is evicted. */
+export function pageIndices(pageIndex, pageSize) {
+  const out = new Array(pageSize);
+  for (let j = 0; j < pageSize; j += 1) out[j] = pageIndex * pageSize + j;
+  return out;
+}

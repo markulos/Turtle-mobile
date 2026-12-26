@@ -18,7 +18,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
 import { record as recordPerf } from '../../../../services/perfTelemetry';
 import { timesItsThumb } from '../../../../utils/gridPerf';
-import { useLiveSelector } from '../../../../utils/liveValue';
+import { useLiveSelector, useLiveMapEntry } from '../../../../utils/liveValue';
 
 const { width, height } = Dimensions.get('window');
 
@@ -141,7 +141,15 @@ export const GridVideoPreview = ({ uri }) => {
   );
 };
 
-export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl, getBaseUrl, activeTab, styles, theme, isSelectMode, isSelected, onToggleSelect, gridIndex, onTouchDown, activeVideo, cellSize, registerCell }) => {
+export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, getFullUrl, getBaseUrl, activeTab, styles, theme, isSelectMode, isSelected, onToggleSelect, gridIndex, onTouchDown, activeVideo, landedSlots, cellSize, registerCell }) => {
+  // AN EMPTY SLOT TAKES ITS PHOTO THE MOMENT ITS PAGE LANDS, from a live map
+  // and not through the list's data: handing it over through the data means
+  // rendering the whole gallery, which is not done while the grid is moving
+  // (utils/gridPerf, `isMoving`). Once the gallery catches up the slot itself
+  // holds the same photo and this reads nothing. Everything below works on
+  // `item`, whichever way it arrived.
+  const landed = useLiveMapEntry(landedSlots, gridIndex, !!slotItem.isSkeleton);
+  const item = landed || slotItem;
   // The cell's native view, for the viewer's open-from / fly-back-into-this-
   // tile animation. Registered while mounted so the viewer can measure the
   // cell of whichever photo it is closing on.

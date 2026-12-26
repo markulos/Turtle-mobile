@@ -20,7 +20,7 @@ jest.mock('../../../../../services/perfTelemetry', () => ({ record: (...a) => mo
 import React from 'react';
 import { act, render } from '@testing-library/react-native';
 import { GridItem } from '../GridCell';
-import { createLiveValue } from '../../../../../utils/liveValue';
+import { createLiveValue, createLiveMap } from '../../../../../utils/liveValue';
 
 const styles = {
   thumbnailContainer: {}, thumbnail: {}, failedThumbnail: {}, failedText: {},
@@ -148,4 +148,31 @@ test('THE PREVIEW STARTS AND STOPS IN THE CELL IT CONCERNS, and nowhere else', a
   expect([playing(a), playing(b)]).toEqual([false, true]);
   await act(async () => { activeVideo.set(null); });
   expect([playing(a), playing(b)]).toEqual([false, false]);
+});
+
+test('AN EMPTY SLOT FILLS THE MOMENT ITS PAGE LANDS, without the list handing it anything', async () => {
+  // While the grid is moving the gallery does not render, so a landed page
+  // cannot reach its cells through the list's data. They read it themselves.
+  const landedSlots = createLiveMap();
+  const slot = { id: 'vskel-7', isSkeleton: true };
+  const view = await render(<GridItem {...props} item={slot} gridIndex={7} landedSlots={landedSlots} />);
+  expect(mockImages).toHaveLength(0);
+  await act(async () => { landedSlots.setMany([[7, photo('landed-7')], [8, photo('landed-8')]]); });
+  expect(mockImages).toHaveLength(1);
+  expect(lastImage().source).toEqual({ uri: 'http://pond/t/landed-7.webp' });
+  expect(lastImage().recyclingKey).toBe('landed-7');
+  // The gallery catches up: the slot itself now holds the same photo. One
+  // more render of the same picture, and the map is no longer read.
+  await view.rerender(<GridItem {...props} item={photo('landed-7')} gridIndex={7} landedSlots={landedSlots} />);
+  expect(lastImage().source).toEqual({ uri: 'http://pond/t/landed-7.webp' });
+  const settled = mockImages.length;
+  await act(async () => { landedSlots.deleteMany([7]); });
+  expect(mockImages.length).toBe(settled);
+  // The page is evicted while the slot is still empty elsewhere: back to nothing.
+  const other = await render(<GridItem {...props} item={{ id: 'vskel-8', isSkeleton: true }} gridIndex={8} landedSlots={landedSlots} />);
+  expect(lastImage().recyclingKey).toBe('landed-8');
+  const before = mockImages.length;
+  await act(async () => { landedSlots.deleteMany([8]); });
+  expect(mockImages.length).toBe(before);
+  expect(JSON.stringify(other.toJSON())).not.toContain('landed-8');
 });
