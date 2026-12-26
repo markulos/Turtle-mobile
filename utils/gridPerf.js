@@ -56,8 +56,16 @@ export const MIN_SCROLL_MS = 250;
  *
  * These are counts as well as milliseconds, which the pond's summary is not
  * built for. It is a switch for an investigation, not something to leave on.
+ *
+ * OFF. What it found (iPhone 13, 2026-12-26): no single culprit. Every step
+ * of a scroll has the list render and measure its mounted slots, and that
+ * plus the tree under each tile is where the JS goes, about half a megabyte
+ * of throwaway heap a step, 65MB in a six second drag. The tile's own code
+ * is 0.03ms and this screen's scroll handler 25ms per six seconds. Turn it
+ * on again to check a change against those numbers; read it on the pond with
+ * grid-probe.js.
  */
-export const GRID_PROBE = true;
+export const GRID_PROBE = false;
 const probeSums = Object.create(null);
 const probeGauges = Object.create(null);
 const clock = () => {
