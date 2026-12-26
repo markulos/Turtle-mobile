@@ -22,7 +22,8 @@ describe('the scroll meter', () => {
     const sent = [];
     const uiActive = [];
     const meter = createScrollMeter({
-      record: (k, ms) => sent.push([k, Math.round(ms)]),
+      // The probe's extra samples (grid:probe:*) are an investigation's, not the meter's.
+      record: (k, ms) => { if (!k.startsWith('grid:probe:')) sent.push([k, Math.round(ms)]); },
       readUiHitch: () => ui,
       resetUiHitch: () => { ui = 0; },
       setUiActive: (v) => uiActive.push(v),
@@ -72,7 +73,8 @@ describe('the scroll meter', () => {
     let queued = null;
     const readUiWorst = jest.fn(() => ({ worst: 350, at: 1200 }));
     const meter = createScrollMeter({
-      record: (k, ms) => sent.push([k, Math.round(ms)]),
+      // The probe's extra samples (grid:probe:*) are an investigation's, not the meter's.
+      record: (k, ms) => { if (!k.startsWith('grid:probe:')) sent.push([k, Math.round(ms)]); },
       readUiHitch: () => ui,
       readUiWorst,
       resetUiHitch: () => { ui = 0; },

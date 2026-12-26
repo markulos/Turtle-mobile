@@ -17,7 +17,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
 import { record as recordPerf } from '../../../../services/perfTelemetry';
-import { timesItsThumb } from '../../../../utils/gridPerf';
+import { timesItsThumb, probeNow, probeAdd, probeGauge } from '../../../../utils/gridPerf';
 import { useLiveSelector, useLiveMapEntry } from '../../../../utils/liveValue';
 
 const { width, height } = Dimensions.get('window');
@@ -148,6 +148,8 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
   // (utils/gridPerf, `isMoving`). Once the gallery catches up the slot itself
   // holds the same photo and this reads nothing. Everything below works on
   // `item`, whichever way it arrived.
+  const probeAt = probeNow();
+  useEffect(() => { probeGauge('mounted', 1); return () => probeGauge('mounted', -1); }, []);
   const landed = useLiveMapEntry(landedSlots, gridIndex, !!slotItem.isSkeleton);
   const item = landed || slotItem;
   // The cell's native view, for the viewer's open-from / fly-back-into-this-
@@ -301,7 +303,7 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
   // fade in over it; unresolved slots simply stay quiet.
   const cellBase = theme.mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.04)';
 
-  return (
+  const tile = (
     <TouchableOpacity
       ref={cellRef}
       disabled={isSkeleton}
@@ -405,4 +407,7 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
       )}
     </TouchableOpacity>
   );
+  probeAdd('cells');
+  probeAdd('cell_ms', probeNow() - probeAt);
+  return tile;
 });

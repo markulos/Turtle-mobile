@@ -42,6 +42,71 @@ export const CONFIRM_MS = 50;
 // Stretches shorter than this are a tap that moved, not a scroll.
 export const MIN_SCROLL_MS = 250;
 
+/**
+ * ── THE PROBE: WHERE THE JS TIME GOES ───────────────────────────────────
+ *
+ * The meter says THAT frames are late. On the phone, a slow drag at the
+ * newest photos loses 0.2% of its JS frames and the same drag after a few
+ * fast flings loses 16%, a second time over the same rows too, and nothing
+ * in the code says why. So while GRID_PROBE is on, each stretch also reports
+ * (as grid:probe:<name>) counts and times of the things that run per scroll
+ * step: tiles rendered and the time inside them, items the list asked for,
+ * time in the scroll handler and its helpers, how many tiles are mounted,
+ * and what the garbage collector did.
+ *
+ * These are counts as well as milliseconds, which the pond's summary is not
+ * built for. It is a switch for an investigation, not something to leave on.
+ */
+export const GRID_PROBE = true;
+const probeSums = Object.create(null);
+const probeGauges = Object.create(null);
+const clock = () => {
+  const p = global.performance;
+  return p && typeof p.now === 'function' ? p.now() : Date.now();
+};
+export function probeNow() { return GRID_PROBE ? clock() : 0; }
+export function probeAdd(name, n = 1) {
+  if (GRID_PROBE) probeSums[name] = (probeSums[name] || 0) + n;
+}
+/** A level rather than a running total: how many tiles are mounted, say. */
+export function probeGauge(name, delta) {
+  if (GRID_PROBE) probeGauges[name] = (probeGauges[name] || 0) + delta;
+}
+function vmStats() {
+  try {
+    const h = global.HermesInternal;
+    const s = h && typeof h.getInstrumentedStats === 'function' ? h.getInstrumentedStats() : null;
+    if (!s) return null;
+    return {
+      gcs: Number(s.js_numGCs) || 0,
+      gcTime: Number(s.js_gcTime) || 0,
+      allocated: Number(s.js_totalAllocatedBytes) || 0,
+      heap: Number(s.js_heapSize) || 0,
+    };
+  } catch { return null; }
+}
+let probeVmAtStart = null;
+function probeBegin() {
+  if (!GRID_PROBE) return;
+  for (const k in probeSums) probeSums[k] = 0;
+  probeVmAtStart = vmStats();
+}
+function probeReport(record) {
+  if (!GRID_PROBE) return;
+  for (const k in probeSums) record(`grid:probe:${k}`, probeSums[k]);
+  for (const k in probeGauges) record(`grid:probe:${k}`, Math.max(0, probeGauges[k]));
+  const a = probeVmAtStart;
+  const b = vmStats();
+  if (a && b) {
+    record('grid:probe:gc_n', Math.max(0, b.gcs - a.gcs));
+    // Hermes reports seconds; anything that large already is milliseconds.
+    const gc = Math.max(0, b.gcTime - a.gcTime);
+    record('grid:probe:gc_ms', gc < 1000 ? gc * 1000 : gc);
+    record('grid:probe:alloc_kb', Math.max(0, (b.allocated - a.allocated) / 1024));
+    record('grid:probe:heap_mb', b.heap / (1024 * 1024));
+  }
+}
+
 /** What a frame that took `dt` ms lost. A worklet: the UI-thread meter uses it. */
 export function lateBy(dt) {
   'worklet';
@@ -89,6 +154,8 @@ export function createScrollMeter({
     record('grid:scroll', lasted);
     record('grid:ui_hitch', ui);
     record('grid:js_hitch', jsHitch);
+    probeAdd('frames', 0);
+    probeReport(record);
     // Only for a stretch that lost something: a smooth one has no worst frame.
     if (ui > 0) {
       let w = null;
@@ -115,6 +182,7 @@ export function createScrollMeter({
     // scroll is followed at once by the scroll events it held up, so a late
     // frame is kept aside here and counted by the next `touch()`.
     if (late && t - late.seenAt > CONFIRM_MS) late = null;
+    probeAdd('frames');
     if (lastFrameAt) {
       const dt = t - lastFrameAt;
       if (dt > LATE_MS) {
@@ -150,6 +218,7 @@ export function createScrollMeter({
       jsWorst = 0;
       jsWorstAt = 0;
       late = null;
+      probeBegin();
       try { resetUiHitch(); setUiActive(true); } catch { /* no UI half: JS still counts */ }
       frame = requestFrame(tick);
     },
