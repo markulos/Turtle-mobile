@@ -102,6 +102,7 @@ import Reanimated, {
   useAnimatedStyle,
   withSpring,
   runOnJS,
+  useFrameCallback,
 } from 'react-native-reanimated';
 import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import TimelineScrubber from './TimelineScrubber';
@@ -156,6 +157,8 @@ import { reconcileRows, softReloadDelay } from '../../../utils/softReload';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
+import { record as recordPerf } from '../../../services/perfTelemetry';
+import { createScrollMeter } from '../../../utils/gridPerf';
 
 // Create an animated version of FlashList to match our existing architecture.
 //
@@ -407,6 +410,28 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // True between the first scroll frame and the settle that follows it. The
   // video preview reads it to avoid mounting a decoder mid-fling.
   const gridMovingRef = useRef(false);
+  // ── The grid measures itself (utils/gridPerf has the why) ───────────────
+  // The UI-thread half: a frame callback that is OFF except while the grid is
+  // moving, adding up what each late frame overran by. 20 and 16.667 are
+  // gridPerf's LATE_MS and FRAME_MS written out, on purpose: a worklet freezes
+  // what it can see when it is defined, and an imported constant is one more
+  // thing that can arrive undefined in a release build.
+  const gridUiHitch = useSharedValue(0);
+  const gridUiFrames = useFrameCallback((info) => {
+    'worklet';
+    const dt = info.timeSincePreviousFrame;
+    if (dt != null && dt > 20) gridUiHitch.value += dt - 16.667;
+  }, false);
+  const gridMeterRef = useRef(null);
+  if (!gridMeterRef.current) {
+    gridMeterRef.current = createScrollMeter({
+      record: recordPerf,
+      readUiHitch: () => gridUiHitch.value,
+      resetUiHitch: () => { gridUiHitch.value = 0; },
+      setUiActive: (on) => gridUiFrames.setActive(on),
+    });
+  }
+  useEffect(() => () => { gridMeterRef.current.drop(); }, []);
   // The pill's fade lives lower down (see `gridJumpVisible`): besides the scroll
   // intent it also folds in "is an overlay covering the grid?", and those
   // overlay states (viewer / select mode / upload sheet) are declared further below.
@@ -414,6 +439,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // Data state
   const [uploadItems, setUploadItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Mounted to first real photos, once (grid:first).
+  const gridMountedAtRef = useRef(Date.now());
+  const gridFirstSentRef = useRef(false);
+  useEffect(() => {
+    if (gridFirstSentRef.current || loading || uploadItems.length === 0) return;
+    gridFirstSentRef.current = true;
+    recordPerf('grid:first', Date.now() - gridMountedAtRef.current);
+  }, [loading, uploadItems.length]);
   const [isPaginating, setIsPaginating] = useState(false); // Prevents overlapping fetch calls
   // Vault uploads run APP-LEVEL (VaultUploadContext): this screen only picks
   // assets and enqueues; the global pill shows live progress everywhere, the
@@ -1548,6 +1581,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             prefetchThumbsRef.current && prefetchThumbsRef.current();
           }
           const ms = Date.now() - startedAt;
+          if (epoch === sparseEpochRef.current) recordPerf('grid:page', ms);
           if (ms > 400) console.log(`[vault] slow page fetch: page ${best} took ${ms}ms`);
         })
         .catch(() => {
@@ -2199,6 +2233,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const handleGridScroll = useCallback((e) => {
     const ne = e && e.nativeEvent;
     if (!ne) return;
+    gridMeterRef.current.touch();
     gridMovingRef.current = true;
     // No pause-on-scroll: viewability keeps the centermost video playing while
     // it stays on screen and only hands off when it scrolls out (see
@@ -2258,6 +2293,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // The event comes with them, so the refs are synced from the EXACT resting
   // offset rather than from the tail's ≤4-frame-old copy.
   const handleGridScrollSettled = useCallback((e) => {
+    gridMeterRef.current.stop();
     gridMovingRef.current = false;
     const ne = e && e.nativeEvent;
     if (ne) {

@@ -16,6 +16,8 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
+import { record as recordPerf } from '../../../../services/perfTelemetry';
+import { timesItsThumb } from '../../../../utils/gridPerf';
 
 const { width, height } = Dimensions.get('window');
 
@@ -275,6 +277,17 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
   // Unrotated photos get the URL untouched, so no existing cache entry moves.
   const smUrl = isSkeleton ? null : rotatedUrl(getFullUrl, item, item.thumbnailUrl || item.url);
 
+  // One cell in six times its thumbnail, url to painted (utils/gridPerf). A
+  // memory hit is not reported: it is the case with nothing to learn from.
+  const timesThumb = !isSkeleton && timesItsThumb(gridIndex);
+  const thumbAskedRef = useRef({ url: null, at: 0 });
+  if (timesThumb && thumbAskedRef.current.url !== smUrl) thumbAskedRef.current = { url: smUrl, at: Date.now() };
+  const onThumbLoad = (e) => {
+    const from = e && e.cacheType;
+    if (from === 'memory') return;
+    recordPerf(from === 'disk' ? 'grid:thumb_disk' : 'grid:thumb_net', Date.now() - thumbAskedRef.current.at);
+  };
+
   // Quiet static base — the resting tile IS the placeholder (Google Photos
   // style): no shimmer, no pulsing overlay, no extra animated views. Images
   // fade in over it; unresolved slots simply stay quiet.
@@ -354,6 +367,7 @@ export const GridItem = React.memo(({ item, openViewer, handleDelete, getFullUrl
           placeholder={item.blurhash ? { blurhash: item.blurhash } : null}
           placeholderContentFit="cover"
           onError={() => setHasFailed(true)}
+          onLoad={timesThumb ? onThumbLoad : undefined}
         />
       )}
       {/* Centermost video auto-plays a muted, looping preview over its poster
