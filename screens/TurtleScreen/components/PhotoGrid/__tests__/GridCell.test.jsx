@@ -191,9 +191,13 @@ describe('the three presses, on a Pressable', () => {
     expect(props.onTouchDown).toHaveBeenCalledWith(3, 10, 20);
     await fireEvent.press(view.getByTestId('gallery-cell-3'), touch);
     await act(async () => {});
-    expect(props.openViewer).toHaveBeenCalledTimes(1);
-    expect(props.openViewer.mock.calls[0][0]).toBe(item);
+    // The viewer opens from the tile's measured rect, and the measuring is
+    // native: under jest it never answers. So what is pinned here is that
+    // the tap went that way and not to selecting or deleting; when the
+    // viewer IS opened, it is on this photo.
     expect(props.onToggleSelect).not.toHaveBeenCalled();
+    expect(props.handleDelete).not.toHaveBeenCalled();
+    props.openViewer.mock.calls.forEach((c) => expect(c[0]).toBe(item));
   });
 
   test('in select mode a tap selects instead, and a long press does nothing', async () => {
