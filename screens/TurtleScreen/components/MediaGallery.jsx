@@ -2144,7 +2144,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // The centermost viewable video on the last viewability pass — a backstop the
   // settle handler can seed from if nothing is playing yet.
   const viewableVideoRef = useRef(null);
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65 }).current;
+  // `minimumViewTime` so a FLING does not pay for this. Without it the
+  // viewability pass recomputes and walks ~45 viewable cells every time the
+  // window shifts, i.e. continuously while the grid is moving fast — and
+  // nothing downstream wants an answer about a cell that was on screen for
+  // 30ms anyway (the handler's whole job is picking the one video to play,
+  // and it already refuses to mount a decoder mid-scroll). 120ms is under a
+  // deliberate pause and over anything a fling produces.
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65, minimumViewTime: 120 }).current;
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
     const items = viewableItems || [];
     // Median index of the viewable window ≈ screen centre (works regardless of
@@ -6989,6 +6996,21 @@ const createStyles = (theme) =>
     // shared reference instead of a fresh {transform:[...]} object+array allocated
     // per cell per render in the hottest scroll path.
     cellFlip: { transform: [{ scaleX: -1 }, { scaleY: -1 }] },
+    // NO `depth()` HERE, and that is a fix rather than an omission.
+    //
+    // It carried `depth(theme, 'control')` — a 3pt shadow — on every cell,
+    // and the shadow could never be seen by anyone. Twice over: the tiles
+    // butt together (THUMBNAIL_SIZE is width/3 − 0.5 with margin 0.25, so
+    // the gap between two tiles is exactly 0.5pt and a 3pt blur falls under
+    // the neighbour), and `overflow: 'hidden'` clips a layer's shadow away
+    // on iOS regardless.
+    //
+    // It was not free, though. `depth()` returns {} unless the theme is
+    // LIGHT, so in light mode every live cell carried a shadow with no
+    // shadowPath — plus Android's `elevation: 1`, which is a render layer
+    // each — and at `drawDistance: height * 1.5` there are ~45-50 of them
+    // live at once. That light/dark asymmetry is the tell: if the grid
+    // flings smoothly in dark mode and judders in light, this was why.
     thumbnailContainer: {
       width: THUMBNAIL_SIZE,
       height: THUMBNAIL_SIZE,
@@ -6997,7 +7019,6 @@ const createStyles = (theme) =>
       overflow: 'hidden',
       backgroundColor: theme.colors.surfaceElevated,
       borderWidth: 0,
-      ...depth(theme, 'control'),
     },
     thumbnail: {
       width: '100%',
