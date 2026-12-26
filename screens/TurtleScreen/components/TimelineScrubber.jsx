@@ -54,6 +54,8 @@ import Reanimated, {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
+import { BlurView } from 'expo-blur';
+import { blurProps } from '../../../utils/frostedChat';
 import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
 
 // Haptics: expo-haptics once the dev app is rebuilt with it; a 4ms vibration
@@ -206,6 +208,29 @@ const INDEX_LINE_RIGHT = 0;
  * leaves with it — which is the "on scroll" half of the ask.
  */
 const HANDLE_D = 26;
+/**
+ * A SQUARE WITH A RADIUS, not a ball. Mark, 2026-12-26.
+ *
+ * 9 is the dock pill's own radius-to-size ratio (PILL_RADIUS / PILL_SIZE,
+ * the φ³ curve in components/tabBarLayout) carried onto 26pt, so the
+ * handle's corners are cut on the same curve as everything else that is
+ * rounded in this app rather than on a number picked here.
+ */
+const HANDLE_R = 9;
+/**
+ * …and it is FROSTED. "semi transparent (blurry transparent)", same day.
+ *
+ * INTENSITY IS DELIBERATELY LOW. This handle moves every frame it is
+ * visible, and it is only visible while the list is scrolling — which is
+ * the worst configuration for a blur, because the backdrop under it is
+ * changing anyway and the system re-blurs the region each frame. The
+ * mood-gradient incident (two full-screen layers over a blur at 60fps)
+ * made the whole app lag, and the lesson written down from it was that
+ * intensity costs real GPU while the visible difference flattens out
+ * around half. At 26 × 26 the area is ~0.1% of what that was, so this is
+ * a far smaller bet — but it is the same bet, so it is taken cheaply.
+ */
+const HANDLE_BLUR = 40;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -1772,6 +1797,11 @@ const TimelineScrubber = ({
   const readoutFont = dateReadout ? CALLOUT_FONT_DATE : CALLOUT_FONT;
 
   const chrome = dark ? '#000' : '#fff';
+  // See the handle's JSX: a control, so it contrasts with the page rather
+  // than settling into it. Carries the bar's own near-black in light mode so
+  // the two read as one object; goes pale on a dark page for the same reason.
+  const handleFrost = dark ? 'rgba(255,255,255,0.14)' : 'rgba(12,12,13,0.38)';
+  const handleEdge = dark ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.28)';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
 
   return (
@@ -2039,8 +2069,24 @@ const TimelineScrubber = ({
           {bareBar ? (
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.handle, { right: INDEX_RIGHT }, handleStyle]}
-            />
+              style={[styles.handle, { right: INDEX_RIGHT, borderColor: handleEdge }, handleStyle]}
+            >
+              {/* THE TINT IS INVERTED AGAINST THE THEME, on purpose. The
+                  chat's frost takes `tint: theme.mode` because it is a
+                  SURFACE and wants to disappear into its page. This is a
+                  CONTROL and has to be found: a light frost on the
+                  off-white library would be a smudge, so light mode gets
+                  smoked glass and dark mode gets the pale kind. Spread
+                  first so Android still gets `dimezisBlurView`, without
+                  which expo-blur there is a flat overlay and not a blur. */}
+              <BlurView
+                style={StyleSheet.absoluteFill}
+                {...blurProps({ mode: dark ? 'dark' : 'light' })}
+                tint={dark ? 'light' : 'dark'}
+                intensity={HANDLE_BLUR}
+              />
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: handleFrost }]} />
+            </Reanimated.View>
           ) : null}
         </>
       ) : (
@@ -2261,8 +2307,11 @@ const styles = StyleSheet.create({
     top: 0,
     width: HANDLE_D,
     height: HANDLE_D,
-    borderRadius: HANDLE_D / 2,
-    backgroundColor: BAR_FILL,
+    borderRadius: HANDLE_R,
+    // CLIPPED, or the blur is a square under a rounded box: expo-blur
+    // fills its own bounds and knows nothing about the radius here.
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
   },
   tickRow: {
     position: 'absolute',

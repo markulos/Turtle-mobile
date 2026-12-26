@@ -1049,7 +1049,22 @@ describe('the index bar sizes and spaces itself', () => {
     expect(handleAt).toBeGreaterThan(-1);
     // Sat at the grab's near edge, which is where the alphabet panel is in
     // the other dress — one spot for both.
-    expect(SCRUB).toMatch(/\[styles\.handle, \{ right: INDEX_RIGHT \}, handleStyle\]/);
+    expect(SCRUB).toMatch(/\[styles\.handle, \{ right: INDEX_RIGHT, borderColor: handleEdge \}, handleStyle\]/);
+    // SQUARE WITH A RADIUS, and FROSTED (Mark, 2026-12-26).
+    const handleStyleBlock = SCRUB.match(/ {2}handle: \{([\s\S]*?)\n {2}\},/)[1];
+    expect(handleStyleBlock).toMatch(/borderRadius: HANDLE_R,/);
+    expect(handleStyleBlock).not.toMatch(/HANDLE_D \/ 2/);        // not a ball
+    expect(handleStyleBlock).not.toMatch(/backgroundColor/);      // not opaque
+    expect(handleStyleBlock).toMatch(/overflow: 'hidden',/);      // or the blur is square
+    expect(Number(/const HANDLE_R = (\d+);/.exec(SCRUB)[1])).toBeLessThan(
+      Number(/const HANDLE_D = (\d+);/.exec(SCRUB)[1]) / 2,
+    );
+    // The blur is kept CHEAP: this thing moves every frame it is on screen,
+    // and it is only on screen while the list moves. See HANDLE_BLUR and
+    // the mood-gradient incident it is hedging against.
+    expect(Number(/const HANDLE_BLUR = (\d+);/.exec(SCRUB)[1])).toBeLessThanOrEqual(50);
+    // Tint INVERTED against the theme — a control is found, not blended in.
+    expect(SCRUB).toMatch(/tint=\{dark \? 'light' : 'dark'\}/);
     // LINE DRESS ONLY: the lettered bar has the lens for this.
     expect(SCRUB.slice(handleAt - 400, handleAt)).toMatch(/bareBar \?/);
     // It must not steal the strip's touches — the strip is the target.
