@@ -36,7 +36,10 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 // TextInput is not a field here: the month label is an Animated TextInput
 // driven by the ReText pattern, so the worklet can write it without a React
 // render. It never carries a placeholder.
-import { Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+// `Animated` (RN's own, not Reanimated) is here for ONE view: the head
+// cover, whose motion is the page chrome's own Animated node and has to be
+// the same node or the two edges disagree by a frame. See headCover.
+import { Animated as RNAnimated, Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import Reanimated, {
   Easing,
   useSharedValue,
@@ -52,6 +55,7 @@ import Reanimated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
 import { BlurView } from 'expo-blur';
@@ -801,6 +805,43 @@ const CALLOUT_TRAVEL = 12;
  * travelling; it fades now, so this is only ever a bound.
  */
 const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20;
+/**
+ * ── THE TWO ENDS OF THE RAIL ARE NOT THE SAME KIND OF END ─────────────────
+ *
+ * Mark, 2026-12-26: "the track index rail line should start at the top of
+ * the first track upper edge and on scroll down should be visible full
+ * height to top edge of screen as a fixed rail along tracks but gradient
+ * tapper off behind the dock navbar overlay."
+ *
+ * Three things, and the first two are one thing seen at two scroll
+ * positions. The rail is now as tall as the TRACKS are — top edge of the
+ * list to the bottom of the screen — and the chrome at either end is what
+ * decides how much of it you see:
+ *
+ *   • THE TOP is covered, not shortened. `headCover` is an opaque band in
+ *     the page's own colour that rides the chrome's own Animated node, so
+ *     while the search dock is on screen the rail appears to begin at the
+ *     first track's upper edge, and as the dock leaves the rail is
+ *     uncovered behind it one point for one point. Nothing re-lays out:
+ *     the strip's bounds, `railH`, `markCap` and every slot stay exactly
+ *     where they were. That is the whole reason it is a cover and not an
+ *     animated inset — the rail's height decides how many letters are
+ *     printed, and a height that changes per frame is a React render per
+ *     frame.
+ *
+ *   • THE BOTTOM is tapered. `bottomTail` is drawn rail that is not
+ *     travelled: the line runs on past the end of its own travel, under
+ *     the floating dock, fading as it goes. It answers the thing a hard
+ *     stop above the dock got wrong — a line that ends in mid-air reads as
+ *     a line that was cut, where one that fades under the dock reads as a
+ *     line the dock is sitting on.
+ *
+ * The dot never enters the tail. Travel ends where the tail begins, which
+ * is above the dock, because a handle you cannot see and cannot touch is
+ * not the end of a scrollbar — see `railRun`.
+ */
+/** The head cover's own dissolve, matching the dock's (MusicVault dockFade). */
+const HEAD_FADE = 14;
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 /**
  * ── THE SHAPE GOES WHEN THE MOVEMENT DOES ──────────────────────────────────
@@ -926,6 +967,13 @@ const TimelineScrubber = ({
   // The reading is a DATE, so the panel is a word wide instead of a glyph.
   // Declared rather than measured — see CALLOUT_W_DATE.
   dateReadout = false,
+  // How far PAST the end of its travel the line is drawn, fading out. The
+  // strip is laid out this much taller than it scrubs. See the block above.
+  bottomTail = 0,
+  // { height, offset, color } — the page chrome standing over the rail's
+  // top: how much of it, the Animated node it rides away on, and the
+  // page's own colour to hide behind. Null when nothing covers the rail.
+  headCover = null,
 }) => {
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
@@ -1089,8 +1137,20 @@ const TimelineScrubber = ({
    * cap: its ticks sit beside the photos rather than on a bar, and 14 is
    * about where year labels start to shingle.
    */
+  /**
+   * HOW MUCH OF THE STRIP IS TRAVEL — which is no longer all of it.
+   *
+   * The strip is laid out `bottomTail` taller than the rail scrubs, so the
+   * line can run on under the dock and fade (see the block by HEAD_FADE).
+   * Every number that places something ON the rail reads this and not
+   * `railH`: the letters, the slots, the lens, the swerve, the dot and the
+   * touch strip. One of them reading the full height is a mark that points
+   * at a track other than the one it means — the whole mismatch this
+   * component was rebuilt to end.
+   */
+  const railRun = Math.max(1, railH - bottomTail);
   const markCap = indexBar
-    ? Math.max(4, Math.min(27, Math.floor((railH - 2 * INDEX_PAD_V) / LETTER_PITCH) || 27))
+    ? Math.max(4, Math.min(27, Math.floor((railRun - 2 * INDEX_PAD_V) / LETTER_PITCH) || 27))
     : 14;
   const marks = useMemo(() => {
     const ms = data.yearMarks || [];
@@ -1146,7 +1206,7 @@ const TimelineScrubber = ({
    */
   const slotCount = marks.length;
   const hasSlots = !!indexBar && slotCount > 1;
-  const slotRun = Math.max(1, railH - 2 * INDEX_PAD_V - LETTER_H);
+  const slotRun = Math.max(1, railRun - 2 * INDEX_PAD_V - LETTER_H);
   const slotStep = hasSlots ? Math.max(1, slotRun / (slotCount - 1)) : slotRun;
   const slotTop = INDEX_PAD_V + LETTER_H / 2;
   // The jump target behind each printed letter, as a VISUAL fraction. A plain
@@ -1867,6 +1927,11 @@ const TimelineScrubber = ({
   // The track it runs on: present enough to show the travel, quiet enough
   // that a still list is not striped. Matches the hairline rail's weight.
   const handleTrack = dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.12)';
+  // …and the same colour at nothing, for the taper. A gradient out of a
+  // translucent fill has to end on the SAME rgb at zero alpha: ramp it to a
+  // bare `transparent` and the midpoints composite through grey, which on a
+  // 2pt line is a visible dirty smudge where it should be thinning away.
+  const handleTrackOut = dark ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
 
   return (
@@ -1877,7 +1942,9 @@ const TimelineScrubber = ({
       pointerEvents="box-none"
       onLayout={(e) => {
         const h = e.nativeEvent.layout.height;
-        trackH.value = h;
+        // The TRAVEL, not the box: the tail at the foot is drawn rail that
+        // the thumb never reaches. See railRun.
+        trackH.value = Math.max(1, h - bottomTail);
         // Also to JS, once: the letter count is decided by how many fit.
         setRailH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
       }}
@@ -1902,9 +1969,15 @@ const TimelineScrubber = ({
        * far further left than this box and does not travel at all, so
        * clipping it would cut the month label off.
        */
+      /**
+       * …AND IT IS LAID OUT PAST ITS OWN TRAVEL AT THE FOOT. The caller
+       * gives the bound it SCRUBS to (`bottomInset`) and how far the line
+       * is drawn beyond it (`bottomTail`), so the box reaches under the
+       * dock while every mark on it still stops above one. See railRun.
+       */
       style={[
         styles.strip,
-        { top: topInset, bottom: bottomInset },
+        { top: topInset, bottom: bottomInset - bottomTail },
         indexBar && { width: INDEX_STRIP_W },
       ]}
     >
@@ -1920,10 +1993,25 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
+        <View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
+
+      {/* THE TAPER, where the line goes under the dock. Only the LINE
+          dress has one: the lettered slab ends in a rounded cap, and a
+          fading stick hanging off a cap reads as two objects rather than
+          as one bar running out of the frame.
+          It is a gradient and NOT a page-coloured veil over the line —
+          the rows scroll past behind this, so a veil would be a band of
+          background sliding over somebody's track titles. */}
+      {bareBar && bottomTail > 0 ? (
+        <LinearGradient
+          pointerEvents="none"
+          colors={[LINE_FILL, `${LINE_FILL}00`]}
+          style={[styles.tail, { right: barRight, width: barWidth, height: bottomTail }]}
+        />
+      ) : null}
 
       {/* Year milestones — the hairline rail's form. The index bar prints its
           marks after the thumb instead; see below. */}
@@ -2104,7 +2192,10 @@ const TimelineScrubber = ({
               accessibilityLabel="Scrub the list"
               accessibilityActions={A11Y_ACTIONS}
               onAccessibilityAction={onA11yAction}
-              style={styles.grab}
+              // Stops where the TRAVEL stops, not where the strip does: the
+              // tail is under the floating dock, and a 48pt invisible strip
+              // over the dock's own corner would swallow a tab press.
+              style={[styles.grab, { bottom: bottomTail }]}
             />
           </GestureDetector>
           {/* WHERE YOU ARE, on the LETTERED bar: a lens. A translucent
@@ -2142,7 +2233,24 @@ const TimelineScrubber = ({
                 styles.handleRail,
                 {
                   right: INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2,
+                  bottom: bottomTail,
                   backgroundColor: handleTrack,
+                },
+              ]}
+            />
+          ) : null}
+          {/* …and the track tapers with the line it runs beside, or the
+              two disagree about where the rail ends. */}
+          {bareBar && bottomTail > 0 ? (
+            <LinearGradient
+              pointerEvents="none"
+              colors={[handleTrack, handleTrackOut]}
+              style={[
+                styles.tail,
+                {
+                  right: INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2,
+                  width: HANDLE_RAIL_W,
+                  height: bottomTail,
                 },
               ]}
             />
@@ -2216,7 +2324,8 @@ const TimelineScrubber = ({
       {indexBar ? (
         <View
           pointerEvents="none"
-          style={[styles.indexColumn, { minWidth: BAR_MIN_W }]}
+          // `bottom` with the tail, or every slot is a letter out.
+          style={[styles.indexColumn, { bottom: bottomTail, minWidth: BAR_MIN_W }]}
           onLayout={(e) => {
             const w = e.nativeEvent.layout.width;
             setBarW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
@@ -2232,6 +2341,44 @@ const TimelineScrubber = ({
         </View>
       ) : null}
     </Reanimated.View>
+
+      {/* ── THE HEAD COVER ──────────────────────────────────────────────────
+          OUTSIDE the travelling layer, and that is the point of where it
+          sits: it must not fade with the rail. Two things fading together
+          at the same rate do not stay hidden — a half-transparent lid over
+          a half-transparent line still shows a quarter of the line.
+
+          It is the page's own colour, so against the opaque dock behind it
+          there is nothing to see; it carries the dock's own 14pt dissolve
+          at its foot so the rail melts into the chrome exactly the way the
+          track rows do, rather than being chopped off square under it.
+
+          RN Animated rather than Reanimated, on the chrome's OWN node: the
+          dock is moved by that node on the native thread, and the one way
+          to be certain this edge never separates from that one is to be
+          driven by the same value rather than by a second reading of the
+          same scroll. */}
+      {headCover ? (
+        <RNAnimated.View
+          pointerEvents="none"
+          style={[
+            styles.headCover,
+            {
+              height: Math.max(0, headCover.height - topInset),
+              backgroundColor: headCover.color,
+            },
+            headCover.offset
+              ? { transform: [{ translateY: RNAnimated.multiply(headCover.offset, -1) }] }
+              : null,
+          ]}
+        >
+          <LinearGradient
+            pointerEvents="none"
+            colors={[headCover.color, `${headCover.color}00`]}
+            style={styles.headCoverFade}
+          />
+        </RNAnimated.View>
+      ) : null}
     </View>
   );
 };
@@ -2259,6 +2406,30 @@ const styles = StyleSheet.create({
     right: 8,
     width: 3,
     borderRadius: 2,
+  },
+  // The line's last stretch, under the dock. Pinned to the foot of the
+  // strip — which is the foot of the SCREEN, not of the travel — with its
+  // height and lane set per render from `bottomTail`. See HEAD_FADE.
+  tail: {
+    position: 'absolute',
+    bottom: 0,
+  },
+  // The chrome's stand-in, over the rail's head. Spans the strip so its
+  // bottom edge is one straight line across everything the rail draws —
+  // bar, track and readout alike. Height and fill are set per render.
+  headCover: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  // …dissolving at its foot, exactly as the dock does over the rows.
+  headCoverFade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: -HEAD_FADE,
+    height: HEAD_FADE,
   },
   // The black bar itself. Its WIDTH is the one the letters measured — see the
   // JSX — and its fill is shared with the lump, which is what lets the swell

@@ -3331,20 +3331,32 @@ export default function MusicVault({
       {/* A–Z scrub rail for the track list — the Music page's own, so the rail
           no longer vanishes when you swipe over from Boards.
 
-          ── IT IS BOUNDED, NOT FULL HEIGHT ───────────────────────────────
+          ── THE LINE RUNS THE WHOLE LIST; THE LETTERED PANEL DOES NOT ────
           It ran the whole edge for a day (2026-12-25) and Mark sent it
           back the same day: "dont make the scroll edge bar be full height."
-          So it is bounded again, by the vault header above and whatever is
-          playing below — the same two numbers it had before.
+          What was wrong with it was a 21pt BLACK SLAB down the page, and
+          the fix then was to bound both dresses — which left the thing the
+          old note here predicted: a dead strip at the top of the rail with
+          tracks beside it that the rail did not reach, growing to the full
+          height of the header as it slid away.
 
-          Worth keeping in mind if this is ever revisited: the top bound is
-          the header's MEASURED height, and the header slides away as you
-          scroll, so once it has gone there is a dead strip at the top of
-          the rail with tracks beside it the letters cannot reach. Full
-          height fixed that and cost the look, which was the wrong trade.
-          A top that FOLLOWS the chrome would be the honest fix, and it is
-          an animated inset on a view whose height also decides how many
-          letters are printed (`markCap`) — not a number change. */}
+          Mark, 2026-12-26: "the track index rail line should start at the
+          top of the first track upper edge and on scroll down should be
+          visible full height to top edge of screen as a fixed rail along
+          tracks but gradient tapper off behind the dock navbar overlay."
+
+          So the two dresses answer differently, which is the same split
+          they already make about where they stand (TimelineScrubber's
+          INDEX_RIGHT vs INDEX_LINE_RIGHT). The LINE is an indicator: it is
+          as long as the list is, from the first visible track down past
+          the dock. The LETTERED PANEL is something you read and press, and
+          it stays in the clear band it has always had — letters hidden
+          behind the search dock are letters nobody can land on.
+
+          The top is not SHORTENED while the chrome is up, it is COVERED
+          (headCover) — the rail's height decides how many letters print,
+          so an inset that changed per frame would be a React render per
+          frame. See the block by HEAD_FADE. */}
       {musicScrubEnabled && (
         <TimelineScrubber
           scrollY={musicScrollY}
@@ -3352,8 +3364,28 @@ export default function MusicVault({
           data={musicScrubData}
           onJump={handleMusicScrubJump}
           inverted={false}
-          topInset={topInset + 8}
+          // The line starts where the TRACKS do once the chrome has gone:
+          // the safe area, which is where the notch shield clips them. Not
+          // 0 — the travel's first points would be behind that shield, so
+          // the dot would spend the top of the list invisible.
+          topInset={sortAZ ? topInset + 8 : Math.max(0, searchTopInset ?? topInset)}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          // …and the line is DRAWN to the foot of the screen, fading out
+          // under the dock, while everything that marks a position still
+          // stops at the bound above. Same number: the taper is exactly
+          // the stretch the rail used to end short of.
+          bottomTail={sortAZ ? 0 : (nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          // What stands over its head, and the node that takes it away.
+          // Only the line dress: the panel never reaches the dock.
+          //
+          // NOT while searching: the whole page is lifted by `lift` then,
+          // on the search's own value rather than on the chrome's, so a
+          // cover riding chromePx would be parked over rows the dock has
+          // already left. Dropping it is right rather than merely cheap —
+          // with the dock at the top there is nothing left to hide behind.
+          headCover={!sortAZ && !searching && dockH > 0 && chromePx
+            ? { height: dockH, offset: chromePx, color: c.background }
+            : null}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}
           // The black bar in BOTH orders — one scroller, so switching the

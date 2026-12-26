@@ -1792,7 +1792,14 @@ describe('a track the library does not contain', () => {
       expect(grab.props.accessibilityRole).toBe('adjustable');
       const flat = Object.assign({}, ...[].concat(grab.props.style || {}));
       expect(flat.top).toBe(0);
-      expect(flat.bottom).toBe(0);
+      // …and it stops where the TRAVEL does, which is no longer the foot of
+      // the strip. The strip runs on to the bottom of the screen so the line
+      // can fade out under the floating dock (Mark, 2026-12-26: "gradient
+      // tapper off behind the dock navbar overlay"); a touch strip that
+      // followed it there would take the dock's own corner.
+      const strip = Object.assign({}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || {}));
+      expect(strip.bottom).toBe(0);
+      expect(flat.bottom).toBeGreaterThan(0);
       // A real strip, not the 5pt lens. The number came down from 44 to 32
       // on 2026-12-25 so the rows' duration and ⋯ could reach the edge; what
       // it must still do is COVER THE BAR, and scrubberCost.scan pins that

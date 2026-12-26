@@ -286,10 +286,12 @@ describe('the handle’s grab zone', () => {
     const first = held.slice(0, held.indexOf('</GestureDetector>'));
     expect(first).toMatch(/<View/);
     expect(first).toMatch(/pointerEvents=\{railActive \? 'auto' : 'none'\}/);
-    expect(first).toMatch(/style=\{styles\.grab\}/);
+    expect(first).toMatch(/style=\{\[styles\.grab, \{ bottom: bottomTail \}\]\}/);
     const grab = SCRUB.match(/grab: \{([\s\S]*?)\n {2}\},/);
     expect(grab).toBeTruthy();
-    expect(grab[1]).toMatch(/top: 0,/);                       // the whole rail
+    expect(grab[1]).toMatch(/top: 0,/);                       // the whole rail…
+    // …down to where the travel ends. `bottom: 0` is the strip's foot, and
+    // the strip now reaches under the dock — see the tail.
     expect(grab[1]).toMatch(/bottom: 0,/);
     expect(grab[1]).not.toMatch(/backgroundColor/);           // and invisible
     // At least a finger across, which is the thing that was missing.
@@ -340,16 +342,68 @@ describe('the handle’s grab zone', () => {
     expect(MUSIC).toMatch(/paddingRight: ROW_EDGE_PAD,/);
   });
 
-  test('the music rail is BOUNDED, not full height', () => {
-    // It ran the whole edge for a day and Mark sent it back the same day
-    // (2026-12-25): "dont make the scroll edge bar be full height." Pinned
-    // so the next pass does not re-derive full height from the dead strip
-    // the sliding header leaves at the top — that is a real problem and
-    // this is not its answer.
+  test('the LINE runs the whole list; the LETTERED panel stays bounded', () => {
+    /**
+     * Two dresses, two answers, and the difference is what each one is FOR.
+     *
+     * The slab ran the whole edge for a day and Mark sent it back the same
+     * day (2026-12-25): "dont make the scroll edge bar be full height."
+     * Then, 2026-12-26, of the line: "should start at the top of the first
+     * track upper edge and on scroll down should be visible full height to
+     * top edge of screen." Both are pinned here together, because reading
+     * either one alone is how this gets undone in the next pass.
+     */
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
-    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
+    expect(props).toMatch(/topInset=\{sortAZ \? topInset \+ 8 : Math\.max\(0, searchTopInset \?\? topInset\)\}/);
     expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
+    // NOT 0: the travel's first points would sit behind the notch shield,
+    // so the dot would be invisible for the top of the list.
+    expect(props).not.toMatch(/topInset=\{0\}/);
+    // The taper is exactly the stretch the rail used to stop short of, so
+    // the line reaches the foot of the screen and fades under the dock.
+    expect(props).toMatch(/bottomTail=\{sortAZ \? 0 : \(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
+    // The head is COVERED, not shortened — and by the chrome's own node.
+    expect(props).toMatch(/headCover=\{!sortAZ && !searching && dockH > 0 && chromePx/);
+    expect(props).toMatch(/\{ height: dockH, offset: chromePx, color: c\.background \}/);
+  });
+
+  test('…the cover does not fade with the rail, and rides the chrome itself', () => {
+    // Outside the travelling layer on purpose: a lid and a line fading at
+    // the same rate still show a quarter of the line. And it is RN
+    // Animated on the chrome's own node rather than a second reading of
+    // the scroll, so the two edges cannot separate by a frame.
+    const coverAt = SCRUB.indexOf('styles.headCover,');
+    expect(coverAt).toBeGreaterThan(-1);
+    expect(SCRUB.indexOf('</Reanimated.View>')).toBeLessThan(coverAt);
+    expect(SCRUB).toMatch(/<RNAnimated\.View\s+pointerEvents="none"/);
+    expect(SCRUB).toMatch(/translateY: RNAnimated\.multiply\(headCover\.offset, -1\)/);
+    // Its foot dissolves the way the dock's does over the rows.
+    expect(SCRUB).toMatch(/colors=\{\[headCover\.color, `\$\{headCover\.color\}00`\]\}/);
+  });
+
+  test('…and the tail is DRAWN rail that is never TRAVELLED', () => {
+    // A dot that parks behind the floating dock is a dot you can neither
+    // see nor grab, so the tail is scenery: every mark reads `railRun`.
+    expect(SCRUB).toMatch(/const railRun = Math\.max\(1, railH - bottomTail\);/);
+    expect(SCRUB).toMatch(/Math\.floor\(\(railRun - 2 \* INDEX_PAD_V\) \/ LETTER_PITCH\)/);
+    expect(SCRUB).toMatch(/const slotRun = Math\.max\(1, railRun - 2 \* INDEX_PAD_V - LETTER_H\);/);
+    expect(SCRUB).toMatch(/trackH\.value = Math\.max\(1, h - bottomTail\);/);
+    // The touch strip stops there too, or it covers the dock's own corner.
+    expect(SCRUB).toMatch(/style=\{\[styles\.grab, \{ bottom: bottomTail \}\]\}/);
+    // …as does the letter column, or every slot is a letter out.
+    expect(SCRUB).toMatch(/styles\.indexColumn, \{ bottom: bottomTail, minWidth: BAR_MIN_W \}/);
+    // A GRADIENT, not a page-coloured veil: the rows scroll past behind
+    // this, and a veil would be a band of background sliding over them.
+    const tails = SCRUB.match(/<LinearGradient\n\s+pointerEvents="none"\n\s+colors=\{\[(?:LINE_FILL|handleTrack)/g) || [];
+    expect(tails).toHaveLength(2);
+    expect(SCRUB).toMatch(/colors=\{\[LINE_FILL, `\$\{LINE_FILL\}00`\]\}/);
+    // The translucent one ends on its OWN rgb at zero alpha, or the ramp
+    // composites through grey — a dirty smudge on a 2pt line.
+    expect(SCRUB).toMatch(/const handleTrackOut = dark \? 'rgba\(255,255,255,0\)' : 'rgba\(0,0,0,0\)';/);
+    // LINE DRESS ONLY: the slab ends in a cap, and a fading stick hanging
+    // off a cap reads as two objects.
+    expect(SCRUB.match(/\{bareBar && bottomTail > 0 \?/g) || []).toHaveLength(2);
   });
 
   test('the photo rail clears BOTH platform minimums on both axes', () => {
@@ -1137,7 +1191,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(column()).toMatch(/right: INDEX_RIGHT/);
     // …against a floor, so a column with nothing printed on it cannot
     // collapse to its two paddings.
-    expect(SCRUB).toMatch(/styles\.indexColumn, \{ minWidth: BAR_MIN_W \}/);
+    expect(SCRUB).toMatch(/styles\.indexColumn, \{ bottom: bottomTail, minWidth: BAR_MIN_W \}/);
     /**
      * …and the BARE bar is DECLARED rather than measured. Mark,
      * 2026-12-18: "thin out the bar if it is the dates", then "thin it out
