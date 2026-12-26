@@ -209,14 +209,39 @@ const INDEX_LINE_RIGHT = 0;
  */
 const HANDLE_D = 26;
 /**
- * A SQUARE WITH A RADIUS, not a ball. Mark, 2026-12-26.
+ * …and 26 is the size it reaches UNDER A THUMB, not the size it sits at.
  *
- * 9 is the dock pill's own radius-to-size ratio (PILL_RADIUS / PILL_SIZE,
- * the φ³ curve in components/tabBarLayout) carried onto 26pt, so the
- * handle's corners are cut on the same curve as everything else that is
- * rounded in this app rather than on a number picked here.
+ * Mark, 2026-12-26: "let the scroll dot handler be a small dot that gets
+ * bigger on drag so that it looks sleek."
+ *
+ * Which retires the square-with-a-radius of the same morning (HANDLE_R was
+ * 9, the dock pill's own ratio) for the reason the lens is a capsule and
+ * not a tile: 26pt is the right size for something you are HOLDING and far
+ * too much furniture for something that is only saying where you are — and
+ * it was wearing its holding size the whole time the list scrolled, parked
+ * over a row of track titles. Small at rest it is a scroll position; big
+ * under a finger it is a grip. One object, two jobs, and the growth is what
+ * says which one is happening.
+ *
+ * A DOT, so the growth costs nothing to draw: `borderRadius: HANDLE_D / 2`
+ * is a circle at every scale, where a fixed 9pt corner on a shrinking box
+ * is a different shape at each end of the travel.
+ *
+ * 10 is a dot on a 2pt track — read at a glance, and small enough that the
+ * duration it is drawn over is still legible past it.
  */
-const HANDLE_R = 9;
+const HANDLE_DOT = 10;
+/**
+ * …and it is LAID OUT BIG AND SCALED DOWN, not laid out small and grown.
+ *
+ * The same rule as LUMP_MAX, for the same reason and on a worse offender:
+ * this view holds a BlurView, which is a raster the system samples at the
+ * layer's layout size. Lay it out at 10 and every frame under a thumb is a
+ * 10pt blur magnified 2.6× — soft, swimming edges on the one thing the
+ * finger is looking at. Laid out at 26, the resting dot is a downsample,
+ * which costs nothing and cannot go fuzzy.
+ */
+const HANDLE_REST_S = HANDLE_DOT / HANDLE_D;
 /**
  * …and it is FROSTED. "semi transparent (blurry transparent)", same day.
  *
@@ -1527,13 +1552,18 @@ const TimelineScrubber = ({
   const bubbleScale = useDerivedValue(
     () => withSpring(dragging.value === 1 ? 1.12 : 0.94, { damping: 18, stiffness: 240 }),
   );
-  // The handle's own swell under a thumb. Its own value rather than
-  // `thumbScale` because that one is tuned for a 24pt dot and 1.45 of a
-  // 26pt square is a 38pt slab — too much shape for something sitting over
-  // a row of text. Same contract as the two above, and for the same reason:
-  // built on grab and on release, never inside an animated style.
+  // The handle's swell under a thumb, and it is the REST that is the
+  // unusual end of it: 1 is the dragging size, because the view is laid out
+  // at HANDLE_D and shrinks to the dot (see HANDLE_REST_S). The same
+  // contract as the two above, and for the same reason — built on grab and
+  // on release, never inside an animated style.
+  //
+  // Its own value rather than `thumbScale` because that one is a 1.45 swell
+  // on a 24pt dot that is already drawn full size; this one travels 10 → 26
+  // and wants a spring it cannot overshoot far on, with 16pt of growth to
+  // overshoot WITH.
   const handleScale = useDerivedValue(
-    () => withSpring(dragging.value === 1 ? 1.22 : 1, { damping: 17, stiffness: 250 }),
+    () => withSpring(dragging.value === 1 ? 1 : HANDLE_REST_S, { damping: 17, stiffness: 250 }),
   );
 
   /**
@@ -2363,13 +2393,20 @@ const styles = StyleSheet.create({
   handle: {
     position: 'absolute',
     top: 0,
+    // The DRAGGING size. It rests at HANDLE_DOT by scaling down — see
+    // HANDLE_REST_S, and the blur that cannot be magnified.
     width: HANDLE_D,
     height: HANDLE_D,
-    borderRadius: HANDLE_R,
+    // A circle, so it is the same shape at both ends of the travel.
+    borderRadius: HANDLE_D / 2,
     // CLIPPED, or the blur is a square under a rounded box: expo-blur
     // fills its own bounds and knows nothing about the radius here.
     overflow: 'hidden',
-    borderWidth: StyleSheet.hairlineWidth,
+    // A whole point rather than a hairline, because the scale takes this
+    // with it: at rest the rim is 0.38pt — about a pixel at 3× and the
+    // faintest it can be and still be there — and it thickens into a glass
+    // edge as the dot opens under the finger.
+    borderWidth: 1,
   },
   tickRow: {
     position: 'absolute',

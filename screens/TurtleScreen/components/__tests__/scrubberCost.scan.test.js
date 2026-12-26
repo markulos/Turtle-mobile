@@ -1050,15 +1050,24 @@ describe('the index bar sizes and spaces itself', () => {
     // Sat at the grab's near edge, which is where the alphabet panel is in
     // the other dress — one spot for both.
     expect(SCRUB).toMatch(/\[styles\.handle, \{ right: INDEX_RIGHT, borderColor: handleEdge \}, handleStyle\]/);
-    // SQUARE WITH A RADIUS, and FROSTED (Mark, 2026-12-26).
+    // A DOT, and FROSTED. Mark, 2026-12-26: "let the scroll dot handler be
+    // a small dot that gets bigger on drag so that it looks sleek" — which
+    // retired the square-with-a-radius of the same morning. A circle is the
+    // one shape that survives the scale unchanged.
     const handleStyleBlock = SCRUB.match(/ {2}handle: \{([\s\S]*?)\n {2}\},/)[1];
-    expect(handleStyleBlock).toMatch(/borderRadius: HANDLE_R,/);
-    expect(handleStyleBlock).not.toMatch(/HANDLE_D \/ 2/);        // not a ball
+    expect(handleStyleBlock).toMatch(/borderRadius: HANDLE_D \/ 2,/);
     expect(handleStyleBlock).not.toMatch(/backgroundColor/);      // not opaque
     expect(handleStyleBlock).toMatch(/overflow: 'hidden',/);      // or the blur is square
-    expect(Number(/const HANDLE_R = (\d+);/.exec(SCRUB)[1])).toBeLessThan(
-      Number(/const HANDLE_D = (\d+);/.exec(SCRUB)[1]) / 2,
+    // LAID OUT AT THE DRAGGING SIZE. The view holds a BlurView, which the
+    // system rasterises at the layer's layout size: lay it out at the dot
+    // and every frame under a thumb is that raster magnified. So the box is
+    // HANDLE_D and the dot is a scale DOWN of it.
+    expect(handleStyleBlock).toMatch(/width: HANDLE_D,/);
+    expect(handleStyleBlock).toMatch(/height: HANDLE_D,/);
+    expect(Number(/const HANDLE_DOT = (\d+);/.exec(SCRUB)[1])).toBeLessThan(
+      Number(/const HANDLE_D = (\d+);/.exec(SCRUB)[1]),
     );
+    expect(SCRUB).toMatch(/const HANDLE_REST_S = HANDLE_DOT \/ HANDLE_D;/);
     // The blur is kept CHEAP: this thing moves every frame it is on screen,
     // and it is only on screen while the list moves. See HANDLE_BLUR and
     // the mood-gradient incident it is hedging against.
@@ -1097,14 +1106,12 @@ describe('the index bar sizes and spaces itself', () => {
     // per second of scrolling, to animate nothing.
     expect(SCRUB).toMatch(/const handleScale = useDerivedValue\(/);
     expect(SCRUB).toMatch(/\{ scale: handleScale\.value \},/);
-    // Its own number, not thumbScale's 1.45: that is tuned for a 24pt dot,
-    // and 1.45 of a 26pt square is a 38pt slab over a row of text.
-    const swell = Number(
-      /handleScale = useDerivedValue\(\s*\n\s*\(\) => withSpring\(dragging\.value === 1 \? ([\d.]+)/
-        .exec(SCRUB)[1],
+    // …and the DRAGGING end of it is 1, with the resting end below it:
+    // the box is laid out at the size it reaches under a thumb, so the
+    // small dot is a scale down and nothing is ever magnified.
+    expect(SCRUB).toMatch(
+      /handleScale = useDerivedValue\(\s*\n\s*\(\) => withSpring\(dragging\.value === 1 \? 1 : HANDLE_REST_S,/,
     );
-    expect(swell).toBeGreaterThan(1);
-    expect(swell).toBeLessThan(1.45);
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {
