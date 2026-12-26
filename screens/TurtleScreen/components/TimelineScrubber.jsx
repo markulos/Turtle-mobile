@@ -176,12 +176,36 @@ const INDEX_RIGHT = 36;
  * LINE is a scroll indicator, and an indicator belongs on the edge it is
  * indicating — with the notch swelling out of it from there.
  *
- * 2 rather than 0 so the hairline is not half-lost to a rounded phone's
- * curve. The 8pt floor the scan pins is about the LETTERED bar, which is
- * 21pt of letters a thumb has to land on squarely; a 0.33pt line you only
- * read has no such problem.
+ * 0, flush: Mark, 2026-12-26, "make the notch edge be flush with the right
+ * edge". It was 2 for a day on my own reasoning that a hairline would be
+ * half-lost to a rounded phone's curve — he has the phone and says
+ * otherwise, and the notch swelling off the very edge is the shape he is
+ * after. The 8pt floor the scan pins is about the LETTERED bar, which is
+ * 21pt of letters a thumb has to land on squarely; a line you only read
+ * has no such problem.
  */
-const INDEX_LINE_RIGHT = 2;
+const INDEX_LINE_RIGHT = 0;
+/**
+ * THE HANDLE ON THE LINE — the grab, made visible.
+ *
+ * Mark, 2026-12-26: "on scroll put a placeholder handle to grab and scroll
+ * (on the left of the notch)." It answers the gap I flagged when the line
+ * moved to the bezel: what you drag stayed at INDEX_RIGHT while the thing
+ * you could SEE went to the edge, so the rail was asking to be grabbed
+ * somewhere it had drawn nothing.
+ *
+ * So it sits at INDEX_RIGHT — the near edge of the grab strip, and the
+ * same place the alphabet panel occupies in the other dress. Both dresses
+ * are therefore grabbed in one spot, which is what 2026-12-18 asked for;
+ * this just stops the line's dress being the one that keeps it a secret.
+ *
+ * NOT the dot that was removed ("when there's no thumb remove the ball on
+ * the index"). That one rode the bar as a POSITION mark and competed with
+ * the readout. This is a grab, 26pt across, off the bar entirely, and it
+ * lives in the travelling layer so it fades in with the rail on scroll and
+ * leaves with it — which is the "on scroll" half of the ask.
+ */
+const HANDLE_D = 26;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -1677,6 +1701,16 @@ const TimelineScrubber = ({
     };
   });
 
+  /**
+   * The handle rides the SAME point the notch does — `slotTop + slotPos *
+   * slotStep`, the bare dress's whole-travel position — so the two move as
+   * one object either side of the row rather than as two marks that drift.
+   * Centred on its own height, which is the only thing that differs.
+   */
+  const handleStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: slotTop + slotY.value * slotStep - HANDLE_D / 2 }],
+  }));
+
   const bubbleStyle = useAnimatedStyle(() => {
     const vf = inverted ? 1 - frac.value : frac.value;
     const y = vf * Math.max(0, trackH.value - THUMB) + THUMB / 2;
@@ -1997,6 +2031,17 @@ const TimelineScrubber = ({
               ]}
             />
           ) : null}
+          {/* …and on the LINE, where there is no lens to aim at, the grab
+              itself: see HANDLE_D. `pointerEvents="none"` because the strip
+              underneath is the real target — this only has to say where it
+              is. It is a later sibling than the grab, so it paints over it
+              without taking anything from it. */}
+          {bareBar ? (
+            <Reanimated.View
+              pointerEvents="none"
+              style={[styles.handle, { right: INDEX_RIGHT }, handleStyle]}
+            />
+          ) : null}
         </>
       ) : (
       <GestureDetector gesture={pan}>
@@ -2208,6 +2253,16 @@ const styles = StyleSheet.create({
     height: LENS_H,
     borderRadius: LENS_H / 2,
     backgroundColor: LENS_FILL,
+  },
+  // The line dress's grab, off the bar and to the left of the notch. Same
+  // fill as the bar so the two read as one control. See HANDLE_D.
+  handle: {
+    position: 'absolute',
+    top: 0,
+    width: HANDLE_D,
+    height: HANDLE_D,
+    borderRadius: HANDLE_D / 2,
+    backgroundColor: BAR_FILL,
   },
   tickRow: {
     position: 'absolute',

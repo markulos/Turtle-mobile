@@ -1036,6 +1036,28 @@ describe('the index bar sizes and spaces itself', () => {
     // …but the GRAB does not move with it: same place in both dresses
     // (2026-12-18), and the bezel band is the rows' ⋯.
     expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
+    // The notch is FLUSH with the edge (2026-12-26).
+    expect(n('INDEX_LINE_RIGHT')).toBe(0);
+  });
+
+  test('the line dress draws the grab it is asking you to use', () => {
+    // Mark, 2026-12-26: "on scroll put a placeholder handle to grab and
+    // scroll (on the left of the notch)." With the line out at the bezel
+    // and the grab still at INDEX_RIGHT, the rail was asking to be held
+    // somewhere it had drawn nothing.
+    const handleAt = SCRUB.indexOf('styles.handle,');
+    expect(handleAt).toBeGreaterThan(-1);
+    // Sat at the grab's near edge, which is where the alphabet panel is in
+    // the other dress — one spot for both.
+    expect(SCRUB).toMatch(/\[styles\.handle, \{ right: INDEX_RIGHT \}, handleStyle\]/);
+    // LINE DRESS ONLY: the lettered bar has the lens for this.
+    expect(SCRUB.slice(handleAt - 400, handleAt)).toMatch(/bareBar \?/);
+    // It must not steal the strip's touches — the strip is the target.
+    expect(SCRUB.slice(handleAt - 200, handleAt)).toMatch(/pointerEvents="none"/);
+    // …and it rides the same point the notch does, so the two move as one.
+    expect(SCRUB).toMatch(
+      /const handleStyle = useAnimatedStyle\(\(\) => \(\{\s*\n\s*transform: \[\{ translateY: slotTop \+ slotY\.value \* slotStep - HANDLE_D \/ 2 \}\],/,
+    );
   });
 
   test('the lens is painted BETWEEN the backdrop and the letters', () => {
