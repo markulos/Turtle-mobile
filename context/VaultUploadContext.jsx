@@ -470,18 +470,21 @@ export function VaultUploadProvider({ children }) {
     wakePoolRef.current = () => { const r = wake.resolve; armWake(); r?.(); };
 
     try {
-      // Photo-library permission: needed to resolve assetIds (resume) and for
-      // the end-of-batch delete offer. Non-granted is fine — picker URIs still
-      // work within the session they were picked.
+      // NOTHING ASKS FOR THE PHOTO LIBRARY HERE ANY MORE — see `enqueue`.
       //
-      // ASKED ONCE, IN OUR OWN WORDS, and only when the batch actually holds
-      // camera-roll items (services/photoAccessPrompt). This used to be a bare
-      // `MediaLibrary.requestPermissionsAsync()` here: the system sheet at the
-      // top of EVERY upload, including a batch of PDFs and including somebody
-      // who had already said no — and with limited access granted, the "select
-      // more photos" picker every time. Not awaited, because the permission is
-      // optional and the bytes must not wait on an answer.
-      askPhotoAccessIfDue(batch.items).catch(() => {});
+      // The question used to be raised at the top of this worker, which is
+      // right for an upload somebody just started and wrong for every other
+      // way this runs: the mount restore resumes an interrupted batch, so a
+      // phone that died mid-upload put the question up on the NEXT APP OPEN,
+      // with nobody having touched an upload button. AppState resume and the
+      // background drain window reach it the same way. Mark, 2026-12-26:
+      // "only prompt users to have access to pictures on phone when they try
+      // to upload pictures, not when they open app for the first time."
+      //
+      // It is asked where the intent is instead. A bare
+      // `MediaLibrary.requestPermissionsAsync()` must never come back here
+      // either — that was the older bug, the system sheet at the top of every
+      // upload including a batch of PDFs.
 
       // SEGMENTED PIPELINE. A 450-item batch used to resolve every asset up
       // front and then run 450 back-to-back upload iterations; on iOS that
@@ -939,6 +942,24 @@ export function VaultUploadProvider({ children }) {
     lastNotifRef.current = { pct: -1, at: 0 };
     publish();
     persist();
+    // THE PHOTO QUESTION BELONGS HERE, not in the worker.
+    //
+    // This is the one path that means somebody CHOSE to upload — a pick, a
+    // share into Turtle, the Settings scan they started by hand. The worker
+    // below also runs on a mount restore, an AppState resume and a
+    // background window, and asking from there is how the question ended up
+    // arriving on app open (Mark, 2026-12-26).
+    //
+    // Still only for a batch that actually holds camera-roll items, still
+    // once ever, still Turtle's own words with a "don't ask again" — all of
+    // that lives in services/photoAccessPrompt and is unchanged. And still
+    // NOT awaited: the permission is optional (picker URIs work for the
+    // session they were picked in) and the bytes must not wait on an answer.
+    //
+    // The camera-roll scanner reaches this too, and must not be a way in by
+    // the back door: it only runs with the library already granted, and
+    // `shouldAskPhotoAccess` returns false on `granted`. So it cannot ask.
+    askPhotoAccessIfDue(batchRef.current.items).catch(() => {});
     // Phase 2: ask the OS for background windows while this batch has work.
     scheduleUploadDrain();
     processBatch(); // fire-and-forget

@@ -50,7 +50,7 @@ describe('the uploader', () => {
   test('…it raises Turtle’s own question instead, over the batch’s items', () => {
     // The items are what decide whether there is a photo in this upload at
     // all — a documents-only batch must not ask about a photo library.
-    expect(UPLOAD).toMatch(/askPhotoAccessIfDue\(batch\.items\)/);
+    expect(UPLOAD).toMatch(/askPhotoAccessIfDue\(batchRef\.current\.items\)/);
     expect(UPLOAD).toMatch(
       /import \{ askPhotoAccessIfDue \} from '\.\.\/services\/photoAccessPrompt'/
     );
@@ -61,8 +61,41 @@ describe('the uploader', () => {
     // picked in — so an upload that blocks on a question is a worse app than
     // one that asks over the top of a running transfer. The `.catch` is what
     // makes an un-awaited promise safe.
-    expect(UPLOAD).toMatch(/askPhotoAccessIfDue\(batch\.items\)\.catch\(\(\) => \{\}\);/);
+    expect(UPLOAD).toMatch(
+      /askPhotoAccessIfDue\(batchRef\.current\.items\)\.catch\(\(\) => \{\}\);/,
+    );
     expect(UPLOAD).not.toMatch(/await askPhotoAccessIfDue/);
+  });
+
+  /**
+   * ── AND IT ASKS WHERE THE INTENT IS ──────────────────────────────────
+   *
+   * Mark, 2026-12-26: "only prompt users to have access to pictures on
+   * phone when they try to upload pictures, not when they open app for the
+   * first time."
+   *
+   * The ask sat at the top of `processBatch`, which is right for an upload
+   * somebody just started and wrong for every other way that worker runs.
+   * The mount restore resumes an interrupted batch — so a phone killed
+   * mid-upload put the question up on the NEXT APP OPEN with nobody having
+   * touched an upload. The AppState resume and the background drain window
+   * are two more doors to the same place.
+   *
+   * `enqueue` is the one path that means somebody CHOSE to upload. Pinned
+   * by position, because moving it back would look like a tidy-up.
+   */
+  test('…from ENQUEUE, which is the only path a person starts', () => {
+    const askAt = code(UPLOAD).indexOf('askPhotoAccessIfDue(batchRef.current.items)');
+    const enqueueAt = code(UPLOAD).indexOf('const enqueue = useCallback(');
+    const workerAt = code(UPLOAD).indexOf('const processBatch = useCallback(');
+    expect(askAt).toBeGreaterThan(-1);
+    expect(enqueueAt).toBeGreaterThan(-1);
+    expect(workerAt).toBeGreaterThan(-1);
+    // Inside enqueue, and NOT inside the worker.
+    expect(askAt).toBeGreaterThan(enqueueAt);
+    expect(workerAt).toBeLessThan(enqueueAt);
+    // One ask in the file, so it cannot be in both.
+    expect(code(UPLOAD).match(/askPhotoAccessIfDue\(/g)).toHaveLength(1);
   });
 });
 
