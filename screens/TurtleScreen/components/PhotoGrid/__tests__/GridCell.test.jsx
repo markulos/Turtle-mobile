@@ -18,7 +18,7 @@ const mockRecord = jest.fn();
 jest.mock('../../../../../services/perfTelemetry', () => ({ record: (...a) => mockRecord(...a) }));
 
 import React from 'react';
-import { act, render } from '@testing-library/react-native';
+import { act, fireEvent, render } from '@testing-library/react-native';
 import { GridItem } from '../GridCell';
 import { createLiveValue, createLiveMap } from '../../../../../utils/liveValue';
 
@@ -175,4 +175,44 @@ test('AN EMPTY SLOT FILLS THE MOMENT ITS PAGE LANDS, without the list handing it
   await act(async () => { landedSlots.deleteMany([8]); });
   expect(mockImages.length).toBe(before);
   expect(JSON.stringify(other.toJSON())).not.toContain('landed-8');
+});
+
+describe('the three presses, on a Pressable', () => {
+  // The tile was a TouchableOpacity: an Animated view per tile, rebuilt each
+  // time the cell was handed a different photo, and the largest per-tile cost
+  // of a scroll after the list itself. These are what it must still do.
+  const touch = { nativeEvent: { pageX: 10, pageY: 20 } };
+  beforeEach(() => { Object.values(props).forEach((p) => p && p.mockClear && p.mockClear()); });
+
+  test('a tap opens the viewer on that photo, from where the tile is', async () => {
+    const item = photo('press-1');
+    const view = await render(cell(item, 3));
+    await fireEvent(view.getByTestId('gallery-cell-3'), 'pressIn', touch);
+    expect(props.onTouchDown).toHaveBeenCalledWith(3, 10, 20);
+    await fireEvent.press(view.getByTestId('gallery-cell-3'), touch);
+    await act(async () => {});
+    expect(props.openViewer).toHaveBeenCalledTimes(1);
+    expect(props.openViewer.mock.calls[0][0]).toBe(item);
+    expect(props.onToggleSelect).not.toHaveBeenCalled();
+  });
+
+  test('in select mode a tap selects instead, and a long press does nothing', async () => {
+    const view = await render(<GridItem {...props} item={photo('press-2')} gridIndex={4} isSelectMode />);
+    await fireEvent.press(view.getByTestId('gallery-cell-4'), touch);
+    expect(props.onToggleSelect).toHaveBeenCalledWith('press-2', 4);
+    expect(props.openViewer).not.toHaveBeenCalled();
+    await fireEvent(view.getByTestId('gallery-cell-4'), 'longPress', touch);
+    expect(props.handleDelete).not.toHaveBeenCalled();
+  });
+
+  test('a long press outside select mode asks about that photo', async () => {
+    const view = await render(cell(photo('press-3'), 5));
+    await fireEvent(view.getByTestId('gallery-cell-5'), 'longPress', touch);
+    expect(props.handleDelete).toHaveBeenCalledWith('press-3');
+  });
+
+  test('an empty slot has no handle to press', async () => {
+    const view = await render(cell({ id: 'vskel-9', isSkeleton: true }, 9));
+    expect(view.queryByTestId('gallery-cell-9')).toBeNull();
+  });
 });

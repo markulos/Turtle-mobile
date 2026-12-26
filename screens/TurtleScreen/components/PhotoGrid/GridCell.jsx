@@ -10,7 +10,7 @@
  * Nothing here reads gallery state directly: everything arrives as props.
  */
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Animated, StyleSheet, Dimensions } from 'react-native';
+import { View, Text, Pressable, Animated, StyleSheet, Dimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -306,17 +306,26 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
   const cellBase = theme.mode === 'dark' ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.04)';
 
   const tile = (
-    <TouchableOpacity
+    /* A PRESSABLE, not a TouchableOpacity. Measured on the phone (2026-12-26):
+       after the tile's own code (0.03ms) the tree under it was the largest
+       per-tile cost of a scroll, about 80KB of throwaway heap for every tile
+       brought in, and a TouchableOpacity is most of a tree by itself: an
+       Animated view, whose props are rebuilt and re-attached each time the
+       cell is handed a different photo, to fade the tile to 0.8 while a
+       finger is on it. Pressable answers the same three presses through the
+       same machinery, with no animated node; the tile simply IS at 0.8 while
+       pressed. */
+    <Pressable
       ref={cellRef}
       disabled={isSkeleton}
       // Stable hook for the batch-share E2E flow (.maestro/batch-share.yaml).
       testID={isSkeleton ? undefined : `gallery-cell-${gridIndex}`}
-      style={[
+      style={({ pressed }) => [
         styles.thumbnailContainer,
         // Dynamic pinch-column size; falls back to the stylesheet's 3-col size.
         cellSize != null && { width: cellSize, height: cellSize },
         { backgroundColor: cellBase },
-        isSelectMode && isSelected && { opacity: 0.8 },
+        ((isSelectMode && isSelected) || pressed) && { opacity: 0.8 },
       ]}
       onPress={(e) => {
         if (isSelectMode) { onToggleSelect(item.id, gridIndex); return; }
@@ -336,7 +345,6 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
       }}
       onPressIn={(e) => onTouchDown?.(gridIndex, e.nativeEvent.pageX, e.nativeEvent.pageY)}
       onLongPress={() => !isSelectMode && handleDelete(item.id)}
-      activeOpacity={0.8}
     >
       {/* Selection Checkmark Overlay */}
       {isSelectMode && !isSkeleton && (
@@ -407,7 +415,7 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
           <Icon name="file-document" size={32} color="#888" />
         </View>
       )}
-    </TouchableOpacity>
+    </Pressable>
   );
   probeAdd('cells');
   probeAdd('cell_ms', probeNow() - probeAt);

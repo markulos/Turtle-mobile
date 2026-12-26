@@ -243,6 +243,11 @@ function confirmAsync(title, message, confirmLabel) {
 // matching how iCloud / Google Photos grids sit while content streams in.
 const SLOT_CACHE = [];
 const slotAt = (i) => SLOT_CACHE[i] || (SLOT_CACHE[i] = { id: `vskel-${i}`, isSkeleton: true });
+// The key of slot i, built once. The list looks a key up about five times per
+// mounted tile on every step of a scroll (measured: 18,000 lookups in a six
+// second drag), and a template string is a new string each time.
+const SLOT_KEYS = [];
+const slotKey = (i) => SLOT_KEYS[i] || (SLOT_KEYS[i] = `i${i}`);
 
 // Format seconds to MM:SS (null when no duration). Module-level so the video
 // cell + the detail view share one copy.
@@ -5001,7 +5006,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const gridKeyExtractor = useCallback(
     (item, index) => {
       probeKeyMark();
-      return (virtualEnabledRef.current || item.isSkeleton) ? `i${index}` : item.id;
+      return (virtualEnabledRef.current || item.isSkeleton) ? slotKey(index) : item.id;
     },
     [],
   );
