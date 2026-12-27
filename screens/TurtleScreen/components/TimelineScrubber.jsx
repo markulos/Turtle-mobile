@@ -819,10 +819,14 @@ const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + C
  * decides how much of it you see:
  *
  *   • THE TOP is covered, not shortened. `headCover` is an opaque band in
- *     the page's own colour that rides the chrome's own Animated node, so
- *     while the search dock is on screen the rail appears to begin at the
- *     first track's upper edge, and as the dock leaves the rail is
- *     uncovered behind it one point for one point. Nothing re-lays out:
+ *     the page's own colour that rides an Animated node given by the
+ *     caller, so the rail appears to begin at the first track's upper
+ *     edge — below the dock AND below whatever destination rows the list
+ *     keeps in its header ("let the gradient and index scroll bar line be
+ *     underneath transcript to start from there", same day) — and as
+ *     those scroll away the rail is uncovered behind them one point for
+ *     one point. The caller decides which node that is: whatever the
+ *     cover's bottom edge must stay glued to. Nothing re-lays out:
  *     the strip's bounds, `railH`, `markCap` and every slot stay exactly
  *     where they were. That is the whole reason it is a cover and not an
  *     animated inset — the rail's height decides how many letters are
@@ -2353,13 +2357,15 @@ const TimelineScrubber = ({
           at its foot so the rail melts into the chrome exactly the way the
           track rows do, rather than being chopped off square under it.
 
-          RN Animated rather than Reanimated, on the chrome's OWN node: the
-          dock is moved by that node on the native thread, and the one way
-          to be certain this edge never separates from that one is to be
-          driven by the same value rather than by a second reading of the
-          same scroll. */}
+          RN Animated rather than Reanimated, on a node the CALLER picks:
+          whatever the cover's bottom edge is pretending to be — the dock's
+          own travel when it stops at the dock, the list's scroll when it
+          reaches down to the first track — it is driven on the native
+          thread by the same value as the thing it is glued to, rather than
+          by a second reading of the same scroll a frame later. */}
       {headCover ? (
         <RNAnimated.View
+          testID="scrubber-head-cover"
           pointerEvents="none"
           style={[
             styles.headCover,

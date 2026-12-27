@@ -863,6 +863,41 @@ export default function MusicVault({
   // The dock's measured height, reserved by every list as top padding so the
   // dock can float over them and leave without the rows jumping up.
   const listTopPad = dockH || (topInset + PICKER_GAP);
+  /**
+   * ── WHERE THE TRACKS ACTUALLY START ───────────────────────────────────
+   *
+   * Mark, 2026-12-26: "let the gradient and index scroll bar line be
+   * underneath transcript to start from there."
+   *
+   * The dock is not the only thing above the first track: Voice
+   * recordings, On this device, Playlists, Shared with you, Transcribe and
+   * the sort line are all in the list's HEADER, and the rail's cover only
+   * knew about the dock — so the line began beside Voice recordings and
+   * ran down a stack of destinations it does not index. Measured rather
+   * than counted, because four of those six rows are conditional.
+   *
+   * ±1 guard, as with dockH: this is set from inside the header's own
+   * layout, so an unguarded write is a render per measurement pass.
+   */
+  const [headRowsH, setHeadRowsH] = useState(0);
+  const onHeadRowsLayout = useCallback((e) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    if (h > 0) setHeadRowsH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
+  }, []);
+  // The first track's upper edge, at rest. The rail's head is covered down
+  // to here and the cover then rides the scroll away point for point.
+  const trackTopPx = listTopPad + headRowsH;
+  /**
+   * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with the
+   * content, so the cover rides the list's OWN scroll — not `chromePx`,
+   * which stops at the chrome's travel and would leave the cover parked
+   * over rows that had already gone. Clamped at zero on the left so a
+   * rubber-band overscroll pushes the cover down and off its own top edge,
+   * which would show a stub of rail above it.
+   */
+  const headRide = useMemo(() => (chromeScrollAnim
+    ? chromeScrollAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' })
+    : null), [chromeScrollAnim]);
   const musicMaxScroll = useSharedValue(1);
 
   // Group the list into runs of the same initial. `starts` follows the list's
@@ -2615,7 +2650,9 @@ export default function MusicVault({
   // Transcribe. Not tracks — same row metrics so they read as part of the
   // list, with a chevron marking each as a push rather than a play.
   const headerRows = useCallback(() => (
-    <>
+    // A View rather than a fragment, for one reason: it is what the index
+    // rail measures to know where the first track begins. See trackTopPx.
+    <View testID="music-header-rows" onLayout={onHeadRowsLayout}>
       {/* ── Voice recordings ───────────────────────────────────────────────
           A FOLDER, not a playlist: what is in here is not in the library
           above it and not in the queue press-play builds, which is the whole
@@ -2787,10 +2824,10 @@ export default function MusicVault({
           <Text style={trackStyles.sortKeyText}>{sortAZ ? 'A–Z' : 'Recent'}</Text>
         </TouchableOpacity>
       </View>
-    </>
+    </View>
   ), [c, trackStyles, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
     voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
-    sortAZ, visibleTracks.length]);
+    sortAZ, visibleTracks.length, onHeadRowsLayout]);
 
   const renderPlaylistRow = useCallback(({ item }) => {
     // Through the same accessor the page below uses, so a playlist's count and
@@ -3148,6 +3185,7 @@ export default function MusicVault({
           the wrapper — that would carry dock and list together and move content
           at 2x the scroll. */}
       <Animated.View
+        testID="music-chrome-dock"
         pointerEvents="box-none"
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
@@ -3353,7 +3391,14 @@ export default function MusicVault({
           it stays in the clear band it has always had — letters hidden
           behind the search dock are letters nobody can land on.
 
-          The top is not SHORTENED while the chrome is up, it is COVERED
+          Mark, later the same day: "let the gradient and index scroll bar
+          line be underneath transcript to start from there." The first
+          track, then — not the first ROW. Voice recordings, Playlists,
+          Shared with you and Transcribe are destinations in the list's
+          header, and a track index that starts beside them claims to
+          index them. So the cover reaches to trackTopPx.
+
+          The top is not SHORTENED while the header is up, it is COVERED
           (headCover) — the rail's height decides how many letters print,
           so an inset that changed per frame would be a React render per
           frame. See the block by HEAD_FADE. */}
@@ -3378,13 +3423,19 @@ export default function MusicVault({
           // What stands over its head, and the node that takes it away.
           // Only the line dress: the panel never reaches the dock.
           //
+          // It covers down to the FIRST TRACK, not to the foot of the dock
+          // — the destination rows (Voice recordings … Transcribe) are
+          // above the tracks and are not what this rail indexes. See
+          // trackTopPx, and headRide for why it rides the list's own
+          // scroll rather than the chrome's node.
+          //
           // NOT while searching: the whole page is lifted by `lift` then,
-          // on the search's own value rather than on the chrome's, so a
-          // cover riding chromePx would be parked over rows the dock has
-          // already left. Dropping it is right rather than merely cheap —
+          // on the search's own value rather than on the scroll, so a
+          // cover riding either would be parked over rows that have
+          // already gone. Dropping it is right rather than merely cheap —
           // with the dock at the top there is nothing left to hide behind.
-          headCover={!sortAZ && !searching && dockH > 0 && chromePx
-            ? { height: dockH, offset: chromePx, color: c.background }
+          headCover={!sortAZ && !searching && dockH > 0 && headRide
+            ? { height: trackTopPx, offset: headRide, color: c.background }
             : null}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}

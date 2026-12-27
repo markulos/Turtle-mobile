@@ -352,6 +352,11 @@ describe('the handle’s grab zone', () => {
      * track upper edge and on scroll down should be visible full height to
      * top edge of screen." Both are pinned here together, because reading
      * either one alone is how this gets undone in the next pass.
+     *
+     * And "the first track" is not "the first row": the same day, "let the
+     * gradient and index scroll bar line be underneath transcript to start
+     * from there". The destination rows live in the list's HEADER, so the
+     * cover is the dock's room PLUS that header, measured.
      */
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
@@ -363,9 +368,18 @@ describe('the handle’s grab zone', () => {
     // The taper is exactly the stretch the rail used to stop short of, so
     // the line reaches the foot of the screen and fades under the dock.
     expect(props).toMatch(/bottomTail=\{sortAZ \? 0 : \(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
-    // The head is COVERED, not shortened — and by the chrome's own node.
-    expect(props).toMatch(/headCover=\{!sortAZ && !searching && dockH > 0 && chromePx/);
-    expect(props).toMatch(/\{ height: dockH, offset: chromePx, color: c\.background \}/);
+    // The head is COVERED, not shortened — down to the first TRACK, and
+    // riding the list's own scroll so the edge stays on the rows.
+    expect(props).toMatch(/headCover=\{!sortAZ && !searching && dockH > 0 && headRide/);
+    expect(props).toMatch(/\{ height: trackTopPx, offset: headRide, color: c\.background \}/);
+    // trackTopPx is the dock's reserved room PLUS the measured header, not
+    // a count of rows — four of those six rows are conditional.
+    expect(MUSIC).toMatch(/const trackTopPx = listTopPad \+ headRowsH;/);
+    expect(MUSIC).toMatch(/const \[headRowsH, setHeadRowsH\] = useState\(0\);/);
+    expect(MUSIC).toMatch(/<View testID="music-header-rows" onLayout=\{onHeadRowsLayout\}>/);
+    // …and the ride is clamped at zero, or a rubber-band overscroll pushes
+    // the cover down off its own top edge and shows a stub of rail.
+    expect(MUSIC).toMatch(/chromeScrollAnim\.interpolate\(\{ inputRange: \[0, 1\], outputRange: \[0, 1\], extrapolateLeft: 'clamp' \}\)/);
   });
 
   test('…the cover does not fade with the rail, and rides the chrome itself', () => {
@@ -376,7 +390,7 @@ describe('the handle’s grab zone', () => {
     const coverAt = SCRUB.indexOf('styles.headCover,');
     expect(coverAt).toBeGreaterThan(-1);
     expect(SCRUB.indexOf('</Reanimated.View>')).toBeLessThan(coverAt);
-    expect(SCRUB).toMatch(/<RNAnimated\.View\s+pointerEvents="none"/);
+    expect(SCRUB).toMatch(/<RNAnimated\.View\s+testID="scrubber-head-cover"\s+pointerEvents="none"/);
     expect(SCRUB).toMatch(/translateY: RNAnimated\.multiply\(headCover\.offset, -1\)/);
     // Its foot dissolves the way the dock's does over the rows.
     expect(SCRUB).toMatch(/colors=\{\[headCover\.color, `\$\{headCover\.color\}00`\]\}/);

@@ -1808,6 +1808,37 @@ describe('a track the library does not contain', () => {
       expect(flat.width).toBeGreaterThanOrEqual(28);
     });
 
+    /**
+     * WHERE THE LINE BEGINS, MEASURED — not scanned.
+     *
+     * Mark, 2026-12-26: "let the gradient and index scroll bar line be
+     * underneath transcript to start from there." The destination rows
+     * (Voice recordings … Transcribe) are the list's HEADER, so the thing
+     * that decides this is two layout passes multiplied out, and a source
+     * scan can only pin that the right names were used. This pins the
+     * number: the cover's foot lands on the first track's upper edge.
+     */
+    test('the head cover reaches the first TRACK, not the first row', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const { Animated } = require('react-native');
+      const scroll = new Animated.Value(0);
+      const view = await render(
+        <MusicVault onClose={jest.fn()} chromeScrollAnim={scroll} chromePx={scroll} />,
+      );
+      // Nothing is covered until both halves have measured themselves.
+      await act(async () => {
+        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 120 } } });
+        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+      });
+      const cover = Object.assign(
+        {},
+        ...[].concat(view.getByTestId('scrubber-head-cover').props.style || []).flat(),
+      );
+      // The dock's reserved room PLUS the header above the first track —
+      // 120 alone was the bug, the line starting beside Voice recordings.
+      expect(cover.height).toBe(420);
+    });
+
     test('no rail while another vault page is the one on screen', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} pageActive={false} />);
