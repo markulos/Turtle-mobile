@@ -3483,8 +3483,9 @@ export default function MusicVault({
            * changed the length of the scrollbar, which is not something a
            * sort is allowed to do.
            *
-           * So the band is one band. The taper went with the split: the
-           * line ends where the panel ends, on the same cap.
+           * So the band is one band, and the taper under the dock is one
+           * taper — it was the line's alone for a day, which is half of
+           * what made the two different lengths.
            *
            * …AND IT STARTS WHERE THE PANEL NOW DOES TOO. Mark, the next
            * hour: "let the alphabetical scroll index rail start from
@@ -3504,6 +3505,27 @@ export default function MusicVault({
            */
           topInset={sortAZ ? railTopPx : topInset + 8}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          /**
+           * …AND IT IS DRAWN PAST THAT, TO THE FOOT OF THE SCREEN.
+           *
+           * Mark, 2026-12-27: "on scroll down let the index scroll rail
+           * stretch out in the height direction all the way down to the
+           * bottom." Started at the first track and stopped above the
+           * dock, the rail had become a short bar floating in the middle
+           * of the right-hand edge.
+           *
+           * The same number as the bound above, which is what makes it
+           * exact: everything that MARKS a position — the travel, the
+           * letters, the grab — still stops where it stopped, and the bar
+           * alone carries on under the dock and ramps out there. A line
+           * that ends in mid-air reads as a line that was cut; one that
+           * fades under the dock reads as a line the dock sits on.
+           *
+           * Both dresses, unlike the day this first shipped: see the
+           * taper's own note in TimelineScrubber for why the lettered
+           * slab is allowed one now.
+           */
+          bottomTail={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           // Where the line begins INSIDE that band, and the node that
           // walks it up. The line dress only — not because the panel
           // wants a different band (it no longer does) but because the

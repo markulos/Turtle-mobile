@@ -290,6 +290,16 @@ const HANDLE_LANE = INDEX_RIGHT + 12;
  */
 const BAR_FILL = 'rgba(12,12,13,0.92)';
 /**
+ * …and the same colour at nothing, for the ramps at either end.
+ *
+ * A gradient out of a translucent fill has to end on the SAME rgb at zero
+ * alpha or it ramps through grey on its way out — the note by
+ * `handleTrackOut` is the same rule learnt on the track. `${BAR_FILL}00`
+ * does not work here the way it does on the hairline: that one is a hex
+ * string and this one is not.
+ */
+const BAR_FILL_OUT = 'rgba(12,12,13,0)';
+/**
  * The bar has NO WIDTH of its own. Mark, 2026-12-17: "adjust the index bar
  * width so it auto resizes to its appropriate width".
  *
@@ -2001,6 +2011,11 @@ const TimelineScrubber = ({
    * silhouette with a step in it.
    */
   const barWidth = hasSlots ? barW : BAR_LINE_W;
+  // The bar's own ink and the same colour at nothing, for the ramp at
+  // either end of it. One pair, so a dress cannot ramp out through a
+  // colour it is not drawn in.
+  const barInk = hasSlots ? BAR_FILL : LINE_FILL;
+  const barInkOut = hasSlots ? BAR_FILL_OUT : `${LINE_FILL}00`;
   /** The dress with no alphabet on it: a hairline, a dot, and no resting swerve. */
   const bareBar = !!indexBar && !hasSlots;
   /**
@@ -2107,31 +2122,47 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <RNAnimated.View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }, headShift]} />
+        <RNAnimated.View
+          pointerEvents="none"
+          style={[
+            styles.indexBackdrop,
+            { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: barInk },
+            // Square at the foot when the ramp carries on below it, or the
+            // bar ends in a cap and the fade hangs off it as a second
+            // object. With no ramp the cap is the end and stays rounded.
+            bottomTail > 0 ? styles.barFootSquare : null,
+            headShift,
+          ]}
+        />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
       {/* …and the ramp it begins on, on the same edge. */}
       {indexBar && headShift ? (
         <RailHead
-          colors={[`${hasSlots ? BAR_FILL : LINE_FILL}00`, hasSlots ? BAR_FILL : LINE_FILL]}
+          colors={[barInkOut, barInk]}
           right={barRight}
           width={barWidth}
           style={headRamp}
         />
       ) : null}
 
-      {/* THE TAPER, where the line goes under the dock. Only the LINE
-          dress has one: the lettered slab ends in a rounded cap, and a
-          fading stick hanging off a cap reads as two objects rather than
-          as one bar running out of the frame.
-          It is a gradient and NOT a page-coloured veil over the line —
+      {/* THE TAPER, where the rail goes under the dock — and BOTH dresses
+          have one now. Mark, 2026-12-27: "on scroll down let the index
+          scroll rail stretch out in the height direction all the way down
+          to the bottom." The old note here said a fading stick hanging off
+          the lettered slab's rounded cap reads as two objects; true of a
+          2pt stick under a 21pt slab, and not of this — the ramp is the
+          bar's own width and the cap is squared to meet it, so what runs
+          out of the frame is one bar.
+
+          It is a gradient and NOT a page-coloured veil over the rail —
           the rows scroll past behind this, so a veil would be a band of
           background sliding over somebody's track titles. */}
-      {bareBar && bottomTail > 0 ? (
+      {indexBar && bottomTail > 0 ? (
         <LinearGradient
           pointerEvents="none"
-          colors={[LINE_FILL, `${LINE_FILL}00`]}
+          colors={[barInk, barInkOut]}
           style={[styles.tail, { right: barRight, width: barWidth, height: bottomTail }]}
         />
       ) : null}
@@ -2516,6 +2547,11 @@ const styles = StyleSheet.create({
   tail: {
     position: 'absolute',
     bottom: 0,
+  },
+  // …and the cap it loses when there is one. See the tail's JSX.
+  barFootSquare: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
   },
   // The line's FIRST stretch, the mirror of `tail`: pinned to the head of
   // the strip and translated down to wherever the line currently begins.

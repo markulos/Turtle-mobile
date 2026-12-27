@@ -382,9 +382,13 @@ describe('the handle’s grab zone', () => {
     // NOT 0: the travel's first points would sit behind the notch shield,
     // so the dot would be invisible for the top of the list.
     expect(props).not.toMatch(/topInset=\{0\}/);
-    // …and no tail: the line ends where the panel ends, on the same cap,
-    // rather than running on under the dock and fading out there.
-    expect(props).not.toMatch(/bottomTail=/);
+    // …and the SAME number again as the tail, in both orders: everything
+    // that marks a position stops at the bound above, and the bar alone
+    // carries on under the dock. Mark, 2026-12-27: "on scroll down let
+    // the index scroll rail stretch out in the height direction all the
+    // way down to the bottom."
+    expect(props).toMatch(/bottomTail=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
+    expect(props).not.toMatch(/bottomTail=\{sortAZ/);
     // The head BEGINS at the first track and climbs from there, riding the
     // list's own scroll so the edge stays on the row it belongs to.
     expect(props).toMatch(/headStart=\{!sortAZ && !searching && dockH > 0 && headRide/);
@@ -423,7 +427,7 @@ describe('the handle’s grab zone', () => {
     expect(SCRUB).toMatch(/\{ translateY: headUp\.interpolate\(\{ inputRange: \[0, 2\], outputRange: \[0, 1\] \}\) \}/);
     expect(SCRUB).toMatch(/\{ scaleY: headUp\.interpolate\(\{ inputRange: \[0, railRun\], outputRange: \[1, 0\], extrapolate: 'clamp' \}\) \}/);
     // Both drawn lanes take it, or they start at different rows.
-    expect(SCRUB).toMatch(/styles\.indexBackdrop,[^\]]*\}, headShift\]/);
+    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,400}?headShift,/);
     expect(SCRUB).toMatch(/styles\.handleRail,[\s\S]{0,400}?headShift,/);
     // The ramp is the line's colour coming UP from nothing — the mirror of
     // the tail — and it goes away once there is no head left to ramp from.
@@ -457,15 +461,21 @@ describe('the handle’s grab zone', () => {
     expect(SCRUB).toMatch(/styles\.indexColumn, \{ bottom: bottomTail, minWidth: BAR_MIN_W \}/);
     // A GRADIENT, not a page-coloured veil: the rows scroll past behind
     // this, and a veil would be a band of background sliding over them.
-    const tails = SCRUB.match(/<LinearGradient\n\s+pointerEvents="none"\n\s+colors=\{\[(?:LINE_FILL|handleTrack)/g) || [];
+    const tails = SCRUB.match(/<LinearGradient\n\s+pointerEvents="none"\n\s+colors=\{\[(?:barInk|handleTrack)/g) || [];
     expect(tails).toHaveLength(2);
-    expect(SCRUB).toMatch(/colors=\{\[LINE_FILL, `\$\{LINE_FILL\}00`\]\}/);
+    expect(SCRUB).toMatch(/colors=\{\[barInk, barInkOut\]\}/);
     // The translucent one ends on its OWN rgb at zero alpha, or the ramp
     // composites through grey — a dirty smudge on a 2pt line.
     expect(SCRUB).toMatch(/const handleTrackOut = dark \? 'rgba\(255,255,255,0\)' : 'rgba\(0,0,0,0\)';/);
-    // LINE DRESS ONLY: the slab ends in a cap, and a fading stick hanging
-    // off a cap reads as two objects.
-    expect(SCRUB.match(/\{bareBar && bottomTail > 0 \?/g) || []).toHaveLength(2);
+    // BOTH DRESSES now. The old rule — line only, because a fading stick
+    // hanging off the slab's rounded cap reads as two objects — was true
+    // of a 2pt stick under a 21pt slab. The ramp is the bar's own width,
+    // and the cap is squared to meet it, so one bar runs out of frame.
+    expect(SCRUB).toMatch(/\{indexBar && bottomTail > 0 \?/);
+    expect(SCRUB).toMatch(/bottomTail > 0 \? styles\.barFootSquare : null,/);
+    expect(SCRUB).toMatch(/const BAR_FILL_OUT = 'rgba\(12,12,13,0\)';/);
+    // …and the handle's track keeps its own, which is the second one.
+    expect(SCRUB.match(/\{bareBar && bottomTail > 0 \?/g) || []).toHaveLength(1);
   });
 
   test('the photo rail clears BOTH platform minimums on both axes', () => {
@@ -503,7 +513,10 @@ describe('the handle’s grab zone', () => {
     // the regression, and it would slip past a single match.
     // (The index bar's own backdrop is an RNAnimated.View — it carries the
     // head's scale. Same rule: it must still take no touch.)
-    const backdrops = SCRUB.match(/<(?:View|RNAnimated\.View)\s+pointerEvents="none"\s+style=\{\[styles\.(?:indexBackdrop|rail)/g) || [];
+    // The comma matters: `styles.rail` without it also catches the ramp
+    // at the bar's head (`styles.railHead`), which is a third view and
+    // would make this pass for the wrong reason.
+    const backdrops = SCRUB.match(/pointerEvents="none"\s+style=\{\[\s*styles\.(?:indexBackdrop|rail),/g) || [];
     expect(backdrops).toHaveLength(2);
     // The index column is the one that could plausibly forget: it is a solid
     // bar covering the handle's whole travel, drawn OVER it (so the lens does
@@ -1160,7 +1173,7 @@ describe('the index bar sizes and spaces itself', () => {
     // THE SILHOUETTE IS THREE VIEWS. The backdrop, the swerve's clip and
     // the readout describe one shape between them, so all three read
     // `barRight`; one of them reading the constant is a step in the bar.
-    expect(SCRUB).toMatch(/styles\.indexBackdrop, \{ right: barRight,/);
+    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,20}?\{ right: barRight,/);
     expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT/);
     expect(SCRUB).toMatch(/: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP/);
     // …but the GRAB does not move with it: same place in both dresses
@@ -1318,7 +1331,7 @@ describe('the index bar sizes and spaces itself', () => {
     // The line is OPAQUE: the swerve sits on it, and two translucent fills
     // overlapping print as a darker patch.
     expect(SCRUB).toMatch(/const LINE_FILL = '#[0-9A-Fa-f]{6}';/);
-    expect(SCRUB).toMatch(/backgroundColor: hasSlots \? BAR_FILL : LINE_FILL/);
+    expect(SCRUB).toMatch(/const barInk = hasSlots \? BAR_FILL : LINE_FILL;/);
     expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);
   });
 
