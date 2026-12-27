@@ -21,6 +21,21 @@ jest.mock('../EdgeSwipePage', () => {
   return ({ visible, children }) => (visible ? React.createElement(View, null, children) : null);
 });
 
+// The contributor's source. Mocked down to one button that hands back a
+// fixed pick: the real one reads the safe area and fetches a vault, and what
+// these tests are about is what the page DOES with a pick.
+// `mock`-prefixed, which is the one name a jest.mock factory may reach for.
+let mockPick = [{ id: 'mine1' }, { id: 'mine2' }];
+jest.mock('../VaultImagePicker', () => {
+  const React = require('react');
+  const { Pressable, Text } = require('react-native');
+  return ({ visible, onPick }) => (visible ? React.createElement(
+    Pressable,
+    { testID: 'vault-picker-pick', onPress: () => onPick(mockPick) },
+    React.createElement(Text, null, 'pick'),
+  ) : null);
+});
+
 // A picture the tests can find: expo-image's native view has no public query.
 jest.mock('expo-image', () => {
   const React = require('react');
@@ -30,7 +45,7 @@ jest.mock('expo-image', () => {
 
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import SharedBoardPage from '../SharedBoardPage';
 
 const theme = {
@@ -198,4 +213,100 @@ describe('SharedBoardPage', () => {
       expect(view.queryByTestId('shared-item-no-cover-m1')).toBeNull();
     });
   });
+});
+
+/**
+ * ── A BOARD YOU WERE GIVEN EDIT ON ─────────────────────────────────────────
+ *
+ * Mark, 2026-12-27: "if type is edit they can also add to the board from
+ * their app." Two writes and no more, and the pins below are mostly about
+ * what the page must NOT offer: the ⁺ on a view-only share, a long-press
+ * on somebody else's photo, or any write at all against a pond whose server
+ * has not learnt the routes yet.
+ */
+describe('SharedBoardPage, with edit', () => {
+  // Restored per test rather than once for the file: a spy left on the
+  // prototype outlives the test that made it (and its call count with it).
+  beforeEach(() => {
+    mockPick = [{ id: 'mine1' }, { id: 'mine2' }];
+    jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => { Alert.alert.mockRestore?.(); });
+
+  const editApi = (items, over = {}) => ({
+    get: jest.fn(async () => ({
+      success: true, album: 'Trip', items, total: items.length, hasMore: false, canEdit: true,
+    })),
+    post: jest.fn(async () => ({ success: true, added: 1, skipped: 0, total: items.length + 1 })),
+    delete: jest.fn(async () => ({ success: true, removed: 1 })),
+    ...over,
+  });
+
+
+  test('a view-only board offers no way to add', async () => {
+    // The card may say edit and the server disagree a moment later — what is
+    // drawn follows the ANSWER, not the card that opened the page.
+    const api = okApi([item('m1')]);
+    const view = await draw(api, { board: { ...BOARD, canEdit: true } });
+    await waitFor(() => expect(view.getByTestId('shared-item-m1')).toBeTruthy());
+    expect(view.queryByTestId('shared-board-add')).toBeNull();
+  });
+
+  test('the + opens the vault picker, and nothing is picked until it does', async () => {
+    const api = editApi([item('m1')]);
+    const view = await draw(api, { board: { ...BOARD, canEdit: true } });
+    await waitFor(() => expect(view.getByTestId('shared-board-add')).toBeTruthy());
+    // Not mounted while shut: it reads the safe area on every render.
+    expect(view.queryByTestId('vault-picker-pick')).toBeNull();
+    fireEvent.press(view.getByTestId('shared-board-add'));
+    await waitFor(() => expect(view.getByTestId('vault-picker-pick')).toBeTruthy());
+  });
+
+  test('adding posts ids to the SHARE and re-reads the board', async () => {
+    const api = editApi([item('m1')]);
+    const view = await draw(api, { board: { ...BOARD, canEdit: true } });
+    await waitFor(() => expect(view.getByTestId('shared-board-add')).toBeTruthy());
+    const reads = api.get.mock.calls.length;
+
+    fireEvent.press(view.getByTestId('shared-board-add'));
+    await waitFor(() => expect(view.getByTestId('vault-picker-pick')).toBeTruthy());
+    await act(async () => { fireEvent.press(view.getByTestId('vault-picker-pick')); });
+
+    // The SHARE id and the ids, and nothing that names the board or its
+    // owner — the server decides both from the row.
+    expect(api.post).toHaveBeenCalledWith('/shared-albums/share_1/items', { ids: ['mine1', 'mine2'] });
+    // …and the board is re-read rather than spliced: a contribution lands
+    // wherever its own date puts it, which is usually not the end.
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(reads));
+
+    // …AND A PICK THAT ADDS NOTHING SAYS SO. Everything already in the board
+    // is skipped rather than failed, so the honest answer to "I added two
+    // photos that were both already here" is a sentence, not a silent redraw
+    // that looks like the button did nothing. Same mounted page on purpose:
+    // this file is already near the point where another mount stops
+    // rendering at all.
+    api.post.mockResolvedValueOnce({ success: true, added: 0, skipped: 2 });
+    fireEvent.press(view.getByTestId('shared-board-add'));
+    await waitFor(() => expect(view.getByTestId('vault-picker-pick')).toBeTruthy());
+    await act(async () => { fireEvent.press(view.getByTestId('vault-picker-pick')); });
+    expect(Alert.alert.mock.calls.at(-1)[0]).toBe('Nothing to add');
+  });
+
+  test('a long-press takes out MY contribution, and is not offered on theirs', async () => {
+    const api = editApi([item('m1'), item('mine1', { mine: true })]);
+    const view = await draw(api, { board: { ...BOARD, canEdit: true } });
+    await waitFor(() => expect(view.getByTestId('shared-item-mine1')).toBeTruthy());
+
+    // The owner's photo is not an editor's to remove.
+    expect(view.getByTestId('shared-item-m1').props.onLongPress).toBeUndefined();
+
+    fireEvent(view.getByTestId('shared-item-mine1'), 'longPress');
+    const [title, body, buttons] = Alert.alert.mock.calls.at(-1);
+    expect(title).toContain('Take this out');
+    expect(body).toContain('stays in your own vault');
+    await act(async () => { await buttons.find((b) => b.text === 'Take out').onPress(); });
+    expect(api.delete).toHaveBeenCalledWith('/shared-albums/share_1/items?ids=mine1');
+  });
+
+
 });

@@ -227,14 +227,31 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
    * folder is not a thing to discover afterwards. Going back to view is
    * confirmed too, because it takes something away from a person who may be
    * halfway through using it.
+   *
+   * A BOARD's edit is a narrower thing than a folder's and the copy says so.
+   * All it opens is contributing: their own photos in, their own photos back
+   * out. They cannot take yours out of your board, rename it or pass it on.
+   * What "view only" takes away is also different — their contributions stop
+   * showing in the board, because the grant is what made them visible there
+   * at all (server/services/albumContributors.js).
    */
   const changePermission = useCallback((person) => {
     const toEdit = person.permission !== 'edit';
+    const isFolder = subject.kind === 'folder';
     Alert.alert(
-      toEdit ? `Let ${person.name} edit “${label}”?` : `Make it view only for ${person.name}?`,
+      // A folder's edit is a wider word than a board's, and the title is the
+      // only part most people read: "edit" for the one that can rename and
+      // unfile, "add to" for the one that can only contribute.
       toEdit
-        ? 'They will be able to add files, take files out, rename folders and make new ones. They still cannot delete the folder or pass it on.'
-        : 'They keep seeing the folder, but can no longer change anything in it. Files they already added stay where they are.',
+        ? (isFolder ? `Let ${person.name} edit “${label}”?` : `Let ${person.name} add to “${label}”?`)
+        : `Make it view only for ${person.name}?`,
+      isFolder
+        ? (toEdit
+          ? 'They will be able to add files, take files out, rename folders and make new ones. They still cannot delete the folder or pass it on.'
+          : 'They keep seeing the folder, but can no longer change anything in it. Files they already added stay where they are.')
+        : (toEdit
+          ? `They will be able to put their own photos into this ${noun}, and take their own back out. They cannot remove yours, rename it or pass it on.`
+          : `They keep seeing the ${noun}, but can no longer add to it — and anything they did add stops showing in it. Nothing of theirs is deleted.`),
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -272,7 +289,9 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
       <Text style={s.sectionNote}>
         {subject.kind === 'folder'
           ? 'The folder appears in their own Files, with the folders inside it. New shares are view only — tap a name to let them add files, take files out, rename folders and make new ones. Nobody you share with can delete the folder or pass it on.'
-          : 'The board appears in their own vault. Nothing to send, nothing to leak — their access is their login.'}
+          : subject.kind === 'track'
+            ? 'The track appears in their own library. Nothing to send, nothing to leak — their access is their login.'
+            : `The ${noun} appears in their own vault. Nothing to send, nothing to leak — their access is their login. New shares are view only — tap a name to let them add their own photos to it.`}
       </Text>
 
       {!!error && (

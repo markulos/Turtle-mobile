@@ -8,10 +8,28 @@
  * a user id — that could widen what comes back. That is why this page sends the
  * id and nothing else.
  *
- * READ-ONLY ON PURPOSE. An album share carries permission 'view' and the server
- * stores nothing else today, so there is no select mode, no tagging, no delete
- * and no upload. The one thing you may do is hand the board back — "Leave" —
- * which is the recipient's half of DELETE /api/album-access/:id.
+ * READ-ONLY UNLESS YOU WERE GIVEN EDIT. Mark, 2026-12-27: "on share within the
+ * board allow other pond members to choose access type and if type is edit they
+ * can also add to the board from their app." So the page has exactly two writes
+ * now, and the list is deliberately that short:
+ *
+ *   · ADD media of your own (the ＋ in the header → VaultImagePicker → POST
+ *     /api/shared-albums/:id/items). Your rows stay YOURS — a board is a tag,
+ *     and the pond widens the board's read pin to its editors rather than
+ *     moving your photo into somebody else's library.
+ *   · TAKE YOUR OWN BACK OUT (long-press a photo you put in). Only yours: the
+ *     server pins that write to the caller's own rows, so the owner's pictures
+ *     are not an editor's to remove, and the page only offers it where the
+ *     item came back marked `mine`.
+ *
+ * Still absent, on purpose: renaming, deleting, re-sharing, select mode, and
+ * any write at all without `canEdit`. An editor is a contributor, not a second
+ * owner. The one thing anybody may do is hand the board back — "Leave" — which
+ * is the recipient's half of DELETE /api/album-access/:id.
+ *
+ * THE PHONE SHIPS AHEAD OF THE POND'S SERVER, so `canEdit` is read from the
+ * response and defaults to false: against a server that predates this, every
+ * board is view-only and the page is exactly what it was.
  *
  * Rendered as an EdgeSwipePage in OVERLAY mode, like ShareInsightsPage: the
  * vault already lives inside a Modal and iOS will not present a second sibling
@@ -31,6 +49,10 @@ import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
+// The contributor's source: a grid of your OWN vault, not the camera roll.
+// An in-tree overlay like this page, for the same reason — iOS will not
+// present a sibling Modal over an open one.
+import VaultImagePicker from './VaultImagePicker';
 import { audioPicturePath } from './trackCover';
 import { tapHaptic, notifyHaptic } from '../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -141,6 +163,18 @@ export default function SharedBoardPage({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [lightbox, setLightbox] = useState(null); // index, or null
+  /**
+   * Whether this share lets me add to the board.
+   *
+   * Read from the SERVER's answer, not from the card that opened the page:
+   * the owner can drop somebody to view between one look and the next, and
+   * the ＋ must go with it. Seeded from the card so the header does not flick
+   * while the first page loads, and false on any pond whose server has not
+   * been deployed yet — it simply never sends the field.
+   */
+  const [canEdit, setCanEdit] = useState(!!board?.canEdit);
+  const [picking, setPicking] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   const shareId = board?.shareId;
   const { width } = Dimensions.get('window');
@@ -158,6 +192,7 @@ export default function SharedBoardPage({
     setItems([]);
     setPage(1);
     setLightbox(null);
+    setPicking(false);
     (async () => {
       try {
         const res = await api.get(`/shared-albums/${shareId}/items?page=1&limit=${PAGE_SIZE}`);
@@ -165,6 +200,7 @@ export default function SharedBoardPage({
         setItems(res?.items || []);
         setTotal(res?.total || 0);
         setHasMore(!!res?.hasMore);
+        setCanEdit(!!res?.canEdit);
       } catch (e) {
         if (cancelled) return;
         // A 404 here is the honest case, not a bug: the owner revoked it, or
@@ -201,6 +237,91 @@ export default function SharedBoardPage({
       setLoadingMore(false);
     }
   }, [api, hasMore, loading, loadingMore, page, shareId]);
+
+  /**
+   * Re-read page one after a write, rather than splicing the response in.
+   *
+   * The grid is ordered by date and paged; a contribution lands wherever its
+   * own date puts it, which is usually not the end. Inserting locally would
+   * put it in the wrong place and then disagree with the next page fetch.
+   */
+  const reload = useCallback(async () => {
+    try {
+      const res = await api.get(`/shared-albums/${shareId}/items?page=1&limit=${PAGE_SIZE}`);
+      setItems(res?.items || []);
+      setTotal(res?.total || 0);
+      setHasMore(!!res?.hasMore);
+      setCanEdit(!!res?.canEdit);
+      setPage(1);
+    } catch { /* the grid keeps what it has; the next open re-reads */ }
+  }, [api, shareId]);
+
+  /**
+   * Put photos of mine into this board.
+   *
+   * `added` and `skipped` come back separately because they are different
+   * answers: a row already in the board, or one that stopped being mine
+   * between the pick and the post, is skipped rather than failed — a
+   * multi-select should not be all or nothing. Saying so matters only when
+   * NOTHING landed, which is the one case somebody would otherwise read as
+   * the button doing nothing.
+   */
+  const addPicked = useCallback(async (picked) => {
+    setPicking(false);
+    const ids = (picked || []).map((p) => p?.id).filter(Boolean);
+    if (!ids.length) return;
+    setAdding(true);
+    try {
+      const res = await api.post(`/shared-albums/${shareId}/items`, { ids });
+      if (!res?.success) throw new Error(res?.message || res?.error || 'Could not add those');
+      notifyHaptic('success');
+      await reload();
+      if (!res.added) {
+        Alert.alert(
+          'Nothing to add',
+          ids.length === 1
+            ? 'That photo is already in this board.'
+            : 'Those photos are already in this board.',
+        );
+      }
+    } catch (e) {
+      notifyHaptic('error');
+      Alert.alert(
+        'Could not add to this board',
+        /VIEW_ONLY/i.test(e?.message || '')
+          ? 'You have view-only access to this board now.'
+          : (e?.message || 'Please try again.'),
+      );
+    } finally {
+      setAdding(false);
+    }
+  }, [api, reload, shareId]);
+
+  /** Take one of my own contributions back out. Mine only — see the header. */
+  const removeMine = useCallback((item) => {
+    Alert.alert(
+      'Take this out of the board?',
+      `It stays in your own vault — only ${board?.ownerName || 'the owner'}’s board loses it.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Take out',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const res = await api.delete(`/shared-albums/${shareId}/items?ids=${encodeURIComponent(item.id)}`);
+              if (!res?.success) throw new Error(res?.message || 'Could not take it out');
+              notifyHaptic('success');
+              await reload();
+            } catch (e) {
+              notifyHaptic('error');
+              Alert.alert('Could not take it out', e?.message || 'Please try again.');
+            }
+          },
+        },
+      ],
+    );
+  }, [api, board, reload, shareId]);
 
   const leave = useCallback(() => {
     Alert.alert(
@@ -245,6 +366,26 @@ export default function SharedBoardPage({
               {`From ${board?.ownerName || 'someone in your pond'}${total ? ` · ${total} item${total === 1 ? '' : 's'}` : ''}`}
             </Text>
           </View>
+          {/* ＋ only where the pond will honour it. A control for a request
+              that would come back 403 is worse than no control, and on a
+              server that predates this feature `canEdit` never arrives. */}
+          {canEdit ? (
+            <Pressable
+              testID="shared-board-add"
+              onPress={() => { tapHaptic(); setPicking(true); }}
+              disabled={adding}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={`Add photos to ${board?.album}`}
+              style={styles.headerAction}
+            >
+              {adding ? (
+                <ActivityIndicator size="small" color={c.textSecondary} />
+              ) : (
+                <MaterialCommunityIcons name="plus" size={24} color={c.textPrimary} />
+              )}
+            </Pressable>
+          ) : null}
           <Pressable
             testID="shared-board-leave"
             onPress={() => { tapHaptic(); leave(); }}
@@ -285,6 +426,10 @@ export default function SharedBoardPage({
               <Pressable
                 testID={`shared-item-${item.id}`}
                 onPress={() => { tapHaptic(); setLightbox(index); }}
+                // Only on something I put here, and only while I still hold
+                // edit — `mine` is the server's answer about the caller, not
+                // a user id the page compares for itself.
+                onLongPress={canEdit && item.mine ? () => { tapHaptic(); removeMine(item); } : undefined}
                 accessibilityRole="imagebutton"
                 accessibilityLabel={item.originalName || 'Photo'}
                 style={{ width: cell, height: cell, backgroundColor: c.surfaceHighlight }}
@@ -326,6 +471,24 @@ export default function SharedBoardPage({
             onClose={() => setLightbox(null)}
             getFullUrl={getFullUrl}
             theme={theme}
+          />
+        ) : null}
+
+        {/* The contributor's source. Mounted inside this page rather than
+            handed down from MediaGallery, so the whole feature is one file to
+            read — and mounted only while it is OPEN rather than hidden behind
+            `visible`, because it reads the safe area on every render and this
+            page is drawn in places (and tests) that have no provider above
+            it. It fetches on mount, so there is nothing lost by it. */}
+        {picking ? (
+          <VaultImagePicker
+            visible
+            onClose={() => setPicking(false)}
+            onPick={addPicked}
+            theme={theme}
+            api={api}
+            getFullUrl={getFullUrl}
+            maxSelection={100}
           />
         ) : null}
       </View>

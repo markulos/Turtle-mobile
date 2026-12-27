@@ -18,11 +18,18 @@
  *     paid for and the row should go the instant you say so.
  *   · `addable` excludes whoever already has it. /friends already excludes me,
  *     so there is no self to filter.
- *   · A FOLDER's grant can carry 'edit'; a board's and a track's cannot. That
- *     is a server fact (PERMISSIONS in routes/folderAccess.js vs
+ *   · A FOLDER's and a BOARD's grant can carry 'edit'; a track's cannot. That
+ *     is a server fact (PERMISSIONS in routes/folderAccess.js and
  *     routes/albumAccess.js), so `canSetPermission` is reported from here
- *     rather than each caller guessing — a toggle on a board would be a
+ *     rather than each caller guessing — a toggle on a track would be a
  *     control for a request the pond has no route for.
+ *
+ *     Boards joined it on 2026-12-27, on Mark's "on share within the board
+ *     allow other pond members to choose access type and if type is edit they
+ *     can also add to the board from their app". The phone ships ahead of the
+ *     pond's server, as it always does, so the PATCH may 404 on a box that has
+ *     not been deployed yet — `setPermission` says so in words rather than
+ *     failing silently, which is the one thing a toggle must never do.
  *
  * The two endpoint families are the same shape by design (see
  * server/routes/albumAccess.js), so the only thing a caller varies is the noun.
@@ -143,13 +150,13 @@ export function usePondAccess(api, { kind = 'album', id, enabled = true, onChang
     } catch (e) {
       const msg = e?.message || '';
       setError(/\b404\b/.test(msg) || /Cannot PATCH/i.test(msg)
-        ? 'This pond’s server cannot change a folder’s permission yet.'
+        ? `This pond’s server cannot change a ${kind === 'folder' ? 'folder' : 'board'}’s access yet.`
         : (msg || 'Could not change that'));
       return false;
     } finally {
       setBusyId(null);
     }
-  }, [api, onChanged, paths.revoke]);
+  }, [api, kind, onChanged, paths.revoke]);
 
   return {
     people,
@@ -162,8 +169,8 @@ export function usePondAccess(api, { kind = 'album', id, enabled = true, onChang
     grant,
     revoke,
     setPermission,
-    // Only a folder share carries a permission the pond will honour.
-    canSetPermission: kind === 'folder',
+    // A track is one row handed over; there is nothing to edit about it.
+    canSetPermission: kind === 'folder' || kind === 'album',
   };
 }
 
