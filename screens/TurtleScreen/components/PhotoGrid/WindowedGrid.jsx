@@ -37,6 +37,7 @@ import React, {
 import { View, ScrollView, RefreshControl } from 'react-native';
 import { windowFor, slotOf, leadFor, viewableRows, overlapRows, isNearEnd } from '../../../../utils/gridWindow';
 import { probeAdd, probeNow } from '../../../../utils/gridPerf';
+import { SCROLL_INDICATOR } from '../../../../utils/scrollIndicator';
 
 // How far ahead of a moving scroll the window leans, as time: where the
 // scroll will be in a tenth of a second at its present speed.
@@ -261,7 +262,11 @@ const WindowedGridInner = forwardRef(function WindowedGrid({
 
   return (
     <View style={outerStyle} collapsable={false}>
+      {/* The house rule for where a scroll bar sits (utils/scrollIndicator)
+          comes first, so a caller that shows the bar gets it on the edge; the
+          photo grid itself shows none. */}
       <ScrollView
+        {...SCROLL_INDICATOR}
         {...scrollProps}
         ref={scrollRef}
         contentContainerStyle={contentContainerStyle}
