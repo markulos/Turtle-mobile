@@ -3415,13 +3415,12 @@ export default function MusicVault({
           visible full height to top edge of screen as a fixed rail along
           tracks but gradient tapper off behind the dock navbar overlay."
 
-          So the two dresses answer differently, which is the same split
-          they already make about where they stand (TimelineScrubber's
-          INDEX_RIGHT vs INDEX_LINE_RIGHT). The LINE is an indicator: it is
-          as long as the list is, from the first visible track down past
-          the dock. The LETTERED PANEL is something you read and press, and
-          it stays in the clear band it has always had — letters hidden
-          behind the search dock are letters nobody can land on.
+          The two dresses answered that differently for a day — the line
+          running the whole edge, the panel staying in its clear band —
+          and 2026-12-27 ends the split: "match the height extents and
+          gradients of the recents rail to the alphabetical rail." One
+          band now, the panel's, with the line's own head riding inside
+          it. See the props below.
 
           Mark, later the same day: "let the gradient and index scroll bar
           line be underneath transcript to start from there." The first
@@ -3442,21 +3441,38 @@ export default function MusicVault({
           data={musicScrubData}
           onJump={handleMusicScrubJump}
           inverted={false}
-          // The line starts where the TRACKS do once the chrome has gone:
-          // the safe area, which is where the notch shield clips them. Not
-          // 0 — the travel's first points would be behind that shield, so
-          // the dot would spend the top of the list invisible.
-          topInset={sortAZ ? topInset + 8 : Math.max(0, searchTopInset ?? topInset)}
+          /**
+           * ── ONE BAND, BOTH ORDERS ────────────────────────────────────
+           *
+           * Mark, 2026-12-27: "match the height extents and gradients of
+           * the recents rail to the alphabetical rail."
+           *
+           * They were two different rails wearing the same name. The
+           * lettered panel sat in a clear band — 8pt under the vault
+           * header, stopping above the now-playing bar, hard rounded caps
+           * at both ends. The line ran from the SAFE AREA (107pt higher,
+           * under the status bar) down past its own travel to the foot of
+           * the screen, tapering out behind the dock. Switching the sort
+           * changed the length of the scrollbar, which is not something a
+           * sort is allowed to do.
+           *
+           * So the band is the panel's, declared once, and neither
+           * expression branches on the sort any more. The taper goes with
+           * it: the line ends where the panel ends, on the same cap.
+           *
+           * What does NOT change is where the line BEGINS at rest — see
+           * headStart below. That is the first track's edge, which is the
+           * whole of the last two days, and it is a transform ON this
+           * band rather than a second set of bounds.
+           */
+          topInset={topInset + 8}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // …and the line is DRAWN to the foot of the screen, fading out
-          // under the dock, while everything that marks a position still
-          // stops at the bound above. Same number: the taper is exactly
-          // the stretch the rail used to end short of.
-          bottomTail={sortAZ ? 0 : (nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // Where the line begins, and the node that walks it up.
-          // Only the line dress: the lettered panel keeps the clear band
-          // it has always had, and shortening that one would change how
-          // many letters print.
+          // Where the line begins INSIDE that band, and the node that
+          // walks it up. The line dress only — not because the panel
+          // wants a different band (it no longer does) but because the
+          // letters are a column that is NOT transformed with the slab:
+          // cut the slab's head and the top letters are left printed on
+          // the page with nothing behind them.
           //
           // The FIRST TRACK, not the foot of the dock — the destination
           // rows (Voice recordings … Transcribe) are above the tracks and

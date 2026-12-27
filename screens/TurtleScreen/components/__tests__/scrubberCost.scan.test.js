@@ -342,32 +342,40 @@ describe('the handle’s grab zone', () => {
     expect(MUSIC).toMatch(/paddingRight: ROW_EDGE_PAD,/);
   });
 
-  test('the LINE runs the whole list; the LETTERED panel stays bounded', () => {
+  test('ONE band in both orders, with the line’s own head inside it', () => {
     /**
-     * Two dresses, two answers, and the difference is what each one is FOR.
+     * Two dresses, one scrollbar, and for a day they were different
+     * lengths — switching the sort changed how far the rail ran, which
+     * is not something a sort is allowed to do.
      *
-     * The slab ran the whole edge for a day and Mark sent it back the same
-     * day (2026-12-25): "dont make the scroll edge bar be full height."
-     * Then, 2026-12-26, of the line: "should start at the top of the first
-     * track upper edge and on scroll down should be visible full height to
-     * top edge of screen." Both are pinned here together, because reading
-     * either one alone is how this gets undone in the next pass.
+     * The slab ran the whole edge first and Mark sent it back (2026-12-25):
+     * "dont make the scroll edge bar be full height." Then of the line,
+     * 2026-12-26: "should start at the top of the first track upper edge
+     * and on scroll down should be visible full height to top edge of
+     * screen." Then, 2026-12-27: "match the height extents and gradients
+     * of the recents rail to the alphabetical rail." All three are pinned
+     * here together, because reading any one alone is how this gets undone
+     * in the next pass. What survives all three: ONE band, the lettered
+     * panel's, and inside it a line whose HEAD begins at the first track.
      *
-     * And "the first track" is not "the first row": the same day, "let the
+     * And "the first track" is not "the first row": 2026-12-26, "let the
      * gradient and index scroll bar line be underneath transcript to start
      * from there". The destination rows live in the list's HEADER, so the
      * head is the dock's room PLUS that header, measured.
      */
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
-    expect(props).toMatch(/topInset=\{sortAZ \? topInset \+ 8 : Math\.max\(0, searchTopInset \?\? topInset\)\}/);
+    // NOT branched on the sort, either end. That is the whole of the
+    // 12-27 note: the panel's band, and the line takes it as it is.
+    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
+    expect(props).not.toMatch(/topInset=\{sortAZ/);
     expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
     // NOT 0: the travel's first points would sit behind the notch shield,
     // so the dot would be invisible for the top of the list.
     expect(props).not.toMatch(/topInset=\{0\}/);
-    // The taper is exactly the stretch the rail used to stop short of, so
-    // the line reaches the foot of the screen and fades under the dock.
-    expect(props).toMatch(/bottomTail=\{sortAZ \? 0 : \(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
+    // …and no tail: the line ends where the panel ends, on the same cap,
+    // rather than running on under the dock and fading out there.
+    expect(props).not.toMatch(/bottomTail=/);
     // The head BEGINS at the first track and climbs from there, riding the
     // list's own scroll so the edge stays on the row it belongs to.
     expect(props).toMatch(/headStart=\{!sortAZ && !searching && dockH > 0 && headRide/);

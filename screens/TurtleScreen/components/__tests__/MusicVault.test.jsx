@@ -1792,14 +1792,15 @@ describe('a track the library does not contain', () => {
       expect(grab.props.accessibilityRole).toBe('adjustable');
       const flat = Object.assign({}, ...[].concat(grab.props.style || {}));
       expect(flat.top).toBe(0);
-      // …and it stops where the TRAVEL does, which is no longer the foot of
-      // the strip. The strip runs on to the bottom of the screen so the line
-      // can fade out under the floating dock (Mark, 2026-12-26: "gradient
-      // tapper off behind the dock navbar overlay"); a touch strip that
-      // followed it there would take the dock's own corner.
+      // …and it stops where the strip does, which is where the TRAVEL does.
+      // The two came apart for a day while the line ran on under the dock
+      // and faded there (2026-12-26, "gradient tapper off behind the dock
+      // navbar overlay"); 2026-12-27 put the line back inside the lettered
+      // panel's band — "match the height extents … to the alphabetical
+      // rail" — so there is no drawn-but-untravelled stretch to exclude.
       const strip = Object.assign({}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || {}));
-      expect(strip.bottom).toBe(0);
-      expect(flat.bottom).toBeGreaterThan(0);
+      expect(strip.bottom).toBeGreaterThan(0);
+      expect(flat.bottom).toBe(0);
       // A real strip, not the 5pt lens. The number came down from 44 to 32
       // on 2026-12-25 so the rows' duration and ⋯ could reach the edge; what
       // it must still do is COVER THE BAR, and scrubberCost.scan pins that
@@ -1854,14 +1855,16 @@ describe('a track the library does not contain', () => {
           ? t.translateY.__getValue()
           : t && t.translateY;
       };
-      // topInset is 0 in this harness, so the head is the whole 420.
+      // 420 less the band's own top (topInset + 8, and topInset is 0 in
+      // this harness): the head is measured from where the RAIL starts,
+      // not from the screen's edge.
       //
       // Only the RESTING offset is measurable from here: the node is
       // native-driven, so the host's style keeps the value it mounted with
       // and `scroll.setValue` moves nothing a JS test can read. What that
       // offset becomes under scroll is pinned in scrubberCost.scan instead
       // — the interpolation that maps the scroll onto it, by name.
-      expect(offsetAt(ramp)).toBe(420);
+      expect(offsetAt(ramp)).toBe(412);
     });
 
     test('no rail while another vault page is the one on screen', async () => {
