@@ -1794,6 +1794,33 @@ describe('a track the library does not contain', () => {
       // …and with both halves in, the dock's room plus the header above
       // the first track — the same 520 the line is drawn from.
       expect(topOf()).toBe(520);
+      /**
+       * …AND IT GROWS BACK AS THE HEADER GOES. Mark, 2026-12-27:
+       * "stretch out as needed to fill full height on scroll up."
+       *
+       * In STEPS, because this one is a layout and not a transform: the
+       * letters are placed by the band's height, so the band has to be
+       * laid out again for them to move with it. Rounded UP, so the band
+       * is never shorter than the bar drawn in it.
+       */
+      const scrollTo = async (y) => act(async () => {
+        fireEvent.scroll(view.getByTestId('music-library-list'), {
+          nativeEvent: {
+            contentOffset: { y },
+            contentSize: { height: 4000, width: 402 },
+            layoutMeasurement: { height: 800, width: 402 },
+          },
+        });
+      });
+      // 352 of room (520 − 168), hidden in 24pt steps: 100 scrolled leaves
+      // 252, which rounds up to the 264 step.
+      await scrollTo(100);
+      expect(topOf()).toBe(168 + 264);
+      await scrollTo(300);
+      expect(topOf()).toBe(168 + 72);
+      // …and past the header it is the full band, to the point.
+      await scrollTo(900);
+      expect(topOf()).toBe(168);
     });
 
     /**

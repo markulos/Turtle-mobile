@@ -903,8 +903,18 @@ const INDEX_STRIP_W = Math.max(
  * is above the dock, because a handle you cannot see and cannot touch is
  * not the end of a scrollbar — see `railRun`.
  */
-/** The ramp the line comes in on at its head, matching the tail at its foot. */
+/** The ramp the rail comes in on at its head, matching the tail at its foot. */
 const HEAD_FADE = 14;
+/**
+ * How coarsely the LETTERED panel's head moves, in points of scroll.
+ *
+ * Its head is a layout and not a transform — see the note by `headStep` —
+ * so every step of it is a React render of this component. 24 is about
+ * fifteen renders across a header's worth of scroll and a step small
+ * enough to read as a bar growing; 0 would be a render per frame, and the
+ * page's own scroll handler is required to stay free of React work.
+ */
+const HEAD_LAYOUT_STEP = 24;
 
 /**
  * The head itself: a short ramp out of nothing, in the LINE's own colour,
@@ -915,8 +925,8 @@ const HEAD_FADE = 14;
  * paints over whatever the page is showing there, which on this list was
  * four chevrons, half of "Recent" and the end of the search field.
  */
-const RailHead = ({ colors, right, width, style }) => (
-  <RNAnimated.View testID="scrubber-rail-head" pointerEvents="none" style={[styles.railHead, { right, width }, style]}>
+const RailHead = ({ colors, right, width, height, style }) => (
+  <RNAnimated.View testID="scrubber-rail-head" pointerEvents="none" style={[styles.railHead, { right, width }, height ? { height } : null, style]}>
     <LinearGradient pointerEvents="none" colors={colors} style={StyleSheet.absoluteFill} />
   </RNAnimated.View>
 );
@@ -1056,6 +1066,9 @@ const TimelineScrubber = ({
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
   const [railActive, setRailActive] = useState(false);
+  // How much of the lettered panel's band is still behind the header, to
+  // the nearest HEAD_LAYOUT_STEP. Null until the first scroll says.
+  const [headStep, setHeadStep] = useState(null);
   // What the index bar measured itself to be. Both are written once, from an
   // onLayout, and then sit still — the font and the rail's bounds do not
   // change while you scroll — so this costs one render, not one per frame.
@@ -1228,50 +1241,6 @@ const TimelineScrubber = ({
    */
   const railRun = Math.max(1, railH - bottomTail);
 
-  /**
-   * ── HOW THE LINE'S HEAD IS HELD DOWN ─────────────────────────────────
-   *
-   * `headPts` is how much of the drawn line is hidden at rest — the gap
-   * between the strip's own top and the first row the rail indexes — and
-   * `headUp` is that number falling to zero as the caller's node (the
-   * list's scroll) carries those rows away. Everything below reads
-   * `headUp`: the line's scale, its ramp, and whether the dot is out yet.
-   *
-   * `scaleY` about a fixed FOOT, which is the whole trick. For a box of
-   * height H scaled by s about its centre, the bottom edge rises by
-   * H(1−s)/2, so translating back down by exactly that pins the foot and
-   * the top edge alone comes down by H(1−s). Set s = 1 − headUp/H and the
-   * top edge is headUp below where it was, to the point, on the native
-   * thread, with no layout and no re-render. Guarded on `railH` because
-   * before the strip has measured itself H is 1 and the scale is nonsense.
-   */
-  const headPts = headStart ? Math.max(0, headStart.y - topInset) : 0;
-  const headUp = (headStart && headStart.offset && headPts > 0 && railH > 0)
-    ? headStart.offset.interpolate({ inputRange: [0, headPts], outputRange: [headPts, 0], extrapolate: 'clamp' })
-    : null;
-  const headShift = headUp ? {
-    transform: [
-      // headUp / 2 — the translate that holds the foot still.
-      { translateY: headUp.interpolate({ inputRange: [0, 2], outputRange: [0, 1] }) },
-      { scaleY: headUp.interpolate({ inputRange: [0, railRun], outputRange: [1, 0], extrapolate: 'clamp' }) },
-    ],
-  } : null;
-  // The ramp rides the top edge, and stops existing once there is no head
-  // left to ramp out of — a taper at the top of a full-height line reads as
-  // the line being cut, which is the thing the tail at the foot avoids.
-  const headRamp = headUp ? {
-    opacity: headUp.interpolate({ inputRange: [0, HEAD_FADE], outputRange: [0, 1], extrapolate: 'clamp' }),
-    transform: [{ translateY: headUp }],
-  } : null;
-  // …and the dot is not out while the line it rides is still short of it.
-  // The crossing point is within a point or two of "headUp reaches zero"
-  // (the dot descends by railRun over the same scroll the head climbs
-  // headPts, and railRun is a fraction of the content), so this is the
-  // same moment the cover used to uncover it — without the cover.
-  const headDot = headUp ? {
-    opacity: headUp.interpolate({ inputRange: [0, 24], outputRange: [1, 0], extrapolate: 'clamp' }),
-  } : null;
-
   const markCap = indexBar
     ? Math.max(4, Math.min(27, Math.floor((railRun - 2 * INDEX_PAD_V) / LETTER_PITCH) || 27))
     : 14;
@@ -1329,6 +1298,63 @@ const TimelineScrubber = ({
    */
   const slotCount = marks.length;
   const hasSlots = !!indexBar && slotCount > 1;
+
+  /**
+   * ── HOW THE LINE'S HEAD IS HELD DOWN ─────────────────────────────────
+   *
+   * `headPts` is how much of the band is hidden at rest — the gap between
+   * the strip's own top and the first row the rail indexes — and `headUp`
+   * is that number falling to zero as the caller's node (the list's
+   * scroll) carries those rows away. Everything below reads `headUp`: the
+   * line's scale, its ramp, and whether the dot is out yet.
+   *
+   * THE LINE ONLY. The lettered panel reaches the same place by a stepped
+   * LAYOUT instead (`headStep`, below the mirror) — see the note there
+   * for why an alphabet cannot be cut by a transform. Declared after
+   * `hasSlots` so it can tell the two apart; nothing above this uses it.
+   *
+   * `scaleY` about a fixed FOOT, which is the whole trick. For a box of
+   * height H scaled by s about its centre, the bottom edge rises by
+   * H(1−s)/2, so translating back down by exactly that pins the foot and
+   * the top edge alone comes down by H(1−s). Set s = 1 − headUp/H and the
+   * top edge is headUp below where it was, to the point, on the native
+   * thread, with no layout and no re-render. Guarded on `railH` because
+   * before the strip has measured itself H is 1 and the scale is nonsense.
+   */
+  const headPts = headStart ? Math.max(0, headStart.y - topInset) : 0;
+  const steppedHead = !!headStart && hasSlots;
+  const headUp = (headStart && headStart.offset && !steppedHead && headPts > 0 && railH > 0)
+    ? headStart.offset.interpolate({ inputRange: [0, headPts], outputRange: [headPts, 0], extrapolate: 'clamp' })
+    : null;
+  const headShift = headUp ? {
+    transform: [
+      // headUp / 2 — the translate that holds the foot still.
+      { translateY: headUp.interpolate({ inputRange: [0, 2], outputRange: [0, 1] }) },
+      { scaleY: headUp.interpolate({ inputRange: [0, railRun], outputRange: [1, 0], extrapolate: 'clamp' }) },
+    ],
+  } : null;
+  // The ramp rides the top edge, and stops existing once there is no head
+  // left to ramp out of — a taper at the top of a full-height line reads as
+  // the line being cut, which is the thing the tail at the foot avoids.
+  const headRamp = headUp ? {
+    opacity: headUp.interpolate({ inputRange: [0, HEAD_FADE], outputRange: [0, 1], extrapolate: 'clamp' }),
+    transform: [{ translateY: headUp }],
+  } : null;
+  // …and the dot is not out while the line it rides is still short of it.
+  // The crossing point is within a point or two of "headUp reaches zero"
+  // (the dot descends by railRun over the same scroll the head climbs
+  // headPts, and railRun is a fraction of the content), so this is the
+  // same moment the cover used to uncover it — without the cover.
+  const headDot = headUp ? {
+    opacity: headUp.interpolate({ inputRange: [0, 24], outputRange: [1, 0], extrapolate: 'clamp' }),
+  } : null;
+  // …and the panel's own, which is a number of points off the top of the
+  // band rather than anything animated. All of it until the first scroll
+  // event arrives, which is the resting case anyway.
+  const headLayout = steppedHead
+    ? Math.min(headPts, headStep == null ? headPts : headStep)
+    : 0;
+
   const slotRun = Math.max(1, railRun - 2 * INDEX_PAD_V - LETTER_H);
   const slotStep = hasSlots ? Math.max(1, slotRun / (slotCount - 1)) : slotRun;
   const slotTop = INDEX_PAD_V + LETTER_H / 2;
@@ -1465,6 +1491,56 @@ const TimelineScrubber = ({
     () => visible.value > 0.03,
     (on, prev) => { if (on !== prev) runOnJS(setRailActive)(on); },
     [],
+  );
+
+  /**
+   * ── THE LETTERED PANEL'S HEAD, WHICH IS A LAYOUT ─────────────────────
+   *
+   * The line's head is `headShift`, a scale about a fixed foot, and it
+   * costs nothing per frame. The panel cannot have that: the alphabet is
+   * a column that is not scaled with the slab, and WHICH letters print at
+   * all is decided by the band's height (markCap). Cut the slab by a
+   * transform and the top half of the alphabet is left printed on the
+   * page with no bar under it, pointing at the wrong tracks.
+   *
+   * So for this dress the band itself shortens — a real layout — and it
+   * does it in steps. `HEAD_LAYOUT_STEP` points per step is about fifteen
+   * renders across a header's worth of scroll, each adding a letter or
+   * two, and none at all once the header has gone. Rounded UP, so the
+   * band is never SHORTER than the bar drawn in it: a letter printed
+   * above the slab's own top edge is the thing this is avoiding.
+   *
+   * It re-renders THIS component and not the page: the same reason the
+   * mirror above exists, and the reason MusicVault's own scroll handler
+   * is required to stay free of React work (scrubberCost.scan pins it).
+   */
+  const headStepSv = useSharedValue(-1);
+  /**
+   * …AND IT IS FORGOTTEN WHENEVER THE BAND CHANGES. `headPts` arrives in
+   * two measurements (the dock's height, then the list header's), so the
+   * reaction below runs first against a head of 0 and settles on 0. The
+   * reaction is rebuilt when `headPts` lands — but a rebuilt reaction
+   * does not re-fire for a value it has already seen, so without this the
+   * panel keeps the full-height band it was told about before anything
+   * had been measured. Null means "all of it", which is the resting case.
+   */
+  useEffect(() => {
+    headStepSv.value = -1;
+    setHeadStep(null);
+  }, [headPts, steppedHead, headStepSv]);
+  useAnimatedReaction(
+    () => {
+      if (!steppedHead || headPts <= 0) return 0;
+      const hide = Math.min(headPts, Math.max(0, headPts - scrollY.value));
+      return Math.min(headPts, Math.ceil(hide / HEAD_LAYOUT_STEP) * HEAD_LAYOUT_STEP);
+    },
+    (next) => {
+      if (next !== headStepSv.value) {
+        headStepSv.value = next;
+        runOnJS(setHeadStep)(next);
+      }
+    },
+    [steppedHead, headPts],
   );
 
   /**
@@ -2106,7 +2182,9 @@ const TimelineScrubber = ({
        */
       style={[
         styles.strip,
-        { top: topInset, bottom: bottomInset - bottomTail },
+        // …and its HEAD is in here for the lettered dress, because that
+        // one shortens the band itself rather than the bar drawn in it.
+        { top: topInset + headLayout, bottom: bottomInset - bottomTail },
         indexBar && { width: INDEX_STRIP_W },
       ]}
     >
@@ -2127,22 +2205,32 @@ const TimelineScrubber = ({
           style={[
             styles.indexBackdrop,
             { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: barInk },
-            // Square at the foot when the ramp carries on below it, or the
-            // bar ends in a cap and the fade hangs off it as a second
-            // object. With no ramp the cap is the end and stays rounded.
+            // Square at either end the ramp carries on past, or the bar
+            // ends in a cap and the fade hangs off it as a second object.
+            // With no ramp the cap is the end and stays rounded.
             bottomTail > 0 ? styles.barFootSquare : null,
+            styles.barHeadSquare,
             headShift,
           ]}
         />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
-      {/* …and the ramp it begins on, on the same edge. */}
-      {indexBar && headShift ? (
+      {/* …and the ramp it begins on, on the same edge.
+
+          The LINE's rides `headRamp` down to wherever its head currently
+          is. The PANEL's does not move: its head is a layout and steps
+          (HEAD_LAYOUT_STEP), and a soft edge is what makes a 24pt step
+          read as a bar growing rather than a bar jumping —
+          Mark, 2026-12-27, "just putting a gradient on the top". Kept
+          inside the column's own top padding so it never washes out the
+          first letter. */}
+      {indexBar ? (
         <RailHead
           colors={[barInkOut, barInk]}
           right={barRight}
           width={barWidth}
+          height={hasSlots ? Math.min(HEAD_FADE, INDEX_PAD_V) : HEAD_FADE}
           style={headRamp}
         />
       ) : null}
@@ -2548,10 +2636,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
   },
-  // …and the cap it loses when there is one. See the tail's JSX.
+  // …and the caps it loses where one runs past. See the tail's JSX.
   barFootSquare: {
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
+  },
+  barHeadSquare: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
   },
   // The line's FIRST stretch, the mirror of `tail`: pinned to the head of
   // the strip and translated down to wherever the line currently begins.

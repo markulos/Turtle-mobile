@@ -371,13 +371,15 @@ describe('the handle’s grab zone', () => {
      * alphabetical scroll index rail start from underneath transcript
      * similar to the recent rail bar scroll bar" (2026-12-27): the panel
      * takes that line as a BOUND, because its letters are laid out from
-     * the band's height and cannot be cut per frame. The line takes the
-     * taller band and is shortened to the same place by headStart — give
-     * it the panel's bound and it has nothing left to grow back into.
+     * the band's height and cannot be cut per frame, so IT shortens the
+     * band itself in steps (HEAD_LAYOUT_STEP) while the line is cut by a
+     * transform. Neither bound names the sort: one band, one headStart,
+     * and the scrubber picks the means from the dress it is wearing.
      */
-    expect(props).toMatch(/topInset=\{sortAZ \? railTopPx : topInset \+ 8\}/);
-    expect(MUSIC).toMatch(/const railTopPx = \(!searching && dockH > 0 && headRowsH > 0\)/);
-    expect(MUSIC).toMatch(/\? trackTopPx\s*\n\s*: topInset \+ 8;/);
+    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
+    expect(props).not.toMatch(/topInset=\{sortAZ/);
+    expect(props).toMatch(/headStart=\{!searching && dockH > 0 && headRowsH > 0/);
+    expect(props).not.toMatch(/headStart=\{!sortAZ/);
     expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
     // NOT 0: the travel's first points would sit behind the notch shield,
     // so the dot would be invisible for the top of the list.
@@ -390,8 +392,9 @@ describe('the handle’s grab zone', () => {
     expect(props).toMatch(/bottomTail=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
     expect(props).not.toMatch(/bottomTail=\{sortAZ/);
     // The head BEGINS at the first track and climbs from there, riding the
-    // list's own scroll so the edge stays on the row it belongs to.
-    expect(props).toMatch(/headStart=\{!sortAZ && !searching && dockH > 0 && headRide/);
+    // list's own scroll so the edge stays on the row it belongs to. (The
+    // guard itself is two assertions up — `headRide` is no longer in it,
+    // because the panel's head does not ride a node at all.)
     expect(props).toMatch(/\{ y: trackTopPx, offset: headRide \}/);
     // trackTopPx is the dock's reserved room PLUS the measured header, not
     // a count of rows — four of those six rows are conditional.
@@ -426,9 +429,18 @@ describe('the handle’s grab zone', () => {
     // stretch, or the line crawls off the bottom of the screen as it grows.
     expect(SCRUB).toMatch(/\{ translateY: headUp\.interpolate\(\{ inputRange: \[0, 2\], outputRange: \[0, 1\] \}\) \}/);
     expect(SCRUB).toMatch(/\{ scaleY: headUp\.interpolate\(\{ inputRange: \[0, railRun\], outputRange: \[1, 0\], extrapolate: 'clamp' \}\) \}/);
-    // Both drawn lanes take it, or they start at different rows.
-    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,400}?headShift,/);
+    // Both drawn lanes take it, or they start at different rows. (The
+    // backdrop is also the lettered slab, which gets `headShift` as null
+    // — that dress shortens its band instead. See headLayout.)
+    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,600}?headShift,/);
     expect(SCRUB).toMatch(/styles\.handleRail,[\s\S]{0,400}?headShift,/);
+    expect(SCRUB).toMatch(/const steppedHead = !!headStart && hasSlots;/);
+    expect(SCRUB).toMatch(/!steppedHead && headPts > 0 && railH > 0/);
+    // The stepped half is a REACTION on this component, never a setState
+    // in the page's scroll handler — see the per-frame test at the top.
+    expect(SCRUB).toMatch(/Math\.ceil\(hide \/ HEAD_LAYOUT_STEP\) \* HEAD_LAYOUT_STEP/);
+    expect(SCRUB).toMatch(/runOnJS\(setHeadStep\)\(next\)/);
+    expect(SCRUB).toMatch(/\{ top: topInset \+ headLayout, bottom: bottomInset - bottomTail \}/);
     // The ramp is the line's colour coming UP from nothing — the mirror of
     // the tail — and it goes away once there is no head left to ramp from.
     expect(SCRUB).toMatch(/<LinearGradient pointerEvents="none" colors=\{colors\} style=\{StyleSheet\.absoluteFill\} \/>/);

@@ -905,37 +905,16 @@ export default function MusicVault({
     if (h > 0) setHeadRowsH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
   }, []);
   // The first track's upper edge, at rest. Where BOTH dresses of the rail
-  // begin — see railTopPx, and headStart for the half that then climbs.
+  // begin — see headStart, and TimelineScrubber for the two ways they get
+  // there from the one band they share.
   const trackTopPx = listTopPad + headRowsH;
   /**
-   * ── AND IT IS WHERE THE LETTERED PANEL SIMPLY SITS ───────────────────
-   *
-   * Mark, 2026-12-27: "let the alphabetical scroll index rail start from
-   * underneath transcript similar to the recent rail bar scroll bar."
-   *
-   * The same place, by a different means. The LINE is drawn from here and
-   * grows up behind the header as it leaves, because it is an indicator
-   * and the shortening is a transform on a band that never re-lays out.
-   * The PANEL cannot take that transform: its letters are a column that
-   * is not scaled with the slab, so a cut head leaves the first few
-   * printed on the page with nothing behind them — and how many letters
-   * print is decided by the band's HEIGHT, so an animated one is a React
-   * render per frame. So the panel takes the same starting line as a
-   * static bound and keeps it. The band it has is still 1100pt of A–Z.
-   *
-   * Falls back to the old 8pt-under-the-header bound before the two
-   * measurements are in, and while searching, when the header rows this
-   * is made of are not on screen at all. Declared with `searching`, far
-   * below: a const read from above its own declaration is `undefined`
-   * here rather than a throw, which is a whole page of silence.
-   */
-  /**
-   * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with the
-   * content, so the cover rides the list's OWN scroll — not `chromePx`,
-   * which stops at the chrome's travel and would leave the cover parked
-   * over rows that had already gone. Clamped at zero on the left so a
-   * rubber-band overscroll pushes the cover down and off its own top edge,
-   * which would show a stub of rail above it.
+   * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with
+   * the content, so the head rides the list's OWN scroll — not
+   * `chromePx`, which stops at the chrome's travel and would leave the
+   * rail's top parked on rows that had already gone. Clamped at zero on
+   * the left so a rubber-band overscroll cannot drive the head PAST the
+   * first track and the rail overshoot downward.
    */
   const headRide = useMemo(() => (chromeScrollAnim
     ? chromeScrollAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' })
@@ -2183,11 +2162,6 @@ export default function MusicVault({
     fullWidth: true,
   });
   const { searching, displayQuery, displayItems: displayTracks } = search;
-  // Where the rail's band begins — the first track, in both orders. See
-  // trackTopPx for why it is declared down here rather than up there.
-  const railTopPx = (!searching && dockH > 0 && headRowsH > 0)
-    ? trackTopPx
-    : topInset + 8;
 
   // ── …and the web ──────────────────────────────────────────────────────
   const [scope, setScope] = useState(LIBRARY_SCOPE);
@@ -3340,6 +3314,9 @@ export default function MusicVault({
            * expects, not a contradiction.
            */
           showsVerticalScrollIndicator={!musicScrubEnabled}
+          // Named so a test can drive a real scroll at it — the rail's
+          // band grows off this list's offsets and nothing else.
+          testID="music-library-list"
           ref={listRef}
           // Searching swaps BOTH the data and the row — the library's cards for
           // the vault's result rows. `displayItems` rather than the matches
@@ -3487,23 +3464,18 @@ export default function MusicVault({
            * taper — it was the line's alone for a day, which is half of
            * what made the two different lengths.
            *
-           * …AND IT STARTS WHERE THE PANEL NOW DOES TOO. Mark, the next
-           * hour: "let the alphabetical scroll index rail start from
-           * underneath transcript similar to the recent rail bar scroll
-           * bar." Both dresses begin on the first track's upper edge —
-           * see railTopPx. The LINE then grows up out of that band as the
-           * header leaves (headStart, a transform); the PANEL holds its
-           * place, because its letters cannot be cut without being laid
-           * out again. That difference is the only one left, and it is
-           * the difference between an indicator and an index.
+           * …AND BOTH BEGIN ON THE FIRST TRACK. Mark, 2026-12-27: "let
+           * the alphabetical scroll index rail start from underneath
+           * transcript similar to the recent rail bar scroll bar", then
+           * "stretch out as needed to fill full height on scroll up".
            *
-           * Which is why this still names the sort. The panel takes the
-           * first track as its BOUND; the line takes the taller band and
-           * is cut back to the same starting line by headStart. Give the
-           * line the panel's bound instead and there is nothing left for
-           * it to grow into — the band IS its top edge.
+           * So the band is the WHOLE of it, in both orders, and where
+           * each dress actually starts drawing inside it is headStart's
+           * job — a transform for the line, a stepped layout for the
+           * panel, because an alphabet cannot be cut without being laid
+           * out again. See TimelineScrubber.
            */
-          topInset={sortAZ ? railTopPx : topInset + 8}
+          topInset={topInset + 8}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           /**
            * …AND IT IS DRAWN PAST THAT, TO THE FOOT OF THE SCREEN.
@@ -3526,12 +3498,9 @@ export default function MusicVault({
            * slab is allowed one now.
            */
           bottomTail={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // Where the line begins INSIDE that band, and the node that
-          // walks it up. The line dress only — not because the panel
-          // wants a different band (it no longer does) but because the
-          // letters are a column that is NOT transformed with the slab:
-          // cut the slab's head and the top letters are left printed on
-          // the page with nothing behind them.
+          // Where the rail begins INSIDE that band, and the node that
+          // walks it up. BOTH dresses now — the scrubber picks the means
+          // from which one it is wearing.
           //
           // The FIRST TRACK, not the foot of the dock — the destination
           // rows (Voice recordings … Transcribe) are above the tracks and
@@ -3542,7 +3511,9 @@ export default function MusicVault({
           // NOT while searching: the whole page is lifted by `lift` then,
           // on the search's own value rather than on the scroll, so an
           // edge riding either would sit on rows that have already gone.
-          headStart={!sortAZ && !searching && dockH > 0 && headRide
+          // `offset` may be null — only the LINE rides it. The panel's head
+          // is stepped off the scrollY the rail already has.
+          headStart={!searching && dockH > 0 && headRowsH > 0
             ? { y: trackTopPx, offset: headRide }
             : null}
           accent={MUSIC_TINT(c)}
