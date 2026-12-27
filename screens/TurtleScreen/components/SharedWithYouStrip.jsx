@@ -1,18 +1,22 @@
 /**
- * SharedWithYouStrip — the boards in your vault that aren't yours.
+ * SharedWithYouStrip — the boards you are on with other people.
+ *
+ * The ones you were given and the ones of yours you share, photo and planner
+ * boards alike: everyone on a board can add to it, so this is where the owner
+ * finds what the others put there too.
  *
  * Pinned in the boards grid header, under All Photos and above your own. A
  * horizontal strip rather than more two-column cards, for the same reason All
- * Photos is full width: these are not your boards and folding them into the
- * same grid would say they are. The strip also can't push your own content off
+ * Photos is full width: what is on these is not only yours and folding them
+ * into the same grid would say it is. The strip also can't push your own content off
  * the first screen when somebody shares ten albums at once.
  *
- * Each card carries everything GET /api/shared-albums already returns — the
+ * Each card carries everything GET /api/shared-boards already returns — the
  * owner, the count and up to four covers — so the strip costs ONE request for
  * the whole row and never a follow-up per card.
  *
  * Renders NOTHING when nobody has shared anything, including while the first
- * read is in flight: an empty "Shared with you" heading on a vault where this
+ * read is in flight: an empty "Shared boards" heading on a vault where this
  * has never happened is a promise of a feature rather than a view of your
  * things. It appears the moment there is something in it.
  */
@@ -22,6 +26,7 @@ import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import PersonAvatar from '../../../components/PersonAvatar';
 import { insetRule } from '../../../utils/surfaceDepth';
+import { boardKey, peopleLine } from '../../../utils/sharedBoards';
 
 export const CARD_W = 132;
 const COVER_H = 96;
@@ -31,7 +36,7 @@ const COVER_H = 96;
  * Same shape as a board card's so a shared board reads as the same kind of
  * object, just smaller.
  */
-function Covers({ covers, resolveCoverUrl, theme, isMusic }) {
+function Covers({ covers, resolveCoverUrl, theme, isMusic, kind }) {
   const list = (covers || []).filter(Boolean).slice(0, 4);
   if (!list.length) {
     return (
@@ -39,7 +44,7 @@ function Covers({ covers, resolveCoverUrl, theme, isMusic }) {
         {/* A playlist the pond has made no sleeves for still says which kind
             of empty it is. */}
         <MaterialCommunityIcons
-          name={isMusic ? 'music-note-outline' : 'image-outline'}
+          name={isMusic ? 'music-note-outline' : kind === 'project' ? 'clipboard-text-outline' : 'image-outline'}
           size={20}
           color={theme.colors.textMuted}
         />
@@ -131,7 +136,7 @@ function SharedWithYouStrip({
     <View style={styles.wrap} testID="shared-with-you">
       <View style={styles.head}>
         <MaterialCommunityIcons name="account-multiple-outline" size={13} color={c.textSecondary} />
-        <Text style={[styles.headText, { color: c.textSecondary }]}>SHARED WITH YOU</Text>
+        <Text style={[styles.headText, { color: c.textSecondary }]}>SHARED BOARDS</Text>
         {/* The rule runs on from the label to the edge of the page. The strip
             is a REGION — somebody else's boards, in among your own — and §8's
             region rule is a full-bleed line; here it starts after the heading
@@ -148,6 +153,9 @@ function SharedWithYouStrip({
         directionalLockEnabled
       >
         {boards.map((board) => {
+          const key = boardKey(board);
+          // On my own, who else is on it says more than that it is mine.
+          const by = board.mine ? peopleLine(board.people) : board.ownerName;
           const owner = { userId: board.ownerUserId, name: board.ownerName, avatarUrl: board.ownerAvatarUrl };
           // A playlist says what it IS, and counts itself in tracks: a count
           // of "items" on four album sleeves is the misreading this fixes.
@@ -156,11 +164,11 @@ function SharedWithYouStrip({
             : `${board.count} ${board.count === 1 ? 'item' : 'items'}`;
           return (
             <Pressable
-              key={board.shareId}
-              testID={`shared-board-${board.shareId}`}
+              key={key}
+              testID={`shared-board-${key}`}
               onPress={() => onOpen?.(board)}
               accessibilityRole="button"
-              accessibilityLabel={`${board.album}, shared by ${board.ownerName}, ${what}`}
+              accessibilityLabel={board.mine ? `${board.album}, your board, ${by}, ${what}` : `${board.album}, shared by ${board.ownerName}, ${what}`}
               style={({ pressed }) => [styles.card, { width: width || CARD_W }, pressed && { opacity: 0.75 }]}
             >
               <View style={styles.coverWrap}>
@@ -169,6 +177,7 @@ function SharedWithYouStrip({
                   resolveCoverUrl={resolveCoverUrl}
                   theme={theme}
                   isMusic={board.isMusic}
+                  kind={board.kind}
                 />
                 {board.isMusic && onPlay ? (
                   <MusicKey
@@ -189,7 +198,7 @@ function SharedWithYouStrip({
                   size={14}
                 />
                 <Text style={[styles.byText, { color: c.textTertiary || c.textSecondary }]} numberOfLines={1}>
-                  {board.ownerName}
+                  {by}
                 </Text>
               </View>
             </Pressable>

@@ -272,7 +272,7 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
       <Text style={s.sectionNote}>
         {subject.kind === 'folder'
           ? 'The folder appears in their own Files, with the folders inside it. New shares are view only — tap a name to let them add files, take files out, rename folders and make new ones. Nobody you share with can delete the folder or pass it on.'
-          : 'The board appears in their own vault. Nothing to send, nothing to leak — their access is their login.'}
+          : 'The board appears in their own vault. They see everything on it and can add photos, videos, notes and canvases of their own. Only you can change or remove what is yours.'}
       </Text>
 
       {!!error && (
@@ -312,7 +312,7 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
                       </Text>
                     </Pressable>
                   ) : (
-                    <Text style={s.personMeta}>Can view</Text>
+                    <Text style={s.personMeta}>{subject.kind === 'album' ? 'Can view and add' : 'Can view'}</Text>
                   )}
                 </View>
                 <Pressable

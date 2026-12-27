@@ -1,10 +1,10 @@
 /**
- * SharedBoardPage — a board somebody else gave you, opened.
+ * SharedBoardPage — a board you are on with other people, opened.
  *
- * The load-bearing claim: the page asks for a SHARE ID and nothing else. The
- * server pins the query to the owner recorded on that row, so a request that
- * also carried an album name or a user id would be offering the client a say in
- * whose media comes back. These tests pin the request shape as much as the UI.
+ * Two shapes of row reach it. One with a `kind` is a board everyone on it can
+ * add to. One without came from a pond that has not learned that yet, and opens
+ * the older way: by its SHARE ID and nothing else, to look at. The first half
+ * pins the older request as much as the UI.
  */
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(() => Promise.resolve(null)),
@@ -27,6 +27,23 @@ jest.mock('expo-image', () => {
   const { View } = require('react-native');
   return { Image: ({ source }) => React.createElement(View, { testID: 'picture', uri: source?.uri }) };
 });
+
+// Native players, gestures and the live socket: none of them is under test.
+jest.mock('../../../../components/MediaLightbox', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return ({ visible, uri, headers }) => (visible ? React.createElement(View, { testID: 'player', uri, headers }) : null);
+});
+jest.mock('../CanvasBoardView', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return ({ board }) => React.createElement(View, { testID: 'canvas', board });
+});
+jest.mock('../FilesVault/documentOpen', () => ({ shareDocument: jest.fn(async () => {}) }));
+let mockVersion = 0;
+jest.mock('../../../../context/DownloadsContext', () => ({ useSharedBoardsVersion: () => mockVersion }));
+jest.mock('../../../../context/ServerContext', () => ({ getApiAuthToken: () => 'tok' }));
+jest.mock('../../../../context/ChromeContext', () => ({ useHideDock: () => {} }));
 
 import React from 'react';
 import { Alert } from 'react-native';
@@ -132,7 +149,7 @@ describe('SharedBoardPage', () => {
     // The recipient's half of DELETE /api/album-access/:id — same endpoint the
     // owner revokes with, same id.
     expect(api.delete).toHaveBeenCalledWith('/album-access/share_1');
-    expect(onLeft).toHaveBeenCalledWith('share_1');
+    expect(onLeft).toHaveBeenCalledWith(expect.objectContaining({ shareId: 'share_1' }));
     expect(onClose).toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -197,5 +214,134 @@ describe('SharedBoardPage', () => {
       expect(pictures(view)).toEqual(['https://pond/api/media/raw/m1.jpg']);
       expect(view.queryByTestId('shared-item-no-cover-m1')).toBeNull();
     });
+  });
+});
+
+describe('a board everyone on it can add to', () => {
+  const me = { userId: 'u_me', name: 'Mark', me: true };
+  const bea = { userId: 'u_bea', name: 'Bea', me: false };
+  const SHARED = {
+    kind: 'album', album: 'Trip / 2026', ownerUserId: 'u_bea', ownerName: 'Bea', mine: false,
+    shareId: 'share_1', people: [bea, me], counts: { media: 2, note: 1, canvas: 1 }, covers: [],
+  };
+  const theirs = item('v1', { type: 'video', originalName: 'Beach.mov', entryId: 'e_v1', addedBy: bea, mine: false, canRemove: false });
+  const mine = item('p1', { entryId: 'e_p1', addedBy: me, mine: true, canRemove: true });
+  const note = { id: 'n1', content: 'Packing list', mediaIds: [], entryId: 'e_n1', addedBy: bea, mine: false, canRemove: false };
+  const canvas = { id: 'c1', name: 'Route', itemCount: 3, mediaIds: [], entryId: 'e_c1', addedBy: bea, mine: false, canRemove: false };
+
+  const pond = (over = {}) => {
+    const on = { media: [theirs, mine], note: [note], canvas: [canvas] };
+    return {
+      get: jest.fn(async (path) => {
+        if (path.startsWith('/shared-boards/items')) {
+          const items = on[/type=(\w+)/.exec(path)[1]];
+          return { people: [bea, me], items, total: items.length, hasMore: false };
+        }
+        if (path.startsWith('/media/gallery')) return { items: [item('mine9', { type: 'video', originalName: 'Surf.mov' })] };
+        if (path === '/canvases/c1') return { canvas: { id: 'c1', name: 'Route', items: [] } };
+        return {};
+      }),
+      post: jest.fn(async () => ({ added: [{}], skipped: [] })),
+      delete: jest.fn(async () => ({ success: true, removed: true })),
+      ...over,
+    };
+  };
+  const open = async (api, props) => {
+    const view = await draw(api, { board: SHARED, ...props });
+    await waitFor(() => expect(view.getByTestId('shared-item-p1')).toBeTruthy());
+    return view;
+  };
+
+  test('is asked for by its kind, its owner and its name, and says who is on it', async () => {
+    const api = pond();
+    const view = await open(api);
+    expect(api.get.mock.calls[0][0])
+      .toBe('/shared-boards/items?kind=album&owner=u_bea&board=Trip%20%2F%202026&type=media&page=1&limit=200');
+    expect(view.getByText('You and Bea')).toBeTruthy();
+    expect(view.getByLabelText('Beach.mov, added by bea')).toBeTruthy();
+  });
+
+  test('plays a video somebody else put there, with the token the player needs', async () => {
+    const view = await open(pond());
+    await fireEvent.press(view.getByTestId('shared-item-v1'));
+    await fireEvent.press(await view.findByLabelText('Play Beach.mov'));
+    const player = await view.findByTestId('player');
+    expect(player.props.uri).toBe('https://pond/api/media/video/v1');
+    expect(player.props.headers).toEqual({ Authorization: 'Bearer tok' });
+  });
+
+  test('offers to take off only what the pond says I may, and does it at once', async () => {
+    const api = pond();
+    const view = await open(api);
+    await fireEvent.press(view.getByTestId('shared-item-v1'));
+    await view.findByText('Added by Bea');
+    expect(view.queryByTestId('shared-item-remove')).toBeNull();
+    await fireEvent.press(view.getByLabelText('Close photo'));
+
+    await fireEvent.press(view.getByTestId('shared-item-p1'));
+    await fireEvent.press(await view.findByTestId('shared-item-remove'));
+    expect(api.delete).toHaveBeenCalledWith('/shared-boards/items/e_p1');
+    await waitFor(() => expect(view.queryByTestId('shared-item-p1')).toBeNull());
+  });
+
+  test('puts it back, and says so, when the pond refuses', async () => {
+    const said = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const view = await open(pond({ delete: jest.fn(async () => { throw new Error('API Error 500'); }) }));
+    await fireEvent.press(view.getByTestId('shared-item-p1'));
+    await fireEvent.press(await view.findByTestId('shared-item-remove'));
+    await waitFor(() => expect(said).toHaveBeenCalled());
+    await waitFor(() => expect(view.getByTestId('shared-item-p1')).toBeTruthy());
+    said.mockRestore();
+  });
+
+  test('its notes and its canvases open', async () => {
+    const view = await open(pond());
+    await fireEvent.press(view.getByTestId('board-pill-note'));
+    await fireEvent.press(await view.findByTestId('shared-item-n1'));
+    await waitFor(() => expect(view.getAllByText('Packing list').length).toBeGreaterThan(1));
+
+    await fireEvent.press(view.getByTestId('board-pill-canvas'));
+    await fireEvent.press(await view.findByTestId('shared-item-c1'));
+    expect((await view.findByTestId('canvas')).props.board.name).toBe('Route');
+  });
+
+  test('adds a video of mine to it', async () => {
+    const api = pond();
+    const view = await open(api);
+    await fireEvent.press(view.getByTestId('shared-board-add'));
+    await fireEvent.press(await view.findByTestId('pick-mine9'));
+    await fireEvent.press(view.getByTestId('add-to-board-confirm'));
+    expect(api.post).toHaveBeenCalledWith('/shared-boards/items', {
+      kind: 'album', owner: 'u_bea', board: 'Trip / 2026', items: [{ type: 'media', id: 'mine9' }],
+    });
+    await waitFor(() => expect(view.queryByTestId('add-to-board')).toBeNull());
+  });
+
+  test('keeps the picker open to say what did not go on', async () => {
+    const view = await open(pond({ post: jest.fn(async () => ({ added: [], skipped: [{ why: 'already-there' }] })) }));
+    await fireEvent.press(view.getByTestId('shared-board-add'));
+    await fireEvent.press(await view.findByTestId('pick-mine9'));
+    await fireEvent.press(view.getByTestId('add-to-board-confirm'));
+    await waitFor(() => expect(view.getByText('1 was already on the board.')).toBeTruthy());
+  });
+
+  test('reads again, without a spinner, when somebody else changes it', async () => {
+    const api = pond();
+    const view = await open(api);
+    const before = api.get.mock.calls.length;
+    mockVersion += 1;
+    await view.rerender(
+      <SharedBoardPage visible board={SHARED} api={api} theme={theme} getFullUrl={(u) => `https://pond${u}`} onClose={() => {}} />,
+    );
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(before));
+    expect(view.getByTestId('shared-item-p1')).toBeTruthy();
+  });
+
+  test('a board of mine has nobody to leave, and says who is on it instead', async () => {
+    const onManagePeople = jest.fn();
+    const view = await open(pond(), { board: { ...SHARED, mine: true, shareId: null }, onManagePeople });
+    expect(view.queryByTestId('shared-board-leave')).toBeNull();
+    await fireEvent.press(view.getByTestId('shared-board-people'));
+    expect(onManagePeople).toHaveBeenCalledWith('Trip / 2026');
   });
 });

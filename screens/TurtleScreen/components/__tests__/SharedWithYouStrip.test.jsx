@@ -78,6 +78,18 @@ describe('SharedWithYouStrip', () => {
     expect(many.getByLabelText('Trip, shared by Bea, 4 items')).toBeTruthy();
   });
 
+  test('a board of my own says who else is on it, and opens as itself', async () => {
+    const onOpen = jest.fn();
+    const own = board({
+      kind: 'project', shareId: null, mine: true, ownerUserId: 'u_me', ownerName: 'Mark',
+      people: [{ userId: 'u_me', name: 'Mark', me: true }, { userId: 'u_bea', name: 'Bea' }],
+    });
+    const view = await draw({ boards: [own], onOpen });
+    expect(view.getByText('You and Bea')).toBeTruthy();
+    fireEvent.press(view.getByTestId('shared-board-project:u_me:Trip'));
+    expect(onOpen).toHaveBeenCalledWith(own);
+  });
+
   test('a board with no covers still draws a card rather than a hole', async () => {
     const view = await draw({ boards: [board({ covers: [] })] });
     expect(view.getByText('Trip')).toBeTruthy();

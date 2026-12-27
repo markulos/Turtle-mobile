@@ -69,6 +69,11 @@ export const useDownloads = () => useContext(DownloadsContext);
 const MediaVersionContext = createContext({ mediaVersion: 0 });
 export const useMediaVersion = () => useContext(MediaVersionContext);
 
+// Its own context for the same reason: MediaGallery is the reader, and one of its
+// renders is far too heavy to spend on a timer tick.
+const SharedBoardsVersionContext = createContext(0);
+export const useSharedBoardsVersion = () => useContext(SharedBoardsVersionContext);
+
 // The cross-device sync signals, in their OWN context for the same reason
 // mediaVersion has one: `jobs` churns on every download:progress tick, and a
 // screen that only wants to know "did my tasks change on another device"
@@ -111,6 +116,7 @@ export function DownloadsProvider({ children }) {
   // shared timer's state IS small and complete (see utils/pomodoroState).
   const [tasksVersion, setTasksVersion] = useState(0);
   const [notesVersion, setNotesVersion] = useState(0);
+  const [sharedBoardsVersion, setSharedBoardsVersion] = useState(0);
   const [calendarsVersion, setCalendarsVersion] = useState(0);
   const [focusVersion, setFocusVersion] = useState(0);
   const [messagesVersion, setMessagesVersion] = useState(0);
@@ -208,6 +214,7 @@ export function DownloadsProvider({ children }) {
       setMediaVersion((v) => v + 1);
       setTasksVersion((v) => v + 1);
       setNotesVersion((v) => v + 1);
+      setSharedBoardsVersion((v) => v + 1);
       setMessagesPing(null);
       setMessagesVersion((v) => v + 1);
     };
@@ -270,6 +277,8 @@ export function DownloadsProvider({ children }) {
     // write still in flight.
     socket.on('tasks:changed', (p) => { if (accepts(p)) setTasksVersion((v) => v + 1); });
     socket.on('notes:changed', (p) => { if (accepts(p)) setNotesVersion((v) => v + 1); });
+    // Somebody put something on a board I share, or took it off.
+    socket.on('shared-boards:changed', (p) => { if (accepts(p)) setSharedBoardsVersion((v) => v + 1); });
     socket.on('calendars:changed', (p) => { if (accepts(p)) setCalendarsVersion((v) => v + 1); });
     // A message from a friend. Lives HERE rather than in the thread screen for
     // the same reason the focus listener moved up: the tab navigator is lazy,
@@ -429,7 +438,9 @@ export function DownloadsProvider({ children }) {
   return (
     <DownloadsContext.Provider value={value}>
       <MediaVersionContext.Provider value={mediaValue}>
-        <SyncContext.Provider value={syncValue}>{children}</SyncContext.Provider>
+        <SharedBoardsVersionContext.Provider value={sharedBoardsVersion}>
+          <SyncContext.Provider value={syncValue}>{children}</SyncContext.Provider>
+        </SharedBoardsVersionContext.Provider>
       </MediaVersionContext.Provider>
     </DownloadsContext.Provider>
   );

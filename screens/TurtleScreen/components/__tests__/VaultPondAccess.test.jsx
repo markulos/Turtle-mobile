@@ -103,7 +103,7 @@ describe('a board’s pond access', () => {
     const api = makeApi();
     const view = await open(api);
     await waitFor(() => expect(view.getByText('Bea')).toBeTruthy());
-    expect(view.getByText('Can view')).toBeTruthy();
+    expect(view.getByText('Can view and add')).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith('/album-access?album=Trip');
   });
 
@@ -305,7 +305,7 @@ describe('a folder’s permission', () => {
     const view = await open(api);
     await waitFor(() => expect(view.getByText('Bea')).toBeTruthy());
     expect(view.queryByTestId('pond-access-permission-u_bea')).toBeNull();
-    expect(view.getByText('Can view')).toBeTruthy();
+    expect(view.getByText('Can view and add')).toBeTruthy();
   });
 
   test('allowing edit PATCHes the share row and redraws from the answer', async () => {

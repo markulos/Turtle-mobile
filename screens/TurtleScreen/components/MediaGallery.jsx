@@ -132,7 +132,8 @@ import { pickSystemFiles } from './FilesVault/systemFilePick';
 import { chromeOffsetNode, backToTopIntent, newFlingAnchor } from '../../../utils/scrollChrome';
 import EdgeSwipePage from './EdgeSwipePage';
 import { useVaultUploadActions, useVaultUploadLifecycle } from '../../../context/VaultUploadContext';
-import { useMediaVersion } from '../../../context/DownloadsContext';
+import { useMediaVersion, useSharedBoardsVersion } from '../../../context/DownloadsContext';
+import { boardKey, fetchSharedBoards } from '../../../utils/sharedBoards';
 import { useTheme } from '../../../context/ThemeContext';
 import PhotoVaultBoardsPage, { SEARCH_ENTER, SEARCH_EXIT } from './PhotoVaultBoardsPage';
 // One sheet for everything shareable in the vault (a board here, a folder in
@@ -949,21 +950,22 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   }, [api]);
   useEffect(() => { refreshAlbumAccess(); }, [refreshAlbumAccess]);
 
-  // Boards OTHER people have given me. One request answers the whole strip —
-  // owner, count and covers ride along on each row.
+  // Every board I am on with somebody: the ones I was given and my own. One
+  // request answers the whole strip — people, count and covers ride along on
+  // each row. Read again whenever the pond says one of them changed.
+  const sharedBoardsVersion = useSharedBoardsVersion();
   const [sharedBoards, setSharedBoards] = useState([]);
   // Which one is open as a full page (null = none).
   const [openSharedBoard, setOpenSharedBoard] = useState(null);
   const refreshSharedBoards = useCallback(async () => {
     try {
-      const res = await api.get('/shared-albums');
-      setSharedBoards(Array.isArray(res?.albums) ? res.albums : []);
+      setSharedBoards(await fetchSharedBoards(api));
     } catch {
       // Keep what we had — a failed read is not evidence that a board you were
       // given has gone away.
     }
   }, [api]);
-  useEffect(() => { refreshSharedBoards(); }, [refreshSharedBoards]);
+  useEffect(() => { refreshSharedBoards(); }, [refreshSharedBoards, sharedBoardsVersion]);
 
   /**
    * WHICH OF THEM ARE MUSIC. Mark, 2026-12-17: "also make shared with me
@@ -3264,10 +3266,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const sameOwner = (row) => !owner || String(row?.ownerUserId || '') === owner;
     try {
       if (t.kind === 'sharedBoard') {
-        const res = await api.get('/shared-albums');
-        const rows = Array.isArray(res?.albums) ? res.albums : [];
+        const rows = await fetchSharedBoards(api);
         const name = String(t.id || '').toLowerCase();
-        const row = rows.find((b) => sameOwner(b) && String(b.album || '').toLowerCase() === name);
+        const row = rows.find((b) => sameOwner(b) && b.kind !== 'project' && String(b.album || '').toLowerCase() === name);
         if (row) setOpenSharedBoard(row);
         return;
       }
@@ -6895,8 +6896,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           pager and under the two sheets, which are later siblings), and
           box-none so a closed page never eats taps meant for the grid. */}
       <View style={[StyleSheet.absoluteFillObject, { zIndex: 45 }]} pointerEvents="box-none">
-        {/* A board somebody gave me, opened. Read-only — an album share is
-            'view', so there is no select mode, no tagging and no upload. */}
+        {/* A board I am on with other people, opened: what everyone put there,
+            and the key that adds something of mine. */}
         <SharedBoardPage
           visible={!!openSharedBoard}
           board={openSharedBoard}
@@ -6905,7 +6906,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           getFullUrl={getFullUrl}
           topInset={insets.top + 6}
           bottomInset={tabBarH}
-          onLeft={(shareId) => setSharedBoards((prev) => prev.filter((b) => b.shareId !== shareId))}
+          baseUrl={getBaseUrl?.()}
+          onManagePeople={setShareAlbumName}
+          onLeft={(left) => setSharedBoards((prev) => prev.filter((b) => boardKey(b) !== boardKey(left)))}
           onClose={() => {
             setOpenSharedBoard(null);
             // The owner may have revoked it while it was open, and leaving is
