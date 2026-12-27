@@ -97,25 +97,32 @@ const AnimatedTextInput = Reanimated.createAnimatedComponent(TextInput);
 const THUMB = 24;            // resting thumb diameter (bigger Google-Photos-style grab handle)
 const RAIL_W = 36;           // touch strip width
 /**
- * ── THE INDEX BAR ──────────────────────────────────────────────────────────
+ * ── THE INDEX RAIL, over a LIST ────────────────────────────────────────────
  *
  * Mark, 2026-12-17: "make the index sidebar for music be the alphabet in thin
  * white letters in a black backdrop index bar and consolidate the scroll bar
- * to match its theme."
+ * to match its theme." Then, 2026-12-27: "match exactly the design for the
+ * alphabet index ruler to match exactly the design style of the recent index
+ * bar but place the reference letters next to the ruler with the alphabet
+ * letters."
  *
- * The rail's other dress. Over the photo grid this thing has to be nearly
- * invisible — it floats on somebody's photographs and earns its keep by
- * disappearing — so it is a 3pt hairline with a dot on it. Over a LIST it can
- * be a real index, the iOS-Contacts object: a solid bar you can read at a
- * glance, with the letters printed down it.
+ * The rail's other dress, and for ten days it was TWO dresses: a 21pt slab of
+ * near-black with the alphabet printed down it when the list was sorted A→Z,
+ * a hairline with a sliding thumb when it was sorted by date. Switching the
+ * sort changed what the scrollbar WAS, which is more than a sort is allowed
+ * to do, and the slab was only ever a backdrop — thin white type needs a
+ * surface, and that surface is what made the rail furniture.
  *
- * "Consolidate the scroll bar" is the second half and the reason this is one
- * component rather than two. The letters and the scroll position used to be
- * separate furniture — ticks down the rail, a coloured dot riding past them —
- * so the eye had two things to track. Here the thumb is a translucent lens
- * INSIDE the same black bar: the letter it is over is where you are, which
- * makes the index and the scrollbar one object instead of two sharing an
- * edge.
+ * ONE object now, and it is the line's: a hairline on the bezel, a 2pt track
+ * with a thumb sliding on it, a swerve that opens out of the line under a
+ * finger, and a reading thrown clear of the hand. Sorted A→Z it prints the
+ * alphabet BESIDE that — a ruler and its scale, the letter level with the
+ * thumb being the letter you are on.
+ *
+ * "Consolidate the scroll bar" survives all of it, and is the reason this is
+ * one component rather than two: the letters and the scroll position are not
+ * separate furniture. The thumb travels in LETTER SLOTS, so the index and the
+ * scrollbar are one object rather than two sharing an edge.
  */
 /**
  * The bar's inset from the screen edge — 10, and it used to be 2.
@@ -165,29 +172,41 @@ const RAIL_W = 36;           // touch strip width
  * The bar is therefore drawn over the row's duration text where the two
  * meet. That is the "even if it oversets", and it is a decision rather than
  * an oversight.
+ *
+ * ── AND THEN THE SLAB WENT AWAY ALTOGETHER ───────────────────────────────
+ *
+ * Mark, 2026-12-27: "match exactly the design for the alphabet index ruler
+ * to match exactly the design style of the recent index bar but place the
+ * reference letters next to the ruler with the alphabet letters."
+ *
+ * So there is ONE dress now, and it is the line's: a hairline on the bezel,
+ * a 2pt track with a sliding thumb on it, a swerve that opens under a
+ * finger, a readout thrown clear of the hand. Sorting A→Z no longer changes
+ * what the scrollbar IS — it prints an alphabet BESIDE it, the way a ruler
+ * carries its scale beside the edge it measures. See LETTER_LANE.
+ *
+ * This number survives the slab because it was never only the slab's: it is
+ * where the RULER is held (INDEX_GRAB_RIGHT) and where its track runs
+ * (HANDLE_LANE). Both of those were tuned against a thumb and are unchanged
+ * by the alphabet moving off the bar.
  */
 const INDEX_RIGHT = 36;
 /**
- * …and the BARE dress does not want that inset at all.
+ * …and the drawn line is on the bezel, in BOTH orders now.
  *
  * Mark, 2026-12-26: "make the edge scroll line for index be all the way to
- * the right edge […] panel for alphabet should be between the three dots
- * and the timestamp for each track, the notch should come out from the
- * total right edge."
- *
- * Two dresses, two places, and that is the point rather than an
- * inconsistency. The LETTERED bar is a panel you read, so it sits in the
- * row's own lane between the ⋯ and the duration (INDEX_RIGHT, 36). The
- * LINE is a scroll indicator, and an indicator belongs on the edge it is
- * indicating — with the notch swelling out of it from there.
+ * the right edge […] the notch should come out from the total right edge."
  *
  * 0, flush: Mark, 2026-12-26, "make the notch edge be flush with the right
  * edge". It was 2 for a day on my own reasoning that a hairline would be
  * half-lost to a rounded phone's curve — he has the phone and says
  * otherwise, and the notch swelling off the very edge is the shape he is
- * after. The 8pt floor the scan pins is about the LETTERED bar, which is
- * 21pt of letters a thumb has to land on squarely; a line you only read
- * has no such problem.
+ * after.
+ *
+ * It used to be half of a two-dress argument — the lettered panel sat
+ * inboard at INDEX_RIGHT and only the line came out here. The panel is
+ * gone (see above), so the indicator is simply on the edge it indicates,
+ * always, and nothing about the sort moves it.
  */
 const INDEX_LINE_RIGHT = 0;
 /**
@@ -279,104 +298,101 @@ const HANDLE_W = HANDLE_RAIL_W;
  */
 const HANDLE_LANE = INDEX_RIGHT + 12;
 /**
- * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
- * bulging — rather than as a shape parked against it — while the two are
- * exactly the same colour.
+ * ── AND THE ALPHABET STANDS BESIDE THE RULER ─────────────────────────────
+ *
+ * Mark, 2026-12-27: "place the reference letters next to the ruler with the
+ * alphabet letters."
+ *
+ * The letters were ON the bar for ten days, which is what made the bar a
+ * 21pt slab of black: the fill was never the design, it was the backdrop
+ * thin white type needed. With the ruler matching the recent one, the
+ * letters have nowhere to be printed and want none — they are the scale
+ * beside a rule, read against the thumb that slides on it.
+ *
+ * INBOARD of the track, which is the only side free. Outboard of it the
+ * row's ⋯ sits at 12 → 36 (MusicVault's ROW_EDGE_PAD + MORE_BTN_W), so
+ * letters out there would be printed on a button. Two points off the
+ * track's inner edge, and the column carries INDEX_PAD_H either side of
+ * the glyph on top of that.
+ *
+ * It is inside the grab strip (36 → 84), which is the half that makes it an
+ * index rather than a decoration: you put your thumb on the letter you want
+ * and the list goes there.
+ */
+const LETTER_LANE = HANDLE_LANE + HANDLE_RAIL_W + 2;
+/**
+ * The ruler's ink, and the lump's. ONE value: the swell only reads as the
+ * line bulging — rather than as a shape parked against it — while the two
+ * are exactly the same colour.
  *
  * Near-black rather than #000 so it reads as a control sitting ON the page in
  * light mode instead of a cut-out hole in it, and so it stays distinct from a
  * true-black dark page (see the DARK MODE IS NOT TRUE BLACK rule in
  * docs/STYLE-RULES).
- */
-const BAR_FILL = 'rgba(12,12,13,0.92)';
-/**
- * …and the same colour at nothing, for the ramps at either end.
  *
- * A gradient out of a translucent fill has to end on the SAME rgb at zero
- * alpha or it ramps through grey on its way out — the note by
- * `handleTrackOut` is the same rule learnt on the track. `${BAR_FILL}00`
- * does not work here the way it does on the hairline: that one is a hex
- * string and this one is not.
+ * OPAQUE, and it is the only fill left. The slab's was rgba(…,0.92) — a
+ * 21pt block of black wants to let a little of the page through, one
+ * physical pixel of line does not, and two translucent fills overlapping
+ * (the swerve on the line) print the seam the bay was shaped to avoid.
  */
-const BAR_FILL_OUT = 'rgba(12,12,13,0)';
+const LINE_FILL = '#0C0C0D';
+/** …and the same colour at nothing, for the ramps at either end. */
+const LINE_FILL_OUT = `${LINE_FILL}00`;
 /**
- * The bar has NO WIDTH of its own. Mark, 2026-12-17: "adjust the index bar
- * width so it auto resizes to its appropriate width".
+ * The alphabet column has NO WIDTH of its own. Mark, 2026-12-17: "adjust the
+ * index bar width so it auto resizes to its appropriate width".
  *
  * It was 22pt because 22 looked about right for a letter, which is the kind
  * of number that is wrong on the next font scale and silently clips somebody
  * reading at 1.4×. An absolutely-positioned View with only `right` set takes
- * its CONTENT's width, so the column of letters measures itself and the black
- * backdrop is exactly that plus this padding either side.
+ * its CONTENT's width, so the column measures itself and this is the air
+ * either side of the glyph.
  */
 const INDEX_PAD_H = 5;
 /**
- * …with a FLOOR, because a bar with no column has no content to measure.
- *
- * The letters are what size this thing, and on a list sorted by date there
- * are none (see `indexBar`). 21 is what the alphabet measures to at the
- * default font scale, so the lettered bar is that wide at that scale and
- * wider above it.
+ * …with a FLOOR, so the lane the rows keep clear does not breathe with the
+ * glyph. 21 is what the alphabet measures to at the default font scale; at
+ * larger ones the column grows past it and takes a little more of the page.
  */
 const BAR_MIN_W = 21;
 /**
- * How far the drawn bar reaches in from the screen edge, for the ONE caller
- * that has to lay out around it.
+ * How far the rail reaches in from the screen edge, for the ONE caller that
+ * has to lay out around it.
  *
- * Exported because the music rows now sit UNDER this rail rather than
- * beside it (Mark, 2026-12-26: the ⋯ out to the edge "even if it oversets
- * from underneath the scroll line"), and a row that does not know where the
- * bar falls lays its duration straight through it. The ⋯ is outboard of the
- * bar and needs no help; the duration is inboard and does.
+ * Exported because the music rows share this edge: the ⋯ is outboard of
+ * everything here and needs no help, and the duration — which used to be
+ * drawn straight through by the slab — keeps a lane past the letters. See
+ * MusicVault's DUR_LANE.
  *
- * The floor, not the measured width — the bar grows past this at larger
- * font scales, where the duration simply loses a little more of its lane.
- * A measured value would mean the rows relayout as the letters settle.
+ * The floor, not the measured width — a measured value would mean the rows
+ * relayout as the letters settle.
  */
-export const INDEX_BAR_REACH = INDEX_RIGHT + BAR_MIN_W;
+export const INDEX_BAR_REACH = LETTER_LANE + BAR_MIN_W;
 /**
- * …and the LINE dress's reach, which is its handle: 26pt of blurred chip at
- * the same INDEX_RIGHT the lettered bar stands on, so it is the wider of
- * the two. Anything that must clear the rail in BOTH dresses takes the max.
- *
- * Since the thumb became the track's own width this is the TRACK's lane
- * and nothing more — a far smaller number than the 26pt chip's was, and
- * still the furthest in anything on this dress is drawn.
+ * …and the RULER's own reach, which is its track. Anything that must clear
+ * the rail takes the max of the two: the alphabet is only printed in one
+ * order, and the lane must not change when the sort does.
  */
 export const INDEX_HANDLE_REACH = HANDLE_LANE + HANDLE_RAIL_W;
 /**
- * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
+ * …and the drawn line is SLIM. Mark, 2026-12-18: "thin out the bar if it is
  * the dates", then "thin it out more".
  *
  * A 21pt slab of black down the whole page with nothing printed on it is a
  * lot of furniture for a scroll position — the width was only ever earned
  * by the letters, and with no letters it is unearned. It went 21 → 10 → 7 →
  * 4 over three looks at it ("really thin" was the last of them), and 4 is a
- * LINE with a brighter segment on it for where you are. It is still the
- * same object: same fill, same cap, same swerve, same readout. Only the
- * part the alphabet paid for goes away with the alphabet.
+ * LINE with a swerve on it for where you are.
  *
- * Nothing about touching it changes with the width. The target is a 44pt
+ * It is the whole rail's width now, in both orders (2026-12-27). The
+ * letters never paid for it — they paid for a BACKDROP, and they do not
+ * have one any more.
+ *
+ * Nothing about touching it changes with the width. The target is a 48pt
  * view (`styles.grab`) and always was going to have to be — see the note
  * on it in the JSX. That is what makes a hairline reasonable at all.
- *
- * It is DECLARED, not measured, which the lettered width is not: the column
- * carries 5pt of padding either side for the letters, so a measured bare
- * bar could never go under 10 however thin it was asked to be.
  */
 const BAR_LINE_W = StyleSheet.hairlineWidth;
-/**
- * …and the line is OPAQUE where the slab is not.
- *
- * `BAR_FILL`'s 0.92 is there so a 21pt block of black reads as a control
- * sitting on the page rather than a hole cut in it. One physical pixel has
- * no such problem, and the translucency costs something here that it does
- * not there: the dot and the swerve both sit ON the line, and two
- * translucent fills overlapping print 0.92 over 0.92 as a darker patch —
- * the seam the bay already closes on the bar's edge to avoid. Opaque, they
- * can overlap as much as they like and the silhouette is one colour.
- */
-const LINE_FILL = '#0C0C0D';
 /**
  * …and the swerve lifts toward its tip. Mark, 2026-12-18: "see if you can
  * give it a slight gradient."
@@ -412,71 +428,43 @@ const FLASH_IN_MS = 110;
 const FLASH_HOLD_MS = 600;
 const FLASH_OUT_MS = 260;
 /**
- * The lens, and a BRIGHTER one on the bare bar.
+ * How wide the rail's touch target is, and where it starts.
  *
- * 0.26 white is right for a capsule 19pt wide sitting among letters it must
- * not wash out. There are no letters to protect on the line, the segment
- * there is 4pt, and the thinner it got the more of the fill it needed to
- * stay above the threshold of visible — it and the swerve are the only
- * things on that bar that say where you are.
- */
-/**
- * How wide the index bar's touch target is, from the screen edge in.
- *
- * It must COVER THE BAR IT TARGETS and then some: the bar runs from
- * INDEX_RIGHT to INDEX_RIGHT + BAR_MIN_W (8 → 29 with letters, 8 → 12
- * without), so this is that plus air on the inside. The scan pins the
+ * It must COVER WHAT IT TARGETS and then some: the track at 48 → 50 and,
+ * when the list is sorted A→Z, the alphabet at 52 → 73. The scan pins the
  * relation rather than the number, because the two cannot be moved apart.
  *
- * 48 now (Mark, 2026-12-26), which is Material's minimum and over the HIG's
- * 44 — the most generous this has ever been. It can afford to be, because
- * with the bar moved inboard to 36 the strip no longer has to share the
- * edge with a row's ⋯ button.
+ * 48 (Mark, 2026-12-26), which is Material's minimum and over the HIG's 44
+ * — the most generous this has ever been. It can afford to be, because the
+ * strip no longer has to share the edge with a row's ⋯ button.
  *
- * AND IT IS NO LONGER PINNED TO THE SCREEN EDGE. A 48pt strip measured from
- * the bezel would reach 48 and the bar now ENDS at 57, so the far side of
- * the bar — the half a thumb reaches first coming off the letters — would
- * not be touchable at all. See INDEX_GRAB_RIGHT.
+ * AND IT IS NOT PINNED TO THE SCREEN EDGE. A 48pt strip measured from the
+ * bezel would reach 48 and stop just short of the track it is the target
+ * for; anchored at 36 it runs 36 → 84 and covers the track, the letters and
+ * air on both sides of them.
  */
 const INDEX_GRAB_W = 48;
 /**
- * …so the strip starts at the bar's OUTER edge and grows INWARD from it.
+ * …so the strip starts OUTBOARD of the ruler and grows INWARD from it.
  *
  * A target that does not cover the thing it targets is not a target, and
- * that relation is what the scan pins — not either number on its own. With
- * the bar at 36 → 57 and 48 points to spend, the strip runs 36 → 84: the
- * whole bar, plus 27pt on the inboard side.
+ * that relation is what the scan pins — not either number on its own.
  *
- * INWARD IS NOW THE CHEAP DIRECTION, AND IT USED TO BE THE DEAR ONE. The
- * old note by the hitSlop says to be mean leftward because every point
- * there is a point of content that scrubs instead of opening — written
- * when the bar was at the bezel and the only thing outboard of it was
- * bezel. It is the other way round now: outboard of the bar is where the
- * row's ⋯ lives, so spending the width there would bury a real button
- * under a strip that takes a tap. Inward it only costs the duration text,
- * which is not a control, on a row that is tappable everywhere else.
+ * INWARD IS THE CHEAP DIRECTION, AND IT USED TO BE THE DEAR ONE. The old
+ * note by the hitSlop says to be mean leftward because every point there is
+ * a point of content that scrubs instead of opening — written when the only
+ * thing outboard of the rail was bezel. Outboard is where the row's ⋯ lives
+ * now, so spending the width there would bury a real button under a strip
+ * that takes a tap. Inward it costs the duration text, which is not a
+ * control and keeps a lane of its own anyway (DUR_LANE).
  *
- * AND IT DOES NOT FOLLOW THE LINE DRESS OUT TO THE BEZEL. INDEX_RIGHT, not
- * `barRight`: the grab is in the same place in both dresses, which is what
- * Mark asked for on 2026-12-18 ("make the index side scroller the same
- * between different index arrangements"). The band the rows leave free at
- * the bezel is 12pt, so a target that chased the line there would be both
- * a third of this one and sitting on the ⋯. The line is an INDICATOR in
- * that dress; what you drag stays where the letters would be.
+ * It does NOT follow the line out to the bezel: the hairline is an
+ * INDICATOR, and what you hold is the lane the thumb and the letters share.
+ * Mark, 2026-12-18: "make the index side scroller the same between
+ * different index arrangements."
  */
 const INDEX_GRAB_RIGHT = INDEX_RIGHT;
-const LENS_FILL = 'rgba(255,255,255,0.26)';
-/**
- * …and the bar is pulled tight to the edge. Mark, 2026-12-18: "push the
- * index rail further out from the left edge of the screen."
- *
- * In his shot the bar's left edge is sitting on the rows' overflow menus —
- * the "•••" reads as "••". Every point the assembly gives back comes off
- * that overlap, and there are two to take: a point of the bar's own side
- * padding, and a point of its inset from the screen. The rest of the
- * distance comes from the notch, which is now 12 deep rather than 20.
- */
-/** The letter's line box. Fixed, because the lens's travel is computed from it. */
+/** The letter's line box. Fixed, because the slot travel is computed from it. */
 const LETTER_H = 12;
 /**
  * The closest two letters may ever be printed.
@@ -494,8 +482,6 @@ const LETTER_H = 12;
  * hoping.
  */
 const LETTER_PITCH = 13;
-/** The lens that marks the letter you are on. Shorter than the photo thumb. */
-const LENS_H = 18;
 
 /**
  * ── THE LUMP ───────────────────────────────────────────────────────────────
@@ -591,8 +577,7 @@ const LUMP_MAX_REACH = LUMP_REST * (LUMP_OPEN_S + LUMP_BEAT_S);
  */
 const LUMP_MAX = Math.ceil(LUMP_REST * (1 + 1.14 * (LUMP_OPEN_S - 1) + LUMP_BEAT_S));
 const LUMP = notchGeometry({ depth: LUMP_MAX, tipR: 13, filletR: 76, span: 86, pad: 2 });
-const LUMP_REST_S = LUMP_REST / LUMP.depth;
-/** Where the swerve gets to under a thumb, and its nip — see `bareBar`. */
+/** Where the swerve gets to under a thumb, and its nip — see `lumpGrow`. */
 const LUMP_DRAG_S = (LUMP_REST * LUMP_OPEN_S) / LUMP_MAX;
 const LUMP_BITE_S = (LUMP_REST * LUMP_BEAT_S) / LUMP_MAX;
 /**
@@ -813,23 +798,24 @@ const CALLOUT_R = 10;
  */
 const CALLOUT_GAP = 20;
 /**
- * …AND ON THE LINE DRESS IT IS MEASURED OFF THE HAND, NOT OFF THE BAR.
+ * …AND IT IS MEASURED OFF THE HAND, NOT OFF THE BAR.
  *
  * Mark, 2026-12-27: "let the panel showing the index scroll location panel
  * be left off the scroller rail handler so the finger scroll does not
  * cover it."
  *
- * The formula above works on the lettered dress because there the bar IS
- * where the hand is — 36 → 57, and clearing it clears the thumb. On the
- * line dress the "bar" is the hairline at the bezel, so the same sum put
- * the readout's near edge at 30: inside the touch strip (36 → 84), under
- * the thumb, under the finger behind it. In his shot the month panel is
- * printed with the handle sitting on top of the last glyph.
+ * Measuring from the bar worked while the bar was a 21pt slab sitting where
+ * the hand is — clearing it cleared the thumb. The bar is a hairline on the
+ * bezel in every order now, so that sum would put the readout's near edge at
+ * 30: inside the touch strip (36 → 84), under the thumb, under the finger
+ * behind it. In his shot the month panel is printed with the handle sitting
+ * on top of the last glyph.
  *
- * So this dress measures from the far side of the GRAB, which is the one
- * thing on screen that says where a hand can be. 104, and the swerve at
- * the bezel points the whole way across — in this dress it is a 6pt
- * nick rather than the lettered bar's nose, so there is no join to break.
+ * So it stands off the far side of the GRAB, which is the one thing on
+ * screen that says where a hand can be — 104, clear of the letters (52 →
+ * 73) as well, since they are inside that strip. The swerve at the bezel
+ * points the whole way across: it is a 6pt nick, not a nose, so there is no
+ * join to break.
  */
 const CALLOUT_LINE_RIGHT = INDEX_GRAB_RIGHT + INDEX_GRAB_W + CALLOUT_GAP;
 /** How far it travels on its way out — small; it is a reveal, not a flight. */
@@ -847,9 +833,9 @@ const CALLOUT_TRAVEL = 12;
  * travelling; it fades now, so this is only ever a bound.
  */
 const INDEX_STRIP_W = Math.max(
-  INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20,
-  // …and the line dress stands its readout off the GRAB instead, which is
-  // further in. See CALLOUT_LINE_RIGHT. Costs nothing: the strip paints
+  INDEX_BAR_REACH + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20,
+  // …and the readout stands off the GRAB, which is further in than the
+  // letters. See CALLOUT_LINE_RIGHT. Costs nothing: the strip paints
   // nothing of its own and takes no touch.
   CALLOUT_LINE_RIGHT + CALLOUT_W_DATE + 20,
 );
@@ -925,8 +911,8 @@ const HEAD_LAYOUT_STEP = 24;
  * paints over whatever the page is showing there, which on this list was
  * four chevrons, half of "Recent" and the end of the search field.
  */
-const RailHead = ({ colors, right, width, height, style }) => (
-  <RNAnimated.View testID="scrubber-rail-head" pointerEvents="none" style={[styles.railHead, { right, width }, height ? { height } : null, style]}>
+const RailHead = ({ colors, right, width, style }) => (
+  <RNAnimated.View testID="scrubber-rail-head" pointerEvents="none" style={[styles.railHead, { right, width }, style]}>
     <LinearGradient pointerEvents="none" colors={colors} style={StyleSheet.absoluteFill} />
   </RNAnimated.View>
 );
@@ -1041,14 +1027,16 @@ const TimelineScrubber = ({
   // = the item at scrollY 0). `data.yearMarks[].frac` is pre-computed as the
   // VISUAL fraction by the caller, so marks need no flag here.
   inverted = true,
-  // Draw as a solid black index bar rather than as a hairline with ticks
-  // beside it. See INDEX_PAD_H above.
+  // Dress this as a LIST index — the ruler at the bezel, a thumb on its
+  // track, an absolute touch strip — rather than as the photo grid's
+  // floating dot with year ticks beside it.
   //
-  // It no longer implies PRINTED marks. `data.yearMarks` decides that, and a
-  // bar with none is the right dress for a list sorted by something a column
-  // of glyphs cannot say — a date. Mark, 2026-12-18: "make the index side
-  // scroller the same between different index arrangements … unify both
-  // styles into one." The marks must still only be emitted when the list is
+  // It does not imply PRINTED letters. `data.yearMarks` decides that, and a
+  // ruler with none is the right dress for a list sorted by something a
+  // column of glyphs cannot say — a date. Mark, 2026-12-18: "make the index
+  // side scroller the same between different index arrangements … unify both
+  // styles into one", which 2026-12-27 finished: the letters are the only
+  // difference left. The marks must still only be emitted when the list is
   // in the order they claim, which is the caller's call and not this
   // component's; see MusicVault's musicScrubData.
   indexBar = false,
@@ -1066,13 +1054,12 @@ const TimelineScrubber = ({
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
   const [railActive, setRailActive] = useState(false);
-  // How much of the lettered panel's band is still behind the header, to
-  // the nearest HEAD_LAYOUT_STEP. Null until the first scroll says.
+  // How much of the lettered band is still behind the header, to the
+  // nearest HEAD_LAYOUT_STEP. Null until the first scroll says.
   const [headStep, setHeadStep] = useState(null);
-  // What the index bar measured itself to be. Both are written once, from an
-  // onLayout, and then sit still — the font and the rail's bounds do not
-  // change while you scroll — so this costs one render, not one per frame.
-  const [barW, setBarW] = useState(0);
+  // What the rail measured itself to be. Written once, from an onLayout,
+  // and then sits still — the rail's bounds do not change while you scroll
+  // — so this costs one render, not one per frame.
   const [railH, setRailH] = useState(0);
 
   const trackH = useSharedValue(1);
@@ -1195,9 +1182,12 @@ const TimelineScrubber = ({
    * means it could not win anyway, but not firing it keeps the clock from
    * being rebuilt once a month-crossing during a scrub.
    *
-   * Read off the shared value rather than the captured `bareBar`: this
-   * runs inside the scroll reaction, which is rebuilt on `data`, and the
-   * dress can change without `data` doing so.
+   * And only when there is NO printed alphabet. With the letters beside
+   * the ruler the crossing says itself — the thumb moves to the letter —
+   * so a tile flying out on every letter you scroll past would be noise.
+   * The condition is read off the shared value rather than off a captured
+   * prop: it runs inside the scroll reaction, which is rebuilt on `data`,
+   * and the sort can change without `data` doing so.
    */
   const flashMark = () => {
     'worklet';
@@ -1879,10 +1869,9 @@ const TimelineScrubber = ({
    * stuttered on a letter change instead of animating through it. Split, the
    * spring is built twice a drag and the bite is pure arithmetic over it.
    *
-   * It rests CUT — at LUMP_REST_S, never at zero: the swerve is always there
-   * and dragging only deepens it. That is the difference between a shape
-   * that breathes and one that pops in and out, and it is what "move
-   * fluidly" meant.
+   * It rests FLUSH and opens under a thumb — see `lumpGrow`. The slab used
+   * to rest lightly cut, which is the agenda's own character, but a
+   * permanent bulge on one physical pixel of line is not a breath.
    */
   /**
    * …AND IT DOES NOT COME BACK ON THE SPRING IT WENT OUT ON.
@@ -1910,38 +1899,32 @@ const TimelineScrubber = ({
   // solved in — which is why this reads as `REST_S × (1 + …)` rather than
   // the agenda's bare `1 + …`. See LUMP_MAX.
   /**
-   * …and on the LINE the swerve is not there at all until you touch it.
+   * …and the swerve is not there at all until you touch it.
    *
    * Mark, 2026-12-18: "only bring out the notch on thumb drag move,
    * otherwise keep it as a dot." The slab could afford a swerve that is
    * always lightly cut — that is the agenda's whole character and what
    * "move fluidly" meant. A hairline cannot: a permanent bulge on one
    * physical pixel of line is not a breath, it is the only thing on the
-   * rail, and the dot is doing that job better.
+   * rail, and the thumb on the track is doing that job better.
    *
-   * So on the line it runs 0 → the drag reach, and the BITE goes with it
-   * — multiplied by the same progress, because a nip out of a swerve that
-   * is not there is a lobe popping out of a line every time you scroll
-   * past a month.
-   */
-  /**
-   * …and on the way out it closes to the line, whichever dress it is in.
+   * It is the whole rail's behaviour now rather than one dress's (Mark,
+   * 2026-12-27: the alphabet ruler matches the recent one exactly), so the
+   * resting cut the slab used to wear has gone with the slab.
    *
-   * `awake` is the retract (see RETRACT_AFTER_DRAG_MS). It multiplies the whole
-   * reach rather than being another term in it, so there is nothing to
-   * arbitrate: at 0 the swerve is exactly flush, which is the shape the LINE
-   * has at rest and the shape the BAR has never had — the slab's resting cut
-   * used to fade away still cut, which is what Mark asked to be fixed.
+   * It runs 0 → the drag reach, and the BITE goes with it — multiplied by
+   * the same progress, because a nip out of a swerve that is not there is a
+   * lobe popping out of a line every time you scroll past a letter.
    *
-   * Under a thumb it is pinned at 1 (the pan's onBegin), so the drag's own
-   * spring is never scaled by a retract that is still running.
+   * `awake` is the retract (see RETRACT_AFTER_DRAG_MS). It multiplies the
+   * whole reach rather than being another term in it, so there is nothing
+   * to arbitrate: at 0 the swerve is exactly flush. Under a thumb it is
+   * pinned at 1 (the pan's onBegin), so the drag's own spring is never
+   * scaled by a retract that is still running.
    */
   const lumpGrow = useDerivedValue(() => {
-    if (bareBar) {
-      const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
-      return awake.value * out * (LUMP_DRAG_S + lumpKick.value * LUMP_BITE_S);
-    }
-    return awake.value * LUMP_REST_S * (1 + lumpOpen.value + lumpKick.value * LUMP_BEAT_S);
+    const out = Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1)));
+    return awake.value * out * (LUMP_DRAG_S + lumpKick.value * LUMP_BITE_S);
   });
   /**
    * THE TRAVEL, SMOOTHED — and all three parts ride this one value.
@@ -2017,19 +2000,10 @@ const TimelineScrubber = ({
     };
   });
 
+  // The PHOTO rail's dot, and only that one: the index's own mark is the
+  // thumb on the track (`handleStyle`), which rides the slot the letters are
+  // printed on. There is no lens any more — see the JSX.
   const thumbStyle = useAnimatedStyle(() => {
-    // On an index bar the handle lands on a LETTER SLOT, not on a fraction of
-    // the content — the letters are evenly spaced and the lens has to sit on
-    // one of them to mean anything. Inside a long section it therefore holds
-    // still, which is the honest reading: you are still under that letter.
-    if (indexBar) {
-      return {
-        transform: [
-          { translateY: slotTop + slotY.value * slotStep - LENS_H / 2 },
-          { scale: thumbScale.value },
-        ],
-      };
-    }
     const vf = inverted ? 1 - frac.value : frac.value;
     return {
       transform: [
@@ -2076,45 +2050,6 @@ const TimelineScrubber = ({
   const labelProps = useAnimatedProps(() => ({ text: labelText.value }));
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
-  /**
-   * HOW WIDE THE BAR IS DRAWN, which is not always what it measured.
-   *
-   * With letters it is the column's own measurement — that is the whole
-   * auto-sizing. Bare it is declared, because the column cannot measure
-   * under its own padding (see BAR_LINE_W). Everything that is positioned
-   * off the bar reads THIS: the backdrop, the lens, the clip, both lobes of
-   * the swerve and the readout. One of them reading the other number is a
-   * silhouette with a step in it.
-   */
-  const barWidth = hasSlots ? barW : BAR_LINE_W;
-  // The bar's own ink and the same colour at nothing, for the ramp at
-  // either end of it. One pair, so a dress cannot ramp out through a
-  // colour it is not drawn in.
-  const barInk = hasSlots ? BAR_FILL : LINE_FILL;
-  const barInkOut = hasSlots ? BAR_FILL_OUT : `${LINE_FILL}00`;
-  /** The dress with no alphabet on it: a hairline, a dot, and no resting swerve. */
-  const bareBar = !!indexBar && !hasSlots;
-  /**
-   * WHERE THAT BAR SITS, which the two dresses no longer agree about —
-   * INDEX_LINE_RIGHT for the line, INDEX_RIGHT for the lettered panel.
-   *
-   * Everything positioned OFF the bar has to read this and not the
-   * constant, for the same reason `barWidth` exists above: the backdrop,
-   * the swerve's clip and the readout are three views that have to describe
-   * one silhouette, and one of them reading the other number is a step in
-   * it. The lens and the letter column are lettered-only, so they still
-   * take INDEX_RIGHT directly.
-   */
-  const barRight = bareBar ? INDEX_LINE_RIGHT : INDEX_RIGHT;
-  /**
-   * The swerve's fill carries the bar's own alpha, whichever bar it is on.
-   * `BAR_FILL` is rgba(12,12,13,0.92) and `LINE_FILL` is the same colour
-   * opaque, so the gradient takes the colour from one constant and the
-   * transparency from here — a stop cannot be given an rgba() and a second
-   * opacity without multiplying them.
-   */
-  const lumpAlpha = hasSlots ? 0.92 : 1;
-
   // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
   const readoutW = dateReadout ? CALLOUT_W_DATE : CALLOUT_W;
   const readoutFont = dateReadout ? CALLOUT_FONT_DATE : CALLOUT_FONT;
@@ -2138,6 +2073,21 @@ const TimelineScrubber = ({
   // 2pt line is a visible dirty smudge where it should be thinning away.
   const handleTrackOut = dark ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)';
   const tickColor = dark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.40)';
+  /**
+   * THE ALPHABET'S INK, and it is the PAGE'S now.
+   *
+   * It was rgba(255,255,255,0.88) because it was printed on a slab of
+   * near-black — the backdrop was what the light type needed, not something
+   * the design wanted. Standing beside the ruler there is nothing behind
+   * the letters but the list, so they take the page's ink like every other
+   * quiet label on it, and the one thing that must not happen is white
+   * letters on a cream page.
+   *
+   * Heavier than the track (0.12) and the same family as the thumb (0.55),
+   * a shade up from it because a 9.5pt Light glyph needs more ink than a
+   * 2pt block to read at the same weight.
+   */
+  const letterInk = dark ? 'rgba(255,255,255,0.72)' : 'rgba(12,12,13,0.62)';
 
   return (
     // box-none: the strip itself is NOT touchable, so taps/drags over empty rail
@@ -2189,22 +2139,21 @@ const TimelineScrubber = ({
       ]}
     >
     <Reanimated.View pointerEvents="box-none" style={[styles.travel, railStyle]}>
-      {/* THE BACKDROP, and it has to be its own layer rather than the letter
-          column's own background. The lens rides BETWEEN the two: painted
-          over the black it reads as a lens, and the letters are painted over
-          IT so the one you are on is not washed out. Collapse backdrop and
-          letters into one view — which is how this first shipped — and the
-          column's fill covers the lens completely, so the bar has an
-          alphabet and no visible scroll position at all.
+      {/* THE LINE ITSELF, on the bezel, in every order.
 
-          Sized from the width the letters measured, so it is still the
-          content that decides how wide the bar is. */}
+          It was a 21pt slab of near-black whenever the list was sorted A→Z,
+          with the alphabet printed on it and a lens riding inside it. Mark,
+          2026-12-27: "match exactly the design for the alphabet index ruler
+          to match exactly the design style of the recent index bar." So the
+          backdrop is the hairline and nothing else — what the letters needed
+          was a surface to be legible on, and off the bar they do not need
+          one. See LETTER_LANE. */}
       {indexBar ? (
         <RNAnimated.View
           pointerEvents="none"
           style={[
             styles.indexBackdrop,
-            { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: barInk },
+            { right: INDEX_LINE_RIGHT, width: BAR_LINE_W, bottom: bottomTail },
             // Square at either end the ramp carries on past, or the bar
             // ends in a cap and the fade hangs off it as a second object.
             // With no ramp the cap is the end and stays rounded.
@@ -2218,31 +2167,23 @@ const TimelineScrubber = ({
       )}
       {/* …and the ramp it begins on, on the same edge.
 
-          The LINE's rides `headRamp` down to wherever its head currently
-          is. The PANEL's does not move: its head is a layout and steps
-          (HEAD_LAYOUT_STEP), and a soft edge is what makes a 24pt step
-          read as a bar growing rather than a bar jumping —
-          Mark, 2026-12-27, "just putting a gradient on the top". Kept
-          inside the column's own top padding so it never washes out the
-          first letter. */}
+          It rides `headRamp` down to wherever the head currently is. In the
+          lettered order there is no such node — that band shortens by a
+          stepped LAYOUT instead (HEAD_LAYOUT_STEP), and a soft edge is what
+          makes a 24pt step read as a bar growing rather than a bar jumping.
+          Mark, 2026-12-27: "just putting a gradient on the top." */}
       {indexBar ? (
         <RailHead
-          colors={[barInkOut, barInk]}
-          right={barRight}
-          width={barWidth}
-          height={hasSlots ? Math.min(HEAD_FADE, INDEX_PAD_V) : HEAD_FADE}
+          colors={[LINE_FILL_OUT, LINE_FILL]}
+          right={INDEX_LINE_RIGHT}
+          width={BAR_LINE_W}
           style={headRamp}
         />
       ) : null}
 
-      {/* THE TAPER, where the rail goes under the dock — and BOTH dresses
-          have one now. Mark, 2026-12-27: "on scroll down let the index
-          scroll rail stretch out in the height direction all the way down
-          to the bottom." The old note here said a fading stick hanging off
-          the lettered slab's rounded cap reads as two objects; true of a
-          2pt stick under a 21pt slab, and not of this — the ramp is the
-          bar's own width and the cap is squared to meet it, so what runs
-          out of the frame is one bar.
+      {/* THE TAPER, where the rail goes under the dock. Mark, 2026-12-27:
+          "on scroll down let the index scroll rail stretch out in the
+          height direction all the way down to the bottom."
 
           It is a gradient and NOT a page-coloured veil over the rail —
           the rows scroll past behind this, so a veil would be a band of
@@ -2250,8 +2191,8 @@ const TimelineScrubber = ({
       {indexBar && bottomTail > 0 ? (
         <LinearGradient
           pointerEvents="none"
-          colors={[barInk, barInkOut]}
-          style={[styles.tail, { right: barRight, width: barWidth, height: bottomTail }]}
+          colors={[LINE_FILL, LINE_FILL_OUT]}
+          style={[styles.tail, { right: INDEX_LINE_RIGHT, width: BAR_LINE_W, height: bottomTail }]}
         />
       ) : null}
 
@@ -2264,11 +2205,9 @@ const TimelineScrubber = ({
         </View>
       ))}
 
-      {/* THE LUMP — the index bar's readout, swelling out of the bar's side
-          at the letter you are on. Drawn BEFORE the handle and the letters,
-          so the lens still sits on top of it and the alphabet is never
-          covered by the thing that is supposed to be pointing at one of its
-          letters. Same fill as the bar: the two merge into one silhouette.
+      {/* THE LUMP — the rail's mark, swelling out of the line's side at the
+          letter (or the month) you are on. Same fill as the line: the two
+          merge into one silhouette.
 
           Its sibling text follows: scaling the shape would smear any letter
           inside it. */}
@@ -2296,17 +2235,17 @@ const TimelineScrubber = ({
               bezel side for a few hours, from "on both sides when there's
               no thumb covering it"; a swell that only ever reads as the bar
               thickening is not worth a second SVG and a second style, and
-              on the line there is nothing cut at rest to mirror anyway. */}
+              there is nothing cut at rest to mirror anyway. */}
           <View
             pointerEvents="none"
             style={[
               styles.lumpClip,
-              { right: barRight, width: barWidth + LUMP_FRONT, borderRadius: barWidth / 2 },
+              { right: INDEX_LINE_RIGHT, width: BAR_LINE_W + LUMP_FRONT, borderRadius: BAR_LINE_W / 2 },
             ]}
           >
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.lump, { right: barWidth - LUMP.pad }, lumpStyle]}
+              style={[styles.lump, { right: BAR_LINE_W - LUMP.pad }, lumpStyle]}
             >
               <Svg width={LUMP.svgW} height={LUMP.span}>
                 {/* A SLIGHT GRADIENT along its depth. Mark, 2026-12-18:
@@ -2325,48 +2264,34 @@ const TimelineScrubber = ({
                   and the scaleX that opens the swerve carries it along. */}
                 <Defs>
                   <SvgGradient
-                    id={hasSlots ? 'lumpFadeBar' : 'lumpFadeLine'}
+                    id="lumpFade"
                     x1={LUMP.edgeX}
                     y1="0"
                     x2={LUMP.pad}
                     y2="0"
                     gradientUnits="userSpaceOnUse"
                   >
-                    <Stop offset="0" stopColor={LINE_FILL} stopOpacity={lumpAlpha} />
-                    <Stop offset="1" stopColor={LUMP_TIP} stopOpacity={lumpAlpha} />
+                    <Stop offset="0" stopColor={LINE_FILL} />
+                    <Stop offset="1" stopColor={LUMP_TIP} />
                   </SvgGradient>
                 </Defs>
-                {/* Closed ON the edge, with NO overset into the bar. The
-                  agenda laps its bay a point past its band because that fill
-                  is opaque page-colour; this one is the bar's own
-                  translucent black, so a lapped point composites 0.92 over
-                  0.92 and prints as a dark seam straight down the bar — it
-                  did, and it was the one thing that looked wrong at this
-                  size. The two abut exactly: the box is placed so its edgeX
-                  lands on the bar's left edge, so there is nothing to lap. */}
-                <Path
-                  d={LUMP.bayD(LUMP.edgeX)}
-                  fill={`url(#${hasSlots ? 'lumpFadeBar' : 'lumpFadeLine'})`}
-                />
+                {/* Closed ON the edge, with no overset into the line. The
+                  agenda laps its bay a point past its band; this one has
+                  nothing to lap — the box is placed so its edgeX lands on
+                  the line's own edge, and both fills are the one opaque
+                  colour, so the two abut with no seam either way. */}
+                <Path d={LUMP.bayD(LUMP.edgeX)} fill="url(#lumpFade)" />
               </Svg>
             </Reanimated.View>
           </View>
-          {/* THE CALLOUT — the reading thrown clear of the hand. On the
-              lettered dress that is the swerve's deepest reach plus a
-              margin, which also keeps the swerve from growing into it on a
-              bite. On the LINE dress the bar is a hairline at the bezel and
-              that sum lands under the thumb, so it stands off the grab
-              instead — see CALLOUT_LINE_RIGHT. */}
+          {/* THE CALLOUT — the reading thrown clear of the hand, which is
+              the grab strip and not the hairline the swerve comes out of.
+              See CALLOUT_LINE_RIGHT. */}
           <Reanimated.View
             pointerEvents="none"
             style={[
               styles.callout,
-              {
-                right: bareBar
-                  ? CALLOUT_LINE_RIGHT
-                  : barRight + barWidth + LUMP_MAX_REACH + CALLOUT_GAP,
-                width: readoutW,
-              },
+              { right: CALLOUT_LINE_RIGHT, width: readoutW },
               calloutStyle,
             ]}
           >
@@ -2447,35 +2372,25 @@ const TimelineScrubber = ({
               style={[styles.grab, { bottom: bottomTail }]}
             />
           </GestureDetector>
-          {/* WHERE YOU ARE, on the LETTERED bar: a lens. A translucent
-              capsule inset a point inside the slab, so the letter it is
-              over reads through it.
+          {/* WHERE YOU ARE: the thumb on its track, and nothing printed on
+              the line itself.
 
-              The LINE has nothing. It had a dot for an hour — "when
-              there's no thumb remove the ball on the index" — and what
-              replaced it is the readout flashing on each month crossed;
-              see FLASH_IN_MS. A line with no mark on it and an answer that
-              appears when the answer changes. */}
-          {hasSlots ? (
-            <Reanimated.View
-              pointerEvents="none"
-              style={[
-                styles.lens,
-                { width: Math.max(0, barWidth - 2), right: INDEX_RIGHT + 1 },
-                thumbStyle,
-              ]}
-            />
-          ) : null}
-          {/* …and on the LINE, where there is no lens to aim at, the grab
-              itself: see HANDLE_D. `pointerEvents="none"` because the strip
-              underneath is the real target — this only has to say where it
-              is. It is a later sibling than the grab, so it paints over it
-              without taking anything from it. */}
-          {/* The track, under the handle and centred on it, so the chip
+              There WAS a lens in the lettered order — a translucent capsule
+              inset a point inside the slab, with the letter reading through
+              it. It went with the slab (Mark, 2026-12-27: the alphabet
+              ruler matches the recent one exactly), and the thumb does the
+              job it did: it rides the same slot the letters are printed on,
+              so the letter beside it IS the reading.
+
+              `pointerEvents="none"` on all of it because the strip
+              underneath is the real target — these only have to say where
+              they are. They are later siblings than the grab, so they paint
+              over it without taking anything from it. */}
+          {/* The track, under the thumb and centred on it, so the thumb
               sits ON a line rather than beside one. Inside the travelling
               layer like everything else here, so it arrives and leaves with
               the rail and needs no fade of its own. */}
-          {bareBar ? (
+          {indexBar ? (
             <RNAnimated.View
               pointerEvents="none"
               style={[
@@ -2492,7 +2407,7 @@ const TimelineScrubber = ({
           {/* …and its head ramps in with the hairline's, or the two lanes
               start at different rows. This is the lane that reads as "the
               line" on the library — the hairline at the bezel is a hair. */}
-          {bareBar && headShift ? (
+          {indexBar ? (
             <RailHead
               colors={[handleTrackOut, handleTrack]}
               right={HANDLE_LANE}
@@ -2502,7 +2417,7 @@ const TimelineScrubber = ({
           ) : null}
           {/* …and the track tapers with the line it runs beside, or the
               two disagree about where the rail ends. */}
-          {bareBar && bottomTail > 0 ? (
+          {indexBar && bottomTail > 0 ? (
             <LinearGradient
               pointerEvents="none"
               colors={[handleTrack, handleTrackOut]}
@@ -2516,13 +2431,15 @@ const TimelineScrubber = ({
               ]}
             />
           ) : null}
-          {/* The dot waits for the line to reach it. Its own travel starts
-              at the top of the STRIP, which while the header is up is a
-              screenful above the first track it could be pointing at — so
-              until the head has climbed, there is nothing to point with.
-              An RN Animated wrapper, not a prop on the chip: the chip's
-              own transform is Reanimated's and one node cannot take both. */}
-          {bareBar ? (
+          {/* The thumb waits for the line to reach it. Its own travel
+              starts at the top of the STRIP, which while the header is up
+              is a screenful above the first track it could be pointing at
+              — so until the head has climbed, there is nothing to point
+              with. An RN Animated wrapper, not a prop on the thumb: the
+              thumb's own transform is Reanimated's and one node cannot
+              take both. (Null in the lettered order, where the band
+              shortens by layout instead and there is no node to ride.) */}
+          {indexBar ? (
             <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headDot]}>
             {/* A SOLID stretch of the line, not a frosted chip. The frost
                 was for a 26pt disc that had to be found over a row of
@@ -2560,40 +2477,41 @@ const TimelineScrubber = ({
       </GestureDetector>
       )}
 
-      {/* ── THE BAR, which IS the alphabet ───────────────────────────────────
-          ONE View: the black backdrop is the column the letters lay out in.
-          That is what makes it measure itself — an absolutely-positioned box
-          with only `right` set takes its CONTENT's width, so the bar comes out
-          exactly as wide as the widest letter plus its padding, at whatever
-          font scale the phone is set to. It was a hardcoded 22 before, which
-          was a number that happened to look right once.
+      {/* ── THE ALPHABET, BESIDE THE RULER ──────────────────────────────────
+          Mark, 2026-12-27: "place the reference letters next to the ruler
+          with the alphabet letters."
 
-          `space-between` is the other half of Mark's note: evenly spaced
-          letters CANNOT collide. The proportional placement this replaces put
-          each letter where its tracks began, which reads well on an even
-          library and piles J through S into nine points on a real one.
+          A bare column on the page — no fill, no backdrop, nothing but
+          type. It used to BE the bar: the letters laid out inside the black
+          slab, which is what the slab was for. Off it they are a scale read
+          against the thumb sliding on the track two points to their right,
+          and the one thing that stays is the arithmetic — `space-between`
+          over the same band the thumb travels, so the letter level with the
+          thumb is the letter you are on.
 
-          LAST in the tree, after the handle, because the lens is a
-          translucent capsule riding inside the bar — drawn over the letters it
-          would wash out the one letter that matters, the one you are on.
-          `pointerEvents="none"`, so the handle underneath still takes the
-          drag. Black in both themes on purpose: it is not a surface, it is a
-          control laid over one, and thin white type wants the same backdrop in
-          either mode. */}
+          `space-between` is also Mark's first note about this column:
+          evenly spaced letters CANNOT collide. The proportional placement
+          it replaced put each letter where its tracks began, which reads
+          well on an even library and piles J through S into nine points on
+          a real one.
+
+          LAST in the tree and `pointerEvents="none"`, so the grab strip
+          underneath — which covers this lane — still takes the drag. */}
       {indexBar ? (
         <View
           pointerEvents="none"
           // `bottom` with the tail, or every slot is a letter out.
           style={[styles.indexColumn, { bottom: bottomTail, minWidth: BAR_MIN_W }]}
-          onLayout={(e) => {
-            const w = e.nativeEvent.layout.width;
-            setBarW((prev) => (Math.abs(prev - w) >= 1 ? w : prev));
-          }}
         >
           {marks.map((m) => (
             // One line, always: a wrapped letter would shunt every letter
             // below it off the slot that is its whole meaning.
-            <Text key={m.year} testID="scrubber-index-letter" numberOfLines={1} style={styles.indexLetter}>
+            <Text
+              key={m.year}
+              testID="scrubber-index-letter"
+              numberOfLines={1}
+              style={[styles.indexLetter, { color: letterInk }]}
+            >
               {m.year}
             </Text>
           ))}
@@ -2653,36 +2571,35 @@ const styles = StyleSheet.create({
     top: 0,
     height: HEAD_FADE,
   },
-  // The black bar itself. Its WIDTH is the one the letters measured — see the
-  // JSX — and its fill is shared with the lump, which is what lets the swell
-  // merge into it. See BAR_FILL.
+  // The line itself. One hairline on the bezel, and its fill is shared with
+  // the lump, which is what lets the swell merge into it. `right` and width
+  // are set per render so the one silhouette is described in one place.
   indexBackdrop: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: INDEX_RIGHT,
     borderRadius: 999,
-    backgroundColor: BAR_FILL,
+    backgroundColor: LINE_FILL,
   },
-  // The letters, and the thing that MEASURES. No width and no fill: with only
-  // `right` set it takes its content's width, which is the auto-sizing, and
-  // it is transparent so the lens underneath shows through.
+  // The letters. No width and no fill: with only `right` set it takes its
+  // content's width, which is the auto-sizing, and there is nothing behind
+  // them but the page. See LETTER_LANE.
   indexColumn: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    right: INDEX_RIGHT,
-    // A floor, not a size, and set per render — the lettered bar and the
-    // bare one do not earn the same one. See BAR_MIN_W / BAR_LINE_W.
+    right: LETTER_LANE,
+    // A floor, not a size, so the lane the rows keep clear does not breathe
+    // with the glyph. See BAR_MIN_W.
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: INDEX_PAD_V,
     paddingHorizontal: INDEX_PAD_H,
   },
   indexLetter: {
-    // A FIXED line box, because the lens's travel is computed from it (see
-    // slotStep). Letting the font decide would drift the lens off the letters
-    // by a point per slot, which compounds all the way down the bar.
+    // A FIXED line box, because the slot travel is computed from it (see
+    // slotStep). Letting the font decide would drift the thumb off the
+    // letters by a point per slot, which compounds all the way down.
     height: LETTER_H,
     lineHeight: LETTER_H,
     textAlign: 'center',
@@ -2692,15 +2609,12 @@ const styles = StyleSheet.create({
     // regular and looked like the ask was ignored.
     fontWeight: '300',
     letterSpacing: 0.2,
-    // Not pure white: at 9.5pt light on black, #fff shimmers. A hair under it
-    // reads as clean thin type while staying well past AA on this backdrop.
-    color: 'rgba(255,255,255,0.88)',
+    // Colour is per render: it is the PAGE's ink now, not white on a slab.
+    // See `letterInk`.
   },
-  // Spans the bar's run exactly; reaches left as far as the join line —
-  // which is what cuts the swerve off square where the panel takes over —
-  // and right as far as the bezel-side swell needs. Which is why it cannot
-  // be the bar itself. `right`, width and radius are all set per render
-  // from the measured bar; see the JSX.
+  // Spans the rail's run exactly and reaches LUMP_FRONT past the line, so
+  // the swerve has room to open without the clip taking its nose off.
+  // `right`, width and radius are all set per render; see the JSX.
   lumpClip: {
     position: 'absolute',
     top: 0,
@@ -2715,9 +2629,10 @@ const styles = StyleSheet.create({
     width: LUMP.svgW,
     height: LUMP.span,
   },
-  // The callout: its own piece, in the bar's colour so the two read as the
-  // same control even though they are not one shape. `right` is set per
-  // render from the measured bar; see the JSX.
+  // The callout: its own piece, in the line's colour so the two read as the
+  // same control even though they are not one shape. White on black, which
+  // is the one place this rail still is — a reading held clear of a hand
+  // has to be found at a glance.
   // Width is set per render — a letter and a date are not the same box.
   callout: {
     position: 'absolute',
@@ -2726,7 +2641,7 @@ const styles = StyleSheet.create({
     borderRadius: CALLOUT_R,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: BAR_FILL,
+    backgroundColor: LINE_FILL,
   },
   // Size and width per render too: "so it can be well seen and read" set 22
   // for a single glyph at arm's length, which is far too loud for a date.
@@ -2742,22 +2657,19 @@ const styles = StyleSheet.create({
     margin: 0,
     textAlign: 'center',
   },
-  // The scroll position, consolidated INTO the bar: a translucent lens over
-  // the letter you are on, rather than a second object travelling beside the
-  // letters. No border and no shadow — both would make it furniture again.
-  // Width and `right` come from the measured bar; see the JSX.
   /**
-   * The grab strip: the index bar's REAL touch target.
+   * The grab strip: the rail's REAL touch target.
    *
-   * Full height of the rail and INDEX_GRAB_W across, anchored to the bar's
-   * inner edge (INDEX_GRAB_RIGHT) rather than to the screen's, so it covers
-   * the whole bar and spends the rest of its width on the thumb's side.
-   * Paints nothing. It exists because a gesture's `hitSlop` cannot enlarge
-   * a target on iOS — see the note by it in the JSX.
+   * Full height of the rail and INDEX_GRAB_W across, anchored OUTBOARD of
+   * the ruler (INDEX_GRAB_RIGHT) rather than to the screen's edge, so it
+   * covers the track and the alphabet beside it and spends the rest of its
+   * width on the thumb's side. Paints nothing. It exists because a
+   * gesture's `hitSlop` cannot enlarge a target on iOS — see the note by it
+   * in the JSX.
    *
-   * The band it leaves bare at the bezel is deliberate now: that is where
-   * the music rows' duration and ⋯ live (Mark, 2026-12-26), and it is also
-   * where the system's own back-swipe is watching.
+   * The band it leaves bare at the bezel is deliberate: that is where the
+   * music rows' ⋯ lives (Mark, 2026-12-26), and it is also where the
+   * system's own back-swipe is watching.
    */
   grab: {
     position: 'absolute',
@@ -2766,16 +2678,8 @@ const styles = StyleSheet.create({
     right: INDEX_GRAB_RIGHT,
     width: INDEX_GRAB_W,
   },
-  // Only the LETTERED bar has one; the line carries no mark at all.
-  lens: {
-    position: 'absolute',
-    top: 0,
-    height: LENS_H,
-    borderRadius: LENS_H / 2,
-    backgroundColor: LENS_FILL,
-  },
-  // The line dress's grab, off the bar and to the left of the notch. Same
-  // fill as the bar so the two read as one control. See HANDLE_D.
+  // The track the thumb runs on, inboard of the line and outboard of the
+  // letters. See HANDLE_D.
   handleRail: {
     position: 'absolute',
     top: 0,

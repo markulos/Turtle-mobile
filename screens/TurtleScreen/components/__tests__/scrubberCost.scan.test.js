@@ -297,21 +297,33 @@ describe('the handle’s grab zone', () => {
     // At least a finger across, which is the thing that was missing.
     expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(HIG_MIN);
     expect(n('INDEX_GRAB_W')).toBeGreaterThanOrEqual(MATERIAL_MIN);
-    // IT MUST COVER THE BAR IT IS THE TARGET FOR, both dresses — and that
-    // is now a statement about WHERE it starts as well as how wide it is,
-    // because it is anchored to the bar rather than to the screen edge.
-    // A strip that stops short of the bar is a bar you cannot touch.
+    // IT MUST COVER WHAT IT IS THE TARGET FOR — and that is now a statement
+    // about WHERE it starts as well as how wide it is, because it is
+    // anchored outboard of the ruler rather than to the screen edge. A
+    // strip that stops short of the track is a track you cannot touch.
     expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
     expect(n('INDEX_GRAB_W')).toBeGreaterThan(n('BAR_MIN_W'));
+    // …and the ALPHABET is inside it too, which is the half that makes it
+    // an index: you put your thumb on the letter you want. The letters run
+    // LETTER_LANE → LETTER_LANE + BAR_MIN_W, measured from the same edge.
+    const letterLane = /const LETTER_LANE = HANDLE_LANE \+ HANDLE_RAIL_W \+ (\d+);/.exec(SCRUB);
+    expect(letterLane).toBeTruthy();
+    const laneAt = n('INDEX_RIGHT') + 12 + n('HANDLE_RAIL_W') + Number(letterLane[1]);
+    // INDEX_GRAB_RIGHT is INDEX_RIGHT — pinned as source two lines above.
+    expect(laneAt).toBeGreaterThanOrEqual(n('INDEX_RIGHT'));
+    expect(laneAt + n('BAR_MIN_W'))
+      .toBeLessThanOrEqual(n('INDEX_RIGHT') + n('INDEX_GRAB_W'));
     // …and it grows INWARD, leaving the bezel band to the rows. Outboard of
-    // the bar is where the music rows' ⋯ lives (Mark, 2026-12-26), and this
-    // strip takes a TAP, so spending width there would bury a real button.
+    // the strip is where the music rows' ⋯ lives (Mark, 2026-12-26), and
+    // this strip takes a TAP, so spending width there would bury a button.
     const grabStyle = SCRUB.match(/grab: \{([\s\S]*?)\n {2}\},/)[1];
     expect(grabStyle).toMatch(/right: INDEX_GRAB_RIGHT,/);
-    // The lens is DRAWN now, never touched — it is 5pt wide on the bare bar.
-    const lensAt = SCRUB.indexOf('styles.lens,');
-    expect(lensAt).toBeGreaterThan(-1);
-    expect(SCRUB.slice(lensAt - 120, lensAt)).toMatch(/pointerEvents="none"/);
+    // THE LENS IS GONE with the slab it rode inside (2026-12-27). What says
+    // where you are is the thumb on the track, which rides the same letter
+    // slot — one mark, not two. Pinned as an absence: a lens re-added over
+    // bare page letters would wash out the one letter that matters.
+    expect(SCRUB).not.toMatch(/styles\.lens\b/);
+    expect(SCRUB).not.toMatch(/LENS_FILL|LENS_H/);
   });
 
   test('…and the rows keep the edge, with the bar inboard of their ⋯', () => {
@@ -329,9 +341,9 @@ describe('the handle’s grab zone', () => {
     const edgePad = Number(/const ROW_EDGE_PAD = (\d+);/.exec(MUSIC)[1]);
     const moreW = Number(/const MORE_BTN_W = (\d+);/.exec(MUSIC)[1]);
     expect(edgePad + moreW).toBeLessThanOrEqual(n('INDEX_RIGHT'));
-    // …and the DURATION, which is inboard of the ⋯ and would otherwise be
-    // sliced in half by the lettered bar, gets a lane past its reach.
-    expect(SCRUB).toMatch(/export const INDEX_BAR_REACH = INDEX_RIGHT \+ BAR_MIN_W;/);
+    // …and the DURATION, which is inboard of the ⋯ and would otherwise have
+    // the alphabet printed over it, gets a lane past the rail's reach.
+    expect(SCRUB).toMatch(/export const INDEX_BAR_REACH = LETTER_LANE \+ BAR_MIN_W;/);
     expect(MUSIC).toMatch(/const DUR_LANE = Math\.max\(0, \(INDEX_BAR_REACH \+ 4\)/);
     expect(MUSIC).toMatch(/moreBtn: \{[^}]*marginLeft: DUR_LANE/);
     // Nothing stands off the rail any more: no clearance const, and the
@@ -473,21 +485,19 @@ describe('the handle’s grab zone', () => {
     expect(SCRUB).toMatch(/styles\.indexColumn, \{ bottom: bottomTail, minWidth: BAR_MIN_W \}/);
     // A GRADIENT, not a page-coloured veil: the rows scroll past behind
     // this, and a veil would be a band of background sliding over them.
-    const tails = SCRUB.match(/<LinearGradient\n\s+pointerEvents="none"\n\s+colors=\{\[(?:barInk|handleTrack)/g) || [];
+    const tails = SCRUB.match(/<LinearGradient\n\s+pointerEvents="none"\n\s+colors=\{\[(?:LINE_FILL|handleTrack)/g) || [];
     expect(tails).toHaveLength(2);
-    expect(SCRUB).toMatch(/colors=\{\[barInk, barInkOut\]\}/);
+    expect(SCRUB).toMatch(/colors=\{\[LINE_FILL, LINE_FILL_OUT\]\}/);
     // The translucent one ends on its OWN rgb at zero alpha, or the ramp
     // composites through grey — a dirty smudge on a 2pt line.
     expect(SCRUB).toMatch(/const handleTrackOut = dark \? 'rgba\(255,255,255,0\)' : 'rgba\(0,0,0,0\)';/);
-    // BOTH DRESSES now. The old rule — line only, because a fading stick
-    // hanging off the slab's rounded cap reads as two objects — was true
-    // of a 2pt stick under a 21pt slab. The ramp is the bar's own width,
-    // and the cap is squared to meet it, so one bar runs out of frame.
-    expect(SCRUB).toMatch(/\{indexBar && bottomTail > 0 \?/);
+    // Whatever the sort: one rail, one taper. The ramp is the line's own
+    // width and the cap is squared to meet it, so one bar runs out of frame.
+    expect(SCRUB.match(/\{indexBar && bottomTail > 0 \?/g) || []).toHaveLength(2);
     expect(SCRUB).toMatch(/bottomTail > 0 \? styles\.barFootSquare : null,/);
-    expect(SCRUB).toMatch(/const BAR_FILL_OUT = 'rgba\(12,12,13,0\)';/);
-    // …and the handle's track keeps its own, which is the second one.
-    expect(SCRUB.match(/\{bareBar && bottomTail > 0 \?/g) || []).toHaveLength(1);
+    // The ramps end on the line's OWN rgb at zero alpha, or they composite
+    // through grey — a dirty smudge where a hairline should be thinning.
+    expect(SCRUB).toMatch(/const LINE_FILL_OUT = `\$\{LINE_FILL\}00`;/);
   });
 
   test('the photo rail clears BOTH platform minimums on both axes', () => {
@@ -588,7 +598,7 @@ describe('the index bar sizes and spaces itself', () => {
     // inversion: the agenda fills the same path with the page's colour and
     // gets a cut out of its thread.
     expect(SCRUB).toMatch(/d=\{LUMP\.bayD\(LUMP\.edgeX\)\}/);
-    expect(SCRUB).toMatch(/backgroundColor: BAR_FILL/);
+    expect(SCRUB).toMatch(/backgroundColor: LINE_FILL/);
   });
 
   /**
@@ -667,15 +677,16 @@ describe('the index bar sizes and spaces itself', () => {
     // coming back would be worse than the lurch it is there to smooth.
     const slot = /SLOT_SPRING = \{ damping: (\d+), stiffness: (\d+)/.exec(SCRUB);
     expect(zeta(Number(slot[1]), Number(slot[2]))).toBeGreaterThanOrEqual(0.9);
-    // Rests CUT on the LETTERED bar — at the resting scale, not at 0.
-    expect(SCRUB).toMatch(/return awake\.value \* LUMP_REST_S \* \(1 \+ lumpOpen\.value \+ lumpKick\.value \* LUMP_BEAT_S\);/);
-    // …and not at all on the LINE, where the dot is the resting mark and a
-    // permanent bulge on one physical pixel is not a breath. Mark,
-    // 2026-12-18: "only bring out the notch on thumb drag move." The BITE
-    // rides the same progress, or a letter crossed while scrolling pops a
-    // lobe out of a line that has no swerve on it.
-    expect(SCRUB).toMatch(/if \(bareBar\) \{[\s\S]*?return awake\.value \* out \* \(LUMP_DRAG_S \+ lumpKick\.value \* LUMP_BITE_S\);/);
-    expect(SCRUB).toMatch(/const bareBar = !!indexBar && !hasSlots;/);
+    // RESTS FLUSH, in every sort. The slab used to rest lightly cut, which
+    // is the agenda's own character; a permanent bulge on one physical
+    // pixel of line is not a breath, and the thumb on the track is the
+    // resting mark. Mark, 2026-12-18: "only bring out the notch on thumb
+    // drag move." The BITE rides the same progress, or a letter crossed
+    // while scrolling pops a lobe out of a line that has no swerve on it.
+    expect(SCRUB).toMatch(/return awake\.value \* out \* \(LUMP_DRAG_S \+ lumpKick\.value \* LUMP_BITE_S\);/);
+    // One dress, so there is no branch left to pick the wrong side of.
+    expect(SCRUB).not.toMatch(/bareBar/);
+    expect(SCRUB).not.toMatch(/LUMP_REST_S/);
   });
 
   /**
@@ -796,11 +807,11 @@ describe('the index bar sizes and spaces itself', () => {
       expect(begin).toContain('awake.value = withTiming(1, { duration: 80 });');
     });
 
-    test('every dress closes — the reach is MULTIPLIED, not another term', () => {
+    test('the close is MULTIPLIED into the reach, not another term', () => {
       // A term would have to be arbitrated against the drag and the bite;
       // a multiplier means 0 is flush, whatever else is running.
       const grow = SCRUB.slice(SCRUB.indexOf('const lumpGrow = useDerivedValue'), SCRUB.indexOf('const slotY'));
-      expect((grow.match(/awake\.value \*/g) || []).length).toBe(2);
+      expect((grow.match(/awake\.value \*/g) || []).length).toBe(1);
     });
   });
 
@@ -906,20 +917,19 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB_CODE).not.toMatch(/overflow: 'hidden' \}/);
     expect(SCRUB).toMatch(/indexBar && \{ width: INDEX_STRIP_W \}/);
     // The strip is still bounded by the furthest thing the index draws —
-    // and that is now per-dress, because the line stands its readout off
-    // the GRAB rather than off a hairline at the bezel. The MAX of the two.
+    // the letters and a readout stood off the GRAB rather than off the
+    // hairline at the bezel. The MAX of the two.
     expect(SCRUB).toMatch(/const INDEX_STRIP_W = Math\.max\(/);
     expect(SCRUB).toMatch(
-      /INDEX_RIGHT \+ BAR_MIN_W \+ LUMP_MAX_REACH \+ CALLOUT_GAP \+ CALLOUT_W_DATE \+ \d+,/,
+      /INDEX_BAR_REACH \+ LUMP_MAX_REACH \+ CALLOUT_GAP \+ CALLOUT_W_DATE \+ \d+,/,
     );
     expect(SCRUB).toMatch(/CALLOUT_LINE_RIGHT \+ CALLOUT_W_DATE \+ \d+,/);
   });
 
-  test('the bay closes ON the bar\'s edge, never lapped over it', () => {
-    // The agenda laps its bay a point past its band because that fill is an
-    // opaque page colour. This one is the bar's own translucent black, so a
-    // lapped point composites 0.92 over 0.92 and prints a dark seam straight
-    // down the bar.
+  test('the bay closes ON the line\'s edge, never lapped over it', () => {
+    // The agenda laps its bay a point past its band. This one has nothing
+    // to lap: its box is placed so edgeX lands on the line's own edge, and
+    // both are the one opaque fill, so the two abut with no seam.
     expect(SCRUB).toMatch(/LUMP\.bayD\(LUMP\.edgeX\)/);
     expect(SCRUB).not.toMatch(/LUMP\.bayD\(LUMP\.svgW\)/);
   });
@@ -981,7 +991,7 @@ describe('the index bar sizes and spaces itself', () => {
   test('the clip clears the swerve\'s deepest reach, so the taper always ends in a nose', () => {
     expect(SCRUB).toMatch(/const LUMP_FRONT = Math\.ceil\(LUMP_MAX_REACH\) \+ \d+;/);
     expect(SCRUB).toMatch(
-      /styles\.lumpClip,\s*\n\s*\{ right: barRight, width: barWidth \+ LUMP_FRONT,/,
+      /styles\.lumpClip,\s*\n\s*\{ right: INDEX_LINE_RIGHT, width: BAR_LINE_W \+ LUMP_FRONT,/,
     );
     const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
     const reach = n('LUMP_REST') * (n('LUMP_OPEN_S') + n('LUMP_BEAT_S'));
@@ -1003,18 +1013,22 @@ describe('the index bar sizes and spaces itself', () => {
    */
   test('the panel is a margin off the swerve at full stretch, not at rest', () => {
     expect(SCRUB).toMatch(/const LUMP_MAX_REACH = LUMP_REST \* \(LUMP_OPEN_S \+ LUMP_BEAT_S\);/);
-    expect(SCRUB).toMatch(/: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP,/);
     expect(Number(/const CALLOUT_GAP = (\d+);/.exec(SCRUB)[1])).toBeGreaterThan(0);
     /**
-     * …AND ON THE LINE DRESS, OFF THE HAND. Mark, 2026-12-27: "let the
-     * panel showing the index scroll location panel be left off the
-     * scroller rail handler so the finger scroll does not cover it." The
-     * sum above is right where the bar is the thing you hold; on this
-     * dress the bar is a hairline at the bezel, so it put the readout at
-     * 30 — inside the grab, under the thumb, under the finger behind it.
+     * …AND IT IS MEASURED OFF THE HAND. Mark, 2026-12-27: "let the panel
+     * showing the index scroll location panel be left off the scroller
+     * rail handler so the finger scroll does not cover it." Measured off
+     * the bar — a hairline at the bezel — it landed at 30: inside the
+     * grab, under the thumb, under the finger behind it. The grab is the
+     * one thing on screen that says where a hand can be, so the readout
+     * clears THAT, which clears the letters inside it as well.
      */
     expect(SCRUB).toMatch(/const CALLOUT_LINE_RIGHT = INDEX_GRAB_RIGHT \+ INDEX_GRAB_W \+ CALLOUT_GAP;/);
-    expect(SCRUB).toMatch(/right: bareBar[\s\S]{0,40}?\? CALLOUT_LINE_RIGHT/);
+    expect(SCRUB).toMatch(/\{ right: CALLOUT_LINE_RIGHT, width: readoutW \}/);
+    const n2 = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+    const letterIn = n2('INDEX_RIGHT') + 12 + n2('HANDLE_RAIL_W') + 2 + n2('BAR_MIN_W');
+    expect(n2('INDEX_RIGHT') + n2('INDEX_GRAB_W') + n2('CALLOUT_GAP'))
+      .toBeGreaterThan(letterIn);
   });
 
   /**
@@ -1051,8 +1065,8 @@ describe('the index bar sizes and spaces itself', () => {
     // One scaled box holding the shape, and the scale is not negated.
     expect(SCRUB_CODE.match(/scaleX: lumpGrow\.value/g) || []).toHaveLength(1);
     expect(SCRUB_CODE).not.toMatch(/scaleX: -/);
-    // …so the clip no longer has to reach past the bar's other edge.
-    expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT, borderRadius: barWidth \/ 2 \}/);
+    // …so the clip no longer has to reach past the line's other edge.
+    expect(SCRUB).toMatch(/\{ right: INDEX_LINE_RIGHT, width: BAR_LINE_W \+ LUMP_FRONT, borderRadius: BAR_LINE_W \/ 2 \}/);
   });
 
   /**
@@ -1065,14 +1079,14 @@ describe('the index bar sizes and spaces itself', () => {
    * has to be in userSpaceOnUse, or the scaleX that opens the swerve
    * slides the gradient along it instead of carrying it.
    */
-  test('the swerve is filled with a gradient that starts at the bar\'s colour', () => {
+  test('the swerve is filled with a gradient that starts at the line\'s colour', () => {
     expect(SCRUB).toMatch(/gradientUnits="userSpaceOnUse"/);
     expect(SCRUB).toMatch(/x1=\{LUMP\.edgeX\}[\s\S]*?x2=\{LUMP\.pad\}/);
-    expect(SCRUB).toMatch(/<Stop offset="0" stopColor=\{LINE_FILL\} stopOpacity=\{lumpAlpha\} \/>/);
-    expect(SCRUB).toMatch(/<Stop offset="1" stopColor=\{LUMP_TIP\} stopOpacity=\{lumpAlpha\} \/>/);
-    // The alpha comes from the dress, because a stop cannot take an rgba()
-    // and a second opacity without multiplying the two.
-    expect(SCRUB).toMatch(/const lumpAlpha = hasSlots \? 0\.92 : 1;/);
+    expect(SCRUB).toMatch(/<Stop offset="0" stopColor=\{LINE_FILL\} \/>/);
+    expect(SCRUB).toMatch(/<Stop offset="1" stopColor=\{LUMP_TIP\} \/>/);
+    // No per-dress alpha to get wrong any more: one opaque fill, one id.
+    expect(SCRUB).not.toMatch(/lumpAlpha/);
+    expect(SCRUB.match(/url\(#lumpFade\)/g) || []).toHaveLength(1);
   });
 
   /**
@@ -1173,29 +1187,42 @@ describe('the index bar sizes and spaces itself', () => {
     expect(n('INDEX_RIGHT')).toBeGreaterThanOrEqual(8);
   });
 
-  test('the two dresses sit in different places, and every part agrees', () => {
-    // Mark, 2026-12-26: "the edge scroll line … all the way to the right
-    // edge", "panel for alphabet should be between the three dots and the
-    // timestamp", "the notch should come out from the total right edge".
-    // The lettered panel keeps the row's lane; the line is an indicator and
-    // goes on the edge it indicates.
+  test('ONE dress, and every part of it sits in one place', () => {
+    /**
+     * Mark, 2026-12-27: "match exactly the design for the alphabet index
+     * ruler to match exactly the design style of the recent index bar but
+     * place the reference letters next to the ruler with the alphabet
+     * letters."
+     *
+     * There were two dresses and the sort picked between them: a 21pt slab
+     * of near-black with the letters on it, or a hairline with a thumb.
+     * Toggling A–Z ⇄ Recent changed what the scrollbar WAS. The slab is
+     * gone — it was only ever the backdrop thin white type needed — and
+     * what the sort decides now is whether an alphabet is printed beside
+     * the ruler. Pinned as the ABSENCE of a dress branch, because that is
+     * the thing that would come back.
+     */
     const n = (name) => Number(new RegExp(`const ${name} = ([\\d.]+);`).exec(SCRUB)[1]);
-    expect(n('INDEX_LINE_RIGHT')).toBeLessThan(n('INDEX_RIGHT'));
-    expect(SCRUB).toMatch(/const barRight = bareBar \? INDEX_LINE_RIGHT : INDEX_RIGHT;/);
-    // THE SILHOUETTE IS THREE VIEWS. The backdrop, the swerve's clip and
-    // the readout describe one shape between them, so all three read
-    // `barRight`; one of them reading the constant is a step in the bar.
-    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,20}?\{ right: barRight,/);
-    expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT/);
-    expect(SCRUB).toMatch(/: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP/);
-    // …but the GRAB does not move with it: same place in both dresses
-    // (2026-12-18), and the bezel band is the rows' ⋯.
-    expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
-    // The notch is FLUSH with the edge (2026-12-26).
+    expect(SCRUB).not.toMatch(/bareBar/);
+    expect(SCRUB).not.toMatch(/barRight|barWidth|barInk/);
+    // THE SILHOUETTE IS THREE VIEWS. The line, the swerve's clip and the
+    // swerve inside it describe one shape between them, and all three are
+    // measured from the bezel — one of them reading another number is a
+    // step in the line.
+    expect(SCRUB).toMatch(/styles\.indexBackdrop,[\s\S]{0,120}?\{ right: INDEX_LINE_RIGHT, width: BAR_LINE_W,/);
+    expect(SCRUB).toMatch(/\{ right: INDEX_LINE_RIGHT, width: BAR_LINE_W \+ LUMP_FRONT/);
+    expect(SCRUB).toMatch(/\{ right: BAR_LINE_W - LUMP\.pad \}/);
+    // The notch comes out of the bezel itself (2026-12-26, "make the notch
+    // edge be flush with the right edge").
     expect(n('INDEX_LINE_RIGHT')).toBe(0);
+    // …and the GRAB stays inboard, where the thumb and the letters are:
+    // same place in every arrangement (2026-12-18), and the bezel band
+    // outboard of it belongs to the rows' ⋯.
+    expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
+    expect(n('INDEX_RIGHT')).toBeGreaterThan(n('INDEX_LINE_RIGHT'));
   });
 
-  test('the line dress draws the grab it is asking you to use', () => {
+  test('the rail draws the grab it is asking you to use', () => {
     // Mark, 2026-12-26: "on scroll put a placeholder handle to grab and
     // scroll (on the left of the notch)." With the line out at the bezel
     // and the grab still at INDEX_RIGHT, the rail was asking to be held
@@ -1232,8 +1259,10 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB).not.toMatch(/BlurView/);
     expect(SCRUB).not.toMatch(/HANDLE_BLUR/);
     expect(SCRUB).toMatch(/const handleInk = dark \? 'rgba\(255,255,255,0\.55\)' : 'rgba\(12,12,13,0\.55\)';/);
-    // LINE DRESS ONLY: the lettered bar has the lens for this.
-    expect(SCRUB.slice(handleAt - 700, handleAt)).toMatch(/bareBar \?/);
+    // IN EVERY ARRANGEMENT: the lens the lettered bar used to have for
+    // this went with the slab, and the thumb does its job — it rides the
+    // same letter slot, so the letter beside it is the reading.
+    expect(SCRUB.slice(handleAt - 700, handleAt)).toMatch(/indexBar \?/);
     // It must not steal the strip's touches — the strip is the target.
     expect(SCRUB.slice(handleAt - 200, handleAt)).toMatch(/pointerEvents="none"/);
     // …and it rides the same point the notch does, so the two move as one.
@@ -1257,8 +1286,14 @@ describe('the index bar sizes and spaces itself', () => {
     // owns no animation of its own.
     const railAt = SCRUB.indexOf('styles.handleRail,');
     expect(railAt).toBeGreaterThan(-1);
-    expect(SCRUB.slice(railAt - 400, railAt)).toMatch(/bareBar \?/);
+    expect(SCRUB.slice(railAt - 400, railAt)).toMatch(/indexBar \?/);
     expect(SCRUB.slice(railAt - 200, railAt)).toMatch(/pointerEvents="none"/);
+    // …and the ALPHABET stands beside it rather than on it. Two points of
+    // air off the track's inner edge: closer and the glyphs touch the
+    // line they are a scale for.
+    expect(SCRUB).toMatch(/const LETTER_LANE = HANDLE_LANE \+ HANDLE_RAIL_W \+ 2;/);
+    expect(column()).toMatch(/right: LETTER_LANE,/);
+    expect(column()).not.toMatch(/backgroundColor/);
   });
 
   test('…and the handle answers a thumb on its OWN spring', () => {
@@ -1277,57 +1312,47 @@ describe('the index bar sizes and spaces itself', () => {
     );
   });
 
-  test('the lens is painted BETWEEN the backdrop and the letters', () => {
-    // Order is the whole thing. The backdrop must be its own layer: folded
-    // into the letter column (how this first shipped) its fill covers the
-    // lens, and the bar ends up with an alphabet and no visible scroll
-    // position at all. Backdrop, then handle, then letters.
+  test('the line is painted UNDER the grab, and the letters over it', () => {
+    // Order is the whole thing. The line, then the touch strip, then the
+    // alphabet — so the strip takes the drag and the letters are never
+    // painted over by anything that is pointing at one of them.
     const backdrop = SCRUB.indexOf('styles.indexBackdrop');
     const handle = SCRUB.indexOf('<GestureDetector gesture={pan}>');
     const letters = SCRUB.indexOf('styles.indexColumn,');
     expect(backdrop).toBeGreaterThan(-1);
     expect(backdrop).toBeLessThan(handle);
     expect(handle).toBeLessThan(letters);
-    // And the column paints nothing, or it would cover the lens anyway.
+    // And the column paints nothing: it is type on the page, not a panel.
     expect(column()).not.toMatch(/backgroundColor/);
+    // Its ink is the PAGE's, per render — white letters are what a slab
+    // was needed for, and there is no slab. On a cream page they vanish.
+    expect(SCRUB).toMatch(/const letterInk = dark \? 'rgba\(255,255,255,[\d.]+\)' : 'rgba\(12,12,13,[\d.]+\)';/);
+    expect(SCRUB).toMatch(/\[styles\.indexLetter, \{ color: letterInk \}\]/);
+    const letterStyle = SCRUB.match(/indexLetter: \{([\s\S]*?)\n {2}\},/)[1];
+    expect(letterStyle).not.toMatch(/color:/);
   });
 
-  test('the bar declares NO width — it takes its content\'s', () => {
+  test('the alphabet declares NO width — it takes its content\'s', () => {
     // An absolutely-positioned box with only `right` set measures itself. A
     // hardcoded width is the bug being fixed: it was 22, which was a number
     // that looked right at one font scale and clipped at the next.
     expect(column()).not.toMatch(/\bwidth:/);
-    expect(column()).toMatch(/right: INDEX_RIGHT/);
-    // …against a floor, so a column with nothing printed on it cannot
+    expect(column()).toMatch(/right: LETTER_LANE/);
+    // …against a floor, so the lane the rows keep clear does not breathe
+    // with the glyph, and a column with nothing printed on it cannot
     // collapse to its two paddings.
     expect(SCRUB).toMatch(/styles\.indexColumn, \{ bottom: bottomTail, minWidth: BAR_MIN_W \}/);
     /**
-     * …and the BARE bar is DECLARED rather than measured. Mark,
-     * 2026-12-18: "thin out the bar if it is the dates", then "thin it out
-     * more". The column carries 5pt of padding either side for letters it
-     * is not drawing, so a measured bare bar could never go under 10
-     * however thin it was asked to be.
-     *
-     * Everything positioned off the bar has to read the DRAWN width, not
-     * the measured one — the backdrop, the lens, the clip, both lobes of
-     * the swerve and the readout. One of them reading the other number is
-     * a silhouette with a step in it, which is why the raw `barW` may not
-     * appear anywhere but its own declaration.
+     * …AND NOTHING IS POSITIONED OFF THAT MEASUREMENT ANY MORE. The
+     * backdrop, the clip and the swerve were all sized from the measured
+     * column while the column WAS the bar; the bar is a declared hairline
+     * now, so the measurement is nobody's business but the letters' and
+     * the onLayout that read it is gone with the slab.
      */
-    expect(SCRUB).toMatch(/const barWidth = hasSlots \? barW : BAR_LINE_W;/);
-    // Twice: the state it is measured into, and the line that chooses.
-    expect(SCRUB_CODE.match(/\bbarW\b/g) || []).toHaveLength(2);
-    const n = (name) => Number(new RegExp(`const ${name} = (\\d+);`).exec(SCRUB)[1]);
+    expect(SCRUB_CODE).not.toMatch(/\bbarW\b|setBarW/);
     // The line is one physical pixel, so there is no number to compare —
     // what matters is that it is declared and not measured.
     expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);
-    // ...and the lens is sized FROM that measurement, not from its own
-    // guess — inset inside the lettered bar, and the full width of the
-    // line, where an inset would leave two points of it.
-    expect(SCRUB).toMatch(/\{ width: Math\.max\(0, barWidth - 2\), right: INDEX_RIGHT \+ 1 \}/);
-    // …and the LINE has no lens at all — that grey stripe down the middle
-    // of the swerve is the thing Mark asked to be taken out.
-    expect(SCRUB_CODE).not.toMatch(/LENS_FILL_BARE/);
     /**
      * AND NO PERMANENT MARK EITHER. This test asked for a `dot` until
      * 2026-12-23; the dot had already been taken out, and the assertion
@@ -1341,10 +1366,10 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB).toMatch(/const markFlash = useSharedValue\(0\);/);
     expect(SCRUB).toMatch(/markFlash\.value = withSequence\(/);
     // The line is OPAQUE: the swerve sits on it, and two translucent fills
-    // overlapping print as a darker patch.
+    // overlapping print as a darker patch. ONE ink for the whole rail —
+    // the slab's 0.92 went with the slab.
     expect(SCRUB).toMatch(/const LINE_FILL = '#[0-9A-Fa-f]{6}';/);
-    expect(SCRUB).toMatch(/const barInk = hasSlots \? BAR_FILL : LINE_FILL;/);
-    expect(SCRUB).toMatch(/const BAR_LINE_W = StyleSheet\.hairlineWidth;/);
+    expect(SCRUB).not.toMatch(/BAR_FILL/);
   });
 
   test('the letters are evenly spaced, never placed by fraction', () => {

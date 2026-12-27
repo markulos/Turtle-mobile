@@ -262,11 +262,10 @@ const LIST_WINDOW = 11;
  * tried was a compromise between the two because they were stacked on the
  * same edge.
  *
- * They are not stacked any more. The bar moved INBOARD (TimelineScrubber's
- * INDEX_RIGHT, 36) and its strip grows inward from there, so the outer
- * 36pt is the row's alone and this can simply be the number he asked for.
- * The bar is drawn over the duration where they meet, which is the
- * "even if it oversets" he gave with it.
+ * They are not stacked any more. The rail's touch strip starts INBOARD
+ * (TimelineScrubber's INDEX_RIGHT, 36) and grows inward from there, so the
+ * outer 36pt is the row's alone and this can simply be the number he asked
+ * for. Only the hairline is drawn out here, on the bezel itself.
  */
 const ROW_EDGE_PAD = 12;
 /** The space between a row's own children. Named because DUR_LANE counts it. */
@@ -275,18 +274,18 @@ const ROW_GAP = 12;
 const MORE_BTN_W = 24;
 /**
  * …and the DURATION's extra standoff, because it is the one thing in the row
- * that the bar is drawn straight through.
+ * the rail would otherwise be drawn straight through.
  *
- * The ⋯ is outboard of the bar (ROW_EDGE_PAD + MORE_BTN_W = 36, which is
- * exactly where the bar starts) and needs nothing. The duration lands right
- * behind it: at the plain gap its right edge is 48, and the bar runs 36 → 57,
- * so every time is sliced in half while the lettered bar is up — "59:59"
- * reading as "59:". Sliced text is the defect behind Mark's own standing
- * rule that nothing oversets its container, and "let the ⋯ overset" was not
- * a licence for it.
+ * The ⋯ is outboard of everything the rail draws inboard (ROW_EDGE_PAD +
+ * MORE_BTN_W = 36, which is exactly where the touch strip starts) and needs
+ * nothing. The duration lands right behind it: at the plain gap its right
+ * edge is 48, and the rail's track and alphabet run 48 → 73, so every time
+ * would be printed over — "59:59" with a letter in the middle of it. Mark's
+ * standing rule is that nothing oversets its container, and "let the ⋯
+ * overset" was not a licence for it.
  *
- * So the duration is pushed in past the bar's reach plus a little air. The
- * lane it leaves is where the bar is drawn, which is why the row looks
+ * So the duration is pushed in past INDEX_BAR_REACH plus a little air. The
+ * lane it leaves is where the rail is drawn, which is why the row looks
  * slightly airy there when the rail has faded — that gap is the rail's seat.
  */
 const DUR_LANE = Math.max(0, (INDEX_BAR_REACH + 4) - (ROW_EDGE_PAD + MORE_BTN_W + ROW_GAP));
