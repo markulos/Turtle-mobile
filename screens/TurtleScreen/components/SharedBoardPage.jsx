@@ -96,7 +96,7 @@ function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, 
           <Pressable
             onPress={isPicture(item) ? onClose : () => onOpenItem(item)}
             accessibilityRole="button"
-            accessibilityLabel={isPicture(item) ? 'Close photo' : `${item.type === 'document' ? 'Open' : 'Play'} ${item.originalName || 'this'}`}
+            accessibilityLabel={isPicture(item) ? `${item.originalName || 'Photo'}, tap to close` : `${item.type === 'document' ? 'Open' : 'Play'} ${item.originalName || 'this'}`}
             style={{ width, height, alignItems: 'center', justifyContent: 'center' }}
           >
             {!isPicture(item) ? (
