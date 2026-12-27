@@ -40,7 +40,7 @@ const FOCUS_BUBBLE_BREAK = '#1F3A2E';
 import { AppPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
-import TimelineScrubber, { INDEX_BAR_REACH } from './TimelineScrubber';
+import TimelineScrubber, { INDEX_BAR_REACH, INDEX_HANDLE_REACH } from './TimelineScrubber';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
 import FaceStack from '../../../components/FaceStack';
 import FollowAlongTranscript from '../../../components/FollowAlongTranscript';
@@ -290,6 +290,25 @@ const MORE_BTN_W = 24;
  * slightly airy there when the rail has faded — that gap is the rail's seat.
  */
 const DUR_LANE = Math.max(0, (INDEX_BAR_REACH + 4) - (ROW_EDGE_PAD + MORE_BTN_W + ROW_GAP));
+/**
+ * ── WHAT ELSE KEEPS THE RAIL'S LANE ──────────────────────────────────────
+ *
+ * The duration is not the only thing that sits under the rail. Everything
+ * ABOVE the first track does too, and up there the rail is not merely
+ * drawn over the page — it is MASKED, which paints the lane out (see
+ * TimelineScrubber's HeadBand). A line across a control is a line across a
+ * control; a mask across one takes a piece out of it. That is how the sort
+ * key lost half of "Recent" and the dock's refresh key lost half its
+ * glyph.
+ *
+ * So the two things in this page's header that reach the edge — the sort
+ * line and the search dock — stop where the rail begins. The larger of the
+ * two dresses' reaches, because both are on screen in either sort and the
+ * bar changes under them when you press the very control being kept clear.
+ * It lands just inboard of where the durations end, so they read as the
+ * head of that column rather than as something pushed off the edge.
+ */
+const RAIL_LANE = Math.max(16, Math.max(INDEX_BAR_REACH, INDEX_HANDLE_REACH) + 4);
 /**
  * The gutter every row in this file keeps, named because the rail clearance
  * is now expressed as "the gutter plus the strip" and the two have to agree.
@@ -2043,7 +2062,9 @@ export default function MusicVault({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 16,
+        paddingLeft: 16,
+        // Not 16: the rail's head cover ends on this row. See RAIL_LANE.
+        paddingRight: RAIL_LANE,
         paddingTop: 14,
         paddingBottom: 8,
       },
@@ -3191,7 +3212,10 @@ export default function MusicVault({
           const h = Math.round(e.nativeEvent.layout.height);
           if (h > 0) setDockH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
         }}
-        style={[styles.dockFloat, { paddingTop: topInset + PICKER_GAP, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: c.background }, chromeShift]}
+        // The field and its refresh key stop where the rail's lane starts —
+        // the head cover reaches up over the dock, and a mask through a
+        // control takes a bite out of it. See RAIL_LANE.
+        style={[styles.dockFloat, { paddingTop: topInset + PICKER_GAP, paddingLeft: 16, paddingRight: RAIL_LANE, paddingBottom: 10, backgroundColor: c.background }, chromeShift]}
       >
         <VaultSearchDock
           search={search}

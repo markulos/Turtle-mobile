@@ -1837,6 +1837,22 @@ describe('a track the library does not contain', () => {
       // The dock's reserved room PLUS the header above the first track —
       // 120 alone was the bug, the line starting beside Voice recordings.
       expect(cover.height).toBe(420);
+      /**
+       * …AND IT COVERS THE RAIL, NOT THE ROWS. Mark, 2026-12-26: "let it
+       * just cover the top part of the rail." The first cut filled the
+       * whole strip, which is as wide as the readout — so a band of page
+       * colour 420pt tall wiped the chevrons off Voice recordings,
+       * Playlists, Shared with you and Transcribe, and took "Recent" with
+       * them. The frame paints nothing; only the lanes do.
+       */
+      expect(cover.backgroundColor).toBeUndefined();
+      const lanes = view.getAllByTestId('scrubber-head-band')
+        .map((b) => Object.assign({}, ...[].concat(b.props.style || []).flat()))
+        .map((s) => [s.right, s.right + s.width]);
+      expect(lanes.length).toBe(2);
+      // The rows' own furniture: a 22pt chevron on a 12pt gutter. Nothing
+      // the cover paints may reach into it.
+      expect(lanes.some(([from, to]) => to > 12 && from < 34)).toBe(false);
     });
 
     test('no rail while another vault page is the one on screen', async () => {

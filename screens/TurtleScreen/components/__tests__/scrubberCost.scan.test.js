@@ -393,7 +393,35 @@ describe('the handle’s grab zone', () => {
     expect(SCRUB).toMatch(/<RNAnimated\.View\s+testID="scrubber-head-cover"\s+pointerEvents="none"/);
     expect(SCRUB).toMatch(/translateY: RNAnimated\.multiply\(headCover\.offset, -1\)/);
     // Its foot dissolves the way the dock's does over the rows.
-    expect(SCRUB).toMatch(/colors=\{\[headCover\.color, `\$\{headCover\.color\}00`\]\}/);
+    expect(SCRUB).toMatch(/colors=\{\[color, `\$\{color\}00`\]\}/);
+    /**
+     * …AND IT IS LANES, NOT A SLAB. Mark, 2026-12-26: "let the gradient
+     * overlay exist underneath transcript, recent and the various button
+     * overlays… let it just cover the top part of the rail." A cover as
+     * wide as the STRIP is as wide as the readout, and reaching down to
+     * the first track that painted the page over half of every
+     * destination row.
+     */
+    expect(SCRUB).not.toMatch(/styles\.headCover,\s*\n\s*\{[^}]*backgroundColor: headCover\.color/);
+    expect(SCRUB).toMatch(/headCoverBand: \{\s*\n\s*position: 'absolute',\s*\n\s*top: 0,\s*\n\s*bottom: 0,\s*\n\s*\}/);
+    // One band per lane the rail actually draws in — the bar's, and in the
+    // line dress the handle's, which is the wider of the two.
+    expect(SCRUB).toMatch(/<HeadBand color=\{headCover\.color\} right=\{barRight\} width=\{barWidth\} \/>/);
+    expect(SCRUB).toMatch(/\{bareBar \? \(\s*\n\s*<HeadBand color=\{headCover\.color\} right=\{INDEX_RIGHT\} width=\{HANDLE_D\} \/>/);
+    // The widest lane must clear the rows' own chevrons, or the band eats
+    // them exactly as the slab did.
+    expect(n('INDEX_RIGHT')).toBeGreaterThanOrEqual(
+      Number(/const ROW_EDGE_PAD = (\d+);/.exec(MUSIC)[1]) + 22,
+    );
+    // …and the two things above the first track that reach the edge — the
+    // sort line and the search dock — are held clear of the rail in BOTH
+    // dresses rather than sliced by it. The dock is in this list because
+    // the mask runs up over it: its refresh key lost half its glyph.
+    expect(SCRUB).toMatch(/export const INDEX_HANDLE_REACH = INDEX_RIGHT \+ HANDLE_D;/);
+    expect(MUSIC).toMatch(/const RAIL_LANE = Math\.max\(16, Math\.max\(INDEX_BAR_REACH, INDEX_HANDLE_REACH\) \+ 4\);/);
+    expect(MUSIC).toMatch(/sortRow: \{[^}]*paddingRight: RAIL_LANE/);
+    expect(MUSIC).toMatch(/styles\.dockFloat, \{[^}]*paddingLeft: 16, paddingRight: RAIL_LANE/);
+    expect(MUSIC).not.toMatch(/styles\.dockFloat, \{[^}]*paddingHorizontal/);
   });
 
   test('…and the tail is DRAWN rail that is never TRAVELLED', () => {

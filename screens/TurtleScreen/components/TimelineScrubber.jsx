@@ -323,6 +323,16 @@ const BAR_MIN_W = 21;
  */
 export const INDEX_BAR_REACH = INDEX_RIGHT + BAR_MIN_W;
 /**
+ * …and the LINE dress's reach, which is its handle: 26pt of blurred chip at
+ * the same INDEX_RIGHT the lettered bar stands on, so it is the wider of
+ * the two. Anything that must clear the rail in BOTH dresses takes the max.
+ *
+ * It matters where the head cover is drawn (see HeadBand): above the first
+ * track the cover paints this lane out, so a control that reaches into it
+ * loses a slice of itself rather than merely having a line across it.
+ */
+export const INDEX_HANDLE_REACH = INDEX_RIGHT + HANDLE_D;
+/**
  * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
  * the dates", then "thin it out more".
  *
@@ -846,6 +856,38 @@ const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + C
  */
 /** The head cover's own dissolve, matching the dock's (MusicVault dockFade). */
 const HEAD_FADE = 14;
+
+/**
+ * ── THE COVER IS LANES, NOT A SLAB ───────────────────────────────────────
+ *
+ * Mark, 2026-12-26: "let the gradient overlay exist underneath transcript,
+ * recent and the various button overlays, and the search input… let it just
+ * cover the top part of the rail."
+ *
+ * It spanned the whole strip when it was only as tall as the search dock —
+ * the dock is opaque and the page's own colour, so a 230pt band of that
+ * colour over it was invisible and nobody had to think about it. Reaching
+ * down to the first track it stopped being invisible: it is the width of
+ * the READOUT (INDEX_STRIP_W, which has to hold a callout), so it painted
+ * the page over the right-hand half of every destination row — their
+ * chevrons gone, "Recent" gone, the subtitles cut off mid-word.
+ *
+ * So it covers what the rail DRAWS and nothing else: one band per lane,
+ * each with the dissolve at its foot, and clear air in between for the
+ * rows to come through. Two lanes in the line dress — the hairline at the
+ * bezel, and the handle with its track — and they are sized off the same
+ * constants the rail itself is positioned by, or the mask and the thing it
+ * masks drift apart.
+ */
+const HeadBand = ({ color, right, width }) => (
+  <View testID="scrubber-head-band" pointerEvents="none" style={[styles.headCoverBand, { right, width, backgroundColor: color }]}>
+    <LinearGradient
+      pointerEvents="none"
+      colors={[color, `${color}00`]}
+      style={styles.headCoverFade}
+    />
+  </View>
+);
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 /**
  * ── THE SHAPE GOES WHEN THE MOVEMENT DOES ──────────────────────────────────
@@ -2369,20 +2411,25 @@ const TimelineScrubber = ({
           pointerEvents="none"
           style={[
             styles.headCover,
-            {
-              height: Math.max(0, headCover.height - topInset),
-              backgroundColor: headCover.color,
-            },
+            { height: Math.max(0, headCover.height - topInset) },
             headCover.offset
               ? { transform: [{ translateY: RNAnimated.multiply(headCover.offset, -1) }] }
               : null,
           ]}
         >
-          <LinearGradient
-            pointerEvents="none"
-            colors={[headCover.color, `${headCover.color}00`]}
-            style={styles.headCoverFade}
-          />
+          {/* The bar's own lane, at whichever edge this dress stands on. */}
+          <HeadBand color={headCover.color} right={barRight} width={barWidth} />
+          {/* …and the handle's, which is the WIDER of the two and the one
+              actually being complained about: the line you see down the
+              right of the library is the handle's track, not the hairline
+              at the bezel. HANDLE_D rather than the track's own 2pt, so
+              the chip is covered with it — at the top of the list it sits
+              up here, and a blurred dot beside "Playlists" is not an
+              index. It clears the rows' chevrons (ROW_EDGE_PAD + 22 = 34)
+              by 2pt, which is the same clearance the ⋯ already keeps. */}
+          {bareBar ? (
+            <HeadBand color={headCover.color} right={INDEX_RIGHT} width={HANDLE_D} />
+          ) : null}
         </RNAnimated.View>
       ) : null}
     </View>
@@ -2420,14 +2467,20 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
   },
-  // The chrome's stand-in, over the rail's head. Spans the strip so its
-  // bottom edge is one straight line across everything the rail draws —
-  // bar, track and readout alike. Height and fill are set per render.
+  // The chrome's stand-in, over the rail's head. A frame with no fill of
+  // its own: what paints is one band per lane the rail draws in, so the
+  // rows between those lanes are not painted over. See HeadBand.
   headCover: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
+  },
+  // One lane of it. `right` and `width` are the rail's own, set per render.
+  headCoverBand: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
   },
   // …dissolving at its foot, exactly as the dock does over the rows.
   headCoverFade: {
