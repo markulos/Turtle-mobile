@@ -1816,43 +1816,52 @@ describe('a track the library does not contain', () => {
      * (Voice recordings … Transcribe) are the list's HEADER, so the thing
      * that decides this is two layout passes multiplied out, and a source
      * scan can only pin that the right names were used. This pins the
-     * number: the cover's foot lands on the first track's upper edge.
+     * number: the line's top edge lands on the first track's upper edge.
      */
-    test('the head cover reaches the first TRACK, not the first row', async () => {
+    test('the line begins at the first TRACK, not at the first row', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const { Animated } = require('react-native');
       const scroll = new Animated.Value(0);
       const view = await render(
         <MusicVault onClose={jest.fn()} chromeScrollAnim={scroll} chromePx={scroll} />,
       );
-      // Nothing is covered until both halves have measured themselves.
+      // The head is nothing until both halves have measured themselves.
       await act(async () => {
         fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 120 } } });
         fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+        fireEvent(view.getByTestId('timeline-scrubber'), 'layout', { nativeEvent: { layout: { height: 700 } } });
       });
-      const cover = Object.assign(
-        {},
-        ...[].concat(view.getByTestId('scrubber-head-cover').props.style || []).flat(),
-      );
+      /**
+       * The drawn line is SHORTENED, not covered. Mark, 2026-12-26: "let
+       * the gradient overlay exist underneath transcript, recent and the
+       * various button overlays, and the search input." A cover cannot be
+       * underneath anything here — the strip is mounted after the list —
+       * so there is no cover and nothing of the page is painted over.
+       */
+      expect(view.queryByTestId('scrubber-head-cover')).toBeNull();
+      const flat = (node) => Object.assign({}, ...[].concat(node.props.style || []).flat());
+      const ramps = view.getAllByTestId('scrubber-rail-head');
+      // One ramp per drawn lane: the hairline at the bezel, and the track
+      // the handle rides. Both start at the same row or the two disagree.
+      expect(ramps).toHaveLength(2);
       // The dock's reserved room PLUS the header above the first track —
       // 120 alone was the bug, the line starting beside Voice recordings.
-      expect(cover.height).toBe(420);
-      /**
-       * …AND IT COVERS THE RAIL, NOT THE ROWS. Mark, 2026-12-26: "let it
-       * just cover the top part of the rail." The first cut filled the
-       * whole strip, which is as wide as the readout — so a band of page
-       * colour 420pt tall wiped the chevrons off Voice recordings,
-       * Playlists, Shared with you and Transcribe, and took "Recent" with
-       * them. The frame paints nothing; only the lanes do.
-       */
-      expect(cover.backgroundColor).toBeUndefined();
-      const lanes = view.getAllByTestId('scrubber-head-band')
-        .map((b) => Object.assign({}, ...[].concat(b.props.style || []).flat()))
-        .map((s) => [s.right, s.right + s.width]);
-      expect(lanes.length).toBe(2);
-      // The rows' own furniture: a 22pt chevron on a 12pt gutter. Nothing
-      // the cover paints may reach into it.
-      expect(lanes.some(([from, to]) => to > 12 && from < 34)).toBe(false);
+      // Read off the ramp's resting offset, which IS the line's top edge.
+      const ramp = flat(ramps[0]);
+      const offsetAt = (style) => {
+        const t = (style.transform || []).find((x) => 'translateY' in x);
+        return t && t.translateY && typeof t.translateY.__getValue === 'function'
+          ? t.translateY.__getValue()
+          : t && t.translateY;
+      };
+      // topInset is 0 in this harness, so the head is the whole 420.
+      //
+      // Only the RESTING offset is measurable from here: the node is
+      // native-driven, so the host's style keeps the value it mounted with
+      // and `scroll.setValue` moves nothing a JS test can read. What that
+      // offset becomes under scroll is pinned in scrubberCost.scan instead
+      // — the interpolation that maps the scroll onto it, by name.
+      expect(offsetAt(ramp)).toBe(420);
     });
 
     test('no rail while another vault page is the one on screen', async () => {

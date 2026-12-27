@@ -291,22 +291,23 @@ const MORE_BTN_W = 24;
  */
 const DUR_LANE = Math.max(0, (INDEX_BAR_REACH + 4) - (ROW_EDGE_PAD + MORE_BTN_W + ROW_GAP));
 /**
- * ── WHAT ELSE KEEPS THE RAIL'S LANE ──────────────────────────────────────
+ * ── THE SORT LINE KEEPS THE RAIL'S LANE TOO ──────────────────────────────
  *
- * The duration is not the only thing that sits under the rail. Everything
- * ABOVE the first track does too, and up there the rail is not merely
- * drawn over the page — it is MASKED, which paints the lane out (see
- * TimelineScrubber's HeadBand). A line across a control is a line across a
- * control; a mask across one takes a piece out of it. That is how the sort
- * key lost half of "Recent" and the dock's refresh key lost half its
- * glyph.
+ * The duration is not the only thing that sits under the rail: "277 tracks
+ * · Recent" is the last line of the list's header, directly above the
+ * first track, which is exactly where the rail now begins. Unlike the
+ * duration — pushed in by DUR_LANE for the same reason — the sort key was
+ * laid straight through it.
  *
- * So the two things in this page's header that reach the edge — the sort
- * line and the search dock — stop where the rail begins. The larger of the
- * two dresses' reaches, because both are on screen in either sort and the
- * bar changes under them when you press the very control being kept clear.
- * It lands just inboard of where the durations end, so they read as the
- * head of that column rather than as something pushed off the edge.
+ * The larger of the two dresses' reaches, because this line is shown in
+ * both and the bar changes under it when you press the very control being
+ * kept clear. It lands just inboard of where the durations end, so the
+ * sort key reads as the head of that column rather than as something
+ * pushed off the edge.
+ *
+ * The search dock does NOT take this lane. It sits above where the line
+ * starts, so nothing of the rail is drawn across it, and Mark wants that
+ * field edge to edge.
  */
 const RAIL_LANE = Math.max(16, Math.max(INDEX_BAR_REACH, INDEX_HANDLE_REACH) + 4);
 /**
@@ -2152,6 +2153,12 @@ export default function MusicVault({
     onQueryChange: onQueryChange || (() => {}),
     onSearchActiveChange,
     lift,
+    // No key beside the field on this tab, so the pill is the width of the
+    // page. Mark, 2026-12-26, of the refresh key that used to be there:
+    // "it does not match the aesthetic of the app … make the search bar be
+    // full width". The library refreshes itself on arrival; a key that
+    // re-fetches what you are already looking at was a developer's button.
+    fullWidth: true,
   });
   const { searching, displayQuery, displayItems: displayTracks } = search;
 
@@ -3213,9 +3220,11 @@ export default function MusicVault({
           if (h > 0) setDockH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
         }}
         // The field and its refresh key stop where the rail's lane starts —
-        // the head cover reaches up over the dock, and a mask through a
-        // control takes a bite out of it. See RAIL_LANE.
-        style={[styles.dockFloat, { paddingTop: topInset + PICKER_GAP, paddingLeft: 16, paddingRight: RAIL_LANE, paddingBottom: 10, backgroundColor: c.background }, chromeShift]}
+        // The field runs to both margins: nothing stands beside it any more,
+        // and the rail no longer MASKS its head, it just starts lower down
+        // (TimelineScrubber's headStart). So there is nothing up here for a
+        // lane to protect.
+        style={[styles.dockFloat, { paddingTop: topInset + PICKER_GAP, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: c.background }, chromeShift]}
       >
         <VaultSearchDock
           search={search}
@@ -3224,11 +3233,10 @@ export default function MusicVault({
           accessibilityLabel="Search your music"
           cancelLabel="Cancel music search"
           clearLabel="Clear music search"
-          // No "add" here — music arrives by sharing a link, not from a picker.
-          // Refresh is the key this tab actually wants next to its field.
-          trailingIcon="refresh"
-          trailingLabel="Refresh the music library"
-          onTrailingPress={refreshLibrary}
+          // No key beside the field — see `fullWidth` on useVaultSearch above.
+          // Nothing arrives here from a picker (music comes by sharing a link),
+          // and refresh was a developer's button on a list that already
+          // reloads itself when you come back to it.
           onChangeText={onQueryChange}
           testIDPrefix="music-search"
         />
@@ -3420,12 +3428,13 @@ export default function MusicVault({
           track, then — not the first ROW. Voice recordings, Playlists,
           Shared with you and Transcribe are destinations in the list's
           header, and a track index that starts beside them claims to
-          index them. So the cover reaches to trackTopPx.
+          index them. So the line begins at trackTopPx.
 
-          The top is not SHORTENED while the header is up, it is COVERED
-          (headCover) — the rail's height decides how many letters print,
-          so an inset that changed per frame would be a React render per
-          frame. See the block by HEAD_FADE. */}
+          And it BEGINS there rather than being hidden to there. This was
+          a cover for a day — a band of page colour over the rail's head —
+          and a cover is a thing painted over whatever is behind it, which
+          up here is the rows and the search field. See the block by
+          HEAD_FADE for what replaced it. */}
       {musicScrubEnabled && (
         <TimelineScrubber
           scrollY={musicScrollY}
@@ -3444,22 +3453,22 @@ export default function MusicVault({
           // stops at the bound above. Same number: the taper is exactly
           // the stretch the rail used to end short of.
           bottomTail={sortAZ ? 0 : (nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // What stands over its head, and the node that takes it away.
-          // Only the line dress: the panel never reaches the dock.
+          // Where the line begins, and the node that walks it up.
+          // Only the line dress: the lettered panel keeps the clear band
+          // it has always had, and shortening that one would change how
+          // many letters print.
           //
-          // It covers down to the FIRST TRACK, not to the foot of the dock
-          // — the destination rows (Voice recordings … Transcribe) are
-          // above the tracks and are not what this rail indexes. See
-          // trackTopPx, and headRide for why it rides the list's own
-          // scroll rather than the chrome's node.
+          // The FIRST TRACK, not the foot of the dock — the destination
+          // rows (Voice recordings … Transcribe) are above the tracks and
+          // are not what this rail indexes. See trackTopPx, and headRide
+          // for why it rides the list's own scroll rather than the
+          // chrome's node.
           //
           // NOT while searching: the whole page is lifted by `lift` then,
-          // on the search's own value rather than on the scroll, so a
-          // cover riding either would be parked over rows that have
-          // already gone. Dropping it is right rather than merely cheap —
-          // with the dock at the top there is nothing left to hide behind.
-          headCover={!sortAZ && !searching && dockH > 0 && headRide
-            ? { height: trackTopPx, offset: headRide, color: c.background }
+          // on the search's own value rather than on the scroll, so an
+          // edge riding either would sit on rows that have already gone.
+          headStart={!sortAZ && !searching && dockH > 0 && headRide
+            ? { y: trackTopPx, offset: headRide }
             : null}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}

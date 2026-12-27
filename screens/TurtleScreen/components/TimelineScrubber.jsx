@@ -36,9 +36,10 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 // TextInput is not a field here: the month label is an Animated TextInput
 // driven by the ReText pattern, so the worklet can write it without a React
 // render. It never carries a placeholder.
-// `Animated` (RN's own, not Reanimated) is here for ONE view: the head
-// cover, whose motion is the page chrome's own Animated node and has to be
-// the same node or the two edges disagree by a frame. See headCover.
+// `Animated` (RN's own, not Reanimated) is here for the line's HEAD, whose
+// motion is the list's own native scroll node and has to be that same node
+// or the line's top edge and the row it sits on disagree by a frame — and
+// under a busy JS thread by much more than that. See headStart.
 import { Animated as RNAnimated, Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import Reanimated, {
   Easing,
@@ -327,9 +328,9 @@ export const INDEX_BAR_REACH = INDEX_RIGHT + BAR_MIN_W;
  * the same INDEX_RIGHT the lettered bar stands on, so it is the wider of
  * the two. Anything that must clear the rail in BOTH dresses takes the max.
  *
- * It matters where the head cover is drawn (see HeadBand): above the first
- * track the cover paints this lane out, so a control that reaches into it
- * loses a slice of itself rather than merely having a line across it.
+ * The chip is what makes it wide, and the chip is only ever out over the
+ * TRACKS (see headDot) — so this is the number for a row, not for the
+ * chrome above the list, which the rail never reaches.
  */
 export const INDEX_HANDLE_REACH = INDEX_RIGHT + HANDLE_D;
 /**
@@ -828,20 +829,31 @@ const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + C
  * list to the bottom of the screen — and the chrome at either end is what
  * decides how much of it you see:
  *
- *   • THE TOP is covered, not shortened. `headCover` is an opaque band in
- *     the page's own colour that rides an Animated node given by the
- *     caller, so the rail appears to begin at the first track's upper
- *     edge — below the dock AND below whatever destination rows the list
- *     keeps in its header ("let the gradient and index scroll bar line be
- *     underneath transcript to start from there", same day) — and as
- *     those scroll away the rail is uncovered behind them one point for
- *     one point. The caller decides which node that is: whatever the
- *     cover's bottom edge must stay glued to. Nothing re-lays out:
- *     the strip's bounds, `railH`, `markCap` and every slot stay exactly
- *     where they were. That is the whole reason it is a cover and not an
- *     animated inset — the rail's height decides how many letters are
- *     printed, and a height that changes per frame is a React render per
- *     frame.
+ *   • THE TOP starts lower and climbs. `headStart` is how far down the
+ *     screen the line BEGINS — the first track's upper edge, below the
+ *     dock and below whatever destination rows the list keeps in its
+ *     header ("let the gradient and index scroll bar line be underneath
+ *     transcript to start from there", same day) — and it rides an
+ *     Animated node the caller gives, so as those scroll away the line
+ *     grows up behind them one point for one point until it reaches the
+ *     top of the screen.
+ *
+ *     It is a TRANSFORM, not a height and not a cover. Not a height,
+ *     because the rail's height decides how many letters are printed and
+ *     a height that changes per frame is a React render per frame. Not a
+ *     cover either, which is what this was for a day: a band of the
+ *     page's own colour over the rail's head is invisible over the dock
+ *     and ruinous over anything else, and it took the chevrons off four
+ *     rows, half of "Recent" and a bite out of the search field before
+ *     that was obvious (Mark, same day: "let the gradient overlay exist
+ *     underneath transcript, recent and the various button overlays, and
+ *     the search input"). Underneath them is not somewhere a later
+ *     sibling can be — the strip is mounted after the list and paints
+ *     over all of it — so the answer is not to paint at all. `scaleY`
+ *     about a fixed foot shortens the drawn line from its top, and the
+ *     14pt ramp at its head is made OF the line rather than of the page.
+ *     Both are native-driven and neither touches a pixel the rail does
+ *     not own.
  *
  *   • THE BOTTOM is tapered. `bottomTail` is drawn rail that is not
  *     travelled: the line runs on past the end of its own travel, under
@@ -854,39 +866,22 @@ const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + C
  * is above the dock, because a handle you cannot see and cannot touch is
  * not the end of a scrollbar — see `railRun`.
  */
-/** The head cover's own dissolve, matching the dock's (MusicVault dockFade). */
+/** The ramp the line comes in on at its head, matching the tail at its foot. */
 const HEAD_FADE = 14;
 
 /**
- * ── THE COVER IS LANES, NOT A SLAB ───────────────────────────────────────
- *
- * Mark, 2026-12-26: "let the gradient overlay exist underneath transcript,
- * recent and the various button overlays, and the search input… let it just
- * cover the top part of the rail."
- *
- * It spanned the whole strip when it was only as tall as the search dock —
- * the dock is opaque and the page's own colour, so a 230pt band of that
- * colour over it was invisible and nobody had to think about it. Reaching
- * down to the first track it stopped being invisible: it is the width of
- * the READOUT (INDEX_STRIP_W, which has to hold a callout), so it painted
- * the page over the right-hand half of every destination row — their
- * chevrons gone, "Recent" gone, the subtitles cut off mid-word.
- *
- * So it covers what the rail DRAWS and nothing else: one band per lane,
- * each with the dissolve at its foot, and clear air in between for the
- * rows to come through. Two lanes in the line dress — the hairline at the
- * bezel, and the handle with its track — and they are sized off the same
- * constants the rail itself is positioned by, or the mask and the thing it
- * masks drift apart.
+ * The head itself: a short ramp out of nothing, in the LINE's own colour,
+ * sitting on the line's top edge and travelling with it. The cover this
+ * replaced was the same idea upside down — the page's colour fading out
+ * over the line — and the difference is everything. A ramp made of the
+ * line paints only where the line would have been; a ramp made of the page
+ * paints over whatever the page is showing there, which on this list was
+ * four chevrons, half of "Recent" and the end of the search field.
  */
-const HeadBand = ({ color, right, width }) => (
-  <View testID="scrubber-head-band" pointerEvents="none" style={[styles.headCoverBand, { right, width, backgroundColor: color }]}>
-    <LinearGradient
-      pointerEvents="none"
-      colors={[color, `${color}00`]}
-      style={styles.headCoverFade}
-    />
-  </View>
+const RailHead = ({ colors, right, width, style }) => (
+  <RNAnimated.View testID="scrubber-rail-head" pointerEvents="none" style={[styles.railHead, { right, width }, style]}>
+    <LinearGradient pointerEvents="none" colors={colors} style={StyleSheet.absoluteFill} />
+  </RNAnimated.View>
 );
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 /**
@@ -1016,10 +1011,10 @@ const TimelineScrubber = ({
   // How far PAST the end of its travel the line is drawn, fading out. The
   // strip is laid out this much taller than it scrubs. See the block above.
   bottomTail = 0,
-  // { height, offset, color } — the page chrome standing over the rail's
-  // top: how much of it, the Animated node it rides away on, and the
-  // page's own colour to hide behind. Null when nothing covers the rail.
-  headCover = null,
+  // { y, offset } — where the drawn line BEGINS: the screen y of the first
+  // row it indexes, and the Animated node that carries that edge up as the
+  // rows above it scroll away. Null when the line runs the whole strip.
+  headStart = null,
 }) => {
   // Rail visibility mirrored to JS ONLY at the 0↔1 transition, to gate
   // pointerEvents. Everything else stays on the UI thread.
@@ -1195,6 +1190,51 @@ const TimelineScrubber = ({
    * component was rebuilt to end.
    */
   const railRun = Math.max(1, railH - bottomTail);
+
+  /**
+   * ── HOW THE LINE'S HEAD IS HELD DOWN ─────────────────────────────────
+   *
+   * `headPts` is how much of the drawn line is hidden at rest — the gap
+   * between the strip's own top and the first row the rail indexes — and
+   * `headUp` is that number falling to zero as the caller's node (the
+   * list's scroll) carries those rows away. Everything below reads
+   * `headUp`: the line's scale, its ramp, and whether the dot is out yet.
+   *
+   * `scaleY` about a fixed FOOT, which is the whole trick. For a box of
+   * height H scaled by s about its centre, the bottom edge rises by
+   * H(1−s)/2, so translating back down by exactly that pins the foot and
+   * the top edge alone comes down by H(1−s). Set s = 1 − headUp/H and the
+   * top edge is headUp below where it was, to the point, on the native
+   * thread, with no layout and no re-render. Guarded on `railH` because
+   * before the strip has measured itself H is 1 and the scale is nonsense.
+   */
+  const headPts = headStart ? Math.max(0, headStart.y - topInset) : 0;
+  const headUp = (headStart && headStart.offset && headPts > 0 && railH > 0)
+    ? headStart.offset.interpolate({ inputRange: [0, headPts], outputRange: [headPts, 0], extrapolate: 'clamp' })
+    : null;
+  const headShift = headUp ? {
+    transform: [
+      // headUp / 2 — the translate that holds the foot still.
+      { translateY: headUp.interpolate({ inputRange: [0, 2], outputRange: [0, 1] }) },
+      { scaleY: headUp.interpolate({ inputRange: [0, railRun], outputRange: [1, 0], extrapolate: 'clamp' }) },
+    ],
+  } : null;
+  // The ramp rides the top edge, and stops existing once there is no head
+  // left to ramp out of — a taper at the top of a full-height line reads as
+  // the line being cut, which is the thing the tail at the foot avoids.
+  const headRamp = headUp ? {
+    opacity: headUp.interpolate({ inputRange: [0, HEAD_FADE], outputRange: [0, 1], extrapolate: 'clamp' }),
+    transform: [{ translateY: headUp }],
+  } : null;
+  // …and the dot is not out while the line it rides is still short of it.
+  // The crossing point is within a point or two of "headUp reaches zero"
+  // (the dot descends by railRun over the same scroll the head climbs
+  // headPts, and railRun is a fraction of the content), so this is the
+  // same moment the cover used to uncover it — without the cover.
+  const headDot = headUp ? {
+    opacity: headUp.interpolate({ inputRange: [0, 24], outputRange: [1, 0], extrapolate: 'clamp' }),
+  } : null;
+
   const markCap = indexBar
     ? Math.max(4, Math.min(27, Math.floor((railRun - 2 * INDEX_PAD_V) / LETTER_PITCH) || 27))
     : 14;
@@ -2039,10 +2079,19 @@ const TimelineScrubber = ({
           Sized from the width the letters measured, so it is still the
           content that decides how wide the bar is. */}
       {indexBar ? (
-        <View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }]} />
+        <RNAnimated.View pointerEvents="none" style={[styles.indexBackdrop, { right: barRight, width: barWidth, bottom: bottomTail, backgroundColor: hasSlots ? BAR_FILL : LINE_FILL }, headShift]} />
       ) : (
         <View pointerEvents="none" style={[styles.rail, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)' }]} />
       )}
+      {/* …and the ramp it begins on, on the same edge. */}
+      {indexBar && headShift ? (
+        <RailHead
+          colors={[`${hasSlots ? BAR_FILL : LINE_FILL}00`, hasSlots ? BAR_FILL : LINE_FILL]}
+          right={barRight}
+          width={barWidth}
+          style={headRamp}
+        />
+      ) : null}
 
       {/* THE TAPER, where the line goes under the dock. Only the LINE
           dress has one: the lettered slab ends in a rounded cap, and a
@@ -2273,7 +2322,7 @@ const TimelineScrubber = ({
               layer like everything else here, so it arrives and leaves with
               the rail and needs no fade of its own. */}
           {bareBar ? (
-            <View
+            <RNAnimated.View
               pointerEvents="none"
               style={[
                 styles.handleRail,
@@ -2282,7 +2331,19 @@ const TimelineScrubber = ({
                   bottom: bottomTail,
                   backgroundColor: handleTrack,
                 },
+                headShift,
               ]}
+            />
+          ) : null}
+          {/* …and its head ramps in with the hairline's, or the two lanes
+              start at different rows. This is the lane that reads as "the
+              line" on the library — the hairline at the bezel is a hair. */}
+          {bareBar && headShift ? (
+            <RailHead
+              colors={[handleTrackOut, handleTrack]}
+              right={INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2}
+              width={HANDLE_RAIL_W}
+              style={headRamp}
             />
           ) : null}
           {/* …and the track tapers with the line it runs beside, or the
@@ -2301,7 +2362,14 @@ const TimelineScrubber = ({
               ]}
             />
           ) : null}
+          {/* The dot waits for the line to reach it. Its own travel starts
+              at the top of the STRIP, which while the header is up is a
+              screenful above the first track it could be pointing at — so
+              until the head has climbed, there is nothing to point with.
+              An RN Animated wrapper, not a prop on the chip: the chip's
+              own transform is Reanimated's and one node cannot take both. */}
           {bareBar ? (
+            <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headDot]}>
             <Reanimated.View
               pointerEvents="none"
               style={[styles.handle, { right: INDEX_RIGHT, borderColor: handleEdge }, handleStyle]}
@@ -2322,6 +2390,7 @@ const TimelineScrubber = ({
               />
               <View style={[StyleSheet.absoluteFill, { backgroundColor: handleFrost }]} />
             </Reanimated.View>
+            </RNAnimated.View>
           ) : null}
         </>
       ) : (
@@ -2388,50 +2457,6 @@ const TimelineScrubber = ({
       ) : null}
     </Reanimated.View>
 
-      {/* ── THE HEAD COVER ──────────────────────────────────────────────────
-          OUTSIDE the travelling layer, and that is the point of where it
-          sits: it must not fade with the rail. Two things fading together
-          at the same rate do not stay hidden — a half-transparent lid over
-          a half-transparent line still shows a quarter of the line.
-
-          It is the page's own colour, so against the opaque dock behind it
-          there is nothing to see; it carries the dock's own 14pt dissolve
-          at its foot so the rail melts into the chrome exactly the way the
-          track rows do, rather than being chopped off square under it.
-
-          RN Animated rather than Reanimated, on a node the CALLER picks:
-          whatever the cover's bottom edge is pretending to be — the dock's
-          own travel when it stops at the dock, the list's scroll when it
-          reaches down to the first track — it is driven on the native
-          thread by the same value as the thing it is glued to, rather than
-          by a second reading of the same scroll a frame later. */}
-      {headCover ? (
-        <RNAnimated.View
-          testID="scrubber-head-cover"
-          pointerEvents="none"
-          style={[
-            styles.headCover,
-            { height: Math.max(0, headCover.height - topInset) },
-            headCover.offset
-              ? { transform: [{ translateY: RNAnimated.multiply(headCover.offset, -1) }] }
-              : null,
-          ]}
-        >
-          {/* The bar's own lane, at whichever edge this dress stands on. */}
-          <HeadBand color={headCover.color} right={barRight} width={barWidth} />
-          {/* …and the handle's, which is the WIDER of the two and the one
-              actually being complained about: the line you see down the
-              right of the library is the handle's track, not the hairline
-              at the bezel. HANDLE_D rather than the track's own 2pt, so
-              the chip is covered with it — at the top of the list it sits
-              up here, and a blurred dot beside "Playlists" is not an
-              index. It clears the rows' chevrons (ROW_EDGE_PAD + 22 = 34)
-              by 2pt, which is the same clearance the ⋯ already keeps. */}
-          {bareBar ? (
-            <HeadBand color={headCover.color} right={INDEX_RIGHT} width={HANDLE_D} />
-          ) : null}
-        </RNAnimated.View>
-      ) : null}
     </View>
   );
 };
@@ -2467,27 +2492,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 0,
   },
-  // The chrome's stand-in, over the rail's head. A frame with no fill of
-  // its own: what paints is one band per lane the rail draws in, so the
-  // rows between those lanes are not painted over. See HeadBand.
-  headCover: {
+  // The line's FIRST stretch, the mirror of `tail`: pinned to the head of
+  // the strip and translated down to wherever the line currently begins.
+  // Lane and fill are set per render, like the tail's. See RailHead.
+  railHead: {
     position: 'absolute',
     top: 0,
-    left: 0,
-    right: 0,
-  },
-  // One lane of it. `right` and `width` are the rail's own, set per render.
-  headCoverBand: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-  },
-  // …dissolving at its foot, exactly as the dock does over the rows.
-  headCoverFade: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: -HEAD_FADE,
     height: HEAD_FADE,
   },
   // The black bar itself. Its WIDTH is the one the letters measured — see the

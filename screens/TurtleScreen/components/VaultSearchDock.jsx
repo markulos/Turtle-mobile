@@ -89,7 +89,26 @@ export const ROW_COVER = 46;
  * why the callback looked like the fix: the rows swap back on frame one and you
  * watch a page slide down already showing something else.)
  */
-export function useVaultSearch({ query, items, onQueryChange, onSearchActiveChange, lift }) {
+/**
+ * ── A DOCK WITH NO KEY BESIDE IT ─────────────────────────────────────────
+ *
+ * Mark, 2026-12-26, of the Music tab's refresh key: "Im not sure what it is
+ * for but either way it does not match the aesthetic of the app can you
+ * remove it … and make the search bar be full width".
+ *
+ * With a key beside it the field is narrower than the page and the whole
+ * search transition is free: the field keeps its width and slides into the
+ * key's slot, which is where the back chevron's room comes from. Take the
+ * key away and that slot goes with it — a field that already spans the page
+ * has nowhere to slide to, and shifting it anyway walks it off the edge.
+ *
+ * So `fullWidth` is not just "hide the key". The field stops moving, and
+ * the chevron takes over the LEADING GLYPH inside the pill rather than
+ * appearing in a gutter outside it. Nothing re-measures, the row still
+ * moves by transform alone, and the pill is the width of the page in both
+ * states — which is the thing being asked for.
+ */
+export function useVaultSearch({ query, items, onQueryChange, onSearchActiveChange, lift, fullWidth = false }) {
   const inputRef = useRef(null);
   // Focus is half the mode on purpose — tapping the field is the moment you
   // want the room, not the first keystroke — and the query is the other half,
@@ -191,9 +210,12 @@ export function useVaultSearch({ query, items, onQueryChange, onSearchActiveChan
     // key stays mounted: the moment it unmounts, a flex:1 field grows into the
     // space and the whole row relayouts mid-animation, which no transform can
     // smooth over.
+    // …and with no key there is no slot to slide into, so it holds still and
+    // the chevron comes up inside it instead. See fullWidth.
     fieldStyle: {
-      transform: [{ translateX: liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, SEARCH_SHIFT] }) }],
+      transform: [{ translateX: liftAnim.interpolate({ inputRange: [0, 1], outputRange: [0, fullWidth ? 0 : SEARCH_SHIFT] }) }],
     },
+    fullWidth,
     // The key LEADS the field in slightly rather than appearing at its final
     // place — it reads as arriving with the field rather than blinking on.
     backStyle: {
@@ -219,24 +241,44 @@ export function VaultSearchDock({
   returnKeyType = 'search', testIDPrefix = 'vault-search',
 }) {
   const { searching, displayQuery, inputRef, cancelSearch, clearSearch, onFocus } = search;
+  const fullWidth = !!search.fullWidth;
   return (
     <View style={styles.searchRow}>
-      <Animated.View pointerEvents={searching ? 'auto' : 'none'} style={[styles.backSlot, search.backStyle]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={cancelLabel}
-          onPress={cancelSearch}
-          hitSlop={HIT_SLOP_8}
-          style={styles.backButton}
-          testID={`${testIDPrefix}-cancel`}
-        >
-          <Icon name="chevron-left" size={28} color={theme.colors.textPrimary} />
-        </Pressable>
-      </Animated.View>
+      {/* The gutter key, and only where there IS a gutter. Full width, the
+          chevron is the pill's own leading glyph instead — see below. */}
+      {fullWidth ? null : (
+        <Animated.View pointerEvents={searching ? 'auto' : 'none'} style={[styles.backSlot, search.backStyle]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cancelLabel}
+            onPress={cancelSearch}
+            hitSlop={HIT_SLOP_8}
+            style={styles.backButton}
+            testID={`${testIDPrefix}-cancel`}
+          >
+            <Icon name="chevron-left" size={28} color={theme.colors.textPrimary} />
+          </Pressable>
+        </Animated.View>
+      )}
       <Animated.View
         style={[styles.search, search.fieldStyle, { backgroundColor: theme.colors.surface, borderColor: theme.colors.border }]}
       >
-        <Icon name="magnify" size={21} color={theme.colors.textMuted} />
+        {/* The leading glyph is a magnifier until you are searching, and then
+            it is the way back out. One slot, so the pill's text never shifts
+            and nothing has to be measured — the swap IS the transition. */}
+        {fullWidth && searching ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={cancelLabel}
+            onPress={cancelSearch}
+            hitSlop={HIT_SLOP_8}
+            testID={`${testIDPrefix}-cancel`}
+          >
+            <Icon name="chevron-left" size={21} color={theme.colors.textPrimary} />
+          </Pressable>
+        ) : (
+          <Icon name="magnify" size={21} color={theme.colors.textMuted} />
+        )}
         <AppTextInput
           ref={inputRef}
           // The FROZEN text while a cancel glides — see useVaultSearch. The
@@ -280,7 +322,10 @@ export function VaultSearchDock({
       {/* The trailing key stays MOUNTED while searching, at zero opacity and
           covered by the field that has slid over it — the row's widths are what
           would otherwise change, and a flex:1 field re-measuring is the one
-          thing that stops this being a pure transform. */}
+          thing that stops this being a pure transform.
+          Absent altogether when the caller gives no icon: that is the whole
+          of `fullWidth`, and the field spans the page in both states. */}
+      {fullWidth ? null : (
       <Animated.View pointerEvents={searching ? 'none' : 'auto'} style={search.trailingStyle}>
         <Pressable
           accessibilityRole="button"
@@ -300,6 +345,7 @@ export function VaultSearchDock({
             : <Icon name={trailingIcon} size={28} color={theme.colors.textPrimary} />}
         </Pressable>
       </Animated.View>
+      )}
     </View>
   );
 }

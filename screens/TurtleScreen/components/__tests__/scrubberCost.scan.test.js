@@ -356,7 +356,7 @@ describe('the handle’s grab zone', () => {
      * And "the first track" is not "the first row": the same day, "let the
      * gradient and index scroll bar line be underneath transcript to start
      * from there". The destination rows live in the list's HEADER, so the
-     * cover is the dock's room PLUS that header, measured.
+     * head is the dock's room PLUS that header, measured.
      */
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
@@ -368,60 +368,63 @@ describe('the handle’s grab zone', () => {
     // The taper is exactly the stretch the rail used to stop short of, so
     // the line reaches the foot of the screen and fades under the dock.
     expect(props).toMatch(/bottomTail=\{sortAZ \? 0 : \(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
-    // The head is COVERED, not shortened — down to the first TRACK, and
-    // riding the list's own scroll so the edge stays on the rows.
-    expect(props).toMatch(/headCover=\{!sortAZ && !searching && dockH > 0 && headRide/);
-    expect(props).toMatch(/\{ height: trackTopPx, offset: headRide, color: c\.background \}/);
+    // The head BEGINS at the first track and climbs from there, riding the
+    // list's own scroll so the edge stays on the row it belongs to.
+    expect(props).toMatch(/headStart=\{!sortAZ && !searching && dockH > 0 && headRide/);
+    expect(props).toMatch(/\{ y: trackTopPx, offset: headRide \}/);
     // trackTopPx is the dock's reserved room PLUS the measured header, not
     // a count of rows — four of those six rows are conditional.
     expect(MUSIC).toMatch(/const trackTopPx = listTopPad \+ headRowsH;/);
     expect(MUSIC).toMatch(/const \[headRowsH, setHeadRowsH\] = useState\(0\);/);
     expect(MUSIC).toMatch(/<View testID="music-header-rows" onLayout=\{onHeadRowsLayout\}>/);
-    // …and the ride is clamped at zero, or a rubber-band overscroll pushes
-    // the cover down off its own top edge and shows a stub of rail.
+    // …and the ride is clamped at zero, or a rubber-band overscroll drives
+    // the head PAST the first track and the line overshoots downward.
     expect(MUSIC).toMatch(/chromeScrollAnim\.interpolate\(\{ inputRange: \[0, 1\], outputRange: \[0, 1\], extrapolateLeft: 'clamp' \}\)/);
   });
 
-  test('…the cover does not fade with the rail, and rides the chrome itself', () => {
-    // Outside the travelling layer on purpose: a lid and a line fading at
-    // the same rate still show a quarter of the line. And it is RN
-    // Animated on the chrome's own node rather than a second reading of
-    // the scroll, so the two edges cannot separate by a frame.
-    const coverAt = SCRUB.indexOf('styles.headCover,');
-    expect(coverAt).toBeGreaterThan(-1);
-    expect(SCRUB.indexOf('</Reanimated.View>')).toBeLessThan(coverAt);
-    expect(SCRUB).toMatch(/<RNAnimated\.View\s+testID="scrubber-head-cover"\s+pointerEvents="none"/);
-    expect(SCRUB).toMatch(/translateY: RNAnimated\.multiply\(headCover\.offset, -1\)/);
-    // Its foot dissolves the way the dock's does over the rows.
-    expect(SCRUB).toMatch(/colors=\{\[color, `\$\{color\}00`\]\}/);
+  test('…and the head is a TRANSFORM, so nothing is painted over the page', () => {
     /**
-     * …AND IT IS LANES, NOT A SLAB. Mark, 2026-12-26: "let the gradient
-     * overlay exist underneath transcript, recent and the various button
-     * overlays… let it just cover the top part of the rail." A cover as
-     * wide as the STRIP is as wide as the readout, and reaching down to
-     * the first track that painted the page over half of every
-     * destination row.
+     * This was a cover for a day — a band of the page's own colour over the
+     * rail's head — and the day ended with Mark counting what it had eaten:
+     * "let the gradient overlay exist underneath transcript, recent and the
+     * various button overlays, and the search input… let it just cover the
+     * top part of the rail." Underneath is not somewhere this can be: the
+     * strip is mounted after the list and paints over all of it. So it does
+     * not paint. The drawn line is SHORTENED from its top by a scale about
+     * a fixed foot, and the ramp at its head is made of the LINE.
      */
-    expect(SCRUB).not.toMatch(/styles\.headCover,\s*\n\s*\{[^}]*backgroundColor: headCover\.color/);
-    expect(SCRUB).toMatch(/headCoverBand: \{\s*\n\s*position: 'absolute',\s*\n\s*top: 0,\s*\n\s*bottom: 0,\s*\n\s*\}/);
-    // One band per lane the rail actually draws in — the bar's, and in the
-    // line dress the handle's, which is the wider of the two.
-    expect(SCRUB).toMatch(/<HeadBand color=\{headCover\.color\} right=\{barRight\} width=\{barWidth\} \/>/);
-    expect(SCRUB).toMatch(/\{bareBar \? \(\s*\n\s*<HeadBand color=\{headCover\.color\} right=\{INDEX_RIGHT\} width=\{HANDLE_D\} \/>/);
-    // The widest lane must clear the rows' own chevrons, or the band eats
-    // them exactly as the slab did.
-    expect(n('INDEX_RIGHT')).toBeGreaterThanOrEqual(
-      Number(/const ROW_EDGE_PAD = (\d+);/.exec(MUSIC)[1]) + 22,
-    );
-    // …and the two things above the first track that reach the edge — the
-    // sort line and the search dock — are held clear of the rail in BOTH
-    // dresses rather than sliced by it. The dock is in this list because
-    // the mask runs up over it: its refresh key lost half its glyph.
+    expect(SCRUB).not.toMatch(/headCover/);
+    expect(SCRUB).not.toMatch(/HeadBand/);
+    // The head FALLS to nothing as the caller's node rises: at rest it is
+    // the whole gap down to the first row, and it is clamped at both ends
+    // so an overscroll cannot drive the line past the row it starts on.
+    // (This is the half MusicVault's measured test cannot read — a
+    // native-driven node keeps its mounted value on the JS side.)
+    expect(SCRUB).toMatch(/headStart\.offset\.interpolate\(\{ inputRange: \[0, headPts\], outputRange: \[headPts, 0\], extrapolate: 'clamp' \}\)/);
+    // scaleY about a fixed foot: the translate is exactly half the hidden
+    // stretch, or the line crawls off the bottom of the screen as it grows.
+    expect(SCRUB).toMatch(/\{ translateY: headUp\.interpolate\(\{ inputRange: \[0, 2\], outputRange: \[0, 1\] \}\) \}/);
+    expect(SCRUB).toMatch(/\{ scaleY: headUp\.interpolate\(\{ inputRange: \[0, railRun\], outputRange: \[1, 0\], extrapolate: 'clamp' \}\) \}/);
+    // Both drawn lanes take it, or they start at different rows.
+    expect(SCRUB).toMatch(/styles\.indexBackdrop,[^\]]*\}, headShift\]/);
+    expect(SCRUB).toMatch(/styles\.handleRail,[\s\S]{0,400}?headShift,/);
+    // The ramp is the line's colour coming UP from nothing — the mirror of
+    // the tail — and it goes away once there is no head left to ramp from.
+    expect(SCRUB).toMatch(/<LinearGradient pointerEvents="none" colors=\{colors\} style=\{StyleSheet\.absoluteFill\} \/>/);
+    expect(SCRUB).toMatch(/opacity: headUp\.interpolate\(\{ inputRange: \[0, HEAD_FADE\], outputRange: \[0, 1\], extrapolate: 'clamp' \}\)/);
+    expect(SCRUB).toMatch(/railHead: \{[\s\S]*?position: 'absolute',[\s\S]*?top: 0,[\s\S]*?height: HEAD_FADE,[\s\S]*?\}/);
+    // …and the dot does not sit above the line it is supposed to be on.
+    expect(SCRUB).toMatch(/const headDot = headUp \?/);
+    expect(SCRUB).toMatch(/<RNAnimated\.View pointerEvents="none" style=\{\[StyleSheet\.absoluteFill, headDot\]\}>/);
+    // The sort line still keeps the rail's lane — the LINE crosses it, the
+    // way the bar crossed the durations before DUR_LANE pushed them in.
     expect(SCRUB).toMatch(/export const INDEX_HANDLE_REACH = INDEX_RIGHT \+ HANDLE_D;/);
     expect(MUSIC).toMatch(/const RAIL_LANE = Math\.max\(16, Math\.max\(INDEX_BAR_REACH, INDEX_HANDLE_REACH\) \+ 4\);/);
     expect(MUSIC).toMatch(/sortRow: \{[^}]*paddingRight: RAIL_LANE/);
-    expect(MUSIC).toMatch(/styles\.dockFloat, \{[^}]*paddingLeft: 16, paddingRight: RAIL_LANE/);
-    expect(MUSIC).not.toMatch(/styles\.dockFloat, \{[^}]*paddingHorizontal/);
+    // …and the DOCK does not. Mark: "make the search bar be full width".
+    // Nothing of the rail is drawn across it, so there is nothing to dodge.
+    expect(MUSIC).toMatch(/styles\.dockFloat, \{[^}]*paddingHorizontal: 16/);
+    expect(MUSIC).not.toMatch(/styles\.dockFloat, \{[^}]*RAIL_LANE/);
   });
 
   test('…and the tail is DRAWN rail that is never TRAVELLED', () => {
@@ -481,7 +484,9 @@ describe('the handle’s grab zone', () => {
     // index bar over a list — and NEITHER may take a touch. Counted rather
     // than matched once: adding a third backdrop that forgets this is exactly
     // the regression, and it would slip past a single match.
-    const backdrops = SCRUB.match(/<View\s+pointerEvents="none"\s+style=\{\[styles\.(?:indexBackdrop|rail)/g) || [];
+    // (The index bar's own backdrop is an RNAnimated.View — it carries the
+    // head's scale. Same rule: it must still take no touch.)
+    const backdrops = SCRUB.match(/<(?:View|RNAnimated\.View)\s+pointerEvents="none"\s+style=\{\[styles\.(?:indexBackdrop|rail)/g) || [];
     expect(backdrops).toHaveLength(2);
     // The index column is the one that could plausibly forget: it is a solid
     // bar covering the handle's whole travel, drawn OVER it (so the lens does
