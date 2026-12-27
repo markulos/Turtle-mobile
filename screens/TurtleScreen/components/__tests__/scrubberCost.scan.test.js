@@ -418,7 +418,7 @@ describe('the handle’s grab zone', () => {
     expect(SCRUB).toMatch(/<RNAnimated\.View pointerEvents="none" style=\{\[StyleSheet\.absoluteFill, headDot\]\}>/);
     // The sort line still keeps the rail's lane — the LINE crosses it, the
     // way the bar crossed the durations before DUR_LANE pushed them in.
-    expect(SCRUB).toMatch(/export const INDEX_HANDLE_REACH = INDEX_RIGHT \+ HANDLE_D;/);
+    expect(SCRUB).toMatch(/export const INDEX_HANDLE_REACH = HANDLE_LANE \+ HANDLE_RAIL_W;/);
     expect(MUSIC).toMatch(/const RAIL_LANE = Math\.max\(16, Math\.max\(INDEX_BAR_REACH, INDEX_HANDLE_REACH\) \+ 4\);/);
     expect(MUSIC).toMatch(/sortRow: \{[^}]*paddingRight: RAIL_LANE/);
     // …and the DOCK does not. Mark: "make the search bar be full width".
@@ -863,10 +863,14 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB_CODE).not.toMatch(/INDEX_SLIDE/);
     expect(SCRUB_CODE).not.toMatch(/overflow: 'hidden' \}/);
     expect(SCRUB).toMatch(/indexBar && \{ width: INDEX_STRIP_W \}/);
-    // The strip is still bounded by the furthest thing the index draws.
+    // The strip is still bounded by the furthest thing the index draws —
+    // and that is now per-dress, because the line stands its readout off
+    // the GRAB rather than off a hairline at the bezel. The MAX of the two.
+    expect(SCRUB).toMatch(/const INDEX_STRIP_W = Math\.max\(/);
     expect(SCRUB).toMatch(
-      /const INDEX_STRIP_W = INDEX_RIGHT \+ BAR_MIN_W \+ LUMP_MAX_REACH \+ CALLOUT_GAP \+ CALLOUT_W_DATE \+ \d+;/,
+      /INDEX_RIGHT \+ BAR_MIN_W \+ LUMP_MAX_REACH \+ CALLOUT_GAP \+ CALLOUT_W_DATE \+ \d+,/,
     );
+    expect(SCRUB).toMatch(/CALLOUT_LINE_RIGHT \+ CALLOUT_W_DATE \+ \d+,/);
   });
 
   test('the bay closes ON the bar\'s edge, never lapped over it', () => {
@@ -957,10 +961,18 @@ describe('the index bar sizes and spaces itself', () => {
    */
   test('the panel is a margin off the swerve at full stretch, not at rest', () => {
     expect(SCRUB).toMatch(/const LUMP_MAX_REACH = LUMP_REST \* \(LUMP_OPEN_S \+ LUMP_BEAT_S\);/);
-    expect(SCRUB).toMatch(
-      /styles\.callout,\s*\n\s*\{ right: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP, width: readoutW \}/,
-    );
+    expect(SCRUB).toMatch(/: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP,/);
     expect(Number(/const CALLOUT_GAP = (\d+);/.exec(SCRUB)[1])).toBeGreaterThan(0);
+    /**
+     * …AND ON THE LINE DRESS, OFF THE HAND. Mark, 2026-12-27: "let the
+     * panel showing the index scroll location panel be left off the
+     * scroller rail handler so the finger scroll does not cover it." The
+     * sum above is right where the bar is the thing you hold; on this
+     * dress the bar is a hairline at the bezel, so it put the readout at
+     * 30 — inside the grab, under the thumb, under the finger behind it.
+     */
+    expect(SCRUB).toMatch(/const CALLOUT_LINE_RIGHT = INDEX_GRAB_RIGHT \+ INDEX_GRAB_W \+ CALLOUT_GAP;/);
+    expect(SCRUB).toMatch(/right: bareBar[\s\S]{0,40}?\? CALLOUT_LINE_RIGHT/);
   });
 
   /**
@@ -1133,7 +1145,7 @@ describe('the index bar sizes and spaces itself', () => {
     // `barRight`; one of them reading the constant is a step in the bar.
     expect(SCRUB).toMatch(/styles\.indexBackdrop, \{ right: barRight,/);
     expect(SCRUB).toMatch(/\{ right: barRight, width: barWidth \+ LUMP_FRONT/);
-    expect(SCRUB).toMatch(/\{ right: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP/);
+    expect(SCRUB).toMatch(/: barRight \+ barWidth \+ LUMP_MAX_REACH \+ CALLOUT_GAP/);
     // …but the GRAB does not move with it: same place in both dresses
     // (2026-12-18), and the bezel band is the rows' ⋯.
     expect(SCRUB).toMatch(/const INDEX_GRAB_RIGHT = INDEX_RIGHT;/);
@@ -1148,33 +1160,36 @@ describe('the index bar sizes and spaces itself', () => {
     // somewhere it had drawn nothing.
     const handleAt = SCRUB.indexOf('styles.handle,');
     expect(handleAt).toBeGreaterThan(-1);
-    // Sat at the grab's near edge, which is where the alphabet panel is in
-    // the other dress — one spot for both.
-    expect(SCRUB).toMatch(/\[styles\.handle, \{ right: INDEX_RIGHT, borderColor: handleEdge \}, handleStyle\]/);
-    // A DOT, and FROSTED. Mark, 2026-12-26: "let the scroll dot handler be
-    // a small dot that gets bigger on drag so that it looks sleek" — which
-    // retired the square-with-a-radius of the same morning. A circle is the
-    // one shape that survives the scale unchanged.
+    /**
+     * …AND IT IS THE WIDTH OF THE TRACK IT RIDES. Mark, 2026-12-27: "let
+     * the scroll handler dot be the width of the rail."
+     *
+     * It was a 26pt disc on a 2pt line — a ball resting against the rail
+     * rather than a thumb sliding along it, and 26pt of page covered
+     * wherever it stood, which is how it came to be printed on top of its
+     * own readout. A scrollbar's thumb is its track's width; that is what
+     * makes the two read as one control.
+     */
+    expect(SCRUB).toMatch(/\[styles\.handle, \{ right: HANDLE_LANE, backgroundColor: handleInk \}, handleStyle\]/);
+    expect(SCRUB).toMatch(/const HANDLE_W = HANDLE_RAIL_W;/);
     const handleStyleBlock = SCRUB.match(/ {2}handle: \{([\s\S]*?)\n {2}\},/)[1];
-    expect(handleStyleBlock).toMatch(/borderRadius: HANDLE_D \/ 2,/);
-    expect(handleStyleBlock).not.toMatch(/backgroundColor/);      // not opaque
-    expect(handleStyleBlock).toMatch(/overflow: 'hidden',/);      // or the blur is square
-    // LAID OUT AT THE DRAGGING SIZE. The view holds a BlurView, which the
-    // system rasterises at the layer's layout size: lay it out at the dot
-    // and every frame under a thumb is that raster magnified. So the box is
-    // HANDLE_D and the dot is a scale DOWN of it.
-    expect(handleStyleBlock).toMatch(/width: HANDLE_D,/);
+    expect(handleStyleBlock).toMatch(/width: HANDLE_W,/);
+    expect(handleStyleBlock).toMatch(/borderRadius: HANDLE_W \/ 2,/);   // capsule ends
+    // LAID OUT AT THE DRAGGING LENGTH, and shortened to the dot by a
+    // scale — so the growth is free and the resting mark is the same
+    // object as the grip. Mark, 2026-12-26: "a small dot that gets bigger
+    // on drag so that it looks sleek."
     expect(handleStyleBlock).toMatch(/height: HANDLE_D,/);
     expect(Number(/const HANDLE_DOT = (\d+);/.exec(SCRUB)[1])).toBeLessThan(
       Number(/const HANDLE_D = (\d+);/.exec(SCRUB)[1]),
     );
     expect(SCRUB).toMatch(/const HANDLE_REST_S = HANDLE_DOT \/ HANDLE_D;/);
-    // The blur is kept CHEAP: this thing moves every frame it is on screen,
-    // and it is only on screen while the list moves. See HANDLE_BLUR and
-    // the mood-gradient incident it is hedging against.
-    expect(Number(/const HANDLE_BLUR = (\d+);/.exec(SCRUB)[1])).toBeLessThanOrEqual(50);
-    // Tint INVERTED against the theme — a control is found, not blended in.
-    expect(SCRUB).toMatch(/tint=\{dark \? 'light' : 'dark'\}/);
+    // No blur left on it: 2pt of frost is a smudge, and a backdrop filter
+    // re-sampled every frame of a scroll for two points of width is the
+    // mood-gradient bet taken for nothing. Contrast carries it instead.
+    expect(SCRUB).not.toMatch(/BlurView/);
+    expect(SCRUB).not.toMatch(/HANDLE_BLUR/);
+    expect(SCRUB).toMatch(/const handleInk = dark \? 'rgba\(255,255,255,0\.55\)' : 'rgba\(12,12,13,0\.55\)';/);
     // LINE DRESS ONLY: the lettered bar has the lens for this.
     expect(SCRUB.slice(handleAt - 700, handleAt)).toMatch(/bareBar \?/);
     // It must not steal the strip's touches — the strip is the target.
@@ -1190,8 +1205,11 @@ describe('the index bar sizes and spaces itself', () => {
     // Without a track the handle is a chip floating in a row — nothing says
     // how far it can travel, so its position means nothing.
     expect(SCRUB).toMatch(/ {2}handleRail: \{/);
-    // CENTRED ON THE HANDLE, so the chip sits ON the line and not beside it.
-    expect(SCRUB).toMatch(/right: INDEX_RIGHT \+ \(HANDLE_D - HANDLE_RAIL_W\) \/ 2,/);
+    // ONE LANE for the track and the thumb, so the thumb is a stretch OF
+    // the line rather than a mark beside it. The number is where the 26pt
+    // chip used to centre it — the chip went, the line did not move.
+    expect(SCRUB).toMatch(/const HANDLE_LANE = INDEX_RIGHT \+ 12;/);
+    expect(SCRUB).toMatch(/right: HANDLE_LANE,\s*\n\s*bottom: bottomTail,/);
     expect(Number(/const HANDLE_RAIL_W = (\d+);/.exec(SCRUB)[1])).toBeLessThan(4);
     // A plain View inside the travelling layer: it fades with the rail and
     // owns no animation of its own.
@@ -1206,7 +1224,9 @@ describe('the index bar sizes and spaces itself', () => {
     // note by thumbScale measured that mistake at ~6ms of UI-thread work
     // per second of scrolling, to animate nothing.
     expect(SCRUB).toMatch(/const handleScale = useDerivedValue\(/);
-    expect(SCRUB).toMatch(/\{ scale: handleScale\.value \},/);
+    // scaleY, not scale: the width belongs to the track now, and a thumb
+    // that fattens under the finger is no longer the track's width.
+    expect(SCRUB).toMatch(/\{ scaleY: handleScale\.value \},/);
     // …and the DRAGGING end of it is 1, with the resting end below it:
     // the box is laid out at the size it reaches under a thumb, so the
     // small dot is a scale down and nothing is ever magnified.

@@ -59,8 +59,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
-import { BlurView } from 'expo-blur';
-import { blurProps } from '../../../utils/frostedChat';
 import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
 
 // Haptics: expo-haptics once the dev app is rebuilt with it; a 4ms vibration
@@ -208,9 +206,21 @@ const INDEX_LINE_RIGHT = 0;
  *
  * NOT the dot that was removed ("when there's no thumb remove the ball on
  * the index"). That one rode the bar as a POSITION mark and competed with
- * the readout. This is a grab, 26pt across, off the bar entirely, and it
- * lives in the travelling layer so it fades in with the rail on scroll and
- * leaves with it — which is the "on scroll" half of the ask.
+ * the readout. This is a grab, off the bar entirely, and it lives in the
+ * travelling layer so it fades in with the rail on scroll and leaves with
+ * it — which is the "on scroll" half of the ask.
+ *
+ * ── AND IT IS ITS LENGTH, NOT A DIAMETER ─────────────────────────────
+ *
+ * Mark, 2026-12-27: "let the scroll handler dot be the width of the rail."
+ *
+ * It was a 26pt circle on a 2pt track, which is a ball resting against a
+ * line rather than a thing that slides along one — and 26pt of it is 26pt
+ * of the page it is parked over, which is how it came to be sitting on
+ * top of its own readout. A scrollbar's thumb is the width of its track;
+ * that is what makes the pair read as one control. So the width is the
+ * TRACK's (HANDLE_W), this number is how LONG it grows under a thumb, and
+ * the growth is scaleY alone — see handleStyle.
  */
 const HANDLE_D = 26;
 /**
@@ -237,30 +247,12 @@ const HANDLE_D = 26;
  */
 const HANDLE_DOT = 10;
 /**
- * …and it is LAID OUT BIG AND SCALED DOWN, not laid out small and grown.
- *
- * The same rule as LUMP_MAX, for the same reason and on a worse offender:
- * this view holds a BlurView, which is a raster the system samples at the
- * layer's layout size. Lay it out at 10 and every frame under a thumb is a
- * 10pt blur magnified 2.6× — soft, swimming edges on the one thing the
- * finger is looking at. Laid out at 26, the resting dot is a downsample,
- * which costs nothing and cannot go fuzzy.
+ * …and it is LAID OUT LONG AND SCALED SHORT, so a drag lengthens it rather
+ * than inflating it. scaleY ONLY (see handleStyle): a plain `scale` would
+ * take the width with it and the thumb would be thinner than its own track
+ * at rest, which is the thing this is no longer allowed to be.
  */
 const HANDLE_REST_S = HANDLE_DOT / HANDLE_D;
-/**
- * …and it is FROSTED. "semi transparent (blurry transparent)", same day.
- *
- * INTENSITY IS DELIBERATELY LOW. This handle moves every frame it is
- * visible, and it is only visible while the list is scrolling — which is
- * the worst configuration for a blur, because the backdrop under it is
- * changing anyway and the system re-blurs the region each frame. The
- * mood-gradient incident (two full-screen layers over a blur at 60fps)
- * made the whole app lag, and the lesson written down from it was that
- * intensity costs real GPU while the visible difference flattens out
- * around half. At 26 × 26 the area is ~0.1% of what that was, so this is
- * a far smaller bet — but it is the same bet, so it is taken cheaply.
- */
-const HANDLE_BLUR = 40;
 /**
  * THE TRACK THE HANDLE RUNS ON. Mark, 2026-12-26: "make the scroll handler
  * drag be on a thin rail".
@@ -271,12 +263,21 @@ const HANDLE_BLUR = 40;
  * hairline behind it turns it into a scrollbar: the travel is visible, so
  * the position means something.
  *
- * Thin on purpose, and under the handle rather than beside it — centred on
- * the handle's own middle so the chip sits ON the line instead of next to
- * one. It is NOT the bezel line: that one is the index's own mark and
- * stays flush at the edge (INDEX_LINE_RIGHT).
+ * Thin on purpose, and the thumb is now exactly as thin — one lane, one
+ * width, the thumb a darker stretch of the line it is on rather than a
+ * ball resting against it. It is NOT the bezel line: that one is the
+ * index's own mark and stays flush at the edge (INDEX_LINE_RIGHT).
  */
 const HANDLE_RAIL_W = 2;
+/** The thumb's width IS the track's. See HANDLE_D for the day that changed. */
+const HANDLE_W = HANDLE_RAIL_W;
+/**
+ * …and where that lane runs: 12pt in from the grab's edge, which is where
+ * the 26pt chip used to centre it. The chip is gone and the arithmetic
+ * that placed it with it, but the LINE has not moved — it is the thing on
+ * screen, and nothing about this change is supposed to shift it.
+ */
+const HANDLE_LANE = INDEX_RIGHT + 12;
 /**
  * The bar's fill, and the lump's. ONE value: the swell only reads as the bar
  * bulging — rather than as a shape parked against it — while the two are
@@ -328,11 +329,11 @@ export const INDEX_BAR_REACH = INDEX_RIGHT + BAR_MIN_W;
  * the same INDEX_RIGHT the lettered bar stands on, so it is the wider of
  * the two. Anything that must clear the rail in BOTH dresses takes the max.
  *
- * The chip is what makes it wide, and the chip is only ever out over the
- * TRACKS (see headDot) — so this is the number for a row, not for the
- * chrome above the list, which the rail never reaches.
+ * Since the thumb became the track's own width this is the TRACK's lane
+ * and nothing more — a far smaller number than the 26pt chip's was, and
+ * still the furthest in anything on this dress is drawn.
  */
-export const INDEX_HANDLE_REACH = INDEX_RIGHT + HANDLE_D;
+export const INDEX_HANDLE_REACH = HANDLE_LANE + HANDLE_RAIL_W;
 /**
  * …and the bare one is SLIM. Mark, 2026-12-18: "thin out the bar if it is
  * the dates", then "thin it out more".
@@ -801,6 +802,26 @@ const CALLOUT_R = 10;
  * half-screen the first floating bubble used to sit at.
  */
 const CALLOUT_GAP = 20;
+/**
+ * …AND ON THE LINE DRESS IT IS MEASURED OFF THE HAND, NOT OFF THE BAR.
+ *
+ * Mark, 2026-12-27: "let the panel showing the index scroll location panel
+ * be left off the scroller rail handler so the finger scroll does not
+ * cover it."
+ *
+ * The formula above works on the lettered dress because there the bar IS
+ * where the hand is — 36 → 57, and clearing it clears the thumb. On the
+ * line dress the "bar" is the hairline at the bezel, so the same sum put
+ * the readout's near edge at 30: inside the touch strip (36 → 84), under
+ * the thumb, under the finger behind it. In his shot the month panel is
+ * printed with the handle sitting on top of the last glyph.
+ *
+ * So this dress measures from the far side of the GRAB, which is the one
+ * thing on screen that says where a hand can be. 104, and the swerve at
+ * the bezel points the whole way across — in this dress it is a 6pt
+ * nick rather than the lettered bar's nose, so there is no join to break.
+ */
+const CALLOUT_LINE_RIGHT = INDEX_GRAB_RIGHT + INDEX_GRAB_W + CALLOUT_GAP;
 /** How far it travels on its way out — small; it is a reveal, not a flight. */
 const CALLOUT_TRAVEL = 12;
 
@@ -815,7 +836,13 @@ const CALLOUT_TRAVEL = 12;
  * It used to be the SLIDE distance as well, when the rail arrived by
  * travelling; it fades now, so this is only ever a bound.
  */
-const INDEX_STRIP_W = INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20;
+const INDEX_STRIP_W = Math.max(
+  INDEX_RIGHT + BAR_MIN_W + LUMP_MAX_REACH + CALLOUT_GAP + CALLOUT_W_DATE + 20,
+  // …and the line dress stands its readout off the GRAB instead, which is
+  // further in. See CALLOUT_LINE_RIGHT. Costs nothing: the strip paints
+  // nothing of its own and takes no touch.
+  CALLOUT_LINE_RIGHT + CALLOUT_W_DATE + 20,
+);
 /**
  * ── THE TWO ENDS OF THE RAIL ARE NOT THE SAME KIND OF END ─────────────────
  *
@@ -1935,7 +1962,9 @@ const TimelineScrubber = ({
   const handleStyle = useAnimatedStyle(() => ({
     transform: [
       { translateY: slotTop + slotY.value * slotStep - HANDLE_D / 2 },
-      { scale: handleScale.value },
+      // scaleY, not scale: the width is the TRACK's and must not move with
+      // the grip. A drag makes the thumb longer, not fatter.
+      { scaleY: handleScale.value },
     ],
   }));
 
@@ -2003,13 +2032,12 @@ const TimelineScrubber = ({
   // See the handle's JSX: a control, so it contrasts with the page rather
   // than settling into it. Carries the bar's own near-black in light mode so
   // the two read as one object; goes pale on a dark page for the same reason.
-  const handleFrost = dark ? 'rgba(255,255,255,0.14)' : 'rgba(12,12,13,0.38)';
-  // A BRIGHT RIM, not an outline. On the smoked chip in light mode this is
-  // the highlight along a thickness of glass, which is what makes it read as
-  // glass rather than as a grey square; in dark mode it is what separates it
-  // from the page at all. Raised from 0.28/0.22 — "improve its style with a
-  // border" (2026-12-26) — where it was too faint to find the edge.
-  const handleEdge = dark ? 'rgba(255,255,255,0.30)' : 'rgba(255,255,255,0.50)';
+  //
+  // Opaque enough to be found at TWO POINTS WIDE, which is the whole of the
+  // difference from the frosted chip this replaced: the thumb is now the
+  // track's width, so it can only be told from the track by how dark it is.
+  // 0.55 against the track's 0.12 — a clear four-to-one either way round.
+  const handleInk = dark ? 'rgba(255,255,255,0.55)' : 'rgba(12,12,13,0.55)';
   // The track it runs on: present enough to show the travel, quiet enough
   // that a still list is not striped. Matches the hairline rail's weight.
   const handleTrack = dark ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.12)';
@@ -2204,15 +2232,22 @@ const TimelineScrubber = ({
               </Svg>
             </Reanimated.View>
           </View>
-          {/* THE CALLOUT — the reading thrown clear of the hand. Placed off
-              the swerve's deepest reach plus a margin, which is both what
-              keeps the swerve from growing into it on a bite and what puts
-              it past where a thumb on the bar can cover. */}
+          {/* THE CALLOUT — the reading thrown clear of the hand. On the
+              lettered dress that is the swerve's deepest reach plus a
+              margin, which also keeps the swerve from growing into it on a
+              bite. On the LINE dress the bar is a hairline at the bezel and
+              that sum lands under the thumb, so it stands off the grab
+              instead — see CALLOUT_LINE_RIGHT. */}
           <Reanimated.View
             pointerEvents="none"
             style={[
               styles.callout,
-              { right: barRight + barWidth + LUMP_MAX_REACH + CALLOUT_GAP, width: readoutW },
+              {
+                right: bareBar
+                  ? CALLOUT_LINE_RIGHT
+                  : barRight + barWidth + LUMP_MAX_REACH + CALLOUT_GAP,
+                width: readoutW,
+              },
               calloutStyle,
             ]}
           >
@@ -2327,7 +2362,7 @@ const TimelineScrubber = ({
               style={[
                 styles.handleRail,
                 {
-                  right: INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2,
+                  right: HANDLE_LANE,
                   bottom: bottomTail,
                   backgroundColor: handleTrack,
                 },
@@ -2341,7 +2376,7 @@ const TimelineScrubber = ({
           {bareBar && headShift ? (
             <RailHead
               colors={[handleTrackOut, handleTrack]}
-              right={INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2}
+              right={HANDLE_LANE}
               width={HANDLE_RAIL_W}
               style={headRamp}
             />
@@ -2355,7 +2390,7 @@ const TimelineScrubber = ({
               style={[
                 styles.tail,
                 {
-                  right: INDEX_RIGHT + (HANDLE_D - HANDLE_RAIL_W) / 2,
+                  right: HANDLE_LANE,
                   width: HANDLE_RAIL_W,
                   height: bottomTail,
                 },
@@ -2370,26 +2405,16 @@ const TimelineScrubber = ({
               own transform is Reanimated's and one node cannot take both. */}
           {bareBar ? (
             <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, headDot]}>
+            {/* A SOLID stretch of the line, not a frosted chip. The frost
+                was for a 26pt disc that had to be found over a row of
+                titles; 2pt of it would have been a smudge, and a blur
+                re-sampled every frame of a scroll for two points of width
+                is the mood-gradient bet taken for nothing. Contrast does
+                the whole job here: the track is 12% ink, this is 55%. */}
             <Reanimated.View
               pointerEvents="none"
-              style={[styles.handle, { right: INDEX_RIGHT, borderColor: handleEdge }, handleStyle]}
-            >
-              {/* THE TINT IS INVERTED AGAINST THE THEME, on purpose. The
-                  chat's frost takes `tint: theme.mode` because it is a
-                  SURFACE and wants to disappear into its page. This is a
-                  CONTROL and has to be found: a light frost on the
-                  off-white library would be a smudge, so light mode gets
-                  smoked glass and dark mode gets the pale kind. Spread
-                  first so Android still gets `dimezisBlurView`, without
-                  which expo-blur there is a flat overlay and not a blur. */}
-              <BlurView
-                style={StyleSheet.absoluteFill}
-                {...blurProps({ mode: dark ? 'dark' : 'light' })}
-                tint={dark ? 'light' : 'dark'}
-                intensity={HANDLE_BLUR}
-              />
-              <View style={[StyleSheet.absoluteFill, { backgroundColor: handleFrost }]} />
-            </Reanimated.View>
+              style={[styles.handle, { right: HANDLE_LANE, backgroundColor: handleInk }, handleStyle]}
+            />
             </RNAnimated.View>
           ) : null}
         </>
@@ -2633,20 +2658,14 @@ const styles = StyleSheet.create({
   handle: {
     position: 'absolute',
     top: 0,
-    // The DRAGGING size. It rests at HANDLE_DOT by scaling down — see
-    // HANDLE_REST_S, and the blur that cannot be magnified.
-    width: HANDLE_D,
+    // The track's width, and the track's lane: a darker stretch OF the
+    // line rather than a thing resting on it. See HANDLE_D.
+    width: HANDLE_W,
+    // The DRAGGING length. It rests at HANDLE_DOT by scaling down — see
+    // HANDLE_REST_S.
     height: HANDLE_D,
-    // A circle, so it is the same shape at both ends of the travel.
-    borderRadius: HANDLE_D / 2,
-    // CLIPPED, or the blur is a square under a rounded box: expo-blur
-    // fills its own bounds and knows nothing about the radius here.
-    overflow: 'hidden',
-    // A whole point rather than a hairline, because the scale takes this
-    // with it: at rest the rim is 0.38pt — about a pixel at 3× and the
-    // faintest it can be and still be there — and it thickens into a glass
-    // edge as the dot opens under the finger.
-    borderWidth: 1,
+    // Capsule ends, so it is the same shape at every length.
+    borderRadius: HANDLE_W / 2,
   },
   tickRow: {
     position: 'absolute',
