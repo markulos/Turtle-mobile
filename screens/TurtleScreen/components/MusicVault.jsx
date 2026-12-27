@@ -904,9 +904,31 @@ export default function MusicVault({
     const h = Math.round(e.nativeEvent.layout.height);
     if (h > 0) setHeadRowsH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
   }, []);
-  // The first track's upper edge, at rest. The rail's head is covered down
-  // to here and the cover then rides the scroll away point for point.
+  // The first track's upper edge, at rest. Where BOTH dresses of the rail
+  // begin — see railTopPx, and headStart for the half that then climbs.
   const trackTopPx = listTopPad + headRowsH;
+  /**
+   * ── AND IT IS WHERE THE LETTERED PANEL SIMPLY SITS ───────────────────
+   *
+   * Mark, 2026-12-27: "let the alphabetical scroll index rail start from
+   * underneath transcript similar to the recent rail bar scroll bar."
+   *
+   * The same place, by a different means. The LINE is drawn from here and
+   * grows up behind the header as it leaves, because it is an indicator
+   * and the shortening is a transform on a band that never re-lays out.
+   * The PANEL cannot take that transform: its letters are a column that
+   * is not scaled with the slab, so a cut head leaves the first few
+   * printed on the page with nothing behind them — and how many letters
+   * print is decided by the band's HEIGHT, so an animated one is a React
+   * render per frame. So the panel takes the same starting line as a
+   * static bound and keeps it. The band it has is still 1100pt of A–Z.
+   *
+   * Falls back to the old 8pt-under-the-header bound before the two
+   * measurements are in, and while searching, when the header rows this
+   * is made of are not on screen at all. Declared with `searching`, far
+   * below: a const read from above its own declaration is `undefined`
+   * here rather than a throw, which is a whole page of silence.
+   */
   /**
    * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with the
    * content, so the cover rides the list's OWN scroll — not `chromePx`,
@@ -2161,6 +2183,11 @@ export default function MusicVault({
     fullWidth: true,
   });
   const { searching, displayQuery, displayItems: displayTracks } = search;
+  // Where the rail's band begins — the first track, in both orders. See
+  // trackTopPx for why it is declared down here rather than up there.
+  const railTopPx = (!searching && dockH > 0 && headRowsH > 0)
+    ? trackTopPx
+    : topInset + 8;
 
   // ── …and the web ──────────────────────────────────────────────────────
   const [scope, setScope] = useState(LIBRARY_SCOPE);
@@ -3456,16 +3483,26 @@ export default function MusicVault({
            * changed the length of the scrollbar, which is not something a
            * sort is allowed to do.
            *
-           * So the band is the panel's, declared once, and neither
-           * expression branches on the sort any more. The taper goes with
-           * it: the line ends where the panel ends, on the same cap.
+           * So the band is one band. The taper went with the split: the
+           * line ends where the panel ends, on the same cap.
            *
-           * What does NOT change is where the line BEGINS at rest — see
-           * headStart below. That is the first track's edge, which is the
-           * whole of the last two days, and it is a transform ON this
-           * band rather than a second set of bounds.
+           * …AND IT STARTS WHERE THE PANEL NOW DOES TOO. Mark, the next
+           * hour: "let the alphabetical scroll index rail start from
+           * underneath transcript similar to the recent rail bar scroll
+           * bar." Both dresses begin on the first track's upper edge —
+           * see railTopPx. The LINE then grows up out of that band as the
+           * header leaves (headStart, a transform); the PANEL holds its
+           * place, because its letters cannot be cut without being laid
+           * out again. That difference is the only one left, and it is
+           * the difference between an indicator and an index.
+           *
+           * Which is why this still names the sort. The panel takes the
+           * first track as its BOUND; the line takes the taller band and
+           * is cut back to the same starting line by headStart. Give the
+           * line the panel's bound instead and there is nothing left for
+           * it to grow into — the band IS its top edge.
            */
-          topInset={topInset + 8}
+          topInset={sortAZ ? railTopPx : topInset + 8}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           // Where the line begins INSIDE that band, and the node that
           // walks it up. The line dress only — not because the panel

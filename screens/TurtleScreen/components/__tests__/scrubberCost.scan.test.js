@@ -365,10 +365,19 @@ describe('the handle’s grab zone', () => {
      */
     const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
-    // NOT branched on the sort, either end. That is the whole of the
-    // 12-27 note: the panel's band, and the line takes it as it is.
-    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
-    expect(props).not.toMatch(/topInset=\{sortAZ/);
+    /**
+     * BOTH DRESSES START ON THE FIRST TRACK, by two different means, and
+     * the means is the only thing the sort still decides. "Let the
+     * alphabetical scroll index rail start from underneath transcript
+     * similar to the recent rail bar scroll bar" (2026-12-27): the panel
+     * takes that line as a BOUND, because its letters are laid out from
+     * the band's height and cannot be cut per frame. The line takes the
+     * taller band and is shortened to the same place by headStart — give
+     * it the panel's bound and it has nothing left to grow back into.
+     */
+    expect(props).toMatch(/topInset=\{sortAZ \? railTopPx : topInset \+ 8\}/);
+    expect(MUSIC).toMatch(/const railTopPx = \(!searching && dockH > 0 && headRowsH > 0\)/);
+    expect(MUSIC).toMatch(/\? trackTopPx\s*\n\s*: topInset \+ 8;/);
     expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
     // NOT 0: the travel's first points would sit behind the notch shield,
     // so the dot would be invisible for the top of the list.

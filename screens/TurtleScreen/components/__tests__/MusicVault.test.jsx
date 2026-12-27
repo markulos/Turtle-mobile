@@ -1768,6 +1768,35 @@ describe('a track the library does not contain', () => {
     });
 
     /**
+     * …AND IT STARTS WHERE THE LINE DOES. Mark, 2026-12-27: "let the
+     * alphabetical scroll index rail start from underneath transcript
+     * similar to the recent rail bar scroll bar."
+     *
+     * The panel cannot be cut by a transform the way the line is — its
+     * letters are laid out from the band's height — so it takes the same
+     * starting line as a BOUND. Which makes this measurable: the strip's
+     * own top is the first track's upper edge.
+     */
+    test('…and the lettered panel begins on the first track, not under the header', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} topInset={160} />);
+      await fireEvent.press(view.getByTestId('music-sort-toggle'));
+      await waitFor(() => expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy());
+      const topOf = () => Object.assign(
+        {}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || []).flat(),
+      ).top;
+      // Unmeasured, it keeps the old bound — 8pt under the vault header.
+      expect(topOf()).toBe(168);
+      await act(async () => {
+        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 220 } } });
+        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+      });
+      // …and with both halves in, the dock's room plus the header above
+      // the first track — the same 520 the line is drawn from.
+      expect(topOf()).toBe(520);
+    });
+
+    /**
      * …AND THE PAGE IT IS NOT ON DOES NOT GET IT.
      *
      * The gallery's own two rails have been gated on their tab since they
