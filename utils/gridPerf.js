@@ -65,7 +65,10 @@ export const MIN_SCROLL_MS = 250;
  * on again to check a change against those numbers; read it on the pond with
  * grid-probe.js.
  */
-export const GRID_PROBE = false;
+export const GRID_PROBE = true;
+// The heap marks below read the engine's counters at every mark, which costs
+// time of its own. Off while the probe is being used to measure TIME.
+const GRID_PROBE_BYTES = false;
 const probeSums = Object.create(null);
 const probeGauges = Object.create(null);
 const clock = () => {
@@ -126,7 +129,7 @@ function allocatedNow() {
   } catch { return -1; }
 }
 export function probeMark(tag) {
-  if (!GRID_PROBE || !probeOn) return;
+  if (!GRID_PROBE || !GRID_PROBE_BYTES || !probeOn) return;
   const b = allocatedNow();
   if (b < 0) return;
   if (markTag != null) {
@@ -143,6 +146,66 @@ export function probeKeyMark() {
   probeSums.keys = (probeSums.keys || 0) + 1;
   if (markTag !== 'key') probeMark('key');
 }
+/**
+ * ── ONE PASS OF THE LIST, TIMED IN THREE PARTS ──────────────────────────
+ *
+ * Handing the list rows instead of photos cut its slots to a third and moved
+ * the late JS frames only a little (iPhone 13, 2026-12-26: slow drag 15.8%
+ * to 13.1%, fast fling 26.0% to 25.1%). So the cost of a scroll step is not
+ * mostly per slot. What it IS decides what to build next, and three points
+ * of a pass can be seen from this side of the library:
+ *
+ *   the first key lookup   the list has noticed the window moved (its scroll
+ *                          handler; it looks keys up to re-deal its slots)
+ *   the first row asked for   React is rendering the list, and has got as
+ *                          far as this screen's rows
+ *   the first row laid out   React has committed: rows and tiles rendered,
+ *                          the native tree changed and laid out
+ *   …and an immediate set at that moment, which runs when the thread is next
+ *   free: after the list has measured its slots and rendered them again.
+ *
+ * So `pre` is the list getting to our rows, `render` is rows and tiles and
+ * the commit, `post` is the list measuring afterwards. Each is summed by how
+ * many rows the pass brought in (p1_, p2_, p3_, p4_ = four or more): the part
+ * that grows with rows is the tiles', the part that does not is the list's.
+ * A grid built for this job would have almost no `pre` and no `post`.
+ */
+let passKeyAt = 0;
+let passItemAt = 0;
+let passLaidAt = 0;
+let passRows = 0;
+function passEnd() {
+  const end = clock();
+  const b = `p${Math.min(4, Math.max(1, passRows))}`;
+  if (probeOn && passItemAt > 0 && passLaidAt >= passItemAt) {
+    probeSums[`${b}_n`] = (probeSums[`${b}_n`] || 0) + 1;
+    // A lookup long before the render is some other pass's: not counted.
+    const pre = passKeyAt > 0 ? passItemAt - passKeyAt : 0;
+    if (pre > 0 && pre < 200) probeSums[`${b}_pre`] = (probeSums[`${b}_pre`] || 0) + pre;
+    probeSums[`${b}_render`] = (probeSums[`${b}_render`] || 0) + (passLaidAt - passItemAt);
+    probeSums[`${b}_post`] = (probeSums[`${b}_post`] || 0) + (end - passLaidAt);
+  }
+  passKeyAt = 0; passItemAt = 0; passLaidAt = 0; passRows = 0;
+}
+/** The list looked a key up. The first of a pass is where the pass began. */
+export function probePassKey() {
+  if (!GRID_PROBE || !probeOn) return;
+  if (passKeyAt === 0 && passItemAt === 0) passKeyAt = clock();
+}
+/** The list asked for a row. */
+export function probePassItem() {
+  if (!GRID_PROBE || !probeOn) return;
+  if (passItemAt === 0) passItemAt = clock();
+  passRows += 1;
+}
+/** A row was laid out: the commit is done. */
+export function probePassLaid() {
+  if (!GRID_PROBE || !probeOn) return;
+  if (passItemAt === 0 || passLaidAt !== 0) return;
+  passLaidAt = clock();
+  setImmediate(passEnd);
+}
+
 function probeBegin() {
   if (!GRID_PROBE) return;
   for (const k in probeSums) probeSums[k] = 0;
@@ -151,6 +214,7 @@ function probeBegin() {
   const b = allocatedNow();
   probeSums.a_self_b = a >= 0 && b >= 0 ? b - a : 0;
   markTag = null;
+  passKeyAt = 0; passItemAt = 0; passLaidAt = 0; passRows = 0;
   probeOn = true;
 }
 function probeReport(record) {
@@ -250,6 +314,8 @@ export function createScrollMeter({
     probeMark('frame');
     if (lastFrameAt) {
       const dt = t - lastFrameAt;
+      // How late the late ones are: one frame over, two, or more.
+      if (GRID_PROBE && dt > LATE_MS) probeAdd(dt < 38 ? 'late_1' : dt < 55 ? 'late_2' : 'late_3');
       if (dt > LATE_MS) {
         late = {
           lost: (late ? late.lost : 0) + lateBy(dt),

@@ -19,10 +19,10 @@
  * The tiles under it are memo too, so a selection change re-renders the rows
  * on screen and then only the tiles whose tick moved.
  */
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { View } from 'react-native';
 import { GridItem } from './GridCell';
-import { probeAdd } from '../../../../utils/gridPerf';
+import { probeAdd, probePassLaid } from '../../../../utils/gridPerf';
 
 export const GridRow = React.memo(function GridRow({
   row, cols, items, selected, isSelectMode,
@@ -30,6 +30,9 @@ export const GridRow = React.memo(function GridRow({
   onToggleSelect, onTouchDown, activeVideo, landedSlots, cellSize, registerCell,
 }) {
   probeAdd('rows');
+  // The probe's "this pass has been committed" (utils/gridPerf). Does nothing
+  // with the probe off.
+  useLayoutEffect(() => { probePassLaid(); });
   const first = row * cols;
   const cells = [];
   for (let c = 0; c < cols; c += 1) {

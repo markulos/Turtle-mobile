@@ -160,7 +160,7 @@ import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
 import { record as recordPerf } from '../../../services/perfTelemetry';
-import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd, probeMark, probeKeyMark } from '../../../utils/gridPerf';
+import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd, probeMark, probeKeyMark, probePassKey, probePassItem } from '../../../utils/gridPerf';
 import { createLiveValue, createLiveMap } from '../../../utils/liveValue';
 import GridJumpPill from './PhotoGrid/GridJumpPill';
 import { rowCount, rowsFor, viewablePhotoIndices } from '../../../utils/gridRows';
@@ -5020,6 +5020,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const gridKeyExtractor = useCallback(
     (rowItem) => {
       probeKeyMark();
+      probePassKey();
       return rowItem.key;
     },
     [],
@@ -5035,6 +5036,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const renderItem = useCallback(({ item: rowItem, extraData }) => {
     probeAdd('items');
     probeMark('item');
+    probePassItem();
     return (
       <GridRow
         row={rowItem.row}
