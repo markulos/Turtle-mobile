@@ -70,6 +70,19 @@ test('A SCROLL STEP THAT CROSSES ONE ROW RENDERS ONE ROW, and builds none', asyn
   expect(rowMounts).toBe(built);
 });
 
+test('at a stride of two, two rows come in every second row, in one render', async () => {
+  const view = await render(grid({ stride: 2 }));
+  await scrollTo(view, 6 * H);       // ideal start is row 1: held at row 0
+  expect(mounted(view)[0]).toBe(0);
+  rowRenders = [];
+  await scrollTo(view, 7 * H);       // ideal start is row 2: the window moves by two
+  expect(mounted(view)[0]).toBe(2);
+  expect(rowRenders.sort((a, b) => a - b)).toEqual([18, 19]);
+  rowRenders = [];
+  await scrollTo(view, 8 * H);       // ideal start is row 3: held at row 2
+  expect(rowRenders).toEqual([]);
+});
+
 test('a scroll that stays inside the same rows renders nothing at all', async () => {
   const view = await render(grid());
   await scrollTo(view, 6 * H);

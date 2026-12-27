@@ -57,15 +57,24 @@ export const MIN_SCROLL_MS = 250;
  * These are counts as well as milliseconds, which the pond's summary is not
  * built for. It is a switch for an investigation, not something to leave on.
  *
- * OFF. What it found (iPhone 13, 2026-12-26): no single culprit. Every step
- * of a scroll has the list render and measure its mounted slots, and that
- * plus the tree under each tile is where the JS goes, about half a megabyte
- * of throwaway heap a step, 65MB in a six second drag. The tile's own code
- * is 0.03ms and this screen's scroll handler 25ms per six seconds. Turn it
- * on again to check a change against those numbers; read it on the pond with
- * grid-probe.js.
+ * OFF. What it found (iPhone 13, 2026-12-26), in the order it was found:
+ *
+ *   · No single culprit in this app's own code. The tile's own code is
+ *     0.03ms and this screen's scroll handler 25ms per six seconds.
+ *   · On the list library the grid stood on, one pass of the list was about
+ *     12ms of JS (6 to render and commit, 6 for the library to measure every
+ *     mounted slot and render again) whatever it brought in, about twice per
+ *     row scrolled: half a megabyte of throwaway heap a step, 65MB in a six
+ *     second drag, a sixth of a slow drag's JS frames late.
+ *   · On the grid's own scroller (utils/gridWindow, PhotoGrid/WindowedGrid):
+ *     one move of the window is about 6ms with nothing after it, once per
+ *     row. Slow drag 15.8% of JS frames late to 0.5%, fast fling 26.0% to
+ *     2.9%, rapid flings 48.8% to 15.7%, heap churn about halved.
+ *
+ * Turn it on again to check a change against those numbers; read it on the
+ * pond with grid-pass.js (grid-probe.js for the heap marks).
  */
-export const GRID_PROBE = true;
+export const GRID_PROBE = false;
 // The heap marks below read the engine's counters at every mark, which costs
 // time of its own. Off while the probe is being used to measure TIME.
 const GRID_PROBE_BYTES = false;

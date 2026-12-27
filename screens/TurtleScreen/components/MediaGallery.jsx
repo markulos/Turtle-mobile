@@ -6424,6 +6424,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 // side of the viewport by itself. So the overscan only has to
                 // cover the tiles about to appear, and half of it does.
                 overscan={Math.round(height * 0.75)}
+                // Two rows at a time: a move of the window costs about the same
+                // for one row as for two, so this is half the moves.
+                stride={2}
                 // Drag-to-dismiss the keyboard when scrolling the grid
                 // while the per-tab search input is up.
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}

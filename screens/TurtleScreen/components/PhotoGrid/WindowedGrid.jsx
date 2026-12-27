@@ -18,11 +18,17 @@
  *     handed different photos. That is recycling, kept because swapping a
  *     tile's photo is cheaper than building a tile.
  *
- * THE WINDOW IS NOT REACT STATE OF ANYTHING ABOVE THIS. It lives in refs
- * here and this component alone renders when it moves: one small render per
- * row scrolled past, in which the rows that did not change are skipped by
- * their memo. The gallery above (one render of it is about 230ms on a phone)
- * hears about a scroll only through the plain callbacks it already had.
+ * THE WINDOW IS NOT REACT STATE OF ANYTHING ABOVE THE ROWS. It lives in refs
+ * here, and when it moves only `GridBody` renders: the view that holds the
+ * rows, BELOW the ScrollView, so the ScrollView itself (a large component)
+ * and everything above it are not rendered by a scroll. Under the body the
+ * rows that did not change are skipped by their memo. The gallery above (one
+ * render of it is about 230ms on a phone) hears about a scroll only through
+ * the plain callbacks it already had.
+ *
+ * It moves in strides (`stride` rows at a time, utils/gridWindow): a move
+ * costs about the same whether it brings in one row or two, so two at a
+ * time is half the moves.
  *
  * What it keeps of the list it replaced, because the gallery leans on each:
  * the outer view takes `style` (the grid's mirror transform goes there, as
@@ -48,8 +54,46 @@ const SAME_MOTION_MS = 100;
 // As the list library had it: the outer view clips, and takes the style.
 const BOX = { flex: 1, overflow: 'hidden' };
 
+/**
+ * The rows. The one thing here that renders when the window moves: `moveRef`
+ * is how the scroller above asks for that, and `compute` (which reads only
+ * the scroller's refs) says which rows to mount.
+ */
+const GridBody = React.memo(function GridBody({ rowCount, rowHeight, renderRow, compute, shown, moveRef, onLayout }) {
+  const [, moved] = useReducer((n) => n + 1, 0);
+  moveRef.current = moved;
+  // What is mounted. Worked out in render, from refs: the same refs and props
+  // always give the same window, and a ref changing asks for a render only
+  // when the window it gives is a different one (`sync`, above).
+  const win = compute();
+  shown.current = win;
+  // THE SLOTS ONLY EVER GROW. A row's React key is `row % slots`, so a smaller
+  // count would re-key (unmount and build again) every mounted row, and the
+  // count shrinks for small reasons: the screen laid out a little shorter than
+  // the guess it started with, or the columns went from five back to three.
+  // More slots than the window needs is harmless: the keys only have to be
+  // different from each other, and any run of rows shorter than the count is.
+  const slotsRef = useRef(0);
+  if (win.slots > slotsRef.current) slotsRef.current = win.slots;
+  const slots = slotsRef.current;
+
+  // The probe's view of one move of the window: how many, and how long from
+  // this render to its commit. Nothing with the probe off.
+  const renderAt = probeNow();
+  probeAdd('wins');
+  useLayoutEffect(() => { probeAdd('win_ms', probeNow() - renderAt); });
+
+  const bodyStyle = useMemo(() => ({ height: rowCount * rowHeight }), [rowCount, rowHeight]);
+  const rows = [];
+  for (let r = win.first; r <= win.last; r += 1) {
+    rows.push(renderRow(r, slotOf(r, slots), r * rowHeight, rowHeight));
+  }
+  // As tall as every row together; the mounted rows are placed in it.
+  return <View style={bodyStyle} onLayout={onLayout}>{rows}</View>;
+});
+
 const WindowedGridInner = forwardRef(function WindowedGrid({
-  rowCount, rowHeight, renderRow, overscan,
+  rowCount, rowHeight, renderRow, overscan, stride = 1,
   header, footer, empty,
   style, contentContainerStyle,
   onScroll, onScrollEndDrag, onMomentumScrollEnd, onLayout, onContentSizeChange,
@@ -67,39 +111,26 @@ const WindowedGridInner = forwardRef(function WindowedGrid({
   }
   // The latest props, for callbacks that outlive a render.
   const now = useRef(null);
-  now.current = { rowCount, rowHeight, overscan, onEndReached, onEndReachedThreshold, onViewableRows, viewableFraction, minimumViewTime };
-  const [, moved] = useReducer((n) => n + 1, 0);
+  now.current = { rowCount, rowHeight, overscan, stride, onEndReached, onEndReachedThreshold, onViewableRows, viewableFraction, minimumViewTime };
 
-  const compute = () => {
+  // The window, from the refs alone. `shown` is the one the body last
+  // rendered and `moveRef` is the body's own "render me": see GridBody.
+  const compute = useCallback(() => {
     const g = geo.current;
     const p = now.current;
     return windowFor({
       offset: g.offset, bodyTop: g.bodyTop, viewport: g.viewport,
-      rowHeight: p.rowHeight, rowCount: p.rowCount, overscan: p.overscan, leadRows: g.lead,
+      rowHeight: p.rowHeight, rowCount: p.rowCount, overscan: p.overscan, leadRows: g.lead, stride: p.stride,
     });
-  };
-  // What is mounted. Worked out in render, from refs: the same refs and props
-  // always give the same window, and a ref changing asks for a render only
-  // when the window it gives is a different one (`sync`).
-  const win = compute();
-  const shown = useRef(win);
-  shown.current = win;
-  // THE SLOTS ONLY EVER GROW. A row's React key is `row % slots`, so a smaller
-  // count would re-key (unmount and build again) every mounted row, and the
-  // count shrinks for small reasons: the screen laid out a little shorter than
-  // the guess it started with, or the columns went from five back to three.
-  // More slots than the window needs is harmless: the keys only have to be
-  // different from each other, and any run of rows shorter than the count is.
-  const slotsRef = useRef(0);
-  if (win.slots > slotsRef.current) slotsRef.current = win.slots;
-  const slots = slotsRef.current;
+  }, []);
+  const shown = useRef(null);
+  const moveRef = useRef(null);
   const sync = useCallback(() => {
     const next = compute();
     const cur = shown.current;
-    if (next.first !== cur.first || next.last !== cur.last || next.slots !== cur.slots) moved();
-    // `compute` reads only refs.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (cur && next.first === cur.first && next.last === cur.last && next.slots === cur.slots) return;
+    if (moveRef.current) moveRef.current();
+  }, [compute]);
 
   // ── onEndReached, by the list library's rule ───────────────────────────
   const endPending = useRef(false);
@@ -242,23 +273,11 @@ const WindowedGridInner = forwardRef(function WindowedGrid({
     getScrollOffset: () => geo.current.offset,
   }), [sync]);
 
-  // The probe's view of one move of the window: how many, and how long from
-  // this render to its commit. Nothing with the probe off.
-  const renderAt = probeNow();
-  probeAdd('wins');
-  useLayoutEffect(() => { probeAdd('win_ms', probeNow() - renderAt); });
-
   const refreshControl = useMemo(
     () => (onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined),
     [onRefresh, refreshing],
   );
-  const bodyStyle = useMemo(() => ({ height: rowCount * rowHeight }), [rowCount, rowHeight]);
   const outerStyle = useMemo(() => [BOX, style], [style]);
-
-  const rows = [];
-  for (let r = win.first; r <= win.last; r += 1) {
-    rows.push(renderRow(r, slotOf(r, slots), r * rowHeight, rowHeight));
-  }
 
   return (
     <View style={outerStyle} collapsable={false}>
@@ -278,8 +297,15 @@ const WindowedGridInner = forwardRef(function WindowedGrid({
         refreshControl={refreshControl}
       >
         {header}
-        {/* As tall as every row together; the mounted rows are placed in it. */}
-        <View style={bodyStyle} onLayout={handleBodyLayout}>{rows}</View>
+        <GridBody
+          rowCount={rowCount}
+          rowHeight={rowHeight}
+          renderRow={renderRow}
+          compute={compute}
+          shown={shown}
+          moveRef={moveRef}
+          onLayout={handleBodyLayout}
+        />
         {rowCount === 0 ? empty : null}
         {footer}
       </ScrollView>

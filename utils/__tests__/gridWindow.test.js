@@ -21,14 +21,14 @@ test('the slots are enough for the screen and the overscan both sides, and do no
   expect(slotCount({ viewport: 700, rowHeight: 0, overscan: 633 })).toBe(0);
 });
 
-test('THE SCREEN IS ALWAYS INSIDE THE WINDOW, at every offset, lead and column count', () => {
+test('THE SCREEN IS ALWAYS INSIDE THE WINDOW, at every offset, lead, stride and column count', () => {
   for (const rowHeight of [195, 130, 97.5, 78]) {
     const rowCount = 400;
     const body = rowCount * rowHeight;
     for (let offset = -200; offset < body + 400; offset += 37) {
       for (const leadRows of [-9, -2, 0, 3, 9]) {
-        for (const bodyTop of [0, 180]) {
-          const w = windowFor({ ...phone, rowHeight, rowCount, offset, bodyTop, leadRows });
+        for (const [bodyTop, stride] of [[0, 1], [180, 1], [180, 2], [0, 3]]) {
+          const w = windowFor({ ...phone, rowHeight, rowCount, offset, bodyTop, leadRows, stride });
           // The rows the screen actually shows, by brute force.
           const top = offset - bodyTop;
           const firstOn = Math.max(0, Math.floor(top / rowHeight));
@@ -75,6 +75,29 @@ test('NO TWO MOUNTED ROWS SHARE A SLOT, and moving one row re-uses exactly one s
     }
     before = { first: w.first, map: slots };
   }
+});
+
+test('at a stride of two the window moves every second row, by two, and re-uses two slots', () => {
+  const rowCount = 5000;
+  const at = (offset) => windowFor({ ...phone, rowCount, offset, stride: 2 });
+  expect(at(2000).slots).toBe(18);
+  let moves = 0;
+  let before = at(2000);
+  for (let offset = 2000 + 13; offset < 6000; offset += 13) {
+    const w = at(offset);
+    expect(w.first % 2).toBe(0);
+    if (w.first !== before.first) {
+      moves += 1;
+      expect(w.first).toBe(before.first + 2);
+      // The two rows that came in took the slots of the two that went out.
+      const came = [w.last - 1, w.last].map((r) => slotOf(r, w.slots)).sort();
+      const went = [before.first, before.first + 1].map((r) => slotOf(r, w.slots)).sort();
+      expect(came).toEqual(went);
+    }
+    before = w;
+  }
+  // 4000 points is 30.8 rows: fifteen moves, where a stride of one makes thirty.
+  expect(moves).toBe(15);
 });
 
 test('a short library mounts what there is, and an empty one mounts nothing', () => {
