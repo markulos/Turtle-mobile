@@ -147,30 +147,27 @@ export function probeKeyMark() {
   if (markTag !== 'key') probeMark('key');
 }
 /**
- * ── ONE PASS OF THE LIST, TIMED IN THREE PARTS ──────────────────────────
+ * ── ONE MOVE OF THE GRID'S WINDOW, TIMED ────────────────────────────────
  *
- * Handing the list rows instead of photos cut its slots to a third and moved
- * the late JS frames only a little (iPhone 13, 2026-12-26: slow drag 15.8%
- * to 13.1%, fast fling 26.0% to 25.1%). So the cost of a scroll step is not
- * mostly per slot. What it IS decides what to build next, and three points
- * of a pass can be seen from this side of the library:
+ * What a scroll step costs was first timed on the list library the grid
+ * stood on (iPhone 13, 2026-12-26): from the first row being rendered to the
+ * commit, about 6ms, and from the commit to the thread being free again
+ * (the library measuring its slots and rendering a second time), about 6ms
+ * more, whether the pass brought in one row or four. That is what the grid's
+ * own scroller (utils/gridWindow) was built to be rid of, and the same two
+ * points are still timed so the two can be compared:
  *
- *   the first key lookup   the list has noticed the window moved (its scroll
- *                          handler; it looks keys up to re-deal its slots)
- *   the first row asked for   React is rendering the list, and has got as
- *                          far as this screen's rows
+ *   the first row rendered   a row has been handed different photos
  *   the first row laid out   React has committed: rows and tiles rendered,
- *                          the native tree changed and laid out
+ *                            the native tree changed and laid out
  *   …and an immediate set at that moment, which runs when the thread is next
- *   free: after the list has measured its slots and rendered them again.
+ *   free.
  *
- * So `pre` is the list getting to our rows, `render` is rows and tiles and
- * the commit, `post` is the list measuring afterwards. Each is summed by how
- * many rows the pass brought in (p1_, p2_, p3_, p4_ = four or more): the part
- * that grows with rows is the tiles', the part that does not is the list's.
- * A grid built for this job would have almost no `pre` and no `post`.
+ * `render` is the first to the second, `post` the second to the third, each
+ * summed by how many rows the pass brought in (p1_, p2_, p3_, p4_ = four or
+ * more). `wins` and `win_ms` (PhotoGrid/WindowedGrid) are every render of
+ * the scroller and the time from its render to its commit.
  */
-let passKeyAt = 0;
 let passItemAt = 0;
 let passLaidAt = 0;
 let passRows = 0;
@@ -179,20 +176,12 @@ function passEnd() {
   const b = `p${Math.min(4, Math.max(1, passRows))}`;
   if (probeOn && passItemAt > 0 && passLaidAt >= passItemAt) {
     probeSums[`${b}_n`] = (probeSums[`${b}_n`] || 0) + 1;
-    // A lookup long before the render is some other pass's: not counted.
-    const pre = passKeyAt > 0 ? passItemAt - passKeyAt : 0;
-    if (pre > 0 && pre < 200) probeSums[`${b}_pre`] = (probeSums[`${b}_pre`] || 0) + pre;
     probeSums[`${b}_render`] = (probeSums[`${b}_render`] || 0) + (passLaidAt - passItemAt);
     probeSums[`${b}_post`] = (probeSums[`${b}_post`] || 0) + (end - passLaidAt);
   }
-  passKeyAt = 0; passItemAt = 0; passLaidAt = 0; passRows = 0;
+  passItemAt = 0; passLaidAt = 0; passRows = 0;
 }
-/** The list looked a key up. The first of a pass is where the pass began. */
-export function probePassKey() {
-  if (!GRID_PROBE || !probeOn) return;
-  if (passKeyAt === 0 && passItemAt === 0) passKeyAt = clock();
-}
-/** The list asked for a row. */
+/** A row is being rendered. */
 export function probePassItem() {
   if (!GRID_PROBE || !probeOn) return;
   if (passItemAt === 0) passItemAt = clock();
@@ -214,7 +203,7 @@ function probeBegin() {
   const b = allocatedNow();
   probeSums.a_self_b = a >= 0 && b >= 0 ? b - a : 0;
   markTag = null;
-  passKeyAt = 0; passItemAt = 0; passLaidAt = 0; passRows = 0;
+  passItemAt = 0; passLaidAt = 0; passRows = 0;
   probeOn = true;
 }
 function probeReport(record) {

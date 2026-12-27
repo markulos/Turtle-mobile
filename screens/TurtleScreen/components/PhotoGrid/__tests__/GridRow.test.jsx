@@ -3,9 +3,10 @@
  *
  * Mark, 2026-12-26: "fix why scroll of all photos is not always 60 fps smooth
  * on drag scroll". The list is handed rows instead of photos so that it has a
- * third as many slots to walk on each step of a scroll. These are over what
- * must not move with that: which photo stands in which place, the mirror, and
- * how little renders when something changes.
+ * third as many slots to walk on each step of a scroll, and then a scroller of
+ * its own that mounts rows by arithmetic. These are over what must not move
+ * with that: which photo stands in which place, the mirror, and how little
+ * renders when something changes.
  */
 const mockImages = [];
 jest.mock('expo-image', () => ({
@@ -23,7 +24,7 @@ import { createLiveValue, createLiveMap } from '../../../../../utils/liveValue';
 
 const FLIP = { transform: [{ scaleX: -1 }, { scaleY: -1 }] };
 const styles = {
-  cellFlip: FLIP, gridRow: { flexDirection: 'row' },
+  cellFlip: FLIP, gridRow: { flexDirection: 'row', position: 'absolute', left: 0, right: 0 },
   thumbnailContainer: {}, thumbnail: {}, failedThumbnail: {}, failedText: {},
   largeFileBadge: {}, largeFileText: {}, durationBadge: {}, durationText: {}, documentOverlay: {},
 };
@@ -38,7 +39,7 @@ const base = () => ({
   getFullUrl: (p) => `http://pond${p}`,
   getBaseUrl: () => 'http://pond/api',
   activeTab: 'uploads', styles, theme,
-  isSelectMode: false, selected: NONE, cellSize: 129.5,
+  isSelectMode: false, selected: NONE, cellSize: 129.5, top: 0, height: 130,
   activeVideo: createLiveValue(null), landedSlots: createLiveMap(),
 });
 const shown = () => mockImages.map((p) => p.recyclingKey);
@@ -75,11 +76,13 @@ test('the last row may be a part row: it ends with the library', async () => {
   expect(shown()).toEqual(['p6']);
 });
 
-test('THE MIRROR: the row is not turned back, each cell is', async () => {
+test('THE MIRROR: the row is not turned back, each cell is; the row stands where it is put', async () => {
   const props = base();
-  const view = await render(<GridRow {...props} items={library(6)} row={0} cols={3} />);
+  const view = await render(<GridRow {...props} items={library(6)} row={0} cols={3} top={260} height={130} />);
   const row = view.toJSON();
-  expect(row.props.style).toEqual({ flexDirection: 'row' });
+  const flat = Object.assign({}, ...[].concat(row.props.style));
+  expect(flat).toEqual({ flexDirection: 'row', position: 'absolute', left: 0, right: 0, top: 260, height: 130 });
+  expect(flat.transform).toBeUndefined();
   expect(row.children).toHaveLength(3);
   for (const cell of row.children) expect(cell.props.style).toBe(FLIP);
 });
