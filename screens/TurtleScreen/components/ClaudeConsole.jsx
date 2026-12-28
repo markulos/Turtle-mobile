@@ -26,7 +26,13 @@ import { useTheme } from '../../../context/ThemeContext';
 import { inkOn } from '../../../utils/accentColor';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
+import { createScrollStorm } from '../../../utils/scrollStorm';
 import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
+
+// Says so, by name, if the log ever scrolls itself without end. See
+// utils/scrollStorm. The bar is lower here because this list sends one scroll
+// event every 64 ms and could never reach the usual thirty a second.
+const consoleStorm = createScrollStorm('claude-console', { events: 40 });
 
 /**
  * THE LOG IS NOT THE BACKDROP — they were one thing and are now two.
@@ -919,6 +925,7 @@ export default function ClaudeConsole({ transcript: transcriptProp = NO_TRANSCRI
           // scroll frame; the state beside it is written only on the
           // TRANSITION, which is what re-arms the idle timer and what the
           // pill watches.
+          consoleStorm(e.nativeEvent?.contentOffset?.y);
           const away = distanceFromTail(e.nativeEvent);
           const tail = away <= TAIL_SLACK;
           if (tail !== atBottomRef.current) {
