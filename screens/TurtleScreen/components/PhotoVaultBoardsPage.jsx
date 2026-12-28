@@ -16,6 +16,7 @@ import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
 import PhotoVaultBoardCard from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
+import { useBoardColumns } from '../../../utils/boardColumns';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { insetRule, listGlyphInk } from '../../../utils/surfaceDepth';
 import {
@@ -48,7 +49,16 @@ const COLUMN_GAP = 7;
 // Long-press does nothing on All Photos: it is not renameable or deletable.
 const NOOP = () => {};
 const SCREEN_WIDTH = Dimensions.get('window').width;
-const CARD_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
+
+/**
+ * A card's width for the chosen density. ONE board per row is the default
+ * (Mark, 2026-12-28) — but it keeps the page's gutter and its corners, unlike
+ * All Photos above it: the bleed is what says "this is the whole library and
+ * not one of a set", and giving it to every board would spend it.
+ */
+const cardWidth = (columns) => (columns === 2
+  ? (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2
+  : SCREEN_WIDTH - EDGE_PAD * 2);
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -104,9 +114,9 @@ const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, o
   );
 });
 
-function BoardSkeleton({ index, theme }) {
+function BoardSkeleton({ index, theme, width }) {
   return (
-    <View testID={`board-skeleton-${index}`} style={[styles.skeleton, { width: CARD_WIDTH }]}>
+    <View testID={`board-skeleton-${index}`} style={[styles.skeleton, { width }]}>
       <View style={[styles.skeletonCollage, { backgroundColor: theme.colors.surfaceElevated }]} />
       <View style={[styles.skeletonLine, { backgroundColor: theme.colors.surfaceHighlight }]} />
       <View style={[styles.skeletonMeta, { backgroundColor: theme.colors.surface }]} />
@@ -184,6 +194,10 @@ const PhotoVaultBoardsPage = forwardRef(({
 }, ref) => {
   const visibleBoards = hasLoadedAlbums ? boards : [];
   const onPrimary = theme.colors.onPrimary ?? theme.colors.background;
+  // One board per row, or two. Remembered between sessions — it is how you
+  // like to look at your library, not a thing about this visit.
+  const [columns, setColumns] = useBoardColumns();
+  const cardW = cardWidth(columns);
   // Measured so the list can reserve exactly the dock's height and the dock can
   // travel exactly its own height when it hides — no guesses, no gap.
   const [dockH, setDockH] = useState(0);
@@ -260,6 +274,7 @@ const PhotoVaultBoardsPage = forwardRef(({
           Still gone while SEARCHING — results are relevance-ordered, so a
           sort choice would not describe them. */}
       {!searching ? (
+      <View style={styles.sortRow}>
       <ScrollView
           testID="board-sort-scroll"
           horizontal
@@ -295,6 +310,38 @@ const PhotoVaultBoardsPage = forwardRef(({
             );
           })}
         </ScrollView>
+
+        {/* DENSITY, top right of the page (Mark, 2026-12-28). One board per
+            row is the default; this is where you ask for two.
+
+            A key of its own rather than an entry in a sheet: it is one bit,
+            you change it by looking at the result, and a setting you have to
+            open a sheet to find is one nobody knows is there. It sits at the
+            right end of the sort row — the page's own control strip, fixed
+            above the boards — and OUTSIDE the chips' scroller, so a long row
+            of sort chips can never carry it off the screen.
+
+            The glyph is what you will GET, not what you have: the layout you
+            are in is already the whole page behind it. */}
+        <Pressable
+          testID="board-layout-toggle"
+          accessibilityRole="button"
+          accessibilityLabel={columns === 1 ? 'Show boards two to a row' : 'Show boards one to a row'}
+          accessibilityState={{ selected: columns === 2 }}
+          onPress={() => { tapHaptic(); setColumns(columns === 1 ? 2 : 1); }}
+          hitSlop={HIT_SLOP_8}
+          style={({ pressed }) => [
+            styles.layoutKey,
+            { backgroundColor: theme.colors.surfaceElevated, opacity: pressed ? 0.7 : 1 },
+          ]}
+        >
+          <Icon
+            name={columns === 1 ? 'view-grid-outline' : 'view-agenda-outline'}
+            size={18}
+            color={theme.colors.textSecondary}
+          />
+        </Pressable>
+      </View>
       ) : null}
 
       {/* A refresh that failed is reported under the field in BOTH modes. It
@@ -456,7 +503,14 @@ const PhotoVaultBoardsPage = forwardRef(({
 
   const renderEmpty = () => {
     if (!hasLoadedAlbums && !error) {
-      return <View style={styles.skeletonGrid}>{[0, 1, 2, 3].map((index) => <BoardSkeleton key={index} index={index} theme={theme} />)}</View>;
+      // As many as fill a screen at the chosen density — four small ones, or
+      // three full-width.
+      const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2];
+      return (
+        <View style={styles.skeletonGrid}>
+          {slots.map((index) => <BoardSkeleton key={index} index={index} theme={theme} width={cardW} />)}
+        </View>
+      );
     }
 
     if (!hasLoadedAlbums) {
@@ -530,17 +584,18 @@ const PhotoVaultBoardsPage = forwardRef(({
       </Animated.View>
       <Animated.FlatList {...SCROLL_INDICATOR}
         // The key is what swaps the layout: numColumns cannot change on a
-        // mounted list (RN says so outright), so grid ⇄ rows is a remount. The
-        // search field is deliberately not inside this subtree, so the remount
-        // costs nothing but the scroll offset.
-        key={searching ? 'boards-rows' : 'boards-grid'}
+        // mounted list (RN says so outright), so grid ⇄ rows is a remount —
+        // and so is one-up ⇄ two-up, which is why the density is in the key
+        // too. The search field is deliberately not inside this subtree, so
+        // the remount costs nothing but the scroll offset.
+        key={searching ? 'boards-rows' : `boards-grid-${columns}`}
         ref={ref}
         // displayBoards, not visibleBoards: through a cancel the parent has
         // already gone back to the full set, and these rows must keep showing
         // the matches until the page has landed.
         data={displayBoards}
         keyExtractor={(board) => board.name}
-        numColumns={searching ? 1 : 2}
+        numColumns={searching ? 1 : columns}
         renderItem={({ item }) => (searching ? (
           <BoardRow
             board={item}
@@ -553,7 +608,8 @@ const PhotoVaultBoardsPage = forwardRef(({
         ) : (
           <PhotoVaultBoardCard
             board={item}
-            width={CARD_WIDTH}
+            width={cardW}
+            wide={columns === 1}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
@@ -575,7 +631,9 @@ const PhotoVaultBoardsPage = forwardRef(({
         ListHeaderComponent={searching ? null : renderGridHeader()}
         ListEmptyComponent={renderEmpty()}
         contentContainerStyle={[styles.content, { backgroundColor: theme.colors.background, paddingTop: dockH, paddingBottom: 24 + lift }]}
-        columnWrapperStyle={!searching && displayBoards.length ? styles.gridRow : undefined}
+        // Only a multi-column list may carry one — RN warns on a single-column
+        // list, which one-up boards and the search rows both are.
+        columnWrapperStyle={!searching && columns > 1 && displayBoards.length ? styles.gridRow : undefined}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onScroll={onScroll}
@@ -642,7 +700,12 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 6,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
-  sortScroller: { marginTop: 14 },
+  // The page's control strip: the sort chips scroll, the density key does not.
+  sortRow: { marginTop: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sortScroller: { flex: 1 },
+  // Square sibling of the sort chips — same height, same fill, same radius, so
+  // it reads as part of the strip rather than as a floating button.
+  layoutKey: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   // Air under the card as well as over it: the doors' top rule sits directly
   // beneath this, and a ridge flush against a photo reads as the card's own
   // bottom edge rather than as the start of something else.

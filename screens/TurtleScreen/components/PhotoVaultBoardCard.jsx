@@ -148,17 +148,19 @@ const MusicKey = memo(function MusicKey({ boardName, trackCount, playing, onPres
  * The right end of a board's caption: who it is shared with, and the way in to
  * changing that.
  *
- * LOW OPACITY ON PURPose — every card in the grid carries one, and at full
- * strength a column of cogs competes with the covers, which are the content.
- * It lifts to full on press, and its TOUCH TARGET is the full 44 (§3) even
- * though the glyph is 16.
+ * VERY LIGHT GREY ON PURPOSE (Mark, 2026-12-28) — every card in the grid
+ * carries one, and in the ink of the title a column of cogs competes with the
+ * covers, which are the content. The quiet is the muted RUNG now rather than
+ * an opacity on primary ink: the glyph then dims on press like the card does,
+ * instead of being the one control that brightens. Its TOUCH TARGET is the
+ * full 44 (§3) even though the glyph is 16.
  *
  * The stack is given the room the caption can spare rather than a face count,
  * so a long board name and six people cannot between them push anything off
  * the card — see `utils/faceStack`.
  */
 const BoardShareControls = memo(function BoardShareControls({
-  board, theme, baseUrl, available, onPress,
+  board, theme, baseUrl, available, onPress, wide,
 }) {
   const people = board.sharedWith || [];
   return (
@@ -182,9 +184,10 @@ const BoardShareControls = memo(function BoardShareControls({
         }
         onPress={() => onPress?.(board.name)}
         hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
-        style={({ pressed }) => [styles.cog, { opacity: pressed ? 1 : 0.38 }]}
+        style={({ pressed }) => [styles.cog, { opacity: pressed ? 0.5 : 1 }]}
       >
-        <Icon name="cog-outline" size={16} color={theme.colors.textPrimary} />
+        {/* Scales with the caption it ends, for the same reason the type does. */}
+        <Icon testID="board-cog-glyph" name="cog-outline" size={wide ? 18 : 16} color={theme.colors.textMuted} />
       </Pressable>
     </View>
   );
@@ -222,6 +225,14 @@ function PhotoVaultBoardCard({
    */
   fullBleed = false,
   captionInset = 0,
+  /**
+   * This card has the row to itself (the grid's default, one board per row).
+   *
+   * Only the CAPTION changes: a 14pt title under a 186pt card is the same
+   * optical size as a 16pt one under a card twice as wide, and leaving the
+   * type alone made the name look like a footnote to its own collage.
+   */
+  wide = false,
 }) {
   const covers = board.covers || [];
   const updated = board.metadata.includes(' · ')
@@ -319,20 +330,23 @@ function PhotoVaultBoardCard({
           instead of shoving the badge off the card. */}
       <View style={[styles.caption, captionInset ? { paddingHorizontal: captionInset } : null]}>
         <View style={styles.captionText}>
-          <Text style={[styles.name, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+          <Text
+            style={[styles.name, wide && styles.nameWide, { color: theme.colors.textPrimary }]}
+            numberOfLines={1}
+          >
             {board.name}
           </Text>
-          {/* Two-tone meta, as in the reference: the count carries the primary
-              weight and the age trails it in muted text, with no separator dot.
-              Falls back to the single metadata string for boards built before the
-              model split the two. */}
-          <Text style={[styles.metadata, { color: theme.colors.textSecondary }]} numberOfLines={1}>
+          {/* One tone, the lightest the app has: the count and the age are the
+              same kind of note about the board and splitting them across two
+              greys made the caption a third line of hierarchy. Falls back to the
+              single metadata string for boards built before the model split the
+              two. */}
+          <Text
+            style={[styles.metadata, wide && styles.metadataWide, { color: theme.colors.textMuted }]}
+            numberOfLines={1}
+          >
             {board.itemLabel ?? board.metadata}
-            {board.recency ? (
-              <Text style={{ color: theme.colors.textTertiary ?? theme.colors.textSecondary }}>
-                {`  ${board.recency}`}
-              </Text>
-            ) : null}
+            {board.recency ? `  ${board.recency}` : ''}
           </Text>
         </View>
         {board.isLive ? (
@@ -355,6 +369,7 @@ function PhotoVaultBoardCard({
           // title's last few characters.
           available={Math.max(0, width - NAME_FLOOR - COG_SLOT - (board.isLive ? SHARED_PILL_SLOT : 0))}
           onPress={onPressShareSettings}
+          wide={wide}
         />
         ) : null}
       </View>
@@ -425,9 +440,10 @@ const styles = StyleSheet.create({
   //   · the name goes to Bold, with a touch of negative tracking. Figtree's
   //     Bold tightens on its own at display sizes but not at 14pt, and without
   //     it a bolder weight reads wider rather than stronger.
-  //   · the count drops two weights to Light and out of textPrimary into
-  //     textSecondary, then takes a further 0.78 opacity on top. Weight alone
-  //     was not enough against a bold line directly above it.
+  //   · the count drops two weights to Light and all the way out to textMuted
+  //     — the app's lightest rung (Mark, 2026-12-28: "a very light grey").
+  //     The 0.78 opacity it used to carry on top of textSecondary is gone: one
+  //     token saying the whole thing beats a token plus a correction.
   //
   // Custom faces carry their own weight: RN ignores `fontWeight` once
   // `fontFamily` names a bundled font, so these name the family directly.
@@ -442,10 +458,14 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 16,
     fontFamily: FONTS.light,
-    opacity: 0.78,
     marginTop: 0,
     paddingHorizontal: 2,
   },
+  // One board to the row: the card is twice as wide, so the caption takes the
+  // step up the two-up grid cannot afford. Same families, same tracking — only
+  // the optical size moves.
+  nameWide: { fontSize: 16, lineHeight: 19 },
+  metadataWide: { fontSize: 14, lineHeight: 17 },
   // A step smaller than the board-menu pill: on a two-up grid card it is a
   // margin note, not a button.
   shareControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },

@@ -1,10 +1,13 @@
 import React from 'react';
 import { Dimensions, Keyboard, StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
 
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
 const theme = {
   mode: 'dark',
@@ -231,6 +234,70 @@ describe('PhotoVaultBoardsPage', () => {
     }
   });
 
+  // ── Density: one board per row, or two ───────────────────────────────────
+  // Mark, 2026-12-28: "make every board be one row on its own, with the
+  // ability to change it in the board page settings to be two — top right".
+  describe('one board per row', () => {
+    beforeEach(() => AsyncStorage.clear());
+
+    test('is the default, and the card takes the page’s full width', async () => {
+      const ref = React.createRef();
+      const { view } = await renderPage({ ref });
+
+      expect(ref.current.props.numColumns).toBe(1);
+      // A single-column list may carry no columnWrapperStyle — RN warns.
+      expect(ref.current.props.columnWrapperStyle).toBeUndefined();
+
+      const screen = Dimensions.get('window').width;
+      const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
+      // The page's gutter, kept on BOTH sides: a board is not All Photos, and
+      // the full bleed is what distinguishes that one card from these.
+      expect(StyleSheet.flatten(card.props.style).width).toBe(screen - 14);
+      expect(StyleSheet.flatten(within(card).getByTestId('board-collage').props.style).borderRadius).toBe(9);
+    });
+
+    test('the key at the top right asks for two, and the grid obeys', async () => {
+      const ref = React.createRef();
+      const { view } = await renderPage({ ref });
+
+      const key = view.getByLabelText('Show boards two to a row');
+      await fireEvent.press(key);
+
+      await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+      const screen = Dimensions.get('window').width;
+      const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
+      expect(StyleSheet.flatten(card.props.style).width).toBe((screen - 14 - 7) / 2);
+      // …and it now offers the way back.
+      expect(view.getByLabelText('Show boards one to a row')).toBeTruthy();
+    });
+
+    test('the choice is remembered between sessions', async () => {
+      const first = await renderPage();
+      await fireEvent.press(first.view.getByLabelText('Show boards two to a row'));
+      await waitFor(() => expect(AsyncStorage.getItem('vault.boardColumns.v1')).resolves.toBe('2'));
+
+      // A cold start reads it back rather than falling to the default.
+      const ref = React.createRef();
+      await renderPage({ ref });
+      await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+    });
+
+    test('the key is a 44-point target and leaves with the sort chips during a search', async () => {
+      const browsing = await renderPage();
+      const key = browsing.view.getByLabelText('Show boards two to a row');
+      const style = key.props.style;
+      const box = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style);
+      expect(box.height + key.props.hitSlop.top + key.props.hitSlop.bottom).toBeGreaterThanOrEqual(44);
+      // Same pill as the sort chips it stands beside, not a floating button.
+      expect(box.height).toBe(34);
+
+      // Searching is a single column of name rows whatever the density is, so
+      // the control would describe nothing.
+      const searching = await renderPage({ query: 'warm' });
+      expect(searching.view.queryByTestId('board-layout-toggle')).toBeNull();
+    });
+  });
+
   test('opens a rendered board', async () => {
     const { props, view } = await renderPage();
     await fireEvent.press(view.getByLabelText('Warm interiors, 47 items, updated 2d'));
@@ -271,7 +338,9 @@ describe('PhotoVaultBoardsPage', () => {
       hasLoadedAlbums: false,
     });
 
-    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(4);
+    // Three, because the default density is one board per row: as many as
+    // fill a screen, not a fixed number.
+    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(3);
     expect(loading.view.queryByLabelText('Phone Uploads, 47 items, updated 2d')).toBeNull();
   });
 

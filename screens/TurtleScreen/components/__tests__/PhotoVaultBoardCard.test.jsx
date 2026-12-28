@@ -156,11 +156,13 @@ describe('PhotoVaultBoardCard', () => {
     const meta = StyleSheet.flatten(view.getByText('47 items · 2d').props.style);
     expect(meta.fontSize).toBeCloseTo(13.5, 2);
     expect(meta.fontSize).toBeLessThan(title.fontSize);
-    // …and it is pushed back in all three ways that are available, because
-    // weight alone was not enough under a bold line: two weights down, out of
-    // textPrimary (asserted below), and an opacity on top.
+    // …and it is pushed back in both ways available, because weight alone was
+    // not enough under a bold line: two weights down, and onto the app's
+    // lightest ink rung — "a very light grey" (Mark, 2026-12-28), one token
+    // rather than a token plus an opacity correcting it.
     expect(meta.fontFamily).toBe('Figtree_300Light');
-    expect(meta.opacity).toBeLessThan(1);
+    expect(meta.color).toBe(theme.colors.textMuted);
+    expect(meta.opacity).toBeUndefined();
     // The caption is ONE block: no margin between the two lines, and line-heights
     // close to the glyph size so leading slack doesn't reopen the gap.
     expect(meta.marginTop).toBe(0);
@@ -170,6 +172,44 @@ describe('PhotoVaultBoardCard', () => {
 
 
 
+
+  test('a card with the row to itself takes its caption up a step', async () => {
+    // The grid's default is one board per row (Mark, 2026-12-28). The card is
+    // then twice as wide, and type that was right at 186pt reads as a footnote
+    // at 376 — but the hierarchy must not change with the density: still Bold
+    // over Light, still a name with a note under it.
+    const narrow = await render(
+      <PhotoVaultBoardCard
+        board={board}
+        width={186}
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
+    );
+    const wide = await render(
+      <PhotoVaultBoardCard
+        board={board}
+        width={376}
+        wide
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
+    );
+
+    const title = (view) => StyleSheet.flatten(view.getByText('Warm interiors').props.style);
+    const meta = (view) => StyleSheet.flatten(view.getByText('47 items · 2d').props.style);
+
+    expect(title(wide).fontSize).toBeGreaterThan(title(narrow).fontSize);
+    expect(meta(wide).fontSize).toBeGreaterThan(meta(narrow).fontSize);
+    expect(meta(wide).fontSize).toBeLessThan(title(wide).fontSize);
+    expect(title(wide).fontFamily).toBe('Figtree_700Bold');
+    expect(meta(wide).fontFamily).toBe('Figtree_300Light');
+    expect(meta(wide).color).toBe(theme.colors.textMuted);
+  });
 
   test('badges a published board as SHARED, and says so to screen readers', async () => {
     const view = await render(
@@ -258,10 +298,15 @@ describe('PhotoVaultBoardCard', () => {
   });
 
   test('the cog is quiet at rest: a column of them must not compete with the covers', async () => {
+    // Quiet is the muted INK now, not an opacity on primary ink — so the glyph
+    // dims on press like the card it sits on, instead of being the one control
+    // on the page that brightens.
     const view = await drawCard();
-    const style = view.getByTestId('board-share-settings').props.style;
-    const flat = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style);
-    expect(flat.opacity).toBeLessThan(0.5);
+    const cog = view.getByTestId('board-share-settings');
+    expect(view.getByTestId('board-cog-glyph').props.color).toBe(theme.colors.textMuted);
+    const style = cog.props.style;
+    const rest = StyleSheet.flatten(typeof style === 'function' ? style({ pressed: false }) : style);
+    expect(rest.opacity).toBe(1);
   });
 
   test('its label counts the people', async () => {
