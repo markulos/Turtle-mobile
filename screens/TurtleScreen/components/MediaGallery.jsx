@@ -5433,13 +5433,21 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       musicBoard: !!first && musicBoardNames.has(first),
     });
     handleTabPress(where.tab);
-    if (where.board) {
-      // On the music side `openBoard` is the one that lands on the playlist's
-      // own page; on this side the destination is already decided, so the
-      // photos page is opened directly rather than re-asking openBoard, which
-      // would send a video filed in a music board to the Music tab.
-      if (where.tab === 'music') openBoard(where.board);
-      else openPhotosPage(where.board);
+    if (where.tab === 'music') {
+      // The photos page is an OVERLAY over the pager, so one left up from an
+      // earlier visit would sit between you and the track's page. `openBoard`
+      // is the one that lands on the playlist itself.
+      setPhotosOpen(false);
+      if (where.board) openBoard(where.board);
+    } else if (where.board) {
+      // openPhotosPage directly, not openBoard: the destination is already
+      // decided here, and openBoard would send a video that happens to be
+      // filed in a music board to the Music tab.
+      openPhotosPage(where.board);
+    } else {
+      // Filed nowhere. The boards grid is the honest thing to leave behind
+      // rather than whichever board was last open.
+      setPhotosOpen(false);
     }
     if (where.viewer) openViewer(item, null);
   }, [api, musicBoardNames, openBoard, openPhotosPage, handleTabPress, openViewer]);
