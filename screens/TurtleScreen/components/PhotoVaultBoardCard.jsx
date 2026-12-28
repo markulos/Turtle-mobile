@@ -207,6 +207,26 @@ const MusicKey = memo(function MusicKey({ boardName, trackCount, playing, onPres
  * so a long board name and six people cannot between them push anything off
  * the card — see `utils/faceStack`.
  */
+const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
+  const people = board.sharedWith || [];
+  return (
+    <Pressable
+      testID="board-share-settings"
+      accessibilityRole="button"
+      accessibilityLabel={
+        people.length
+          ? `Sharing for ${board.name}: ${people.length} ${people.length === 1 ? 'person' : 'people'}`
+          : `Sharing for ${board.name}`
+      }
+      onPress={() => onPress?.(board.name)}
+      hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+      style={({ pressed }) => [styles.cog, { opacity: pressed ? 0.5 : 1 }]}
+    >
+      <Icon testID="board-cog-glyph" name="cog-outline" size={size} color={theme.colors.textMuted} />
+    </Pressable>
+  );
+});
+
 const BoardShareControls = memo(function BoardShareControls({
   board, theme, baseUrl, available, onPress, wide,
 }) {
@@ -222,21 +242,8 @@ const BoardShareControls = memo(function BoardShareControls({
           baseUrl={baseUrl}
         />
       ) : null}
-      <Pressable
-        testID="board-share-settings"
-        accessibilityRole="button"
-        accessibilityLabel={
-          people.length
-            ? `Sharing for ${board.name}: ${people.length} ${people.length === 1 ? 'person' : 'people'}`
-            : `Sharing for ${board.name}`
-        }
-        onPress={() => onPress?.(board.name)}
-        hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
-        style={({ pressed }) => [styles.cog, { opacity: pressed ? 0.5 : 1 }]}
-      >
-        {/* Scales with the caption it ends, for the same reason the type does. */}
-        <Icon testID="board-cog-glyph" name="cog-outline" size={wide ? 18 : 16} color={theme.colors.textMuted} />
-      </Pressable>
+      {/* Scales with the caption it ends, for the same reason the type does. */}
+      <ShareCog board={board} theme={theme} onPress={onPress} size={wide ? 18 : 16} />
     </View>
   );
 });
@@ -331,112 +338,191 @@ function PhotoVaultBoardCard({
     ? `, playlist, ${board.trackCount} track${board.trackCount === 1 ? '' : 's'}`
     : `, ${board.count} item${board.count === 1 ? '' : 's'}`;
 
-  return (
-    <Pressable
-      // A board card fills most of the screen, so almost every vertical scroll
-      // starts on one. Without the tap-only delay the card dims the instant you
-      // begin scrolling the grid.
-      {...TAP_ONLY_PRESSABLE}
-      accessibilityRole="button"
-      accessibilityLabel={`${board.name}${what}${updated}${board.isLive ? ', shared on the web' : ''}`}
-      onPress={() => onPress(board.name)}
-      onLongPress={() => onLongPress(board.name)}
-      onPressIn={onPressIn}
-      delayLongPress={500}
-      style={({ pressed }) => [
-        styles.card,
-        { width, opacity: pressed ? 0.86 : 1 },
+  // The pictures, in the row layout: a square face at the row's height and two
+  // previews beside it. Their width is what is LEFT for the words, so it is
+  // worked out here rather than left to flex — see `pictures` in the styles.
+  const previewW = Math.round((collageHeight || 0) * PREVIEW_OF_FACE);
+  const picturesW = (collageHeight || 0) + previewW * STRIP_SLOTS.length;
+
+  const press = ({ pressed }) => ({ opacity: pressed ? 0.86 : 1 });
+
+  const collage = (
+    <View
+      testID="board-collage"
+      style={[
+        styles.collage,
+        // One or the other, never both: Yoga cannot honour an explicit
+        // height and an aspect against the same width.
+        collageHeight ? { height: collageHeight } : styles.collageAspect,
+        wide ? { width: picturesW } : null,
+        { backgroundColor: theme.colors.surfaceElevated },
+        (fullBleed || wide) && styles.collageFlush,
       ]}
     >
-      <View
-        testID="board-collage"
-        style={[
-          styles.collage,
-          // One or the other, never both: Yoga cannot honour an explicit
-          // height and an aspect against the same width.
-          collageHeight ? { height: collageHeight } : styles.collageAspect,
-          { backgroundColor: theme.colors.surfaceElevated },
-          fullBleed && styles.collageFlush,
-        ]}
-      >
-        {covers.length ? (wide ? (
-          /* ONE BOARD TO THE ROW: a square cover, then the rest of the board
-             beside it (Mark, 2026-12-28). The square is the board's face — a
-             whole photograph at the row's full height rather than a crop two
-             thirds of the way across — and what follows is a strip of the
-             other things on it, each smaller than the face so it reads as a
-             preview of the contents rather than a second cover.
+      {covers.length ? (wide ? (
+        /* The row's pictures: a square face at the row's height, then a
+           preview of each of the next things on the board (Mark, 2026-12-28).
+           The square is the board's own photograph rather than a crop of it,
+           and each preview is narrower than the face so the group reads as
+           "and here is what else is in there".
 
-             THREE panes, always, so every row in the grid is cut the same
-             way and each preview stays narrower than the face — share the
-             width between however many covers a board happens to have and a
-             board with three of them gets previews BIGGER than its own
-             cover. A slot with nothing in it is simply the empty field. */
-          <>
-            <View testID="board-hero-pane" style={[styles.pane, styles.heroSquare]}>
-              <Cover
-                path={covers[0]}
-                slot="hero"
-                resolveCoverUrl={resolveCoverUrl}
-                hiResPath={board.heroHiRes}
-                drift={drift}
-              />
-            </View>
-            {STRIP_SLOTS.map((slot, i) => {
-              const path = covers[i + 1];
-              return (
-                <View key={slot} testID={`board-strip-pane-${i}`} style={[styles.pane, styles.stripPane]}>
-                  {path
-                    ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
-                    : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
-                </View>
-              );
-            })}
-          </>
-        ) : (
-          <>
-            <View testID="board-hero-pane" style={[styles.pane, styles.heroPane]}>
-              <Cover
-                path={covers[0]}
-                slot="hero"
-                resolveCoverUrl={resolveCoverUrl}
-                hiResPath={board.heroHiRes}
-                drift={drift}
-              />
-            </View>
-            <View style={styles.sideColumn}>
-              <View style={[styles.pane, styles.topPane]}>
-                {covers[1]
-                  ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} drift={drift} />
-                  : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
-              </View>
-              <View style={[styles.pane, styles.bottomPane]}>
-                {covers[2]
-                  ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} drift={drift} />
-                  : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
-              </View>
-            </View>
-          </>
-        )) : (
-          <View testID="board-empty-cover" style={styles.emptyCover}>
-            {/* A playlist the pond has made no sleeves for still says which
-                kind of empty it is. */}
-            <Icon
-              name={board.isMusic ? 'music-note-outline' : 'image-multiple-outline'}
-              size={28}
-              color={theme.colors.textMuted}
+           A FIXED number of panes, so every row in the grid is cut the same
+           way: shared between however many covers a board happens to have,
+           a two-cover board would get previews wider than its own face. A
+           slot with nothing in it is simply the empty field. */
+        <>
+          <View testID="board-hero-pane" style={[styles.pane, styles.heroSquare]}>
+            <Cover
+              path={covers[0]}
+              slot="hero"
+              resolveCoverUrl={resolveCoverUrl}
+              hiResPath={board.heroHiRes}
+              drift={drift}
             />
           </View>
-        )}
-        {board.isMusic && onPressPlay ? (
-          <MusicKey
-            boardName={board.name}
-            trackCount={board.trackCount}
-            playing={playing}
-            onPress={onPressPlay}
+          {STRIP_SLOTS.map((slot, i) => {
+            const path = covers[i + 1];
+            return (
+              <View
+                key={slot}
+                testID={`board-strip-pane-${i}`}
+                style={[styles.pane, { width: previewW, height: '100%' }]}
+              >
+                {path
+                  ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
+                  : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
+              </View>
+            );
+          })}
+        </>
+      ) : (
+        <>
+          <View testID="board-hero-pane" style={[styles.pane, styles.heroPane]}>
+            <Cover
+              path={covers[0]}
+              slot="hero"
+              resolveCoverUrl={resolveCoverUrl}
+              hiResPath={board.heroHiRes}
+              drift={drift}
+            />
+          </View>
+          <View style={styles.sideColumn}>
+            <View style={[styles.pane, styles.topPane]}>
+              {covers[1]
+                ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} drift={drift} />
+                : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
+            </View>
+            <View style={[styles.pane, styles.bottomPane]}>
+              {covers[2]
+                ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} drift={drift} />
+                : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
+            </View>
+          </View>
+        </>
+      )) : (
+        <View testID="board-empty-cover" style={styles.emptyCover}>
+          {/* A playlist the pond has made no sleeves for still says which
+              kind of empty it is. */}
+          <Icon
+            name={board.isMusic ? 'music-note-outline' : 'image-multiple-outline'}
+            size={28}
+            color={theme.colors.textMuted}
           />
+        </View>
+      )}
+      {board.isMusic && onPressPlay ? (
+        <MusicKey
+          boardName={board.name}
+          trackCount={board.trackCount}
+          playing={playing}
+          onPress={onPressPlay}
+        />
+      ) : null}
+    </View>
+  );
+
+  const label = `${board.name}${what}${updated}${board.isLive ? ', shared on the web' : ''}`;
+  // A board fills most of the screen either way, so almost every vertical
+  // scroll starts on one. Without the tap-only delay the row dims the instant
+  // you begin scrolling the grid.
+  const pressProps = {
+    ...TAP_ONLY_PRESSABLE,
+    accessibilityRole: 'button',
+    accessibilityLabel: label,
+    onPress: () => onPress(board.name),
+    onLongPress: () => onLongPress(board.name),
+    onPressIn,
+    delayLongPress: 500,
+  };
+
+  /**
+   * ONE BOARD TO A ROW — the name and its note on the left, the pictures on
+   * the right, a ridge between rows (Mark, 2026-12-28: "make the header of
+   * the board, and a description below it be on the left side and left
+   * justified and the thumbnail group be on the right side of the same row
+   * and make a ridge line be between each row").
+   *
+   * This is STYLE-RULES §8 arriving at the boards: a column of things you can
+   * tap is a list of rows divided by a rule, not a stack of panels. What is
+   * unusual here is that the row's trailing element is a band of photographs
+   * rather than a chevron, so it bleeds to the screen's right edge while the
+   * words keep the page's own 14pt margin.
+   *
+   * The rule itself belongs to the LIST, not to the row — the page draws it
+   * with `ItemSeparatorComponent`, which is what keeps it from appearing
+   * above the first board or under the last.
+   */
+  if (wide) {
+    return (
+      <Pressable {...pressProps} style={({ pressed }) => [styles.row, { width }, press({ pressed })]}>
+        <View style={styles.rowText}>
+          <View style={styles.rowLine}>
+            <Text style={[styles.name, styles.nameWide, { color: theme.colors.textPrimary }]} numberOfLines={1}>
+              {board.name}
+            </Text>
+            {board.isLive ? (
+              <SharedBadge
+                theme={theme}
+                boardName={board.name}
+                onPress={() => onPressShared?.(board.name)}
+              />
+            ) : null}
+          </View>
+          <View style={styles.rowLine}>
+            <Text
+              style={[styles.metadata, styles.metadataWide, { color: theme.colors.textMuted }]}
+              numberOfLines={1}
+            >
+              {board.itemLabel ?? board.metadata}
+              {board.recency ? `  ${board.recency}` : ''}
+            </Text>
+            {board.sharedWith?.length ? (
+              <FaceStack
+                people={board.sharedWith}
+                // What the line can spare once the count has had its say.
+                available={Math.max(0, width - picturesW - ROW_PAD - COG_SLOT - NAME_FLOOR)}
+                size={FACE_SIZE}
+                theme={theme}
+                baseUrl={baseUrl}
+              />
+            ) : null}
+          </View>
+        </View>
+        {/* Between the words and the pictures, centred on the row: the only
+            place a control can sit now that the trailing edge is a
+            photograph. All Photos carries none — the whole library is not a
+            thing you share. */}
+        {onPressShareSettings ? (
+          <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
         ) : null}
-      </View>
+        {collage}
+      </Pressable>
+    );
+  }
+
+  return (
+    <Pressable {...pressProps} style={({ pressed }) => [styles.card, { width }, press({ pressed })]}>
+      {collage}
       {/* Caption = text column + an optional state badge pinned to the right
           edge. The column is the flexible side so a long board name truncates
           instead of shoving the badge off the card. */}
@@ -500,17 +586,20 @@ function PhotoVaultBoardCard({
 // strip its edges, the covers read as one picture rather than as a diagram of
 // one.
 
-/**
- * The reference collage's shape, exported because the one-per-row grid sizes
- * its rows off the height a TWO-UP card had — which is that card's width over
- * this. One number, two files, no drift.
- */
-export const COLLAGE_ASPECT = 1.48;
+const COLLAGE_ASPECT = 1.48;
 
-// The previews beside a full-row board's square face. Three, because the
-// pond hands out four covers per board (`/media/albums`) and the first is
-// the face — so a full board fills the row exactly.
-const STRIP_SLOTS = ['strip-0', 'strip-1', 'strip-2'];
+// The previews beside a row's square face, and how wide each one is against
+// that face. TWO, not three: the pictures only have the right-hand side of
+// the row now, and the words need the rest — a third preview took the count
+// line down to a hundred points and started truncating "1944 items today".
+const STRIP_SLOTS = ['strip-0', 'strip-1'];
+const PREVIEW_OF_FACE = 0.7;
+
+// The words' margin from the screen's left edge, and the slot the cog takes
+// between them and the pictures. A row is the page's own 14pt inset on the
+// leading side and nothing on the trailing one, because what ends it is a
+// photograph.
+const ROW_PAD = 14;
 
 // Caption-row budget. The stack gets what is left after the cog, the SHARED
 // pill (when the board wears one) and a floor kept for the board's own name —
@@ -522,6 +611,23 @@ const NAME_FLOOR = 74;
 
 const styles = StyleSheet.create({
   card: { marginBottom: 26 },
+  // THE ROW. No margin and no fill: what separates one board from the next is
+  // the rule the list draws between them (§8), and 26pt of air underneath as
+  // well would read as a gap rather than a division. The words keep the
+  // page's 14pt margin; the pictures run off the trailing edge.
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: ROW_PAD,
+    paddingVertical: 8,
+    gap: 10,
+  },
+  // The flexible side, so a long board name truncates instead of pushing the
+  // pictures off the screen.
+  rowText: { flex: 1, minWidth: 0 },
+  // Title and badge, then count and faces: each line is its own row so the
+  // trailing piece sits beside the text rather than under it.
+  rowLine: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   collage: {
     width: '100%',
     borderRadius: 9,
@@ -547,8 +653,6 @@ const styles = StyleSheet.create({
   // holds whether the collage was sized by `collageHeight` or by the
   // reference aspect — and so this file needs to know neither number.
   heroSquare: { height: '100%', aspectRatio: 1 },
-  // What is left of the row, shared equally by the previews.
-  stripPane: { flex: 1, height: '100%' },
   topPane: { height: '50%' },
   bottomPane: { height: '50%' },
   // The parallax layer, overscanned by the drift so the pane never shows

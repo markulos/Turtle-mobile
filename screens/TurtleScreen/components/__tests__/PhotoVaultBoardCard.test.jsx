@@ -200,23 +200,59 @@ describe('PhotoVaultBoardCard', () => {
       expect(hero.width).toBeUndefined();
     });
 
-    test('…then three smaller previews, equal, whatever the board holds', async () => {
-      // Three and not "one per cover": sharing the width between however
-      // many a board has would give a three-cover board previews WIDER than
-      // its own square face, and no two rows in the grid would be cut alike.
+    test('…then a fixed pair of smaller previews, whatever the board holds', async () => {
+      // A FIXED number, not "one per cover": sharing the width between
+      // however many a board has would give a two-cover board previews wider
+      // than its own face, and no two rows in the grid would be cut alike.
+      // Two rather than three because the pictures only have the right-hand
+      // side of the row now — a third took the count line down to ~100pt.
       const full = await wideCard();                       // four covers
       const sparse = await wideCard({ covers: ['/only'] });
 
       for (const view of [full, sparse]) {
         const panes = view.getAllByTestId(/board-strip-pane-/);
-        expect(panes).toHaveLength(3);
+        expect(panes).toHaveLength(2);
         for (const pane of panes) {
-          expect(StyleSheet.flatten(pane.props.style).flex).toBe(1);
+          const style = StyleSheet.flatten(pane.props.style);
+          // Narrower than the face, and a measured width rather than a flex:
+          // the group's total is what is left over for the words, so the row
+          // has to know it.
+          expect(style.width).toBeLessThan(129);
+          expect(style.height).toBe('100%');
         }
       }
-      // Every cover is drawn: the face plus the three previews.
-      expect(full.getAllByTestId(/board-cover-/)).toHaveLength(4);
+      // The face plus the two previews; a sparse board draws what it has.
+      expect(full.getAllByTestId(/board-cover-/)).toHaveLength(3);
       expect(sparse.getAllByTestId(/board-cover-/)).toHaveLength(1);
+    });
+
+    test('the words are on the left, the pictures on the right of the same row', async () => {
+      // Mark, 2026-12-28: "make the header of the board, and a description
+      // below it be on the left side and left justified and the thumbnail
+      // group be on the right side of the same row".
+      const view = await wideCard();
+      const row = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
+
+      expect(row.flexDirection).toBe('row');
+      expect(row.alignItems).toBe('center');
+      // The page's margin on the leading side, nothing on the trailing one —
+      // what ends the row is a photograph, and it runs off the screen edge.
+      expect(row.paddingLeft).toBe(14);
+      expect(row.paddingRight).toBeUndefined();
+      // No air under it: the rule between rows is what divides them now.
+      expect(row.marginBottom).toBeUndefined();
+
+      // Name over count, both left-justified in the flexible column.
+      const name = view.getByText('Warm interiors');
+      const column = StyleSheet.flatten(name.parent.parent.props.style);
+      expect(column.flex).toBe(1);
+      expect(StyleSheet.flatten(name.props.style).textAlign).toBeUndefined();
+
+      // …and the pictures are a fixed band, not a flexible one.
+      const band = StyleSheet.flatten(view.getByTestId('board-collage').props.style);
+      expect(band.width).toBeGreaterThan(0);
+      expect(band.height).toBe(129);
+      expect(band.borderRadius).toBe(0);
     });
 
     test('NOTHING is drawn between the covers', async () => {
@@ -336,7 +372,7 @@ describe('PhotoVaultBoardCard', () => {
       );
 
       // Every cover moves, not just the face.
-      expect(view.getAllByTestId(/board-cover-drift-/)).toHaveLength(4);
+      expect(view.getAllByTestId(/board-cover-drift-/)).toHaveLength(3);
       const layer = StyleSheet.flatten(view.getByTestId('board-cover-drift-hero').props.style);
       // OVERSCANNED by the drift distance: without this the pane shows a
       // strip of empty surface at each end of the travel.

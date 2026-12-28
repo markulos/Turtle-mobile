@@ -14,7 +14,7 @@ import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
-import PhotoVaultBoardCard, { COLLAGE_ASPECT } from './PhotoVaultBoardCard';
+import PhotoVaultBoardCard from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -52,20 +52,25 @@ const SCREEN_WIDTH = Dimensions.get('window').width;
 
 /**
  * A card's width for the chosen density. ONE board per row is the default
- * (Mark, 2026-12-28), and that row is the SCREEN: edge to edge, square
- * corners, like the All Photos card above it. The 7pt gutter is what divides
- * one board from the next in the two-up grid; with one to a row there is no
- * neighbour to divide it from, and the covers get the width instead.
+ * (Mark, 2026-12-28), and that row is the SCREEN: the words keep the page's
+ * margin on the leading side and the pictures run off the trailing edge.
+ * The 7pt gutter is what divides one board from the next in the two-up grid;
+ * with one to a row the dividing is done by a rule.
  */
 const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
 const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : SCREEN_WIDTH);
 
 /**
- * …and it keeps the HEIGHT a two-up card had (Mark: "make it the same height
- * it was before per board"), rather than the reference aspect over the full
- * width — which would be 254pt of collage and two boards to a screen.
+ * How tall a row's pictures are, which is how tall the row is.
+ *
+ * It was the two-up card's own collage height (≈125pt) while the pictures
+ * had the whole width. Now they have the right-hand side and the words have
+ * the left, so the figure is a LIST ROW's: tall enough for a square face and
+ * two previews beside it, short enough to leave the count line its words.
+ * At 76 the group is 182pt wide and the words keep ~170 of a 402pt screen;
+ * every 10pt taller takes 15 off the writing.
  */
-const ONE_UP_COLLAGE_H = Math.round(TWO_UP_WIDTH / COLLAGE_ASPECT);
+const ONE_UP_PICTURES_H = 76;
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -121,22 +126,32 @@ const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, o
   );
 });
 
-// Shaped like the card it stands in for, at whichever density is on — a
-// placeholder the wrong shape is a jump when the real thing lands.
-function BoardSkeleton({ index, theme, width, collageHeight, captionInset = 0 }) {
+// Shaped like the thing it stands in for, at whichever density is on — a
+// placeholder the wrong shape is a jump when the real thing lands. One board
+// to a row is words on the left and a band of pictures on the right; two-up
+// is a collage with its caption underneath.
+function BoardSkeleton({ index, theme, width, rowHeight }) {
+  if (rowHeight) {
+    return (
+      <View testID={`board-skeleton-${index}`} style={[styles.skeletonRow, { width }]}>
+        <View style={styles.skeletonRowText}>
+          <View style={[styles.skeletonLine, { backgroundColor: theme.colors.surfaceHighlight }]} />
+          <View style={[styles.skeletonMeta, { backgroundColor: theme.colors.surface }]} />
+        </View>
+        <View
+          style={[
+            styles.skeletonPictures,
+            { width: rowHeight * 2.4, height: rowHeight, backgroundColor: theme.colors.surfaceElevated },
+          ]}
+        />
+      </View>
+    );
+  }
   return (
     <View testID={`board-skeleton-${index}`} style={[styles.skeleton, { width }]}>
-      <View
-        style={[
-          styles.skeletonCollage,
-          collageHeight ? { height: collageHeight, borderRadius: 0 } : styles.skeletonCollageAspect,
-          { backgroundColor: theme.colors.surfaceElevated },
-        ]}
-      />
-      {/* The caption stays at the page's gutter even when the collage has
-          gone edge to edge, exactly as the card's does. */}
-      <View style={[styles.skeletonLine, { marginLeft: captionInset + 2, backgroundColor: theme.colors.surfaceHighlight }]} />
-      <View style={[styles.skeletonMeta, { marginLeft: captionInset + 2, backgroundColor: theme.colors.surface }]} />
+      <View style={[styles.skeletonCollage, styles.skeletonCollageAspect, { backgroundColor: theme.colors.surfaceElevated }]} />
+      <View style={[styles.skeletonLine, { marginLeft: 2, backgroundColor: theme.colors.surfaceHighlight }]} />
+      <View style={[styles.skeletonMeta, { marginLeft: 2, backgroundColor: theme.colors.surface }]} />
     </View>
   );
 }
@@ -552,7 +567,7 @@ const PhotoVaultBoardsPage = forwardRef(({
     if (!hasLoadedAlbums && !error) {
       // As many as fill a screen at the chosen density — four small ones, or
       // three full-width.
-      const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
+      const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6];
       return (
         <View style={[styles.skeletonGrid, columns === 1 && styles.fullBleedSlot]}>
           {slots.map((index) => (
@@ -561,8 +576,7 @@ const PhotoVaultBoardsPage = forwardRef(({
               index={index}
               theme={theme}
               width={cardW}
-              collageHeight={columns === 1 ? ONE_UP_COLLAGE_H : null}
-              captionInset={columns === 1 ? EDGE_PAD : 0}
+              rowHeight={columns === 1 ? ONE_UP_PICTURES_H : null}
             />
           ))}
         </View>
@@ -682,7 +696,7 @@ const PhotoVaultBoardsPage = forwardRef(({
             // square corners — at the height a two-up card had.
             fullBleed={columns === 1}
             captionInset={columns === 1 ? EDGE_PAD : 0}
-            collageHeight={columns === 1 ? ONE_UP_COLLAGE_H : null}
+            collageHeight={columns === 1 ? ONE_UP_PICTURES_H : null}
             // The parallax. One-up only: the two-up grid puts two cards on a
             // line and a drift that size inside a 125pt pane is a wobble,
             // not depth.
@@ -701,6 +715,17 @@ const PhotoVaultBoardsPage = forwardRef(({
           />
           </View>
         ))}
+        // THE RIDGE BETWEEN ROWS (Mark, 2026-12-28). `insetRule` is the app's
+        // one separator — two hairlines a point apart, a shadow with a
+        // highlight under it (§1). As a SEPARATOR rather than a border on the
+        // row: the list draws none above the first board or under the last,
+        // which is what §8 asks for and what a border cannot do.
+        //
+        // Inset to the words' own margin on the leading side and run off the
+        // trailing one, because that is where the pictures go.
+        ItemSeparatorComponent={!searching && columns === 1 ? (
+          () => <View pointerEvents="none" style={[insetRule(theme), styles.rowRule]} />
+        ) : undefined}
         // Elements, NOT functions. VirtualizedList renders a function-valued
         // ListHeaderComponent as `<ListHeaderComponent />`; a header function
         // defined in this render body is a new identity — and therefore a new
@@ -794,6 +819,9 @@ const styles = StyleSheet.create({
   allPhotosSlot: { marginTop: 16, marginBottom: 14, marginHorizontal: -EDGE_PAD },
   // Gives the list's padding back, for anything that must reach the edges.
   fullBleedSlot: { marginHorizontal: -EDGE_PAD },
+  // The row's own 14pt margin, less the list's 7pt padding, on the leading
+  // side; all the way off on the trailing one.
+  rowRule: { marginLeft: 14 - EDGE_PAD, marginRight: -EDGE_PAD },
   sorts: { flexDirection: 'row', gap: 8, paddingRight: EDGE_PAD },
   // Filled grey pills, no border, ~32pt tall as in the reference. The 44pt
   // accessible target comes from hitSlop rather than the visible height.
@@ -806,6 +834,10 @@ const styles = StyleSheet.create({
   gridRow: { gap: COLUMN_GAP },
   skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: COLUMN_GAP },
   skeleton: { marginBottom: 26 },
+  // The row's shape: words left, a band of pictures right, same paddings.
+  skeletonRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingVertical: 8, gap: 10 },
+  skeletonRowText: { flex: 1, minWidth: 0 },
+  skeletonPictures: { borderRadius: 0 },
   skeletonCollage: { borderRadius: 12 },
   skeletonCollageAspect: { aspectRatio: 1.46 },
   skeletonLine: { width: '68%', height: 16, borderRadius: 8, marginTop: 8, marginHorizontal: 2 },

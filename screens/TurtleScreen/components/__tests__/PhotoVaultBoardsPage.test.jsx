@@ -240,7 +240,7 @@ describe('PhotoVaultBoardsPage', () => {
   describe('one board per row', () => {
     beforeEach(() => AsyncStorage.clear());
 
-    test('is the default, and the collage runs edge to edge with square corners', async () => {
+    test('is the default, and the row spans the screen', async () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
 
@@ -249,32 +249,47 @@ describe('PhotoVaultBoardsPage', () => {
       expect(ref.current.props.columnWrapperStyle).toBeUndefined();
 
       const screen = Dimensions.get('window').width;
-      const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
-      expect(StyleSheet.flatten(card.props.style).width).toBe(screen);
+      const row = view.getByLabelText('Warm interiors, 47 items, updated 2d');
+      expect(StyleSheet.flatten(row.props.style).width).toBe(screen);
 
-      const collage = StyleSheet.flatten(within(card).getByTestId('board-collage').props.style);
-      expect(collage.borderRadius).toBe(0);
-      // …and the caption does NOT come with it: it stays at the page's gutter
-      // so the title lines up with the search field above.
-      const caption = StyleSheet.flatten(view.getByText('Warm interiors').parent.parent.props.style);
-      expect(caption.paddingHorizontal).toBe(7);
+      // The pictures are a band at the row's trailing edge: square corners,
+      // a fixed height, and a measured width that leaves the words the rest.
+      const band = StyleSheet.flatten(within(row).getByTestId('board-collage').props.style);
+      expect(band.borderRadius).toBe(0);
+      expect(band.height).toBe(76);
+      expect(band.width).toBeLessThan(screen / 2);
+      expect(band.aspectRatio).toBeUndefined();
     });
 
-    test('a row is the HEIGHT a two-up card was — the width is all that changed', async () => {
-      // Mark, 2026-12-28: "make it the same height it was before per board".
-      // The reference aspect over the full screen is 254pt of collage and two
-      // boards to a screen, which is a different page, not a wider one.
-      const screen = Dimensions.get('window').width;
-      const twoUpWidth = (screen - 14 - 7) / 2;
+    test('a RIDGE divides the rows — drawn by the list, not by the row', async () => {
+      // Mark, 2026-12-28: "make a ridge line be between each row". As a
+      // separator rather than a border: §8 wants none above the first board
+      // or under the last, which a border on the row cannot do.
+      const ref = React.createRef();
+      const { view } = await renderPage({ ref });
 
-      const { view } = await renderPage();
-      const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
-      const collage = StyleSheet.flatten(within(card).getByTestId('board-collage').props.style);
+      const Separator = ref.current.props.ItemSeparatorComponent;
+      expect(Separator).toBeTruthy();
 
-      expect(collage.height).toBe(Math.round(twoUpWidth / 1.48));
-      // An explicit height and an aspect against the same width cannot both
-      // be honoured — Yoga takes one and the row silently grows.
-      expect(collage.aspectRatio).toBeUndefined();
+      const rule = await render(<Separator />);
+      const style = StyleSheet.flatten(rule.toJSON().props.style);
+      // Inset to the words' own margin, and off the trailing edge where the
+      // pictures go. The list's own 7pt padding is already in the sum.
+      expect(style.marginLeft).toBe(7);
+      expect(style.marginRight).toBe(-7);
+
+    });
+
+    // Its own test, not a second half: rendering the separator above mounts a
+    // second tree, and a press into the first one after that does not settle
+    // (the act() family in the mobile jest memory).
+    test('…and two-up has none — a gutter already divides those cards', async () => {
+      const ref = React.createRef();
+      const { view } = await renderPage({ ref });
+
+      await fireEvent.press(view.getByLabelText('Show boards two to a row'));
+      await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+      expect(ref.current.props.ItemSeparatorComponent).toBeUndefined();
     });
 
     test('the key at the top right asks for two, and the grid obeys', async () => {
@@ -392,9 +407,9 @@ describe('PhotoVaultBoardsPage', () => {
       hasLoadedAlbums: false,
     });
 
-    // Five, because the default density is one board per row at the height a
-    // two-up card had: as many as fill a screen, not a fixed number.
-    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(5);
+    // Seven, because the default density is one board to a LIST ROW: as many
+    // as fill a screen, not a fixed number.
+    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(7);
     expect(loading.view.queryByLabelText('Phone Uploads, 47 items, updated 2d')).toBeNull();
   });
 
