@@ -12,9 +12,22 @@
  * Tapping a row opens what it is about: a comment opens its task on the Tasks
  * tab, and a share opens the thing it names — the board, the playlist, the
  * folder — through the same OpenTarget channel a search hit uses
- * (`shareTarget` says where each kind lives). A share's label is a SNAPSHOT,
+ * (`rowTarget` says where each kind lives). A share's label is a SNAPSHOT,
  * so the row still reads correctly after the owner takes the thing back; what
  * it opens is then "gone", which the destination says for itself.
+ *
+ * ─── A FINISHED DOWNLOAD SHOWS, AND OPENS, WHAT IT FETCHED ────────────────
+ *
+ * Mark, 2026-12-27: "on notification of download finished, let the
+ * notifications show the thumbnail of what was downloaded and on click
+ * redirect to that notification element, for a downloaded video let it be
+ * viewing this element on its board." That notice carries the id of the media
+ * row it became, which is enough for both: the picture goes in the avatar's
+ * place (useNoticeThumbs) and the tap hands the vault a `media` target, which
+ * opens the item on its board.
+ *
+ * Both halves are absent rather than broken against a pond that has not been
+ * deployed yet: no id means the avatar and the glyph, and no tap.
  *
  * ─── Opening it is reading it ──────────────────────────────────────────────
  *
@@ -36,6 +49,7 @@ import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { Image as ExpoImage } from 'expo-image';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
 import AnimalAvatar from '../../../components/AnimalAvatar';
 import { dockOccupied } from '../../../components/tabBarLayout';
@@ -45,28 +59,34 @@ import { insetRule } from '../../../utils/surfaceDepth';
 import { useServer } from '../../../context/ServerContext';
 import { threadWhen } from '../../../utils/messageThreads';
 import {
-  notificationLine, notificationRows, shareGlyph, shareTarget, unreadNotifications,
+  carriesSubject, noticeMediaId, notificationLine, notificationRows, rowGlyph, rowTarget,
+  unreadNotifications,
 } from '../../../utils/notificationRows';
+import useNoticeThumbs from './useNoticeThumbs';
 import { requestAttentionRefresh, setAttention } from '../../../utils/attention';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 
-function NotificationRow({ row, theme, onPress }) {
+function NotificationRow({ row, theme, onPress, thumb }) {
   const c = theme.colors;
   const line = notificationLine(row);
-  // Rows that name their own subject rather than a task: a share, and a
-  // finished focus block. Both draw a glyph beside the label and neither can
-  // be "gone" — the label is a snapshot of what happened.
-  const shared = row.kind === 'share' || row.kind === 'focus';
+  // Rows that name their own subject rather than a task: a share, a finished
+  // focus block, and the things the pond did while you were elsewhere (a
+  // burst of downloads, an upload, a transcription). All draw a glyph beside
+  // the label and none can be "gone" — the label is a snapshot of what
+  // happened, which stays true however the subject ends up.
+  const shared = carriesSubject(row.kind);
   // A task that has since been deleted: struck through, and nothing to open.
   // A SHARE is never "gone" — its label is a snapshot of what you were given,
   // which stays true even after the owner takes the board back.
   const gone = !shared && !row.taskExists;
-  // A share opens the thing it names, wherever that lives (shareTarget says).
+  // A share opens the thing it names and a finished download opens the thing
+  // it fetched, wherever those live (rowTarget says).
   // A kind this build has not heard of has no target and stays a row that only
   // tells you — which is still the point of it.
   // A focus row opens nothing on purpose: it is a log of something you did,
-  // not an errand. shareTarget already answers null for it.
-  const openable = shared ? !!shareTarget(row) : !gone;
+  // not an errand. rowTarget already answers null for it, as it does for an
+  // upload, a transcription and a download that failed.
+  const openable = shared ? !!rowTarget(row) : !gone;
   return (
     <Pressable
       {...TAP_ONLY}
@@ -79,7 +99,25 @@ function NotificationRow({ row, theme, onPress }) {
       testID={`notification-row-${row.id}`}
       style={({ pressed }) => [styles.row, pressed && openable && styles.pressed]}
     >
-      <AnimalAvatar id={row.actorId || row.id} size={44} fallbackLabel={row.actor || '?'} />
+      {/* WHAT IT IS ABOUT, where the person would be. A download has no
+          actor — the avatar slot is a '?' animal on one — so the thing's own
+          picture goes there: it is the one place on the row big enough to
+          recognise a photo in, and a rounded square rather than a circle
+          because that is what media is drawn as everywhere else here. The
+          avatar stays for everything else, and for a row whose picture has
+          not arrived (or never will). */}
+      {thumb ? (
+        <ExpoImage
+          source={{ uri: thumb }}
+          style={styles.thumb}
+          contentFit="cover"
+          transition={140}
+          recyclingKey={`notice:${row.id}`}
+          testID={`notification-thumb-${row.id}`}
+        />
+      ) : (
+        <AnimalAvatar id={row.actorId || row.id} size={44} fallbackLabel={row.actor || '?'} />
+      )}
       <View style={styles.rowText}>
         <View style={styles.rowTop}>
           <Text
@@ -98,7 +136,7 @@ function NotificationRow({ row, theme, onPress }) {
           <View style={styles.rowBottom}>
             {shared ? (
               <Icon
-                name={shareGlyph(row.subjectType)}
+                name={rowGlyph(row)}
                 size={14}
                 color={c.listGlyphInk || c.textTertiary}
                 testID={`notification-glyph-${row.id}`}
@@ -127,12 +165,20 @@ function NotificationRow({ row, theme, onPress }) {
 
 export default function NotificationsPage({ visible, onClose, onOpenTask, onOpenShare, theme, insets }) {
   const c = theme.colors;
-  const { api } = useServer();
+  const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
   const rows = useMemo(() => notificationRows(payload), [payload]);
+  // A thumbnailUrl is server-relative, so it needs the media ORIGIN — the same
+  // one the grid draws from, with /api off the end.
+  const origin = useMemo(
+    () => (getMediaBaseUrl ? getMediaBaseUrl() : getBaseUrl()).replace(/\/api$/, ''),
+    [getBaseUrl, getMediaBaseUrl],
+  );
+  // The pictures land after the list does — see useNoticeThumbs.
+  const thumbs = useNoticeThumbs(rows, origin);
 
   // Marked read once per load that found something new — not on every render.
   const marking = useRef(false);
@@ -173,8 +219,8 @@ export default function NotificationsPage({ visible, onClose, onOpenTask, onOpen
   useEffect(() => { if (visible) load(); }, [visible, load]);
 
   const open = useCallback((row) => {
-    if (row.kind === 'share') {
-      const target = shareTarget(row);
+    if (carriesSubject(row.kind)) {
+      const target = rowTarget(row);
       // The label travels with it so the destination can say what it is
       // looking for while it looks — and so a share that has since been
       // revoked can say WHICH one is gone.
@@ -227,7 +273,12 @@ export default function NotificationsPage({ visible, onClose, onOpenTask, onOpen
             )
           }
           renderItem={({ item }) => (
-            <NotificationRow row={item} theme={theme} onPress={() => open(item)} />
+            <NotificationRow
+              row={item}
+              theme={theme}
+              thumb={thumbs.get(noticeMediaId(item) || '') || null}
+              onPress={() => open(item)}
+            />
           )}
         />
       </View>
@@ -254,6 +305,7 @@ const styles = StyleSheet.create({
   gone: { textDecorationLine: 'line-through', fontWeight: '400' },
   preview: { fontSize: 13, lineHeight: 18 },
   dot: { width: 9, height: 9, borderRadius: 5, flexShrink: 0 },
+  thumb: { width: 44, height: 44, borderRadius: 10 },
   spinner: { marginTop: 24 },
   empty: { alignItems: 'center', gap: 8, paddingHorizontal: 32 },
   emptyTitle: { fontSize: 15, fontWeight: '700' },

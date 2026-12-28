@@ -150,7 +150,7 @@ import {
 // A board whose every item is audio is a PLAYLIST — the pond models both as
 // the same tag, so without this the Boards grid shows playlists as ordinary
 // photo boards wearing album art. utils/musicBoards has the whole story.
-import { musicBoardCounts, tracksForBoard } from '../../../utils/musicBoards';
+import { musicBoardCounts, rowDestination, tracksForBoard } from '../../../utils/musicBoards';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { sendOrQueue } from '../../../services/offlineQueue';
 import { buildSlots, patchSlots, patchCost, landedEntries, pageIndices } from '../../../utils/virtualSlots';
@@ -3271,10 +3271,15 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
   useEffect(() => {
     if (!pendingTarget) return;
-    if (pendingTarget.kind === 'media' && pendingTarget.item) {
-      const item = pendingTarget.item;
+    if (pendingTarget.kind === 'media') {
+      const t = pendingTarget;
       clearTarget();
-      openViewer(item, null);
+      // A search hit arrives with the ROW it drew, so it opens at once. A
+      // notification arrives with an ID and nothing else — a notice is written
+      // when the download lands and read whenever you get to it, so the row has
+      // to be fetched now rather than remembered then.
+      if (t.item) openViewer(t.item, null);
+      else if (t.id) openMediaById(t.id);
       return;
     }
     if (pendingTarget.kind === 'folder' || pendingTarget.kind === 'document') {
@@ -5384,6 +5389,60 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     }
     openPhotosPage(boardName);
   }, [musicBoardNames, handleTabPress, openPhotosPage]);
+
+  /**
+   * ── ONE ITEM, BY ID, FROM A NOTIFICATION ──────────────────────────────────
+   *
+   * Mark, 2026-12-27: "on notification of download finished ... on click
+   * redirect to that notification element, for a downloaded video let it be
+   * viewing this element on its board."
+   *
+   * The notice carries an id and nothing else — it is written when the download
+   * lands and read whenever you get to it — so the row is fetched here. The
+   * fetch is also what makes this work for an item of ANY age: the viewer's
+   * other way in resolves a tapped row by its index in the loaded page, which a
+   * notice from last week could not count on.
+   *
+   * ITS BOARD GOES UP BEHIND IT, so closing the viewer leaves you where the
+   * thing lives rather than back on whatever panel you came from. Its FIRST
+   * tag: a downloaded row usually has exactly one, and with several there is
+   * nothing on the notice that says which of them was meant.
+   *
+   * WHICH PLACE is utils/musicBoards.rowDestination — a track belongs on its
+   * playlist and a video in the viewer, and that rule is readable (and tested)
+   * without this file.
+   *
+   * Declared down here, with openBoard: a `const` referenced before its
+   * declaration would throw, and the target effect above only CALLS this (it is
+   * not in that effect's dependency list), which is the same arrangement the
+   * handlers around it use.
+   */
+  const openMediaById = useCallback(async (mediaId) => {
+    let item = null;
+    try {
+      const res = await api.get(`/media/${encodeURIComponent(mediaId)}/meta`);
+      item = res?.media?.id ? res.media : null;
+    } catch {
+      // Deleted, never yours, or a pond too old to answer — all of which look
+      // the same from here, and none of which is worth an error over the panel
+      // the tap already opened.
+    }
+    if (!item) return;
+    const first = tagsOf(item)[0];
+    const where = rowDestination(item, {
+      musicBoard: !!first && musicBoardNames.has(first),
+    });
+    handleTabPress(where.tab);
+    if (where.board) {
+      // On the music side `openBoard` is the one that lands on the playlist's
+      // own page; on this side the destination is already decided, so the
+      // photos page is opened directly rather than re-asking openBoard, which
+      // would send a video filed in a music board to the Music tab.
+      if (where.tab === 'music') openBoard(where.board);
+      else openPhotosPage(where.board);
+    }
+    if (where.viewer) openViewer(item, null);
+  }, [api, musicBoardNames, openBoard, openPhotosPage, handleTabPress, openViewer]);
 
   // SWIPE END: The ScrollView tells React it finished moving.
   const commitTab = useCallback((index) => {

@@ -8,7 +8,8 @@
  * no task, and the row must not claim one is missing.
  */
 import {
-  notificationLine, notificationRows, notificationsLabel, shareGlyph, shareTarget, unreadNotifications,
+  carriesSubject, notificationLine, notificationRows, notificationsLabel, rowGlyph,
+  noticeMediaId, rowTarget, shareGlyph, unreadNotifications,
 } from '../notificationRows';
 
 const comment = (over = {}) => ({
@@ -134,13 +135,13 @@ describe('where a tapped share goes', () => {
   test('each vault kind names its own screen, on the Photos tab', () => {
     // Every vault share lands on Photos: its gallery holds the whole pager —
     // boards, music and files — and each panel consumes its own kind.
-    expect(shareTarget(one(share({ subjectType: 'album', subjectId: 'Trip' }))))
+    expect(rowTarget(one(share({ subjectType: 'album', subjectId: 'Trip' }))))
       .toEqual({ kind: 'sharedBoard', id: 'Trip', ownerId: 'u3', tab: 'Photos' });
-    expect(shareTarget(one(share({ subjectType: 'playlist', subjectId: 'Roadtrip' }))))
+    expect(rowTarget(one(share({ subjectType: 'playlist', subjectId: 'Roadtrip' }))))
       .toEqual({ kind: 'sharedPlaylist', id: 'Roadtrip', ownerId: 'u3', tab: 'Photos' });
-    expect(shareTarget(one(share({ subjectType: 'track', subjectId: 'a2' }))))
+    expect(rowTarget(one(share({ subjectType: 'track', subjectId: 'a2' }))))
       .toEqual({ kind: 'sharedTrack', id: 'a2', ownerId: 'u3', tab: 'Photos' });
-    expect(shareTarget(one(share({ subjectType: 'folder', subjectId: 'fld_1' }))))
+    expect(rowTarget(one(share({ subjectType: 'folder', subjectId: 'fld_1' }))))
       .toEqual({ kind: 'sharedFolder', id: 'fld_1', ownerId: 'u3', tab: 'Photos' });
   });
 
@@ -148,16 +149,16 @@ describe('where a tapped share goes', () => {
     // Two members can both have shared a "Trip" with you. The notice's actor
     // is the owner, and the pair is what identifies the row to open; the name
     // alone would open whichever came back first.
-    const target = shareTarget(one(share({ actorId: 'u_bea', subjectId: 'Trip' })));
+    const target = rowTarget(one(share({ actorId: 'u_bea', subjectId: 'Trip' })));
     expect(target.ownerId).toBe('u_bea');
     expect(target.id).toBe('Trip');
   });
 
   test('a planner share is somewhere to GO, with nothing to open', () => {
     // Its rows are already mixed into the planner's own lists.
-    expect(shareTarget(one(share({ subjectType: 'project', subjectId: 'Kitchen' }))))
+    expect(rowTarget(one(share({ subjectType: 'project', subjectId: 'Kitchen' }))))
       .toEqual({ kind: null, id: 'Kitchen', ownerId: 'u3', tab: 'Tasks' });
-    const cal = shareTarget(one(share({ subjectType: 'all-tasks', subjectId: '*' })));
+    const cal = rowTarget(one(share({ subjectType: 'all-tasks', subjectId: '*' })));
     expect(cal.kind).toBe(null);
     expect(cal.tab).toBe('Tasks');
     // The sentinel item_id is not an id anything can open.
@@ -168,19 +169,19 @@ describe('where a tapped share goes', () => {
     // The phone's canvas list is your own settings.canvasBoards, and nothing
     // reads /api/shared-canvases yet. Opening the canvases page would land on
     // a list that cannot contain it.
-    expect(shareTarget(one(share({ subjectType: 'canvas', subjectId: 'cnv_1' })))).toBe(null);
+    expect(rowTarget(one(share({ subjectType: 'canvas', subjectId: 'cnv_1' })))).toBe(null);
   });
 
   test('an unknown kind opens NOTHING rather than guessing', () => {
     // The pond ships ahead of the phone. Landing somewhere wrong is worse than
     // a row that only tells you — which it still does.
-    expect(shareTarget(one(share({ subjectType: 'wormhole' })))).toBe(null);
-    expect(shareTarget(one(share({ subjectType: null })))).toBe(null);
+    expect(rowTarget(one(share({ subjectType: 'wormhole' })))).toBe(null);
+    expect(rowTarget(one(share({ subjectType: null })))).toBe(null);
   });
 
   test('a comment row has no share target at all', () => {
-    expect(shareTarget(one(comment()))).toBe(null);
-    expect(shareTarget(null)).toBe(null);
+    expect(rowTarget(one(comment()))).toBe(null);
+    expect(rowTarget(null)).toBe(null);
   });
 });
 
@@ -233,6 +234,111 @@ describe('a finished focus block', () => {
   });
 
   it('opens nothing: it is a log', () => {
-    expect(shareTarget(row())).toBeNull();
+    expect(rowTarget(row())).toBeNull();
+  });
+});
+
+
+/**
+ * ── WHAT THE POND DID WHILE YOU WERE ELSEWHERE ───────────────────────────
+ *
+ * Mark, 2026-12-23: "notify on more actions and group uploads and any other
+ * action that is worth having in notifications."
+ *
+ * Three new kinds, and they are a third shape: no task (like a share) AND no
+ * person (like a focus block). The count is already in the label the pond
+ * composed, so the headline is the same sentence for one download or forty —
+ * which is the whole point of grouping them at the source.
+ */
+describe('the pond reporting its own work', () => {
+  const wire = (over = {}) => notificationRows({
+    notifications: [{
+      id: 'n1', type: 'download', subjectType: 'download', subjectLabel: 'Caribbean Blue',
+      createdAt: 5, readAt: null, ...over,
+    }],
+  })[0];
+
+  it('names no person — nobody did this to you', () => {
+    const row = wire();
+    expect(notificationLine(row)).toBe('Download finished');
+    expect(notificationLine(row)).not.toMatch(/Someone/);
+    expect(row.actor).toBe('');
+  });
+
+  it('says which outcome it was', () => {
+    expect(notificationLine(wire({ subjectType: 'download-failed' }))).toBe('Download failed');
+    expect(notificationLine(wire({ type: 'upload', subjectType: 'upload' }))).toBe('New upload');
+    expect(notificationLine(wire({ type: 'transcript', subjectType: 'transcript' }))).toBe('Transcription ready');
+  });
+
+  it('carries the label the pond counted, whether one thing or many', () => {
+    expect(wire().title).toBe('Caribbean Blue');
+    expect(wire({ subjectLabel: '12 downloads' }).title).toBe('12 downloads');
+  });
+
+  it('claims no task, so nothing is ever struck through', () => {
+    // The trap these all share: a kind the mapper does not know names its own
+    // subject would fall through to the task branch and draw "(deleted)".
+    for (const kind of ['download', 'upload', 'transcript']) {
+      const row = wire({ type: kind, subjectType: kind });
+      expect(carriesSubject(row.kind)).toBe(true);
+      expect(row.taskId).toBeNull();
+      expect(row.taskExists).toBe(false);
+      expect(row.title).not.toBe('(deleted)');
+    }
+  });
+
+  it('has a glyph of its own, per outcome', () => {
+    expect(rowGlyph(wire())).toBe('download');
+    expect(rowGlyph(wire({ subjectType: 'download-failed' }))).toBe('download-off');
+    expect(rowGlyph(wire({ type: 'upload', subjectType: 'upload' }))).toBe('tray-arrow-up');
+    // …and falls back to the KIND, so a pond that sends no grain still draws
+    // a download rather than the share icon.
+    expect(rowGlyph({ kind: 'download', subjectType: null })).toBe('download');
+    expect(shareGlyph('transcript')).toBe('text-recognition');
+  });
+
+  /**
+   * ── WHAT A FINISHED DOWNLOAD IS ABOUT ────────────────────────────────────
+   *
+   * Mark, 2026-12-27: "let the notifications show the thumbnail of what was
+   * downloaded and on click redirect to that notification element." One id
+   * carries both halves, and the whole of the risk is reading another kind's
+   * `subjectId` as a media id — an upload's is an album name, a share's is a
+   * board, a transcription's is a bucket key, and a tap sent to any of those
+   * as a photo opens nothing.
+   */
+  it('names the media row it became, and only a FINISHED download does', () => {
+    expect(noticeMediaId(wire({ subjectId: 'm_blue' }))).toBe('m_blue');
+    // A failed one never became a row: no picture, nothing to open.
+    expect(noticeMediaId(wire({ subjectType: 'download-failed', subjectId: null }))).toBeNull();
+    expect(noticeMediaId(wire({ type: 'upload', subjectType: 'upload', subjectId: 'Holidays' }))).toBeNull();
+    expect(noticeMediaId(wire({ type: 'transcript', subjectType: 'transcript', subjectId: 'job_7' }))).toBeNull();
+    expect(noticeMediaId(one(share({ subjectType: 'album', subjectId: 'Trip' })))).toBeNull();
+    expect(noticeMediaId(one(comment()))).toBeNull();
+    expect(noticeMediaId(null)).toBeNull();
+  });
+
+  it('opens that item in the vault, which needs no owner', () => {
+    // The vault resolves the id and puts the item up on its board. No owner:
+    // unlike a board — which is a NAME two members can both have shared — a
+    // downloaded row is your own and an id is the whole address.
+    expect(rowTarget(wire({ subjectId: 'm_blue' })))
+      .toEqual({ kind: 'media', id: 'm_blue', ownerId: '', tab: 'Photos' });
+  });
+
+  it('opens nothing without one: a log is not an errand', () => {
+    // An upload, a transcription and a failed download are all logs — and so
+    // is a finished download against a pond that has not been deployed yet
+    // and sends no id. A tap that lands nowhere is worse than no tap.
+    expect(rowTarget(wire())).toBeNull();
+    expect(rowTarget(wire({ subjectType: 'download-failed', subjectId: null }))).toBeNull();
+    expect(rowTarget(wire({ type: 'upload', subjectType: 'upload' }))).toBeNull();
+    expect(rowTarget(wire({ type: 'transcript', subjectType: 'transcript', subjectId: 'job_7' }))).toBeNull();
+  });
+
+  it('is still counted as unread, so the bell is honest', () => {
+    expect(unreadNotifications([wire()])).toBe(1);
+    expect(unreadNotifications([wire({ readAt: 9 })])).toBe(0);
   });
 });

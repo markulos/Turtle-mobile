@@ -16,6 +16,13 @@ import React, { createContext, useContext, useState, useCallback, useMemo } from
  *   item: the object the producer holds (a search hit) — enough to open with
  *         when the owning screen has not loaded that row itself.
  *
+ * `item` is OPTIONAL on a 'media' target, and that is the difference between a
+ * search hit and a notification: a hit is holding the row it drew, while a
+ * notice was written when the download landed and is read whenever you get to
+ * it, so it carries the id alone and the vault fetches the row
+ * (MediaGallery.openMediaById). An id-only target of any other kind still has
+ * to be understood by its own screen.
+ *
  * The `shared*` kinds are a notification tapped (Profile → the bell): somebody
  * gave you a thing and you want to see it. They carry `ownerId` instead of an
  * `item`, because a share is addressed by (owner, subject) — a board is a NAME
