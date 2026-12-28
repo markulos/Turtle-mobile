@@ -97,6 +97,7 @@ import DevProfiler from './components/DevProfiler';
 import PomodoroNotifications from './components/PomodoroNotifications';
 import FocusChrome from './components/FocusChrome';
 import MessageNotifications from './components/MessageNotifications';
+import DownloadNotifications from './components/DownloadNotifications';
 import AttentionSync from './components/AttentionSync';
 import DeviceCalendarSync from './components/DeviceCalendarSync';
 import LaunchUpdateCheck from './components/LaunchUpdateCheck';
@@ -990,6 +991,13 @@ export default function App() {
                             lazy, and a cold start's tap arrives before it.
                             Renders nothing. */}
                         <ErrorBoundary label="message notifications" fallback={null}><MessageNotifications /></ErrorBoundary>
+                        {/* …and tapping a "download finished" push opens what
+                            was downloaded, on its board. Beside the one above
+                            for the same reasons, and inside OpenTargetProvider
+                            because the hand-off to the vault goes through that
+                            bus — which parks it until the lazy Photos tab
+                            mounts. Renders nothing. */}
+                        <ErrorBoundary label="download notifications" fallback={null}><DownloadNotifications /></ErrorBoundary>
                         {/* The Profile tab's dot: unread messages and task notifications,
                             counted from here because the Profile tab is lazy and cannot
                             know what is waiting on it until it has been opened. */}

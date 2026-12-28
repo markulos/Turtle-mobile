@@ -1856,3 +1856,103 @@ describe('claiming the screen', () => {
     expect(src()).not.toContain('prev !== null &&');
   });
 });
+
+/**
+ * ── SHUFFLE AND REPEAT ─────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-28: "for music in the web app and mobile app, have an option
+ * for replay all or replay one and shuffle."
+ *
+ * The mode itself is the native player's (services/musicPlayerController).
+ * What the card owes is a control you can SEE the state of — a glyph that says
+ * which of the three repeat modes you are in, and a lit mark for shuffle —
+ * placed where it cannot be pressed by somebody reaching for play.
+ */
+describe('how the queue plays', () => {
+  const withMode = (props = {}) => open({
+    repeat: 'off',
+    shuffle: false,
+    onCycleRepeat: jest.fn(),
+    onToggleShuffle: jest.fn(),
+    ...props,
+  });
+
+  test('both keys are there, and each one reports its own state', async () => {
+    const view = await withMode();
+    expect(view.getByTestId('now-playing-shuffle')).toBeTruthy();
+    expect(view.getByTestId('now-playing-repeat')).toBeTruthy();
+    // A glyph that is merely a different colour says nothing to a screen
+    // reader, so the state is in the label and in `selected` as well.
+    expect(view.getByTestId('now-playing-shuffle').props.accessibilityLabel).toBe('Shuffle off');
+    expect(view.getByTestId('now-playing-shuffle').props.accessibilityState.selected).toBe(false);
+    expect(view.getByTestId('now-playing-repeat').props.accessibilityLabel).toBe('Repeat off');
+  });
+
+  test('REPEAT ONE is a glyph of its own, not just a lit one', async () => {
+    // "This track again" and "the queue again" cannot be told apart by colour,
+    // which is the whole reason the one-glyph exists.
+    const all = await withMode({ repeat: 'all' });
+    expect(all.getByTestId('now-playing-repeat').props.accessibilityLabel).toBe('Repeat all');
+    expect(all.getByTestId('now-playing-repeat').props.accessibilityState.selected).toBe(true);
+
+    const one = await withMode({ repeat: 'one' });
+    expect(one.getByTestId('now-playing-repeat').props.accessibilityLabel).toBe('Repeat this track');
+    expect(one.getByTestId('now-playing-repeat').props.accessibilityState.selected).toBe(true);
+  });
+
+  test('shuffle lit is the track’s own tint, the way everything else on the card is', async () => {
+    const off = await withMode();
+    const on = await withMode({ shuffle: true });
+    expect(off.getByTestId('now-playing-shuffle').props.accessibilityState.selected).toBe(false);
+    expect(on.getByTestId('now-playing-shuffle').props.accessibilityLabel).toBe('Shuffle on');
+    expect(on.getByTestId('now-playing-shuffle').props.accessibilityState.selected).toBe(true);
+  });
+
+  test('pressing one asks the player, and nothing else', async () => {
+    const onCycleRepeat = jest.fn();
+    const onToggleShuffle = jest.fn();
+    const onToggle = jest.fn();
+    const view = await withMode({ onCycleRepeat, onToggleShuffle, onToggle });
+    const parked = offsetOf(view);
+
+    // AS A BAR the keys are there but deaf: the whole transport row is the
+    // open/close tap, and a press at its end must not turn shuffle on.
+    fireEvent.press(view.getByTestId('now-playing-shuffle'));
+    expect(onToggleShuffle).not.toHaveBeenCalled();
+
+    // Pulled open, they answer. Pressed inside the waitFor because the gate is
+    // the SETTLED state and not the position: the card is on its way up for
+    // most of a second after the release, and during that it is still a strip
+    // as far as touches are concerned.
+    await drag(-260, -900);
+    await waitFor(() => expect(offsetOf(view)).toBeLessThan(parked), SETTLED);
+    await waitFor(() => {
+      fireEvent.press(view.getByTestId('now-playing-shuffle'));
+      expect(onToggleShuffle).toHaveBeenCalled();
+    }, SETTLED);
+    fireEvent.press(view.getByTestId('now-playing-repeat'));
+    expect(onCycleRepeat).toHaveBeenCalled();
+    // Neither is a play/pause: the three keys in the middle are untouched.
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  test('a host that does not carry them draws no key at all', async () => {
+    // The same bargain the ⋯ strikes: a control for something nothing can
+    // answer is worse than no control.
+    const view = await open({ repeat: null, shuffle: false });
+    expect(view.queryByTestId('now-playing-shuffle')).toBeNull();
+    expect(view.queryByTestId('now-playing-repeat')).toBeNull();
+  });
+
+  test('they cost the transport row no height, and take no touch as a BAR', () => {
+    const file = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
+    // ABSOLUTE inside the keys row: that row's measured height is the travel
+    // the open/close spring runs against, and a key in its flow would change
+    // the distance — and move the three playback keys off the centre they
+    // share with the bar's.
+    expect(file).toMatch(/modeKeyLeft: \{ position: 'absolute'/);
+    expect(file).toMatch(/modeKeyRight: \{ position: 'absolute'/);
+    // …and while it is a strip the whole row is the open/close tap.
+    expect(file).toContain("const modeKeyTouch = resting === FULL ? 'box-none' : 'none';");
+  });
+});

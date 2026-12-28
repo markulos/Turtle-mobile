@@ -4,14 +4,22 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('../../../../utils/haptics', () => ({ tapHaptic: jest.fn() }));
 jest.mock('../../../../components/AnimalAvatar', () => 'AnimalAvatar');
+// A picture the tests can find: expo-image's native view has no public query.
+jest.mock('expo-image', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return { Image: ({ source, testID }) => React.createElement(View, { testID, uri: source?.uri }) };
+});
 jest.mock('../../../TurtleScreen/components/EdgeSwipePage', () => {
   const { View } = require('react-native');
   return ({ visible, children }) => (visible ? <View>{children}</View> : null);
 });
 
 const mockApi = { get: jest.fn(), post: jest.fn() };
+// getBaseUrl is what turns a row's server-relative thumbnailUrl into
+// something an <Image> can load.
 jest.mock('../../../../context/ServerContext', () => ({
-  useServer: () => ({ api: mockApi }),
+  useServer: () => ({ api: mockApi, getBaseUrl: () => 'https://pond.test/api' }),
 }));
 
 import NotificationsPage from '../NotificationsPage';
@@ -225,6 +233,97 @@ test('a shared calendar goes to the planner, with nothing to open', async () => 
   expect(onOpenShare).toHaveBeenCalledWith(
     expect.objectContaining({ kind: null, tab: 'Tasks' }),
   );
+});
+
+// ── A finished download ─────────────────────────────────────────────────────
+//
+// Mark, 2026-12-27: "on notification of download finished, let the
+// notifications show the thumbnail of what was downloaded and on click
+// redirect to that notification element." Both halves are the media id the
+// pond puts on the notice; what is pinned here is that the page asks about
+// nothing else, and that a notice without an id is the row as it was.
+
+/** A finished download as the pond sends it: no actor, and the media id. */
+const fetched = (over = {}) => ({
+  id: 'ntf-7', type: 'download', taskId: null, taskTitle: '', taskItemType: '', taskExists: false,
+  actorId: null, actorName: '',
+  subjectType: 'download', subjectId: 'm_blue', subjectLabel: 'Caribbean Blue',
+  preview: '', createdAt: Date.now() - 10_000, readAt: 1, ...over,
+});
+
+/** The pond's answers: the list, then the vault lookup for the pictures. */
+const serve = (notifications, items = []) => {
+  mockApi.get.mockImplementation(async (path) => {
+    if (path.startsWith('/media/by-ids')) return { success: true, items };
+    return { success: true, unread: 0, notifications };
+  });
+};
+
+test('a download row shows the picture of what it fetched, in one lookup', async () => {
+  serve(
+    [fetched(), fetched({ id: 'ntf-8', subjectId: 'm_flow', subjectLabel: 'Orinoco Flow' })],
+    [
+      { id: 'm_blue', type: 'audio', thumbnailUrl: '/api/media/thumbnails/m_blue.webp' },
+      { id: 'm_flow', type: 'video', thumbnailLgUrl: '/api/media/thumbnails/m_flow-lg.webp' },
+    ],
+  );
+  await mount();
+
+  await waitFor(() => expect(screen.getByTestId('notification-thumb-ntf-7')).toBeTruthy());
+  // Absolute, off the media origin: a thumbnailUrl starts with /api.
+  expect(screen.getByTestId('notification-thumb-ntf-7').props.uri)
+    .toBe('https://pond.test/api/media/thumbnails/m_blue.webp');
+  // The big thumbnail when there is one — the same rule the notes timeline
+  // and the message strip follow.
+  expect(screen.getByTestId('notification-thumb-ntf-8').props.uri)
+    .toBe('https://pond.test/api/media/thumbnails/m_flow-lg.webp');
+  // BOTH ids in one request, and only the ids that are media.
+  const lookups = mockApi.get.mock.calls.map((c) => c[0]).filter((p) => p.startsWith('/media/by-ids'));
+  expect(lookups).toHaveLength(1);
+  expect(lookups[0]).toContain(encodeURIComponent('m_blue,m_flow'));
+});
+
+test('a download row with no picture keeps the avatar and still opens', async () => {
+  // The pond answered, with no thumbnail of its own.
+  serve([fetched()], [{ id: 'm_blue', type: 'video', thumbnailUrl: null }]);
+  const onOpenShare = jest.fn();
+  await mount({ onOpenShare });
+
+  await waitFor(() => expect(screen.getByText('Download finished')).toBeTruthy());
+  expect(screen.queryByTestId('notification-thumb-ntf-7')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByTestId('notification-row-ntf-7')); });
+  expect(onOpenShare).toHaveBeenCalled();
+});
+
+test('tapping it hands the vault the item, by id, with no owner', async () => {
+  serve([fetched()], [{ id: 'm_blue', type: 'video', thumbnailUrl: '/api/media/thumbnails/m_blue.webp' }]);
+  const onOpenShare = jest.fn();
+  const onOpenTask = jest.fn();
+  await mount({ onOpenShare, onOpenTask });
+
+  await act(async () => { fireEvent.press(await waitFor(() => screen.getByTestId('notification-row-ntf-7'))); });
+  // The vault resolves the id and opens the item on its board. No owner: a
+  // downloaded row is your own, and the id is the whole address.
+  expect(onOpenShare).toHaveBeenCalledWith({
+    kind: 'media', id: 'm_blue', ownerId: '', tab: 'Photos', label: 'Caribbean Blue',
+  });
+  // It is not a task, and must never be looked up as one.
+  expect(onOpenTask).not.toHaveBeenCalled();
+});
+
+test('without an id it is the row it always was: no lookup, no tap', async () => {
+  // The phone ships ahead of the pond. A notice from a server that has not
+  // been deployed yet carries no media id at all — and neither does a
+  // download that FAILED, which never became a row to show or open.
+  serve([fetched({ subjectId: null }), fetched({ id: 'ntf-6', subjectType: 'download-failed', subjectId: null })]);
+  const onOpenShare = jest.fn();
+  await mount({ onOpenShare });
+
+  await waitFor(() => expect(screen.getByText('Download failed')).toBeTruthy());
+  expect(mockApi.get.mock.calls.map((c) => c[0]).some((p) => p.startsWith('/media/by-ids'))).toBe(false);
+  expect(screen.queryByTestId('notification-thumb-ntf-7')).toBeNull();
+  await act(async () => { fireEvent.press(screen.getByTestId('notification-row-ntf-7')); });
+  expect(onOpenShare).not.toHaveBeenCalled();
 });
 
 test('a kind this build has never heard of is a row that only tells you', async () => {

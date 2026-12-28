@@ -1,24 +1,15 @@
 /**
- * The photo grid as ROWS: one list item is one row of tiles.
+ * The photo grid as ROWS: the arithmetic between a row and its photos.
  *
  * Mark, 2026-12-26: "fix why scroll of all photos is not always 60 fps smooth
- * on drag scroll". Measured on the phone, the late JS frames of a scroll are
- * the list library's own work and not this app's: on every step the list
- * walks each slot it has mounted (an element, a key, a synchronous measure of
- * its view, a layout entry), twice. With one item per photo that was about 54
- * slots a pass at three columns. A slot per ROW is a third of that at three
- * columns and a fifth at five, for the same tiles on screen.
+ * on drag scroll". The grid mounts whole rows of tiles, not tiles: its
+ * scroller (PhotoGrid/WindowedGrid, utils/gridWindow) is told how many rows
+ * there are and how tall one is, and a row finds its photos by arithmetic.
+ * Row r, column c is photo r × cols + c.
  *
- * What the list is given is therefore not the photos but one small descriptor
- * per row, and a row finds its photos by arithmetic: row r, column c is photo
- * r × cols + c. Everything that already worked in photo indices (the slots a
- * landed page fills, drag-select, the viewer's fly-back) still does, because
- * the tiles stand exactly where they stood.
- *
- * The descriptors are made once and reused. A page of the library landing
- * changes which photos a row shows and not which rows exist, so the list's
- * data does not change at all then; the photos reach the rows through
- * `extraData`.
+ * Everything that already worked in photo indices (the slots a landed page
+ * fills, drag-select, the range anchor, the viewer's fly-back) still does,
+ * because the tiles stand exactly where they stood.
  *
  * Free of react-native imports, so the arithmetic is unit-testable.
  */
@@ -35,41 +26,20 @@ export function photoIndexAt(row, col, cols) {
   return row * cols + col;
 }
 
-// One descriptor per row number, for as long as the app runs. A row's `key`
-// names its POSITION, as a photo's slot key did: when a page lands, or the
-// column count changes, the mounted row keeps its key and renders again.
-const ROWS = [];
-let lastCount = -1;
-let lastRows = [];
-
 /**
- * The list's data for `count` rows. The same array for the same count, and
- * the same descriptor object for the same row whatever the count, so the list
- * sees a change only when rows are added or taken away.
+ * The photo indices standing in rows `firstRow` to `lastRow`, in order, and
+ * none past the last photo. The scroller reports which ROWS are viewable, and
+ * what is asked of them (which video is nearest the middle of the screen) is
+ * a question about photos. `lastRow < firstRow` is no rows.
  */
-export function rowsFor(count) {
-  const n = Math.max(0, Math.floor(Number(count) || 0));
-  if (n === lastCount) return lastRows;
-  for (let r = ROWS.length; r < n; r += 1) ROWS.push({ row: r, key: `r${r}` });
-  lastCount = n;
-  lastRows = ROWS.slice(0, n);
-  return lastRows;
-}
-
-/**
- * The photo indices of the rows the list calls viewable, in order. The list
- * reports rows now, and what is asked of them (which video is nearest the
- * middle of the screen) is a question about photos.
- */
-export function viewablePhotoIndices(viewableRows, cols, length) {
+export function photoIndicesOfRows(firstRow, lastRow, cols, length) {
   const out = [];
-  const rows = viewableRows || [];
-  for (let i = 0; i < rows.length; i += 1) {
-    const r = rows[i] && rows[i].item ? rows[i].item.row : null;
-    if (!Number.isInteger(r)) continue;
+  if (!Number.isInteger(firstRow) || !Number.isInteger(lastRow) || !(cols > 0)) return out;
+  for (let r = Math.max(0, firstRow); r <= lastRow; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const index = r * cols + c;
-      if (index < length) out.push(index);
+      if (index >= length) return out;
+      out.push(index);
     }
   }
   return out;

@@ -57,6 +57,7 @@ import GalleryFilterSheet from './GalleryFilterSheet';
 import TagsSheet from './PhotoViewer/TagsSheet';
 import { ShimmerSkeleton, GRID_VIDEO_PREVIEW } from './PhotoGrid/GridCell';
 import { GridRow } from './PhotoGrid/GridRow';
+import { WindowedGrid } from './PhotoGrid/WindowedGrid';
 // Public capability links for one item — the "send a link that plays in the
 // chat" half of the share sheet. See services/mediaShareLinks.js for why a
 // video's link has to wait on a conversion before it can be handed out.
@@ -97,7 +98,6 @@ const getRNShare = () => {
 // was the recurring console noise the user was seeing. Consolidated here.
 import { useServer } from '../../../context/ServerContext';
 import { useOpenTarget } from '../../../context/OpenTargetContext';
-import { FlashList } from '@shopify/flash-list';
 import Reanimated, {
   useSharedValue,
   useAnimatedStyle,
@@ -151,7 +151,7 @@ import {
 // A board whose every item is audio is a PLAYLIST — the pond models both as
 // the same tag, so without this the Boards grid shows playlists as ordinary
 // photo boards wearing album art. utils/musicBoards has the whole story.
-import { musicBoardCounts, tracksForBoard } from '../../../utils/musicBoards';
+import { musicBoardCounts, rowDestination, tracksForBoard } from '../../../utils/musicBoards';
 import { useMusicPlayer } from '../../../context/MusicPlayerContext';
 import { sendOrQueue } from '../../../services/offlineQueue';
 import { buildSlots, patchSlots, patchCost, landedEntries, pageIndices } from '../../../utils/virtualSlots';
@@ -161,23 +161,13 @@ import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { displayPath } from '../../../utils/mediaDisplay';
 import { record as recordPerf } from '../../../services/perfTelemetry';
-import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd, probeMark, probeKeyMark } from '../../../utils/gridPerf';
+import { createScrollMeter, isMoving, STILL_AFTER_MS, probeNow, probeAdd, probeMark } from '../../../utils/gridPerf';
 import { createLiveValue, createLiveMap } from '../../../utils/liveValue';
 import GridJumpPill from './PhotoGrid/GridJumpPill';
-import { rowCount, rowsFor, viewablePhotoIndices } from '../../../utils/gridRows';
+import { rowCount, photoIndicesOfRows } from '../../../utils/gridRows';
 import AuthContext from '../../../context/AuthContext';
 import { firstPaintKey, packFirstPaint, readFirstPaint, writeFirstPaint } from '../../../utils/vaultFirstPaint';
 
-// Create an animated version of FlashList to match our existing architecture.
-//
-// Deliberately RN Animated, and the scroll handler below is deliberately a
-// plain JS callback: FlashList v2 does not forward `onScroll` to its scroll
-// view, it CALLS it from inside its own handler (see RecyclerView's
-// onScrollHandler, which invokes props.onScroll(event)). So a Reanimated
-// `useAnimatedScrollHandler` here would never be attached natively — it would
-// run as ordinary JS on the same thread, plus a runOnJS hop. There is no
-// UI-thread scroll path to be had through this list.
-const AnimatedFlashList = Animated.createAnimatedComponent(FlashList);
 
 // ── Streaming media upload ───────────────────────────────────────────────────
 // The whole upload pipeline (streaming uploader + two-phase watchdog + retries
@@ -1960,7 +1950,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // VIRTUAL LIBRARY: on the unfiltered "All" view, the grid's data spans the
   // ENTIRE library (timeline.total): the contiguous newest prefix (uploadItems)
   // renders real thumbnails, sparse-loaded pages fill in wherever the user
-  // scrolls/jumps, and everything else is a skeleton cell. FlashList virtualizes
+  // scrolls/jumps, and everything else is a skeleton cell. The grid virtualizes
   // the length, so a 47k-item array is just cheap metadata — and a scrub-jump to
   // any year lands instantly on skeletons that resolve as their page arrives.
   const uploadDisplayItems = useMemo(() => {
@@ -2049,15 +2039,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // Keep the drag-select range math reading the SAME array the grid renders.
   uploadItemsForDragRef.current = uploadDisplayItems;
 
-  // WHAT THE LIST IS HANDED: one descriptor per ROW of tiles, not the photos
-  // (utils/gridRows has the why and the measurements). A row finds its photos
-  // in `uploadDisplayItems` by arithmetic, and is handed that array through
-  // the list's extraData. This array is the same one until the NUMBER of rows
-  // changes, so a page of the library landing does not change the list's data.
-  const gridRows = useMemo(
-    () => rowsFor(rowCount(uploadDisplayItems.length, gridCols)),
-    [uploadDisplayItems.length, gridCols],
-  );
+  // How many ROWS of tiles that is. The grid's scroller (PhotoGrid/WindowedGrid)
+  // is told only this and the height of a row; a row finds its photos in
+  // `uploadDisplayItems` by arithmetic (utils/gridRows).
+  const gridRowCount = rowCount(uploadDisplayItems.length, gridCols);
 
   // ── Data-driven scrubber extent (Instagram-style index bar) ─────────────
   // The rail/thumb/jump math used to depend ONLY on measured layout
@@ -2264,8 +2249,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // visible region (or none was playing yet) do we hand the one live decoder
   // to the next centermost video. We deliberately do NOT pause/reset on scroll:
   // remounting the preview reloads it from frame 0, which was the "video
-  // restarts on every scroll" bug. The active id is read in renderItem via a
-  // ref and re-renders only the two affected cells via gridSelectionExtra.
+  // restarts on every scroll" bug.
   // A LIVE VALUE, not state of this component (utils/liveValue). As state,
   // each change rendered the whole gallery and handed every visible cell a
   // new extraData, to tell two cells that one stopped and one started. Each
@@ -2274,21 +2258,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // The centermost viewable video on the last viewability pass — a backstop the
   // settle handler can seed from if nothing is playing yet.
   const viewableVideoRef = useRef(null);
-  // `minimumViewTime` so a FLING does not pay for this. Without it the
-  // viewability pass recomputes and walks ~45 viewable cells every time the
-  // window shifts, i.e. continuously while the grid is moving fast — and
-  // nothing downstream wants an answer about a cell that was on screen for
-  // 30ms anyway (the handler's whole job is picking the one video to play,
-  // and it already refuses to mount a decoder mid-scroll). 120ms is under a
-  // deliberate pause and over anything a fling produces.
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 65, minimumViewTime: 120 }).current;
-  const onViewableItemsChanged = useRef(({ viewableItems }) => {
+  // WHICH rows count as on screen (65% of the row inside it) and for how long
+  // (120ms) is the scroller's to say: see `onViewableRows` on the grid below.
+  // The minimum time is so that a FLING does not pay for this: nothing
+  // downstream wants an answer about a row that was on screen for 30ms (the
+  // handler's whole job is picking the one video to play, and it already
+  // refuses to mount a decoder mid-scroll). 120ms is under a deliberate pause
+  // and over anything a fling produces.
+  const handleViewableRows = useRef((firstRow, lastRow) => {
     probeAdd('viewability');
     probeMark('view');
-    // The list reports ROWS (utils/gridRows); the question is about photos,
-    // so the rows are read back as the photo indices standing in them.
+    // The scroller reports ROWS; the question is about photos, so the rows
+    // are read back as the photo indices standing in them (utils/gridRows).
     const photos = uploadItemsForDragRef.current || [];
-    const indices = viewablePhotoIndices(viewableItems, gridColsRef.current, photos.length);
+    const indices = photoIndicesOfRows(firstRow, lastRow, gridColsRef.current, photos.length);
     // Median index of the viewable window ≈ screen centre (works regardless of
     // the scaleY(-1) flip — it's about WHICH items are on screen, not pixels).
     const midIdx = indices.length ? indices[Math.floor(indices.length / 2)] : null;
@@ -2338,7 +2321,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     gridMovingRef.current = true;
     // No pause-on-scroll: viewability keeps the centermost video playing while
     // it stays on screen and only hands off when it scrolls out (see
-    // onViewableItemsChanged), so scrolling past a visible video never reloads it.
+    // handleViewableRows), so scrolling past a visible video never reloads it.
     scrubLastY.current = (ne.contentOffset && ne.contentOffset.y) || 0;
     gridLastScrollAtRef.current = Date.now();
     if (ne.contentSize && ne.contentSize.height) gridContentH.current = ne.contentSize.height;
@@ -2432,7 +2415,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     ensureVisibleRegionNow();
     // THIS is where a preview starts. While the grid was moving, viewability
     // only tracked the candidate and released anything that scrolled off (see
-    // onViewableItemsChanged) — so a decoder is mounted once, here, on a still
+    // handleViewableRows) — so a decoder is mounted once, here, on a still
     // grid. A preview that stayed visible through the scroll is still playing
     // and `active` is not null, which is what keeps this from restarting it.
     if (GRID_VIDEO_PREVIEW && activeVideo.get() == null && viewableVideoRef.current) {
@@ -3289,10 +3272,15 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
   useEffect(() => {
     if (!pendingTarget) return;
-    if (pendingTarget.kind === 'media' && pendingTarget.item) {
-      const item = pendingTarget.item;
+    if (pendingTarget.kind === 'media') {
+      const t = pendingTarget;
       clearTarget();
-      openViewer(item, null);
+      // A search hit arrives with the ROW it drew, so it opens at once. A
+      // notification arrives with an ID and nothing else — a notice is written
+      // when the download lands and read whenever you get to it, so the row has
+      // to be fetched now rather than remembered then.
+      if (t.item) openViewer(t.item, null);
+      else if (t.id) openMediaById(t.id);
       return;
     }
     if (pendingTarget.kind === 'folder' || pendingTarget.kind === 'document') {
@@ -5004,67 +4992,44 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
   // Render grid item using memoized component
   // === RENDERERS ===
-  // PERFORMANCE CONTRACT with the FlashLists below:
-  //   • This callback must stay referentially STABLE through selection
-  //     changes — the selection reaches the rows through extraData, never
-  //     through this function's closure. A new renderItem identity makes
-  //     FlashList re-render EVERY mounted row; combined with the old per-cell
-  //     `() => toggleGridSelection(id)` closures (which defeated GridItem's
-  //     React.memo), that was the multi-select lag.
-  //   • The list passes `extraData={gridSelectionExtra}` so mounted rows
-  //     re-run when selection state changes; GridItem's memo then limits the
-  //     actual re-renders to cells whose `isSelected` flipped.
-  // A ROW's key is its position (utils/gridRows), as a photo's slot key was:
-  // when a page lands the mounted row keeps its key and renders again with the
-  // photos now standing in it. Built once per row, never per lookup: the list
-  // asks for keys several times per mounted item on every step of a scroll.
-  const gridKeyExtractor = useCallback(
-    (rowItem) => {
-      probeKeyMark();
-      return rowItem.key;
-    },
-    [],
-  );
-  // The list's item is a ROW. It is told nothing here that changes while the
-  // grid is used: the photos, the selection and the column count all arrive
-  // through `extraData` (gridSelectionExtra below), which is what makes the
-  // list render its mounted rows again when one of them moves. The list keeps
-  // a row's element until its item, extraData or this function changes, and
-  // does NOT count the index, so the row number is read off the item.
-  // The per-cell counter-flip lives on a wrapper View inside the row
-  // (PhotoGrid/GridRow), never on the tile itself and never on the row.
-  const renderItem = useCallback(({ item: rowItem, extraData }) => {
-    probeAdd('items');
-    probeMark('item');
-    return (
-      <GridRow
-        row={rowItem.row}
-        cols={extraData.gridCols}
-        items={extraData.items}
-        selected={extraData.selectedGridItems}
-        isSelectMode={extraData.isSelectMode}
-        activeTab={activeTab}
-        openViewer={openViewer}
-        handleDelete={handleDelete}
-        getFullUrl={getFullUrl}
-        getBaseUrl={getBaseUrl}
-        styles={styles}
-        theme={theme}
-        onToggleSelect={handleSelectPress}
-        onTouchDown={onCellTouchDown}
-        activeVideo={activeVideo}
-        landedSlots={landedSlots}
-        // Pinch-to-zoom columns: cell edge tracks the live column count.
-        cellSize={width / extraData.gridCols - 0.5}
-        registerCell={registerCell}
-      />
-    );
-  }, [activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, handleSelectPress, onCellTouchDown, registerCell, activeVideo, landedSlots]);
+  // ONE ROW OF THE GRID, for its scroller (PhotoGrid/WindowedGrid), which asks
+  // for each row it has mounted every time it renders. This function changes
+  // identity when anything a row shows does (the photos, the selection, the
+  // column count), and that is what has the scroller ask again. A row whose
+  // own props did not move is then skipped by GridRow's memo, and a tile whose
+  // own props did not move by GridItem's: a selection change renders the tiles
+  // whose tick moved, a landed page the tiles whose photo arrived.
+  //   • `slot` is the row's recycled React key; `top` and `rowHeight` are
+  //     where it stands and how tall. The scroller's arithmetic, passed on.
+  //   • The per-cell counter-flip lives on a wrapper View inside the row
+  //     (PhotoGrid/GridRow), never on the tile itself and never on the row.
+  const renderGridRow = useCallback((row, slot, top, rowHeight) => (
+    <GridRow
+      key={slot}
+      row={row}
+      top={top}
+      height={rowHeight}
+      cols={gridCols}
+      items={uploadDisplayItems}
+      selected={selectedGridItems}
+      isSelectMode={isSelectMode}
+      activeTab={activeTab}
+      openViewer={openViewer}
+      handleDelete={handleDelete}
+      getFullUrl={getFullUrl}
+      getBaseUrl={getBaseUrl}
+      styles={styles}
+      theme={theme}
+      onToggleSelect={handleSelectPress}
+      onTouchDown={onCellTouchDown}
+      activeVideo={activeVideo}
+      landedSlots={landedSlots}
+      // Pinch-to-zoom columns: cell edge tracks the live column count.
+      cellSize={width / gridCols - 0.5}
+      registerCell={registerCell}
+    />
+  ), [gridCols, uploadDisplayItems, selectedGridItems, isSelectMode, activeTab, openViewer, handleDelete, getFullUrl, getBaseUrl, styles, theme, handleSelectPress, onCellTouchDown, registerCell, activeVideo, landedSlots]);
 
-  // Identity changes exactly when selection state does — drives the lists'
-  // extraData (see the contract on renderItem above). gridCols rides along so a
-  // pinch column change re-renders every visible cell at its new size. (The
-  // playing video is NOT in here any more: each cell reads it for itself.)
   // WHY DID THIS SCREEN RENDER? The first of these that is not the object it
   // was last render. Named for the telemetry (grid:render:<cause>), so the
   // quarter second a render costs can be traced to what asked for it.
@@ -5084,12 +5049,6 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     }
     galleryRenderCauseRef.current = { seen: now, cause };
   }
-  // It also carries the PHOTOS: the list's own data is rows (utils/gridRows),
-  // so this is how a row learns that the photos standing in it have changed.
-  const gridSelectionExtra = useMemo(
-    () => ({ isSelectMode, selectedGridItems, gridCols, items: uploadDisplayItems }),
-    [isSelectMode, selectedGridItems, gridCols, uploadDisplayItems],
-  );
 
   // Render empty state
   // Render empty state (Inverted grids need scaleY: -1 to render right-side up)
@@ -5431,6 +5390,68 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     }
     openPhotosPage(boardName);
   }, [musicBoardNames, handleTabPress, openPhotosPage]);
+
+  /**
+   * ── ONE ITEM, BY ID, FROM A NOTIFICATION ──────────────────────────────────
+   *
+   * Mark, 2026-12-27: "on notification of download finished ... on click
+   * redirect to that notification element, for a downloaded video let it be
+   * viewing this element on its board."
+   *
+   * The notice carries an id and nothing else — it is written when the download
+   * lands and read whenever you get to it — so the row is fetched here. The
+   * fetch is also what makes this work for an item of ANY age: the viewer's
+   * other way in resolves a tapped row by its index in the loaded page, which a
+   * notice from last week could not count on.
+   *
+   * ITS BOARD GOES UP BEHIND IT, so closing the viewer leaves you where the
+   * thing lives rather than back on whatever panel you came from. Its FIRST
+   * tag: a downloaded row usually has exactly one, and with several there is
+   * nothing on the notice that says which of them was meant.
+   *
+   * WHICH PLACE is utils/musicBoards.rowDestination — a track belongs on its
+   * playlist and a video in the viewer, and that rule is readable (and tested)
+   * without this file.
+   *
+   * Declared down here, with openBoard: a `const` referenced before its
+   * declaration would throw, and the target effect above only CALLS this (it is
+   * not in that effect's dependency list), which is the same arrangement the
+   * handlers around it use.
+   */
+  const openMediaById = useCallback(async (mediaId) => {
+    let item = null;
+    try {
+      const res = await api.get(`/media/${encodeURIComponent(mediaId)}/meta`);
+      item = res?.media?.id ? res.media : null;
+    } catch {
+      // Deleted, never yours, or a pond too old to answer — all of which look
+      // the same from here, and none of which is worth an error over the panel
+      // the tap already opened.
+    }
+    if (!item) return;
+    const first = tagsOf(item)[0];
+    const where = rowDestination(item, {
+      musicBoard: !!first && musicBoardNames.has(first),
+    });
+    handleTabPress(where.tab);
+    if (where.tab === 'music') {
+      // The photos page is an OVERLAY over the pager, so one left up from an
+      // earlier visit would sit between you and the track's page. `openBoard`
+      // is the one that lands on the playlist itself.
+      setPhotosOpen(false);
+      if (where.board) openBoard(where.board);
+    } else if (where.board) {
+      // openPhotosPage directly, not openBoard: the destination is already
+      // decided here, and openBoard would send a video that happens to be
+      // filed in a music board to the Music tab.
+      openPhotosPage(where.board);
+    } else {
+      // Filed nowhere. The boards grid is the honest thing to leave behind
+      // rather than whichever board was last open.
+      setPhotosOpen(false);
+    }
+    if (where.viewer) openViewer(item, null);
+  }, [api, musicBoardNames, openBoard, openPhotosPage, handleTabPress, openViewer]);
 
   // SWIPE END: The ScrollView tells React it finished moving.
   const commitTab = useCallback((index) => {
@@ -6443,45 +6464,37 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                   and the tab bar mid-pinch. */}
               <View ref={gridWrapRef} style={{ flex: 1, overflow: 'hidden' }} {...gridDragResponder.panHandlers}>
               <Reanimated.View style={[{ flex: 1 }, gridPinchStyle]}>
-              <AnimatedFlashList
+              <WindowedGrid
                 ref={gridRef}
-                // ROWS, not photos: one item is one row of tiles, and the list
-                // has one column (utils/gridRows). The photos are in extraData.
-                data={gridRows}
-                // Stable reference + extraData (see renderItem's performance
-                // contract). The old inline arrow handed FlashList a NEW
-                // renderItem on every render of this component — every page
-                // land, progress tick, or selection toggle re-rendered every
-                // visible cell. (Its injected activeTab prop was never read.)
-                renderItem={renderItem}
-                extraData={gridSelectionExtra}
-                // POSITION KEYS: a key identifies the POSITION (the r-th row of
-                // the grid), not the photos that fill it. When a sparse page
-                // lands, the mounted row keeps its key and its cells re-render
-                // with their images fading in over the quiet tiles; with id-keys
-                // a cell was unmounted and replaced (the erratic pop-in).
-                // (The old getItemType skel/thumb pool split is gone: it existed
-                // because the skeleton early-returned ABOVE GridItem's hooks —
-                // the unified cell has one unconditional shape, one pool.)
-                keyExtractor={gridKeyExtractor}
-                // Mount + start loading cells beyond the viewport so tiles resolve
-                // BEFORE they scroll into view (the iCloud feel), instead of
-                // FlashList's default ~250px overdraw.
+                // THE GRID'S OWN SCROLLER (PhotoGrid/WindowedGrid; utils/gridWindow
+                // has the why and the measurements). Every row is one known
+                // height, so which rows are mounted is arithmetic on the scroll
+                // offset: nothing is measured, nothing is rendered twice, and
+                // every offset this screen computes (the scrubber, a jump, the
+                // pinch anchor) is exact, because a row IS `width / gridCols`.
+                rowCount={gridRowCount}
+                rowHeight={width / gridCols}
+                renderRow={renderGridRow}
+                // Whatever changes identity when the photos do: it re-arms
+                // onEndReached and has the viewable rows said again.
+                dataKey={uploadDisplayItems}
+                initialViewport={height}
+                // Rows are mounted this far beyond the screen each way, so their
+                // tiles resolve BEFORE they scroll into view (the iCloud feel).
                 //
                 // THREE QUARTERS OF A SCREEN each way, down from one and a half
-                // (2026-12-26, measured on an iPhone 13). At 1.5 the list kept
-                // about 84 tiles mounted, and two things were paid for all of
-                // them: every step of a fling reconciles the whole mounted set
-                // on the JS thread (flings through fresh photos were losing a
-                // fifth to a third of their JS frames, none of them long), and
-                // when a fling comes to rest every mounted tile's thumbnail
-                // arrives and is put on screen within the same few frames (a
-                // 300ms freeze of the UI thread, once per fling, at the end).
-                // Mounting early is not what gets thumbnails here ahead of the
-                // finger any more: prefetchNearbyThumbs warms a page either
-                // side of the viewport by itself. So the overdraw only has to
+                // (2026-12-26, measured on an iPhone 13). At 1.5 about 84 tiles
+                // were mounted, and when a fling comes to rest every mounted
+                // tile's thumbnail arrives and is put on screen within the same
+                // few frames (a 300ms freeze of the UI thread, once per fling,
+                // at the end). Mounting early is not what gets thumbnails here
+                // ahead of the finger: prefetchNearbyThumbs warms a page either
+                // side of the viewport by itself. So the overscan only has to
                 // cover the tiles about to appear, and half of it does.
-                drawDistance={Math.round(height * 0.75)}
+                overscan={Math.round(height * 0.75)}
+                // Two rows at a time: a move of the window costs about the same
+                // for one row as for two, so this is half the moves.
+                stride={2}
                 // Drag-to-dismiss the keyboard when scrolling the grid
                 // while the per-tab search input is up.
                 keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -6495,19 +6508,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 // BOTTOM-RIGHT — i.e. the whole grid reads in English order
                 // (oldest top-left → newest bottom-right), like every other photo
                 // app. Each cell + the header/footer carry a matching scaleX(-1)
-                // counter-flip (see renderItem / ListHeader / ListFooter) so only
+                // counter-flip (see PhotoGrid/GridRow / header / footer) so only
                 // the cell POSITIONS mirror, not their contents. The drag-select
                 // column math (applyDragRange) negates its X delta to match.
-                style={{ flex: 1, transform: [{ scaleX: -1 }, { scaleY: -1 }] }}
+                // The scroller puts this on its OUTER view, as the list it
+                // replaced did.
+                style={styles.gridMirror}
                 // ------------------------------
-                // FlashList v2 turns on maintainVisibleContentPosition by DEFAULT
-                // (a chat-style feature). On this scaleY(-1)-inverted grid its
-                // re-anchor math runs in un-flipped coords while the view is
-                // visually flipped — so when a thumbnail finishes loading and the
-                // cell re-measures, MVCP shoves the item the WRONG way and it
-                // lands offset, overlapping its neighbours. A photo grid never
-                // needs MVCP → disable it to kill the load-time offset.
-                maintainVisibleContentPosition={{ disabled: true }}
                 // Inverted grid: paddingTop is the VISUAL BOTTOM. It reserves the
                 // floating tab bar's height so the newest row can be scrolled
                 // clear of the bar — a photo permanently pinned under it could
@@ -6530,8 +6537,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 scrollEventThrottle={16}
                 // Track the centermost video for the autoplay preview (committed
                 // on settle by handleGridScrollSettled).
-                onViewableItemsChanged={onViewableItemsChanged}
-                viewabilityConfig={viewabilityConfig}
+                onViewableRows={handleViewableRows}
+                viewableFraction={0.65}
+                minimumViewTime={120}
                 onContentSizeChange={(w, h) => {
                   gridContentH.current = h;
                   maxScrollSv.value = Math.max(1, h - (gridLayoutH.current || 1));
@@ -6552,8 +6560,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                   gridLayoutH.current = lh;
                   maxScrollSv.value = Math.max(1, (gridContentH.current || 1) - lh);
                 }}
-                ListEmptyComponent={(!loading && !isPaginating && !refreshing) ? renderEmpty : null}
-                ListHeaderComponent={
+                empty={(!loading && !isPaginating && !refreshing) ? renderEmpty() : null}
+                header={
                   <View style={{ transform: [{ scaleX: -1 }, { scaleY: -1 }] }}>
                     <View style={[styles.bottomContainer, { paddingBottom: 16 }]}>
                     <View style={styles.countContainer}>
@@ -6584,7 +6592,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                   </View>
                   </View>
                 }
-                ListFooterComponent={
+                footer={
                   <View style={{ transform: [{ scaleX: -1 }, { scaleY: -1 }] }}>
                     <View style={{ paddingTop: 16 }}>
                       {isPaginating && hasMoreUploads && (
@@ -6897,13 +6905,16 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           box-none so a closed page never eats taps meant for the grid. */}
       <View style={[StyleSheet.absoluteFillObject, { zIndex: 45 }]} pointerEvents="box-none">
         {/* A board I am on with other people, opened: what everyone put there,
-            and the key that adds something of mine. */}
+            and, for whoever may add, the key that puts something of mine on it.
+            getBaseUrl is for a phone photo's upload, which does not go through
+            `api`. */}
         <SharedBoardPage
           visible={!!openSharedBoard}
           board={openSharedBoard}
           api={api}
           theme={theme}
           getFullUrl={getFullUrl}
+          getBaseUrl={getBaseUrl}
           topInset={insets.top + 6}
           bottomInset={tabBarH}
           baseUrl={getBaseUrl?.()}
@@ -7308,10 +7319,12 @@ const createStyles = (theme) =>
     // shared reference instead of a fresh {transform:[...]} object+array allocated
     // per cell per render in the hottest scroll path.
     cellFlip: { transform: [{ scaleX: -1 }, { scaleY: -1 }] },
-    // One row of tiles (PhotoGrid/GridRow): the list's item. NOT flipped: the
-    // row stays mirrored with the list so its first photo lands on the right;
-    // only the cells inside it are turned back.
-    gridRow: { flexDirection: 'row' },
+    // One row of tiles (PhotoGrid/GridRow), placed by the grid's scroller at
+    // its own top. NOT flipped: the row stays mirrored with the grid so its
+    // first photo lands on the right; only the cells inside it are turned back.
+    gridRow: { flexDirection: 'row', position: 'absolute', left: 0, right: 0 },
+    // The grid's mirror (see the DOUBLE-FLIP note on the grid itself).
+    gridMirror: { flex: 1, transform: [{ scaleX: -1 }, { scaleY: -1 }] },
     // NO `depth()` HERE, and that is a fix rather than an omission.
     //
     // It carried `depth(theme, 'control')` — a 3pt shadow — on every cell,

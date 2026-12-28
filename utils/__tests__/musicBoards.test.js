@@ -3,6 +3,7 @@ import {
   isAudioRow,
   musicBoardCounts,
   musicBoardFacts,
+  rowDestination,
   sharedBoardFacts,
   tracksForBoard,
 } from '../musicBoards';
@@ -193,5 +194,56 @@ describe('sharedBoardFacts', () => {
     // No count means nothing to clear, and a share with audio in it is more
     // usefully a playlist than a grid of sleeves.
     expect(sharedBoardFacts(3, undefined)).toEqual({ isMusic: true, trackCount: 3 });
+  });
+});
+
+/**
+ * ── WHERE ONE ROW LIVES ────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-27: "on notification of download finished ... on click
+ * redirect to that notification element, for a downloaded video let it be
+ * viewing this element on its board." The gallery acts on this; the rule
+ * itself is here so it can be read without six thousand lines around it.
+ */
+describe('rowDestination', () => {
+  const video = (tags) => ({ id: 'v1', type: 'video', tags: JSON.stringify(tags) });
+
+  it('shows a video in the viewer, on its board', () => {
+    expect(rowDestination(video(['Downloads', 'Trailers'])))
+      .toEqual({ tab: 'albums', board: 'Downloads', viewer: true });
+  });
+
+  it('still opens a row that is filed nowhere', () => {
+    // No board invented from nothing — the viewer is the point, not the grid.
+    expect(rowDestination(video([]))).toEqual({ tab: 'albums', board: null, viewer: true });
+    expect(rowDestination({ type: 'image' })).toEqual({ tab: 'albums', board: null, viewer: true });
+  });
+
+  it('sends a track to its playlist instead, and opens no viewer', () => {
+    // The vault's viewer is a photo viewer; a song's home is the one place
+    // with a transport.
+    expect(rowDestination(track('a1', ['Deep Work']), { musicBoard: true }))
+      .toEqual({ tab: 'music', board: 'Deep Work', viewer: false });
+  });
+
+  it('a track whose board the library cannot account for lands on the tab', () => {
+    // openBoard would land on a playlist page built from the audio library,
+    // and a board that library does not know is an empty page — while the
+    // Music tab itself is a working one. The same safe way to be wrong as
+    // musicBoardFacts.
+    expect(rowDestination(track('a1', ['Deep Work']), { musicBoard: false }))
+      .toEqual({ tab: 'music', board: null, viewer: false });
+    expect(rowDestination(track('a1', []))).toEqual({ tab: 'music', board: null, viewer: false });
+  });
+
+  it('reads a row the pond typed loosely', () => {
+    // Tags arrive as a JSON string on the wire and as an array from /meta;
+    // an mp3 whose `type` never got written is still a track.
+    expect(rowDestination({ type: 'video', tags: ['Downloads'] }).board).toBe('Downloads');
+    expect(rowDestination({ originalName: 'Psalm.mp3', tags: '["Audio"]' }, { musicBoard: true }))
+      .toEqual({ tab: 'music', board: 'Audio', viewer: false });
+    // A blank tag is not a board.
+    expect(rowDestination(video(['  ', 'Trailers'])).board).toBe('Trailers');
+    expect(rowDestination(null)).toEqual({ tab: 'albums', board: null, viewer: true });
   });
 });

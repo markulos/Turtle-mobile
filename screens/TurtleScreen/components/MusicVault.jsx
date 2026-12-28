@@ -40,7 +40,7 @@ const FOCUS_BUBBLE_BREAK = '#1F3A2E';
 import { AppPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
-import TimelineScrubber, { INDEX_BAR_REACH } from './TimelineScrubber';
+import TimelineScrubber, { INDEX_BAR_REACH, INDEX_HANDLE_REACH } from './TimelineScrubber';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
 import FaceStack from '../../../components/FaceStack';
 import FollowAlongTranscript from '../../../components/FollowAlongTranscript';
@@ -262,11 +262,10 @@ const LIST_WINDOW = 11;
  * tried was a compromise between the two because they were stacked on the
  * same edge.
  *
- * They are not stacked any more. The bar moved INBOARD (TimelineScrubber's
- * INDEX_RIGHT, 36) and its strip grows inward from there, so the outer
- * 36pt is the row's alone and this can simply be the number he asked for.
- * The bar is drawn over the duration where they meet, which is the
- * "even if it oversets" he gave with it.
+ * They are not stacked any more. The rail's touch strip starts INBOARD
+ * (TimelineScrubber's INDEX_RIGHT, 36) and grows inward from there, so the
+ * outer 36pt is the row's alone and this can simply be the number he asked
+ * for. Only the hairline is drawn out here, on the bezel itself.
  */
 const ROW_EDGE_PAD = 12;
 /** The space between a row's own children. Named because DUR_LANE counts it. */
@@ -275,21 +274,41 @@ const ROW_GAP = 12;
 const MORE_BTN_W = 24;
 /**
  * …and the DURATION's extra standoff, because it is the one thing in the row
- * that the bar is drawn straight through.
+ * the rail would otherwise be drawn straight through.
  *
- * The ⋯ is outboard of the bar (ROW_EDGE_PAD + MORE_BTN_W = 36, which is
- * exactly where the bar starts) and needs nothing. The duration lands right
- * behind it: at the plain gap its right edge is 48, and the bar runs 36 → 57,
- * so every time is sliced in half while the lettered bar is up — "59:59"
- * reading as "59:". Sliced text is the defect behind Mark's own standing
- * rule that nothing oversets its container, and "let the ⋯ overset" was not
- * a licence for it.
+ * The ⋯ is outboard of everything the rail draws inboard (ROW_EDGE_PAD +
+ * MORE_BTN_W = 36, which is exactly where the touch strip starts) and needs
+ * nothing. The duration lands right behind it: at the plain gap its right
+ * edge is 48, and the rail's track and alphabet run 48 → 73, so every time
+ * would be printed over — "59:59" with a letter in the middle of it. Mark's
+ * standing rule is that nothing oversets its container, and "let the ⋯
+ * overset" was not a licence for it.
  *
- * So the duration is pushed in past the bar's reach plus a little air. The
- * lane it leaves is where the bar is drawn, which is why the row looks
+ * So the duration is pushed in past INDEX_BAR_REACH plus a little air. The
+ * lane it leaves is where the rail is drawn, which is why the row looks
  * slightly airy there when the rail has faded — that gap is the rail's seat.
  */
 const DUR_LANE = Math.max(0, (INDEX_BAR_REACH + 4) - (ROW_EDGE_PAD + MORE_BTN_W + ROW_GAP));
+/**
+ * ── THE SORT LINE KEEPS THE RAIL'S LANE TOO ──────────────────────────────
+ *
+ * The duration is not the only thing that sits under the rail: "277 tracks
+ * · Recent" is the last line of the list's header, directly above the
+ * first track, which is exactly where the rail now begins. Unlike the
+ * duration — pushed in by DUR_LANE for the same reason — the sort key was
+ * laid straight through it.
+ *
+ * The larger of the two dresses' reaches, because this line is shown in
+ * both and the bar changes under it when you press the very control being
+ * kept clear. It lands just inboard of where the durations end, so the
+ * sort key reads as the head of that column rather than as something
+ * pushed off the edge.
+ *
+ * The search dock does NOT take this lane. It sits above where the line
+ * starts, so nothing of the rail is drawn across it, and Mark wants that
+ * field edge to edge.
+ */
+const RAIL_LANE = Math.max(16, Math.max(INDEX_BAR_REACH, INDEX_HANDLE_REACH) + 4);
 /**
  * The gutter every row in this file keeps, named because the rail clearance
  * is now expressed as "the gutter plus the strip" and the two have to agree.
@@ -863,6 +882,42 @@ export default function MusicVault({
   // The dock's measured height, reserved by every list as top padding so the
   // dock can float over them and leave without the rows jumping up.
   const listTopPad = dockH || (topInset + PICKER_GAP);
+  /**
+   * ── WHERE THE TRACKS ACTUALLY START ───────────────────────────────────
+   *
+   * Mark, 2026-12-26: "let the gradient and index scroll bar line be
+   * underneath transcript to start from there."
+   *
+   * The dock is not the only thing above the first track: Voice
+   * recordings, On this device, Playlists, Shared with you, Transcribe and
+   * the sort line are all in the list's HEADER, and the rail's cover only
+   * knew about the dock — so the line began beside Voice recordings and
+   * ran down a stack of destinations it does not index. Measured rather
+   * than counted, because four of those six rows are conditional.
+   *
+   * ±1 guard, as with dockH: this is set from inside the header's own
+   * layout, so an unguarded write is a render per measurement pass.
+   */
+  const [headRowsH, setHeadRowsH] = useState(0);
+  const onHeadRowsLayout = useCallback((e) => {
+    const h = Math.round(e.nativeEvent.layout.height);
+    if (h > 0) setHeadRowsH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
+  }, []);
+  // The first track's upper edge, at rest. Where BOTH dresses of the rail
+  // begin — see headStart, and TimelineScrubber for the two ways they get
+  // there from the one band they share.
+  const trackTopPx = listTopPad + headRowsH;
+  /**
+   * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with
+   * the content, so the head rides the list's OWN scroll — not
+   * `chromePx`, which stops at the chrome's travel and would leave the
+   * rail's top parked on rows that had already gone. Clamped at zero on
+   * the left so a rubber-band overscroll cannot drive the head PAST the
+   * first track and the rail overshoot downward.
+   */
+  const headRide = useMemo(() => (chromeScrollAnim
+    ? chromeScrollAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' })
+    : null), [chromeScrollAnim]);
   const musicMaxScroll = useSharedValue(1);
 
   // Group the list into runs of the same initial. `starts` follows the list's
@@ -2008,7 +2063,9 @@ export default function MusicVault({
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        paddingHorizontal: 16,
+        paddingLeft: 16,
+        // Not 16: the rail's head cover ends on this row. See RAIL_LANE.
+        paddingRight: RAIL_LANE,
         paddingTop: 14,
         paddingBottom: 8,
       },
@@ -2096,6 +2153,12 @@ export default function MusicVault({
     onQueryChange: onQueryChange || (() => {}),
     onSearchActiveChange,
     lift,
+    // No key beside the field on this tab, so the pill is the width of the
+    // page. Mark, 2026-12-26, of the refresh key that used to be there:
+    // "it does not match the aesthetic of the app … make the search bar be
+    // full width". The library refreshes itself on arrival; a key that
+    // re-fetches what you are already looking at was a developer's button.
+    fullWidth: true,
   });
   const { searching, displayQuery, displayItems: displayTracks } = search;
 
@@ -2615,7 +2678,9 @@ export default function MusicVault({
   // Transcribe. Not tracks — same row metrics so they read as part of the
   // list, with a chevron marking each as a push rather than a play.
   const headerRows = useCallback(() => (
-    <>
+    // A View rather than a fragment, for one reason: it is what the index
+    // rail measures to know where the first track begins. See trackTopPx.
+    <View testID="music-header-rows" onLayout={onHeadRowsLayout}>
       {/* ── Voice recordings ───────────────────────────────────────────────
           A FOLDER, not a playlist: what is in here is not in the library
           above it and not in the queue press-play builds, which is the whole
@@ -2787,10 +2852,10 @@ export default function MusicVault({
           <Text style={trackStyles.sortKeyText}>{sortAZ ? 'A–Z' : 'Recent'}</Text>
         </TouchableOpacity>
       </View>
-    </>
+    </View>
   ), [c, trackStyles, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
     voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
-    sortAZ, visibleTracks.length]);
+    sortAZ, visibleTracks.length, onHeadRowsLayout]);
 
   const renderPlaylistRow = useCallback(({ item }) => {
     // Through the same accessor the page below uses, so a playlist's count and
@@ -3148,11 +3213,17 @@ export default function MusicVault({
           the wrapper — that would carry dock and list together and move content
           at 2x the scroll. */}
       <Animated.View
+        testID="music-chrome-dock"
         pointerEvents="box-none"
         onLayout={(e) => {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h > 0) setDockH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
         }}
+        // The field and its refresh key stop where the rail's lane starts —
+        // The field runs to both margins: nothing stands beside it any more,
+        // and the rail no longer MASKS its head, it just starts lower down
+        // (TimelineScrubber's headStart). So there is nothing up here for a
+        // lane to protect.
         style={[styles.dockFloat, { paddingTop: topInset + PICKER_GAP, paddingHorizontal: 16, paddingBottom: 10, backgroundColor: c.background }, chromeShift]}
       >
         <VaultSearchDock
@@ -3162,11 +3233,10 @@ export default function MusicVault({
           accessibilityLabel="Search your music"
           cancelLabel="Cancel music search"
           clearLabel="Clear music search"
-          // No "add" here — music arrives by sharing a link, not from a picker.
-          // Refresh is the key this tab actually wants next to its field.
-          trailingIcon="refresh"
-          trailingLabel="Refresh the music library"
-          onTrailingPress={refreshLibrary}
+          // No key beside the field — see `fullWidth` on useVaultSearch above.
+          // Nothing arrives here from a picker (music comes by sharing a link),
+          // and refresh was a developer's button on a list that already
+          // reloads itself when you come back to it.
           onChangeText={onQueryChange}
           testIDPrefix="music-search"
         />
@@ -3243,6 +3313,9 @@ export default function MusicVault({
            * expects, not a contradiction.
            */
           showsVerticalScrollIndicator={!musicScrubEnabled}
+          // Named so a test can drive a real scroll at it — the rail's
+          // band grows off this list's offsets and nothing else.
+          testID="music-library-list"
           ref={listRef}
           // Searching swaps BOTH the data and the row — the library's cards for
           // the vault's result rows. `displayItems` rather than the matches
@@ -3345,18 +3418,25 @@ export default function MusicVault({
           visible full height to top edge of screen as a fixed rail along
           tracks but gradient tapper off behind the dock navbar overlay."
 
-          So the two dresses answer differently, which is the same split
-          they already make about where they stand (TimelineScrubber's
-          INDEX_RIGHT vs INDEX_LINE_RIGHT). The LINE is an indicator: it is
-          as long as the list is, from the first visible track down past
-          the dock. The LETTERED PANEL is something you read and press, and
-          it stays in the clear band it has always had — letters hidden
-          behind the search dock are letters nobody can land on.
+          The two dresses answered that differently for a day — the line
+          running the whole edge, the panel staying in its clear band —
+          and 2026-12-27 ends the split: "match the height extents and
+          gradients of the recents rail to the alphabetical rail." One
+          band now, the panel's, with the line's own head riding inside
+          it. See the props below.
 
-          The top is not SHORTENED while the chrome is up, it is COVERED
-          (headCover) — the rail's height decides how many letters print,
-          so an inset that changed per frame would be a React render per
-          frame. See the block by HEAD_FADE. */}
+          Mark, later the same day: "let the gradient and index scroll bar
+          line be underneath transcript to start from there." The first
+          track, then — not the first ROW. Voice recordings, Playlists,
+          Shared with you and Transcribe are destinations in the list's
+          header, and a track index that starts beside them claims to
+          index them. So the line begins at trackTopPx.
+
+          And it BEGINS there rather than being hidden to there. This was
+          a cover for a day — a band of page colour over the rail's head —
+          and a cover is a thing painted over whatever is behind it, which
+          up here is the rows and the search field. See the block by
+          HEAD_FADE for what replaced it. */}
       {musicScrubEnabled && (
         <TimelineScrubber
           scrollY={musicScrollY}
@@ -3364,27 +3444,76 @@ export default function MusicVault({
           data={musicScrubData}
           onJump={handleMusicScrubJump}
           inverted={false}
-          // The line starts where the TRACKS do once the chrome has gone:
-          // the safe area, which is where the notch shield clips them. Not
-          // 0 — the travel's first points would be behind that shield, so
-          // the dot would spend the top of the list invisible.
-          topInset={sortAZ ? topInset + 8 : Math.max(0, searchTopInset ?? topInset)}
+          /**
+           * ── ONE BAND, BOTH ORDERS ────────────────────────────────────
+           *
+           * Mark, 2026-12-27: "match the height extents and gradients of
+           * the recents rail to the alphabetical rail."
+           *
+           * They were two different rails wearing the same name. The
+           * lettered panel sat in a clear band — 8pt under the vault
+           * header, stopping above the now-playing bar, hard rounded caps
+           * at both ends. The line ran from the SAFE AREA (107pt higher,
+           * under the status bar) down past its own travel to the foot of
+           * the screen, tapering out behind the dock. Switching the sort
+           * changed the length of the scrollbar, which is not something a
+           * sort is allowed to do.
+           *
+           * So the band is one band, and the taper under the dock is one
+           * taper — it was the line's alone for a day, which is half of
+           * what made the two different lengths.
+           *
+           * …AND BOTH BEGIN ON THE FIRST TRACK. Mark, 2026-12-27: "let
+           * the alphabetical scroll index rail start from underneath
+           * transcript similar to the recent rail bar scroll bar", then
+           * "stretch out as needed to fill full height on scroll up".
+           *
+           * So the band is the WHOLE of it, in both orders, and where
+           * each dress actually starts drawing inside it is headStart's
+           * job — a transform for the line, a stepped layout for the
+           * panel, because an alphabet cannot be cut without being laid
+           * out again. See TimelineScrubber.
+           */
+          topInset={topInset + 8}
           bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // …and the line is DRAWN to the foot of the screen, fading out
-          // under the dock, while everything that marks a position still
-          // stops at the bound above. Same number: the taper is exactly
-          // the stretch the rail used to end short of.
-          bottomTail={sortAZ ? 0 : (nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // What stands over its head, and the node that takes it away.
-          // Only the line dress: the panel never reaches the dock.
+          /**
+           * …AND IT IS DRAWN PAST THAT, TO THE FOOT OF THE SCREEN.
+           *
+           * Mark, 2026-12-27: "on scroll down let the index scroll rail
+           * stretch out in the height direction all the way down to the
+           * bottom." Started at the first track and stopped above the
+           * dock, the rail had become a short bar floating in the middle
+           * of the right-hand edge.
+           *
+           * The same number as the bound above, which is what makes it
+           * exact: everything that MARKS a position — the travel, the
+           * letters, the grab — still stops where it stopped, and the bar
+           * alone carries on under the dock and ramps out there. A line
+           * that ends in mid-air reads as a line that was cut; one that
+           * fades under the dock reads as a line the dock sits on.
+           *
+           * Both dresses, unlike the day this first shipped: see the
+           * taper's own note in TimelineScrubber for why the lettered
+           * slab is allowed one now.
+           */
+          bottomTail={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          // Where the rail begins INSIDE that band, and the node that
+          // walks it up. BOTH dresses now — the scrubber picks the means
+          // from which one it is wearing.
+          //
+          // The FIRST TRACK, not the foot of the dock — the destination
+          // rows (Voice recordings … Transcribe) are above the tracks and
+          // are not what this rail indexes. See trackTopPx, and headRide
+          // for why it rides the list's own scroll rather than the
+          // chrome's node.
           //
           // NOT while searching: the whole page is lifted by `lift` then,
-          // on the search's own value rather than on the chrome's, so a
-          // cover riding chromePx would be parked over rows the dock has
-          // already left. Dropping it is right rather than merely cheap —
-          // with the dock at the top there is nothing left to hide behind.
-          headCover={!sortAZ && !searching && dockH > 0 && chromePx
-            ? { height: dockH, offset: chromePx, color: c.background }
+          // on the search's own value rather than on the scroll, so an
+          // edge riding either would sit on rows that have already gone.
+          // `offset` may be null — only the LINE rides it. The panel's head
+          // is stepped off the scrollY the rail already has.
+          headStart={!searching && dockH > 0 && headRowsH > 0
+            ? { y: trackTopPx, offset: headRide }
             : null}
           accent={MUSIC_TINT(c)}
           dark={theme.mode === 'dark'}

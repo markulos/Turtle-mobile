@@ -204,6 +204,9 @@ import { mergeFocusLog } from './utils/focusStats';
 // So a block started from the Focus tab still pings THIS device when it ends.
 import { getExpoPushTokenSafe } from '../../services/vaultPush';
 import { SCROLL_INDICATOR } from '../../utils/scrollIndicator';
+import { createScrollStorm } from '../../utils/scrollStorm';
+
+const agendaStorm = createScrollStorm('agenda');
 
 // The row's real board, or null. "None" is stored three ways — absent, empty,
 // and the legacy 'No Project' sentinel (see boardLabel) — and all three mean
@@ -2355,6 +2358,8 @@ export default function TasksScreen() {
   // going quiet for a beat closes it again.
   const onAgendaScroll = useCallback((e) => {
     scrollY.current = e.nativeEvent.contentOffset.y;
+    // Says so, by name, if this list ever scrolls itself without end. See utils/scrollStorm.
+    agendaStorm(scrollY.current);
     // The list is moving, so no touch feedback may fire off it (STYLE-RULES §3,
     // "a tap is not a gesture"). Stamped every frame; the gate decays on its own.
     markGesture();

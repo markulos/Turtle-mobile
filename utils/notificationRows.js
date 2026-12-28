@@ -57,6 +57,13 @@ export function shareGlyph(subjectType) {
     // Same two glyphs the chat's finished-block line uses (utils/focusLog).
     case 'focus': return 'brain';
     case 'break': return 'coffee';
+    // …nor are the things the POND did while you were elsewhere. One glyph
+    // per outcome, because "finished" and "could not" are the two answers a
+    // person is looking for and a single arrow makes them read the same.
+    case 'download': return 'download';
+    case 'download-failed': return 'download-off';
+    case 'upload': return 'tray-arrow-up';
+    case 'transcript': return 'text-recognition';
     default: return 'share-variant';
   }
 }
@@ -79,7 +86,19 @@ export function shareGlyph(subjectType) {
  * for itself (the pond stamps `read_at`).
  */
 /** Does this row name its own subject rather than a task? */
-const carriesSubject = (kind) => kind === 'share' || kind === 'focus';
+const SUBJECT_KINDS = new Set([
+  'share',
+  'focus',
+  // The pond reporting its own work (server services/batchNotices.js): a
+  // burst of downloads, an upload that landed through one of your links, a
+  // transcription that is ready. Like a focus row they name no task — and
+  // unlike a share they name no PERSON either, so the sentence never starts
+  // with "Someone".
+  'download',
+  'upload',
+  'transcript',
+]);
+export const carriesSubject = (kind) => SUBJECT_KINDS.has(kind);
 
 /** What happened, as the row's headline. */
 export function notificationLine(row) {
@@ -87,6 +106,23 @@ export function notificationLine(row) {
   if (row.kind === 'focus') {
     return row.subjectType === 'break' ? 'Break finished' : 'Focus session finished';
   }
+  /**
+   * ── WHAT THE POND DID WHILE YOU WERE ELSEWHERE ───────────────────────
+   *
+   * Mark, 2026-12-23: "notify on more actions and group uploads". These
+   * rows are a burst reported ONCE — the count is already in the label the
+   * pond composed ("3 downloads"), so the headline is the same short
+   * sentence whether it was one track or forty.
+   *
+   * No actor: a download finishing is not somebody doing something to you,
+   * and "Someone finished a download" about your own queue would be the one
+   * kind of wrong a notification must never be.
+   */
+  if (row.kind === 'download') {
+    return row.subjectType === 'download-failed' ? 'Download failed' : 'Download finished';
+  }
+  if (row.kind === 'upload') return 'New upload';
+  if (row.kind === 'transcript') return 'Transcription ready';
   if (row.kind === 'share') {
     // The whole of somebody's list is not a thing with a name.
     if (row.subjectType === 'all-tasks') return `${who} shared their calendar with you`;
@@ -137,24 +173,58 @@ export function notificationRows(payload) {
 }
 
 /**
- * Where a share notice goes when you tap it.
+ * The MEDIA ROW a notice is about, or null — its picture, and the thing a tap
+ * opens.
+ *
+ * Mark, 2026-12-27: "on notification of download finished, let the
+ * notifications show the thumbnail of what was downloaded and on click
+ * redirect to that notification element." Both halves are this one id, which
+ * the pond puts on a finished download's notice (services/batchNotices.js).
+ *
+ * Narrow on purpose. `subjectId` is a different thing on every other kind — an
+ * album name on an upload, a board's name on a share, a bucket key on a
+ * transcription — and treating one of those as a media id would send a tap to
+ * a photo that does not exist. So: a DOWNLOAD, and one that FINISHED. A failed
+ * one never became a row, which is why it still has nothing to open.
+ *
+ * Null against a pond that predates this and sends no id at all: the row is
+ * then exactly what it was, a sentence with a glyph.
+ *
+ * The web app has the same function over the same field
+ * (components/notifications/notificationRows.ts) — if one of them changes
+ * which rows count, so must the other.
+ */
+export function noticeMediaId(row) {
+  if (!row || row.kind !== 'download' || row.subjectType !== 'download') return null;
+  return row.subjectId || null;
+}
+
+/**
+ * Where a notice goes when you tap it.
  *
  * Returns `{ kind, id, ownerId, tab }`, or null for a notice that opens
  * nothing. `kind` is an OpenTarget kind for the screen that owns that sort of
- * share (null means "just go to the tab"), and `tab` is the tab to navigate to
+ * thing (null means "just go to the tab"), and `tab` is the tab to navigate to
  * — every vault share lives on Photos, whose gallery holds the whole pager
  * (boards, music, files).
  *
- * THE OWNER IS PART OF THE ADDRESS. A board is a NAME, so two members can both
- * have shared a "Trip" with you; the notice's actor is the owner, and the pair
- * is what identifies the share row to open. Leaving it out would open whichever
- * of the two happened to come back first.
+ * THE OWNER IS PART OF THE ADDRESS of a share. A board is a NAME, so two
+ * members can both have shared a "Trip" with you; the notice's actor is the
+ * owner, and the pair is what identifies the share row to open. Leaving it out
+ * would open whichever of the two happened to come back first. A download is
+ * your own and names an id, so it needs no owner.
  *
  * A kind this build has never heard of returns null rather than a guess: the
  * pond ships ahead of the phone, and landing somewhere wrong is worse than a
  * row that only tells you (which it still does — the sentence is the point).
  */
-export function shareTarget(row) {
+export function rowTarget(row) {
+  // A FINISHED DOWNLOAD OPENS THE THING ITSELF — the vault resolves the id and
+  // puts the item up on its board (MediaGallery's 'media' target). A burst of
+  // forty is one notice naming the first of them, which is the one the row is
+  // showing, and whose board is the board the other thirty-nine landed in.
+  const media = noticeMediaId(row);
+  if (media) return { kind: 'media', id: media, ownerId: '', tab: 'Photos' };
   if (!row || row.kind !== 'share') return null;
   const ownerId = row.actorId || '';
   const id = row.subjectId || '';
@@ -176,6 +246,20 @@ export function shareTarget(row) {
     case 'all-tasks': return { kind: null, id: '', ownerId, tab: 'Tasks' };
     default: return null;
   }
+}
+
+/**
+ * The glyph for one ROW, which is not always its subject's.
+ *
+ * A download row's grain lives in `subjectType` ('download' / the failed
+ * one), but a row written by an older pond may carry none — and a glyph is
+ * the only thing on the row that is not words, so falling through to the
+ * share icon would make a finished download look like somebody handing you
+ * something.
+ */
+export function rowGlyph(row) {
+  if (!row) return shareGlyph(null);
+  return shareGlyph(row.subjectType || row.kind);
 }
 
 /** How many of these have not been seen. */

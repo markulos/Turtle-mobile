@@ -115,6 +115,7 @@ import { FROST_OVERLAP } from '../../../utils/frostedChat';
 import { viewerImageUrl, viewerVideoUrl } from '../../../utils/mediaAttachments';
 import { firstLinkUrl, linkSegments } from '../../../utils/messageLinks';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
+import { createScrollStorm } from '../../../utils/scrollStorm';
 import {
   mergeThread, optimisticMessage, timeLabel, startsNewDay, dayLabel,
 } from '../../../utils/friendMessages';
@@ -145,6 +146,12 @@ const TOAST_MS = 1800;
  * object literal in the render body hands it a new identity on every render —
  * which here means every keystroke in the composer.
  */
+// Says so, by name, if a thread ever scrolls itself without end. See
+// utils/scrollStorm. Module scope: the handler must be the same function on
+// every render, and the counter must outlive them.
+const friendChatStorm = createScrollStorm('friend-chat');
+const noteFriendChatScroll = (e) => friendChatStorm(e?.nativeEvent?.contentOffset?.y);
+
 const CHAT_PINNED_TO_BOTTOM = {
   startRenderingFromBottom: true,
   autoscrollToBottomThreshold: 0.2,
@@ -958,6 +965,7 @@ function FriendChatPage({
             // The whole of the scroll behaviour, and the reason there is no
             // hand-rolled version of it here any more. See CHAT_PINNED_TO_BOTTOM.
             maintainVisibleContentPosition={CHAT_PINNED_TO_BOTTOM}
+            onScroll={noteFriendChatScroll}
             // FlashList ignores `style`, so the flex:1 lives on the wrapper View.
             contentContainerStyle={listContentStyle}
             keyboardDismissMode="on-drag"

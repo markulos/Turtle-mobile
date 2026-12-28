@@ -163,6 +163,38 @@ export function sharedBoardFacts(audioCount, total) {
 }
 
 /**
+ * WHERE ONE ROW LIVES — for something arriving from outside the vault.
+ *
+ * Mark, 2026-12-27: "on notification of download finished ... on click
+ * redirect to that notification element, for a downloaded video let it be
+ * viewing this element on its board."
+ *
+ * The same music-or-photos question this file exists for, asked of one row
+ * rather than of a board, because the answer is a different PLACE:
+ *
+ *  · a picture or a video is something you LOOK at. It opens in the viewer,
+ *    with its board up behind so closing the viewer leaves you where the
+ *    thing lives rather than back wherever you tapped from.
+ *  · a TRACK is not. The vault's viewer is a photo viewer, and a song's home
+ *    is its playlist on the Music tab — the one place with a transport. Its
+ *    board travels only when that board is a known music one: `openBoard`
+ *    lands on a playlist page built from the audio library, and a board the
+ *    library cannot account for would be an empty page where the Music tab
+ *    itself is a working one. Same "safe way to be wrong" as the rule above.
+ *
+ * ITS FIRST TAG is the board. A downloaded row usually carries exactly one,
+ * and where there are several nothing on a notification says which was meant.
+ *
+ * Pure, so the rule can be read and tested without the 6,000-line gallery
+ * that acts on it (MediaGallery.openMediaById).
+ */
+export function rowDestination(row, { musicBoard = false } = {}) {
+  const board = audioTags(row).map((t) => String(t).trim()).find(Boolean) || null;
+  if (isAudioRow(row)) return { tab: 'music', board: musicBoard ? board : null, viewer: false };
+  return { tab: 'albums', board, viewer: true };
+}
+
+/**
  * The rows of one music board, in the order the library has them.
  *
  * Matched case-insensitively for the same reason the counts are keyed that

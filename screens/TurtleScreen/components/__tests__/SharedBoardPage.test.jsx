@@ -1,8 +1,8 @@
 /**
  * SharedBoardPage — a board you are on with other people, opened.
  *
- * Two shapes of row reach it. One with a `kind` is a board everyone on it can
- * add to. One without came from a pond that has not learned that yet, and opens
+ * Two shapes of row reach it. One with a `kind` is a board whoever the pond
+ * says may add can add to. One without came from a pond that has not learned that yet, and opens
  * the older way: by its SHARE ID and nothing else, to look at. The first half
  * pins the older request as much as the UI.
  */
@@ -45,10 +45,30 @@ jest.mock('../../../../context/DownloadsContext', () => ({ useSharedBoardsVersio
 jest.mock('../../../../context/ServerContext', () => ({ getApiAuthToken: () => 'tok' }));
 jest.mock('../../../../context/ChromeContext', () => ({ useHideDock: () => {} }));
 
+// The phone's own photos: SharedBoardContribute.test.jsx owns that half.
+jest.mock('../../../../services/vaultAttach', () => ({
+  pickPhotos: jest.fn(), uploadPickedAsset: jest.fn(), uploadErrorMessage: (e) => String(e?.message || ''), uploadedName: (u) => String(u),
+}));
+// The video player. The real one is a native decoder; what these tests are
+// about is that there IS one, pointed at the clip, and that it is told to play.
+const mockPlayer = { play: jest.fn(), pause: jest.fn(), addListener: jest.fn(() => ({ remove: jest.fn() })), muted: true };
+const mockVideoSources = [];
+jest.mock('expo-video', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    useVideoPlayer: (source, setup) => { mockVideoSources.push(source); if (setup) setup(mockPlayer); return mockPlayer; },
+    VideoView: ({ testID, nativeControls }) => React.createElement(View, { testID, nativeControls }),
+  };
+});
+
 import React from 'react';
 import { Alert } from 'react-native';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import SharedBoardPage from '../SharedBoardPage';
+
+// A mount of this page costs the best part of a second in this harness.
+jest.setTimeout(60000);
 
 const theme = {
   colors: {
@@ -154,12 +174,46 @@ describe('SharedBoardPage', () => {
     spy.mockRestore();
   });
 
-  test('video and audio are marked rather than shown as dead stills', async () => {
-    const api = okApi([item('m1', { type: 'video' }), item('m2', { type: 'audio' })]);
-    const view = await draw(api);
+  test('a track is marked rather than shown as a dead still', async () => {
+    const view = await draw(okApi([item('m2', { type: 'audio' })]));
+    await waitFor(() => expect(view.getByTestId('shared-item-m2')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('shared-item-m2'));
+    await waitFor(() => expect(view.getByText('m2.jpg')).toBeTruthy());
+  });
+
+  /**
+   * Mark, 2026-12-27: "the .mov videos and the one in particular was in the
+   * harry potter shared board that closes the board on play of video". The
+   * whole page was one "tap to close" area with no player behind its Play key.
+   */
+  test('a video plays from its own file, a touch on it does not close it, and only one player is held', async () => {
+    mockPlayer.play.mockClear();
+    mockVideoSources.length = 0;
+    const view = await draw(okApi([
+      item('v1', { type: 'video', rawUrl: '/api/media/raw/v1.mov' }),
+      item('v2', { type: 'video', rawUrl: '/api/media/raw/v2.mov' }),
+    ]));
+    await waitFor(() => expect(view.getByTestId('shared-item-v1')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('shared-item-v1'));
+    const video = await view.findByTestId('shared-video-v1');
+    expect(video.props.nativeControls).toBe(true);
+    expect(mockVideoSources.at(-1)).toEqual({ uri: 'https://pond/api/media/raw/v1.mov', headers: { Authorization: 'Bearer tok' } });
+    expect(mockPlayer.play).toHaveBeenCalled();
+    expect(view.queryByTestId('shared-video-v2')).toBeNull();
+
+    await fireEvent.press(view.getByTestId('shared-video-page-v1'));
+    expect(view.getByText('1 of 2')).toBeTruthy();
+    await fireEvent.press(view.getByLabelText('Close video'));
+    await waitFor(() => expect(view.queryByText('1 of 2')).toBeNull());
+  });
+
+  test('a photo still closes on a tap', async () => {
+    const view = await draw(okApi([item('m1'), item('m2')]));
     await waitFor(() => expect(view.getByTestId('shared-item-m1')).toBeTruthy());
-    fireEvent.press(view.getByTestId('shared-item-m1'));
-    await waitFor(() => expect(view.getByText('m1.jpg')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('shared-item-m1'));
+    await waitFor(() => expect(view.getByText('1 of 2')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('shared-photo-page-m1'));
+    await waitFor(() => expect(view.queryByText('1 of 2')).toBeNull());
   });
 
   test('a second page is appended without duplicating a shifted row', async () => {
@@ -217,11 +271,11 @@ describe('SharedBoardPage', () => {
   });
 });
 
-describe('a board everyone on it can add to', () => {
+describe('a board I may add to', () => {
   const me = { userId: 'u_me', name: 'Mark', me: true };
   const bea = { userId: 'u_bea', name: 'Bea', me: false };
   const SHARED = {
-    kind: 'album', album: 'Trip / 2026', ownerUserId: 'u_bea', ownerName: 'Bea', mine: false,
+    kind: 'album', album: 'Trip / 2026', ownerUserId: 'u_bea', ownerName: 'Bea', mine: false, canAdd: true,
     shareId: 'share_1', people: [bea, me], counts: { media: 2, note: 1, canvas: 1 }, covers: [],
   };
   const theirs = item('v1', { type: 'video', originalName: 'Beach.mov', entryId: 'e_v1', addedBy: bea, mine: false, canRemove: false });
@@ -235,7 +289,7 @@ describe('a board everyone on it can add to', () => {
       get: jest.fn(async (path) => {
         if (path.startsWith('/shared-boards/items')) {
           const items = on[/type=(\w+)/.exec(path)[1]];
-          return { people: [bea, me], items, total: items.length, hasMore: false };
+          return { canAdd: true, people: [bea, me], items, total: items.length, hasMore: false };
         }
         if (path.startsWith('/media/gallery')) return { items: [item('mine9', { type: 'video', originalName: 'Surf.mov' })] };
         if (path === '/canvases/c1') return { canvas: { id: 'c1', name: 'Route', items: [] } };
@@ -261,13 +315,13 @@ describe('a board everyone on it can add to', () => {
     expect(view.getByLabelText('Beach.mov, added by bea')).toBeTruthy();
   });
 
-  test('plays a video somebody else put there, with the token the player needs', async () => {
-    const view = await open(pond());
-    await fireEvent.press(view.getByTestId('shared-item-v1'));
-    await fireEvent.press(await view.findByLabelText('Play Beach.mov'));
-    const player = await view.findByTestId('player');
-    expect(player.props.uri).toBe('https://pond/api/media/video/v1');
-    expect(player.props.headers).toEqual({ Authorization: 'Bearer tok' });
+  test('offers no way to add once the pond says I may only look', async () => {
+    // The card said yes a moment ago; the answer about the board itself wins.
+    const view = await draw(pond({ get: jest.fn(async () => ({ canAdd: false, people: [bea, me], items: [], total: 0, hasMore: false })) }), { board: SHARED });
+    await waitFor(() => expect(view.getByText(/Its owner can let you add to it/)).toBeTruthy());
+    expect(view.queryByTestId('shared-board-add')).toBeNull();
+    // Its notes and canvases are still there to look at.
+    expect(view.getByTestId('board-pill-note')).toBeTruthy();
   });
 
   test('offers to take off only what the pond says I may, and does it at once', async () => {
@@ -276,7 +330,7 @@ describe('a board everyone on it can add to', () => {
     await fireEvent.press(view.getByTestId('shared-item-v1'));
     await view.findByText('Added by Bea');
     expect(view.queryByTestId('shared-item-remove')).toBeNull();
-    await fireEvent.press(view.getByLabelText('Close photo'));
+    await fireEvent.press(view.getByLabelText('Close video'));
 
     await fireEvent.press(view.getByTestId('shared-item-p1'));
     await fireEvent.press(await view.findByTestId('shared-item-remove'));

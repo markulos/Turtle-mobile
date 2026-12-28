@@ -1768,6 +1768,62 @@ describe('a track the library does not contain', () => {
     });
 
     /**
+     * …AND IT STARTS WHERE THE LINE DOES. Mark, 2026-12-27: "let the
+     * alphabetical scroll index rail start from underneath transcript
+     * similar to the recent rail bar scroll bar."
+     *
+     * The panel cannot be cut by a transform the way the line is — its
+     * letters are laid out from the band's height — so it takes the same
+     * starting line as a BOUND. Which makes this measurable: the strip's
+     * own top is the first track's upper edge.
+     */
+    test('…and the lettered panel begins on the first track, not under the header', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} topInset={160} />);
+      await fireEvent.press(view.getByTestId('music-sort-toggle'));
+      await waitFor(() => expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy());
+      const topOf = () => Object.assign(
+        {}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || []).flat(),
+      ).top;
+      // Unmeasured, it keeps the old bound — 8pt under the vault header.
+      expect(topOf()).toBe(168);
+      await act(async () => {
+        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 220 } } });
+        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+      });
+      // …and with both halves in, the dock's room plus the header above
+      // the first track — the same 520 the line is drawn from.
+      expect(topOf()).toBe(520);
+      /**
+       * …AND IT GROWS BACK AS THE HEADER GOES. Mark, 2026-12-27:
+       * "stretch out as needed to fill full height on scroll up."
+       *
+       * In STEPS, because this one is a layout and not a transform: the
+       * letters are placed by the band's height, so the band has to be
+       * laid out again for them to move with it. Rounded UP, so the band
+       * is never shorter than the bar drawn in it.
+       */
+      const scrollTo = async (y) => act(async () => {
+        fireEvent.scroll(view.getByTestId('music-library-list'), {
+          nativeEvent: {
+            contentOffset: { y },
+            contentSize: { height: 4000, width: 402 },
+            layoutMeasurement: { height: 800, width: 402 },
+          },
+        });
+      });
+      // 352 of room (520 − 168), hidden in 24pt steps: 100 scrolled leaves
+      // 252, which rounds up to the 264 step.
+      await scrollTo(100);
+      expect(topOf()).toBe(168 + 264);
+      await scrollTo(300);
+      expect(topOf()).toBe(168 + 72);
+      // …and past the header it is the full band, to the point.
+      await scrollTo(900);
+      expect(topOf()).toBe(168);
+    });
+
+    /**
      * …AND THE PAGE IT IS NOT ON DOES NOT GET IT.
      *
      * The gallery's own two rails have been gated on their tab since they
@@ -1792,11 +1848,12 @@ describe('a track the library does not contain', () => {
       expect(grab.props.accessibilityRole).toBe('adjustable');
       const flat = Object.assign({}, ...[].concat(grab.props.style || {}));
       expect(flat.top).toBe(0);
-      // …and it stops where the TRAVEL does, which is no longer the foot of
-      // the strip. The strip runs on to the bottom of the screen so the line
-      // can fade out under the floating dock (Mark, 2026-12-26: "gradient
-      // tapper off behind the dock navbar overlay"); a touch strip that
-      // followed it there would take the dock's own corner.
+      // …and it stops where the TRAVEL does, which is not where the strip
+      // does. The strip runs on to the foot of the screen so the bar can
+      // ramp out under the floating dock (2026-12-26, "gradient tapper off
+      // behind the dock navbar overlay"; 2026-12-27, "stretch out in the
+      // height direction all the way down to the bottom"). A touch strip
+      // that followed it there would take the dock's own corner.
       const strip = Object.assign({}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || {}));
       expect(strip.bottom).toBe(0);
       expect(flat.bottom).toBeGreaterThan(0);
@@ -1806,6 +1863,64 @@ describe('a track the library does not contain', () => {
       // relation against the bar's own constants. This half only pins that
       // something strip-shaped is really mounted.
       expect(flat.width).toBeGreaterThanOrEqual(28);
+    });
+
+    /**
+     * WHERE THE LINE BEGINS, MEASURED — not scanned.
+     *
+     * Mark, 2026-12-26: "let the gradient and index scroll bar line be
+     * underneath transcript to start from there." The destination rows
+     * (Voice recordings … Transcribe) are the list's HEADER, so the thing
+     * that decides this is two layout passes multiplied out, and a source
+     * scan can only pin that the right names were used. This pins the
+     * number: the line's top edge lands on the first track's upper edge.
+     */
+    test('the line begins at the first TRACK, not at the first row', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const { Animated } = require('react-native');
+      const scroll = new Animated.Value(0);
+      const view = await render(
+        <MusicVault onClose={jest.fn()} chromeScrollAnim={scroll} chromePx={scroll} />,
+      );
+      // The head is nothing until both halves have measured themselves.
+      await act(async () => {
+        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 120 } } });
+        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+        fireEvent(view.getByTestId('timeline-scrubber'), 'layout', { nativeEvent: { layout: { height: 700 } } });
+      });
+      /**
+       * The drawn line is SHORTENED, not covered. Mark, 2026-12-26: "let
+       * the gradient overlay exist underneath transcript, recent and the
+       * various button overlays, and the search input." A cover cannot be
+       * underneath anything here — the strip is mounted after the list —
+       * so there is no cover and nothing of the page is painted over.
+       */
+      expect(view.queryByTestId('scrubber-head-cover')).toBeNull();
+      const flat = (node) => Object.assign({}, ...[].concat(node.props.style || []).flat());
+      const ramps = view.getAllByTestId('scrubber-rail-head');
+      // One ramp per drawn lane: the hairline at the bezel, and the track
+      // the handle rides. Both start at the same row or the two disagree.
+      expect(ramps).toHaveLength(2);
+      // The dock's reserved room PLUS the header above the first track —
+      // 120 alone was the bug, the line starting beside Voice recordings.
+      // Read off the ramp's resting offset, which IS the line's top edge.
+      const ramp = flat(ramps[0]);
+      const offsetAt = (style) => {
+        const t = (style.transform || []).find((x) => 'translateY' in x);
+        return t && t.translateY && typeof t.translateY.__getValue === 'function'
+          ? t.translateY.__getValue()
+          : t && t.translateY;
+      };
+      // 420 less the band's own top (topInset + 8, and topInset is 0 in
+      // this harness): the head is measured from where the RAIL starts,
+      // not from the screen's edge.
+      //
+      // Only the RESTING offset is measurable from here: the node is
+      // native-driven, so the host's style keeps the value it mounted with
+      // and `scroll.setValue` moves nothing a JS test can read. What that
+      // offset becomes under scroll is pinned in scrubberCost.scan instead
+      // — the interpolation that maps the scroll onto it, by name.
+      expect(offsetAt(ramp)).toBe(412);
     });
 
     test('no rail while another vault page is the one on screen', async () => {

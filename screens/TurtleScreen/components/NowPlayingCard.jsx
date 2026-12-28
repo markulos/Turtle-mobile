@@ -535,6 +535,16 @@ const INK = {
 const PLAY_GLYPH = 36;
 const PLAY_KEY = 48;
 const SIDE_GLYPH = 30;
+/**
+ * The mode keys are SMALLER than the three that drive playback — 22 against
+ * 30 and 36.
+ *
+ * They are a state you set once and look at afterwards, not something you aim
+ * at while a track is playing, and drawing them the same size as Next would
+ * make a five-key row with no centre. The hit slop is the same 14, so the
+ * target stays well over the floor.
+ */
+const MODE_GLYPH = 22;
 
 /**
  * The air between the strip's blocks on the OPEN card — and, under the
@@ -1217,6 +1227,19 @@ export default function NowPlayingCard({
    * music library, and away from the Media tab there is nobody to ask.
    */
   onOptions,
+  /**
+   * HOW THE QUEUE PLAYS — Mark, 2026-12-28: "an option for replay all or
+   * replay one and shuffle".
+   *
+   * 'off' | 'all' | 'one' and a boolean, straight off the player
+   * (MusicPlayerContext), with the handlers that step them. Absent on a host
+   * that does not carry them, and then the two keys are not drawn at all —
+   * the same bargain `onOptions` above strikes.
+   */
+  repeat = null,
+  shuffle = false,
+  onCycleRepeat,
+  onToggleShuffle,
   onExpandedChange,
   /** (points: number) => void — how much the collapsed card occupies. */
   onBandHeight,
@@ -2273,6 +2296,41 @@ export default function NowPlayingCard({
     transform: [{ translateX: slide.value * SWEEP }],
   }));
 
+  /**
+   * A MODE key — shuffle and repeat.
+   *
+   * Not `key` below: these two are never disabled (there is always an answer
+   * to "shuffle?"), and what they have instead is a LIT state, which is the
+   * only thing on the card that says which mode the queue is in. Lit is the
+   * track's own tint, the way every other "this is on" in the player reads;
+   * off is the quiet ink, so an untouched pair sits back behind the three
+   * keys that drive playback.
+   *
+   * `accessibilityState.selected` as well as the label, because a glyph that
+   * is merely a different colour is nothing at all to a screen reader.
+   */
+  /**
+   * …and they only take a touch once the card has SETTLED open — the same gate
+   * the ⋯ key uses. While it is a strip the whole transport row is the
+   * open/close tap, and an invisible button at each end of it is how you mean
+   * to open the player and turn shuffle on instead.
+   */
+  const modeKeyTouch = resting === FULL ? 'box-none' : 'none';
+
+  const modeKey = (name, lit, onPress, label, testKey) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!lit }}
+      hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
+      onPress={() => { tapHaptic(); onPress?.(); }}
+      style={({ pressed }) => [{ opacity: pressed ? 0.6 : 1 }]}
+      testID={`now-playing-${testKey}`}
+    >
+      <Icon name={name} size={MODE_GLYPH} color={lit ? tint : INK.quiet} />
+    </Pressable>
+  );
+
   const key = (name, size, enabled, onPress, label) => (
     <Pressable
       accessibilityRole="button"
@@ -2717,6 +2775,35 @@ export default function NowPlayingCard({
                   remeasure();
                 }}
               >
+                {/* ── SHUFFLE AND REPEAT ─────────────────────────────────
+                    Mark, 2026-12-28: "an option for replay all or replay one
+                    and shuffle." The outer pair of a five-key transport, in
+                    the order every music app puts them in and the web's own
+                    now-playing panel already uses: shuffle, prev, play, next,
+                    repeat.
+
+                    ABSOLUTE inside the keys row, for the reason the ⋯ and the
+                    ball key are: this row's measured height is the distance
+                    the open/close spring animates against, and a key in the
+                    flow would change the travel. It also keeps the three keys
+                    exactly where they were — centred, 36 apart — so the BAR
+                    is untouched, which matters because the bar's transport is
+                    this same row compacted.
+
+                    Only on the OPEN card. As a strip the whole row is the
+                    open/close tap, and two more targets inside it is how you
+                    mean to press play and turn shuffle on instead. */}
+                {onToggleShuffle ? (
+                  <Reanimated.View style={[styles.modeKeyLeft, optionsKeyStyle]} pointerEvents={modeKeyTouch}>
+                    {modeKey(
+                      'shuffle-variant',
+                      shuffle,
+                      onToggleShuffle,
+                      shuffle ? 'Shuffle on' : 'Shuffle off',
+                      'shuffle',
+                    )}
+                  </Reanimated.View>
+                ) : null}
                 {key('rewind', SIDE_GLYPH, canPrev, () => stepTo(-1, onPrev), 'Previous track')}
                 <Pressable
                   accessibilityRole="button"
@@ -2748,6 +2835,20 @@ export default function NowPlayingCard({
                   )}
                 </Pressable>
                 {key('fast-forward', SIDE_GLYPH, canNext, () => stepTo(1, onNext), 'Next track')}
+                {onCycleRepeat ? (
+                  <Reanimated.View style={[styles.modeKeyRight, optionsKeyStyle]} pointerEvents={modeKeyTouch}>
+                    {modeKey(
+                      // ONE glyph with a 1 in it, which is the whole of how
+                      // "this track again" is told from "the queue again" —
+                      // the lit state alone cannot say which of the two it is.
+                      repeat === 'one' ? 'repeat-once' : 'repeat',
+                      repeat === 'all' || repeat === 'one',
+                      onCycleRepeat,
+                      repeat === 'one' ? 'Repeat this track' : repeat === 'all' ? 'Repeat all' : 'Repeat off',
+                      'repeat',
+                    )}
+                  </Reanimated.View>
+                ) : null}
               </Reanimated.View>
 
               {/* ── THE BALL KEY ───────────────────────────────────────
@@ -3174,6 +3275,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 36,
   },
+  /**
+   * Shuffle and repeat, at the ends of the transport row.
+   *
+   * ABSOLUTE and vertically centred, exactly like the ⋯ key: this row's
+   * measured height is the travel the open/close spring runs against, and
+   * anything in its flow would change that distance. It is also what keeps
+   * the three playback keys on the centre they share with the BAR's.
+   *
+   * 26 in from the edge: clear of the screen's own rounding, and far enough
+   * from `rewind` (which sits 36 + a 30pt glyph from the middle) that the
+   * two hit areas do not overlap on a narrow phone.
+   */
+  modeKeyLeft: { position: 'absolute', left: 26, top: 0, bottom: 0, justifyContent: 'center' },
+  modeKeyRight: { position: 'absolute', right: 26, top: 0, bottom: 0, justifyContent: 'center' },
   /**
    * THE GLYPH IS THE BUTTON — no disc behind it.
    *

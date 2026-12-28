@@ -80,6 +80,8 @@ import {
 } from '../../../../utils/zoomMath';
 
 /** Zoom snap-back / double-tap timing: short and eased-out. */
+// How long after a pinch the single finger still down counts as its leftover.
+const LEFTOVER_MS = 2500;
 const ZOOM_SETTLE = { duration: 240, easing: Easing.out(Easing.cubic) };
 /** A cancelled pull springing home, carrying the release velocity. */
 const HOME_SPRING = { damping: 26, stiffness: 260, mass: 1 };
@@ -115,6 +117,22 @@ export default function ViewerStage({
   const basePagerX = useSharedValue(0);
   const baseTx = useSharedValue(0);
   const baseTy = useSharedValue(0);
+  // A pinch happened since the last finger came down ALONE: the single finger
+  // still on the glass is what the pinch left behind, not a new gesture.
+  const afterPinch = useSharedValue(false);
+  // When that pinch ended (0 while it is still going). The mark above is
+  // cleared by the next finger to come down alone; this is the net under it.
+  // If that touch event were ever missed the mark would stand for good and no
+  // photo could be swiped again, so it also lapses LEFTOVER_MS after the pinch.
+  const pinchEndedAt = useSharedValue(0);
+  // Decided once, when the pan starts: is this the finger a pinch left behind?
+  const panLeftover = useSharedValue(false);
+  // Where the pan's own translation stood when that leftover finger took over.
+  // The recogniser has been counting since the first finger landed, so its
+  // translation already holds everything the pinch moved: used raw, the photo
+  // jumped by that much the instant one finger lifted.
+  const panZeroX = useSharedValue(0);
+  const panZeroY = useSharedValue(0);
   const pinchBaseScale = useSharedValue(1);
   const pinchRaw = useSharedValue(1);
   const pinchOriginX = useSharedValue(0);
@@ -259,6 +277,11 @@ export default function ViewerStage({
       // the two-finger drag. Letting both read the same fingers made them
       // fight over tx/ty, and lifting one finger threw the photo.
       .maxPointers(1)
+      .onTouchesDown((e) => {
+        'worklet';
+        // A finger coming down alone starts a touch of its own.
+        if (e.numberOfTouches === 1) afterPinch.value = false;
+      })
       .onBegin(() => {
         'worklet';
         // Touching a moving pager stops it under the finger (interruptible).
@@ -281,67 +304,84 @@ export default function ViewerStage({
         mode.value = MODE.NONE;
         panActive.value = true;
         startX.value = e.x;
+        const leftover = afterPinch.value
+          && (pinchEndedAt.value === 0 || Date.now() - pinchEndedAt.value < LEFTOVER_MS);
+        if (!leftover) afterPinch.value = false;
+        panLeftover.value = leftover;
+        panZeroX.value = leftover ? e.translationX : 0;
+        panZeroY.value = leftover ? e.translationY : 0;
         basePagerX.value = sv.pagerX.value;
         baseTx.value = sv.tx.value;
         baseTy.value = sv.ty.value;
-        cancelAnimation(sv.tx);
-        cancelAnimation(sv.ty);
+        // The leftover finger on an UNZOOMED photo takes nothing over: the
+        // pinch's own settle (back from below 1x, say) is left to finish.
+        if (!(leftover && sv.scale.value <= ZOOMED_EPSILON)) {
+          cancelAnimation(sv.tx);
+          cancelAnimation(sv.ty);
+        }
         cancelAnimation(sv.dragX);
         cancelAnimation(sv.dragY);
         runOnJS(onDragBegin)();
       })
       .onUpdate((e) => {
         'worklet';
+        const travelX = e.translationX - panZeroX.value;
+        const travelY = e.translationY - panZeroY.value;
         if (mode.value === MODE.NONE) {
           mode.value = lockMode({
-            dx: e.translationX, dy: e.translationY, startX: startX.value,
+            dx: travelX, dy: travelY, startX: startX.value,
             zoomed: sv.scale.value > ZOOMED_EPSILON,
+            afterPinch: panLeftover.value,
           });
           if (mode.value === MODE.NONE) return;
         }
         const m = mode.value;
         if (m === MODE.PAGE) {
           sv.pagerX.value = pagerOffset(
-            basePagerX.value + e.translationX, sv.activeIndex.value, sv.count.value, sv.width,
+            basePagerX.value + travelX, sv.activeIndex.value, sv.count.value, sv.width,
           );
           return;
         }
         if (m === MODE.DISMISS || m === MODE.EDGE_BACK) {
           // Two-axis follow: the photo goes where the thumb goes.
-          sv.dragX.value = e.translationX;
-          sv.dragY.value = e.translationY;
+          sv.dragX.value = travelX;
+          sv.dragY.value = travelY;
           return;
         }
         if (m === MODE.ZOOM_PAN) {
           const content = containSize(sv.width, sv.height, sv.aspect.value);
           const boundX = panBound(content.width, sv.width, sv.scale.value);
           const boundY = panBound(content.height, sv.height, sv.scale.value);
-          const split = splitZoomPan(baseTx.value + e.translationX, boundX);
+          const split = splitZoomPan(baseTx.value + travelX, boundX);
           sv.tx.value = split.inside;
           // Past the image edge the overflow drives the pager: the next photo
           // slides in while this one stays zoomed.
           sv.pagerX.value = split.spill === 0
             ? 0
             : pagerOffset(split.spill, sv.activeIndex.value, sv.count.value, sv.width);
-          sv.ty.value = rubberClamp(baseTy.value + e.translationY, boundY);
+          sv.ty.value = rubberClamp(baseTy.value + travelY, boundY);
         }
         // DETAILS: the photo stays put; the release decides.
       })
       .onEnd((e) => {
         'worklet';
-        finishPan(e.translationX, e.translationY, e.velocityX, e.velocityY);
+        finishPan(e.translationX - panZeroX.value, e.translationY - panZeroY.value, e.velocityX, e.velocityY);
       })
       .onFinalize((e) => {
         'worklet';
         // Cancelled by the system (or ended without onEnd): settle with no
         // velocity. A no-op after a clean onEnd — finishPan runs once.
-        finishPan(e.translationX, e.translationY, 0, 0);
+        finishPan(e.translationX - panZeroX.value, e.translationY - panZeroY.value, 0, 0);
       });
 
     // ── pinch ─────────────────────────────────────────────────────────────
     const pinch = Gesture.Pinch()
       .onStart((e) => {
         'worklet';
+        // Marked whether or not this page zooms: the finger a two-finger touch
+        // leaves behind is never a fresh pan (see lockMode).
+        afterPinch.value = true;
+        pinchEndedAt.value = 0;
         if (!sv.zoomEnabled.value) return;
         cancelAnimation(sv.tx);
         cancelAnimation(sv.ty);
@@ -358,6 +398,10 @@ export default function ViewerStage({
       .onUpdate((e) => {
         'worklet';
         if (!sv.zoomEnabled.value) return;
+        // One finger has lifted and the recogniser has not ended yet: its focal
+        // point is now the remaining finger, half a hand away from where the
+        // midpoint was. Following it throws the photo. Hold still instead.
+        if (e.numberOfPointers < 2) return;
         const raw = pinchBaseScale.value * e.scale;
         pinchRaw.value = raw;
         const next = raw < MIN_SCALE
@@ -370,6 +414,11 @@ export default function ViewerStage({
         // fingers stay under the fingers.
         sv.tx.value = focalTranslate(fx, pinchOriginX.value, next);
         sv.ty.value = focalTranslate(fy, pinchOriginY.value, next);
+      })
+      .onFinalize(() => {
+        'worklet';
+        // Ended, failed or cancelled: the clock on the leftover finger starts.
+        pinchEndedAt.value = Date.now();
       })
       .onEnd(() => {
         'worklet';

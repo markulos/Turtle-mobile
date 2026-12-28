@@ -161,3 +161,28 @@ describe('clampIndex', () => {
     expect(clampIndex(3, 0)).toBe(0);
   });
 });
+
+/**
+ * Mark, 2026-12-27: "on pinch zoom in pictures ... it has a jerk at the end as
+ * if it goes to one finger".
+ *
+ * It did go to one finger. Two fingers rarely lift on the same frame, and the
+ * one still down is a legal single-finger pan: it could page, dismiss or open
+ * the details of a photo nobody meant to move, and its travel was counted from
+ * where the PINCH began, so it started with a jump. iOS Photos lets that finger
+ * move a zoomed photo and do nothing else.
+ */
+describe('the finger left over after a pinch', () => {
+  test('on an unzoomed photo it locks no mode, however far it travels', () => {
+    for (const [dx, dy] of [[40, 0], [0, 160], [0, -90], [30, 1]]) {
+      expect(lockMode({ dx, dy, startX: 10, zoomed: false, afterPinch: true })).toBe(MODE.NONE);
+    }
+  });
+  test('on a zoomed photo it pans the photo, as a fresh finger would', () => {
+    expect(lockMode({ dx: 2, dy: 1, startX: 100, zoomed: true, afterPinch: true })).toBe(MODE.ZOOM_PAN);
+  });
+  test('a finger that came down alone is unchanged', () => {
+    expect(lockMode({ dx: 20, dy: 0, startX: 100, zoomed: false, afterPinch: false })).toBe(MODE.PAGE);
+    expect(lockMode({ dx: 2, dy: 30, startX: 100, zoomed: false })).toBe(MODE.DISMISS);
+  });
+});

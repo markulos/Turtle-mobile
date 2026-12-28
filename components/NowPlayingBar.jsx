@@ -52,6 +52,7 @@ function NowPlayingBar() {
     activeTrack, isPlaying, preparing, preparingPct, preparingStalled,
     interrupted, resumeInterrupted, ready,
     togglePlayback, previous, next, seekTo,
+    repeat, shuffle, cycleRepeat, toggleShuffle,
   } = useMusicPlayer();
   // The bar is the one place that draws the playhead itself, so it is the one
   // place that follows it.
@@ -181,6 +182,14 @@ function NowPlayingBar() {
       canNext={vault ? vault.canNext : true}
       onPrev={previous}
       onNext={next}
+      // How the queue plays. Unlike the caption and the ⋯ these need nothing
+      // from the vault — the player owns them — so they come straight from the
+      // player here rather than through the MusicBall seam, which is why the
+      // two keys are on the open card on every tab and not only the Media one.
+      repeat={repeat}
+      shuffle={shuffle}
+      onCycleRepeat={cycleRepeat}
+      onToggleShuffle={toggleShuffle}
       onToggle={onToggle}
       toggleLabel={toggleLabel}
       onSeek={seekTo}

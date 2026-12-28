@@ -4,8 +4,10 @@
  * A board is named by (kind, owner, name), never by its name alone: two people
  * can each own a "Trip" and they are different boards. `kind` is the pond's
  * word: 'album' is a photo board (a playlist too), 'project' a planner board.
- * Everyone on one sees all of it and may add things of their OWN; whoever added
- * a thing, or the board's owner, takes it off again.
+ * Everyone on one sees all of it. Who may add things of their OWN is the pond's
+ * answer (`canAdd`): on a photo board the owner picks them person by person, on
+ * a planner board it is everyone. Whoever added a thing, or the board's owner,
+ * takes it off again.
  *
  * Server: routes/sharedBoards.js. Pure: no React.
  */
@@ -32,6 +34,7 @@ export function boardRow(b) {
     ownerName: b.owner?.name || 'Someone',
     ownerAvatarUrl: b.owner?.avatarUrl || null,
     mine: !!b.mine,
+    canAdd: !!b.canAdd,
     // What takes me off this board. Null on my own.
     shareId: b.shareId || null,
     people: b.people || [],

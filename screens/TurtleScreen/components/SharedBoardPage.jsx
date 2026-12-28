@@ -2,11 +2,16 @@
  * SharedBoardPage — a board you are on with other people, opened.
  *
  * Everyone on it gets this same page, the owner included: its photos and
- * videos, its notes, its canvases, who put each one there, and a key that adds
- * things of your own. What you add stays yours. You can take it off again, and
- * so can the board's owner; nobody else can. The rules are the pond's
- * (server/routes/sharedBoards.js), so this draws `canRemove` as it is told and
- * decides nothing itself.
+ * videos, its notes, its canvases, and who put each one there. Whoever may add
+ * gets a key for that: on a photo board the owner says who that is, person by
+ * person (Can view / Can edit on the share sheet); on a planner board it is
+ * everyone. What you add stays yours. You can take it off again, and so can the
+ * board's owner; nobody else can. The rules are the pond's
+ * (server/routes/sharedBoards.js), so this draws `canAdd` and `canRemove` as it
+ * is told and decides nothing itself.
+ *
+ * The key asks WHERE first: things already in Turtle, or this phone's own
+ * photos, which go up to your vault one at a time and then onto the board.
  *
  * The board is asked for by (kind, owner, name), and the pond checks all three
  * against what was shared with the caller. A row with no `kind` came from a
@@ -28,6 +33,7 @@ import {
   ActivityIndicator, Alert, Dimensions, FlatList, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
@@ -41,16 +47,19 @@ import PersonAvatar from '../../../components/PersonAvatar';
 import { ActionButton } from '../../../components/ActionButton';
 import { useSharedBoardsVersion } from '../../../context/DownloadsContext';
 import { getApiAuthToken } from '../../../context/ServerContext';
+import { pickPhotos, uploadPickedAsset, uploadErrorMessage, uploadedName } from '../../../services/vaultAttach';
 import { decodeBoards } from '../../../utils/canvasDoc';
 import { mediaUrlFor } from '../../../utils/canvasView';
 import { tapHaptic, notifyHaptic } from '../../../utils/haptics';
-import { viewerVideoUrl } from '../../../utils/mediaAttachments';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
-import { itemsPath, leavePath, peopleLine, skippedLine } from '../../../utils/sharedBoards';
+import { boardKey, itemsPath, leavePath, peopleLine, skippedLine } from '../../../utils/sharedBoards';
 
 const COLUMNS = 3;
 const GAP = 2;
 const PAGE_SIZE = 200;
+/** How many photos off the phone one add may carry. The picker is told this
+ *  BEFORE you choose, rather than some being dropped after. */
+const MAX_PHONE = 100;
 
 /** A media row's best thumbnail, falling back the way the owner's own grid does.
  *  Null for a track with no cover: its raw file is the song, not a picture. */
@@ -64,6 +73,65 @@ const byLine = (item) => (item?.mine ? 'Added by you' : `Added by ${item?.addedB
 /** A media row's best full-size source, for the lightbox. */
 const fullOf = (item) => item?.compressedUrl || item?.rawUrl || item?.thumbnailLgUrl || item?.thumbnailUrl;
 
+/**
+ * A video in a board you were given, PLAYING.
+ *
+ * Mark, 2026-12-27: "the .mov videos and the one in particular was in the
+ * harry potter shared board that closes the board on play of video".
+ *
+ * The lightbox used to draw a large Play glyph here and nothing behind it.
+ * The page it sat on was one "tap to close" area, so pressing Play closed the
+ * photo and put you back on the grid: a clip somebody shared with you could
+ * not be watched at all, and looked as if it could.
+ *
+ * This is the clip itself, with the PLATFORM'S controls (play, timeline,
+ * sound, full screen). The vault's viewer draws its own chrome because it has
+ * tags, favourites and a share key to put beside them; a board you were given
+ * has none of that, and the system's controls are complete on their own.
+ *
+ *   · Mounted only for the video being LOOKED AT (see the pager below): a
+ *     player is a decoder, and a board of forty clips must not hold forty.
+ *   · Starts silent and mixing, like the vault's: opening a clip must not stop
+ *     whatever the music player is playing. Sound on is the person asking to
+ *     hear it, and only then does it take the audio session.
+ *   · The file is asked for with the caller's sign-in, which the pond needs
+ *     for a file that is served through a capability rather than by name.
+ */
+function SharedVideo({ item, getFullUrl, style }) {
+  const uri = getFullUrl(item.rawUrl || fullOf(item));
+  const token = getApiAuthToken();
+  const source = useMemo(
+    () => (token ? { uri, headers: { Authorization: `Bearer ${token}` } } : { uri }),
+    [uri, token],
+  );
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = false;
+    p.muted = true;
+    p.audioMixingMode = 'mixWithOthers';
+  });
+  useEffect(() => {
+    try { player.play(); } catch { /* released with the page */ }
+    return () => { try { player.pause(); } catch { /* already gone */ } };
+  }, [player]);
+  useEffect(() => {
+    if (typeof player.addListener !== 'function') return undefined;
+    const sub = player.addListener('mutedChange', (e) => {
+      const muted = typeof e?.muted === 'boolean' ? e.muted : !!player.muted;
+      try { player.audioMixingMode = muted ? 'mixWithOthers' : 'doNotMix'; } catch { /* released */ }
+    });
+    return () => { try { sub?.remove?.(); } catch { /* already gone */ } };
+  }, [player]);
+  return (
+    <VideoView
+      testID={`shared-video-${item.id}`}
+      style={style}
+      player={player}
+      contentFit="contain"
+      nativeControls
+    />
+  );
+}
+
 /** Something the lightbox can show as it is. The rest is played, or opened. */
 const isPicture = (item) => !['video', 'audio', 'document'].includes(item?.type);
 
@@ -73,7 +141,7 @@ const isPicture = (item) => !['video', 'audio', 'document'].includes(item?.type)
  * stores, edit actions and tag writes. None of those apply to a board you were
  * given, and borrowing that component would mean disabling most of it.
  */
-function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, getFullUrl }) {
+function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, getFullUrl, bottomInset = 0 }) {
   const { width, height } = Dimensions.get('window');
   const listRef = useRef(null);
 
@@ -87,13 +155,38 @@ function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, 
         initialScrollIndex={index}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         keyExtractor={(item) => `lb:${item.id}`}
+        // Which page is being looked at decides which video holds a player.
+        extraData={index}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => {
           const next = Math.round(e.nativeEvent.contentOffset.x / width);
           if (next !== index) onIndexChange(next);
         }}
-        renderItem={({ item }) => (
+        renderItem={({ item, index: at }) => (item.type === 'video' ? (
+          // A VIDEO PAGE IS NOT A "TAP TO CLOSE" AREA: every touch on it is the
+          // player's (play, the timeline, sound). The way out is the close key
+          // and a swipe to the next one. The box stops short of the close key
+          // above, and below of the dock and of the words and key at the foot,
+          // which would otherwise sit on the player's own timeline.
+          <View
+            testID={`shared-video-page-${item.id}`}
+            style={{ width, height, paddingTop: 96, paddingBottom: Math.max(bottomInset, 24) + 124 }}
+          >
+            {at === index ? (
+              <SharedVideo item={item} getFullUrl={getFullUrl} style={{ flex: 1, width }} />
+            ) : (
+              // A neighbour, seen for a moment in passing: its still, no decoder.
+              <Image
+                source={{ uri: getFullUrl(thumbOf(item)) }}
+                style={{ flex: 1, width }}
+                contentFit="contain"
+                recyclingKey={`lbv:${item.id}`}
+              />
+            )}
+          </View>
+        ) : (
           <Pressable
+            testID={`shared-photo-page-${item.id}`}
             onPress={isPicture(item) ? onClose : () => onOpenItem(item)}
             accessibilityRole="button"
             accessibilityLabel={isPicture(item) ? `${item.originalName || 'Photo'}, tap to close` : `${item.type === 'document' ? 'Open' : 'Play'} ${item.originalName || 'this'}`}
@@ -102,12 +195,12 @@ function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, 
             {!isPicture(item) ? (
               <View style={{ alignItems: 'center', gap: 10, paddingHorizontal: 28 }}>
                 <MaterialCommunityIcons
-                  name={item.type === 'video' ? 'play-circle-outline' : item.type === 'audio' ? 'music-circle-outline' : 'file-outline'}
+                  name={item.type === 'audio' ? 'music-circle-outline' : 'file-outline'}
                   size={64}
                   color="#fff"
                 />
                 <Text style={{ color: '#fff', fontSize: 13 }} numberOfLines={1}>
-                  {item.originalName || (item.type === 'video' ? 'Video' : item.type === 'audio' ? 'Audio' : 'File')}
+                  {item.originalName || (item.type === 'audio' ? 'Audio' : 'File')}
                 </Text>
               </View>
             ) : (
@@ -120,18 +213,18 @@ function Lightbox({ items, index, onClose, onIndexChange, onOpenItem, onRemove, 
               />
             )}
           </Pressable>
-        )}
+        ))}
       />
       <Pressable
         onPress={onClose}
         hitSlop={14}
         accessibilityRole="button"
-        accessibilityLabel="Close photo"
+        accessibilityLabel={items[index]?.type === 'video' ? 'Close video' : 'Close photo'}
         style={{ position: 'absolute', top: 48, right: 18, width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)' }}
       >
         <MaterialCommunityIcons name="close" size={20} color="#fff" />
       </Pressable>
-      <View pointerEvents="box-none" style={{ position: 'absolute', bottom: 32, left: 20, right: 20, alignItems: 'center', gap: 10 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', bottom: Math.max(bottomInset, 24) + 8, left: 20, right: 20, alignItems: 'center', gap: 10 }}>
         {items[index]?.addedBy ? (
           <Text style={{ color: '#fff', fontSize: 13 }} numberOfLines={1}>{byLine(items[index])}</Text>
         ) : null}
@@ -163,6 +256,10 @@ export default function SharedBoardPage({
   getFullUrl,
   /** The api base, for people's pictures. */
   baseUrl,
+  /** The pond's API origin, for a phone photo's upload, which streams the file
+   *  natively and so does not go through `api`. Without it there is nowhere to
+   *  send the bytes, and the add key goes straight to the Turtle picker. */
+  getBaseUrl,
   topInset = 0,
   bottomInset = 0,
   onClose,
@@ -193,7 +290,17 @@ export default function SharedBoardPage({
   /** There is an answer on screen, so a quiet re-read that fails can keep it. */
   const shown = useRef(false);
 
-  const canAdd = !!board?.kind;
+  /**
+   * May I add? The POND's answer to each read, seeded from the card so the
+   * header does not flick while the first one loads. An owner can drop somebody
+   * to view between one look and the next, and the key must go with it.
+   */
+  const [canAdd, setCanAdd] = useState(!!board?.canAdd);
+  /** `{ done, total, board }` while photos go up from this phone, else null. */
+  const [sending, setSending] = useState(null);
+  /** Which board is on screen NOW, for an upload that outlives it. */
+  const boardRef = useRef(board);
+  useEffect(() => { boardRef.current = board; }, [board]);
   const { width } = Dimensions.get('window');
   const cell = Math.floor((width - GAP * (COLUMNS - 1)) / COLUMNS);
   const c = theme.colors;
@@ -218,6 +325,7 @@ export default function SharedBoardPage({
       setItems(got.filter((i) => !seen.has(i.id) && seen.add(i.id)));
       setTotal(res?.total || 0);
       setPeople(res?.people || null);
+      setCanAdd(!!board.kind && !!res?.canAdd);
       setHasMore(!!res?.hasMore);
       pageRef.current = pages;
       shown.current = true;
@@ -242,9 +350,10 @@ export default function SharedBoardPage({
   useEffect(() => {
     if (!visible) return undefined;
     setLightbox(null);
+    setCanAdd(!!board?.canAdd);
     read(1, false);
     return () => { seq.current += 1; };
-  }, [visible, read]);
+  }, [visible, read, board?.canAdd]);
 
   // And again, quietly, when somebody changes it while it is open.
   const seenVersion = useRef(version);
@@ -289,15 +398,89 @@ export default function SharedBoardPage({
         kind: board.kind, owner: board.ownerUserId, board: board.album, items: picks,
       });
       const first = picks[0].type;
+      // An upload can finish after the page has moved on to another board.
+      if (boardKey(boardRef.current) !== boardKey(board)) return skippedLine(res?.skipped);
       // Land where the new things are; the effect above reads that kind.
       if (res?.added?.length && first !== type && picks.every((p) => p.type === first)) setType(first);
       else read(pageRef.current, true);
       return skippedLine(res?.skipped);
     } catch (e) {
+      if (/VIEW_ONLY/.test(String(e?.message))) return 'You can only look at this board now. Its owner can let you add again.';
       if (/BOARD_FULL/.test(String(e?.message))) return 'This board is full. Take something off first.';
       return 'Could not add that. Nothing was added.';
     }
   }, [api, board, read, type]);
+
+  /**
+   * Photos off this phone: upload each one, then put on the board what landed.
+   *
+   * One at a time, like every other picked-photo upload in the app: several
+   * full-size photos at once share one uplink and all arrive later than the
+   * first would have alone. One that fails does not take the others with it,
+   * and how many did not make it is said out loud.
+   */
+  const addFromPhone = useCallback(async () => {
+    let got;
+    try {
+      got = await pickPhotos({ limit: MAX_PHONE });
+    } catch {
+      Alert.alert('Could not open your photos', 'Check that Turtle may see your photos in Settings, and try again.');
+      return;
+    }
+    if (got.status !== 'picked' || !got.assets.length) return;
+
+    const { assets } = got;
+    const uploadUrl = `${getBaseUrl()}/media/upload`;
+    const token = getApiAuthToken();
+    const ids = [];
+    let lastError = null;
+    setSending({ done: 0, total: assets.length, board: boardKey(board) });
+    try {
+      for (const asset of assets) {
+        try {
+          const media = await uploadPickedAsset({ uploadUrl, token, asset, label: `board:${asset.fileName}` });
+          ids.push(media.id);
+          // The vault names a file after the picker's own path, which is not
+          // what the photo is called. A failed rename costs a label, no more.
+          if (asset.fileName && uploadedName(asset.uri) !== asset.fileName) {
+            api.patch(`/media/${media.id}`, { originalName: asset.fileName }).catch(() => {});
+          }
+        } catch (e) {
+          lastError = e;
+        }
+        setSending((s) => (s ? { ...s, done: s.done + 1 } : s));
+      }
+    } finally {
+      setSending(null);
+    }
+
+    if (!ids.length) {
+      notifyHaptic('error');
+      Alert.alert(assets.length === 1 ? 'Could not upload that photo' : 'Could not upload those photos', uploadErrorMessage(lastError));
+      return;
+    }
+    const said = await add(ids.map((id) => ({ type: 'media', id })));
+    notifyHaptic(said ? 'warning' : 'success');
+    const failed = assets.length - ids.length;
+    // They are in my own library from the moment they land, so a board that
+    // refused them has to say where they did get to.
+    if (said) {
+      Alert.alert('Not added to this board', `${said}\n\n${ids.length === 1 ? 'The photo is' : 'The photos are'} in your own library.`);
+    } else if (failed) {
+      Alert.alert('Some photos did not make it', `${failed} of ${assets.length} could not be uploaded. ${uploadErrorMessage(lastError)}`);
+    }
+  }, [add, api, board, getBaseUrl]);
+
+  /** Two libraries, so the key asks which: Turtle's own, or this phone's. */
+  const chooseSource = useCallback(() => {
+    if (!getBaseUrl) { setAdding(true); return; }
+    Alert.alert(`Add to “${board?.album}”`, undefined, [
+      { text: 'From Turtle', onPress: () => setAdding(true) },
+      // Returned, not swallowed: the only handle anything has on a long write.
+      { text: 'Phone photos', onPress: () => addFromPhone() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [addFromPhone, board, getBaseUrl]);
 
   /** Off the board, not out of anyone's library. Goes at once, comes back if the pond refuses. */
   const remove = useCallback(async (item) => {
@@ -326,10 +509,10 @@ export default function SharedBoardPage({
     // handed the token, read now so a long-open page never uses an old one.
     const token = getApiAuthToken();
     setPlaying({
-      uri: item.type === 'video' ? viewerVideoUrl(origin, item) : getFullUrl(item.rawUrl),
+      uri: getFullUrl(item.rawUrl),
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     });
-  }, [getFullUrl, origin]);
+  }, [getFullUrl]);
 
   const openCanvas = useCallback(async (item) => {
     tapHaptic();
@@ -368,8 +551,9 @@ export default function SharedBoardPage({
     );
   }, [api, board, canAdd, onClose, onLeft]);
 
-  const subtitle = canAdd
-    ? peopleLine(people || board?.people)
+  const subtitle = sending && sending.board === boardKey(board)
+    ? `Adding ${Math.min(sending.done + 1, sending.total)} of ${sending.total}…`
+    : board?.kind ? peopleLine(people || board?.people)
     : `From ${board?.ownerName || 'someone in your pond'}${total ? ` · ${total} item${total === 1 ? '' : 's'}` : ''}`;
 
   const face = (item, size) => (
@@ -523,16 +707,19 @@ export default function SharedBoardPage({
             <ActionButton
               testID="shared-board-add"
               haptic="light"
-              onPress={() => setAdding(true)}
+              onPress={chooseSource}
+              disabled={!!sending}
               accessibilityRole="button"
               accessibilityLabel={`Add something to ${board.album}`}
               style={styles.headerAction}
             >
-              <MaterialCommunityIcons name="plus" size={26} color={c.textPrimary} />
+              {sending
+                ? <ActivityIndicator size="small" color={c.textSecondary} />
+                : <MaterialCommunityIcons name="plus" size={26} color={c.textPrimary} />}
             </ActionButton>
           ) : null}
         </View>
-        {canAdd ? (
+        {board?.kind ? (
           <BoardPills
             theme={theme}
             value={type}
@@ -551,7 +738,8 @@ export default function SharedBoardPage({
           <View style={styles.empty}>
             <Text style={styles.emptyText}>
               {canAdd
-                ? `${EMPTY[type]} Anyone on this board can add some. Tap + to put yours here.`
+                ? `${EMPTY[type]} Tap + to put yours here.`
+                : board?.kind ? `${EMPTY[type]} You can look at this board. Its owner can let you add to it.`
                 : `${board?.ownerName || 'The owner'} hasn’t put anything in this board yet.`}
             </Text>
           </View>
@@ -582,6 +770,7 @@ export default function SharedBoardPage({
             onOpenItem={openItem}
             onRemove={remove}
             getFullUrl={getFullUrl}
+            bottomInset={bottomInset}
           />
         ) : null}
 

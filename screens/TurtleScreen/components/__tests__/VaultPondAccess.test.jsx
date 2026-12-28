@@ -103,7 +103,7 @@ describe('a board’s pond access', () => {
     const api = makeApi();
     const view = await open(api);
     await waitFor(() => expect(view.getByText('Bea')).toBeTruthy());
-    expect(view.getByText('Can view and add')).toBeTruthy();
+    expect(view.getByText('Can view · tap to change')).toBeTruthy();
     expect(api.get).toHaveBeenCalledWith('/album-access?album=Trip');
   });
 
@@ -300,12 +300,57 @@ describe('a folder’s permission', () => {
     expect(view.getByTestId('pond-access-permission-u_bea')).toBeTruthy();
   });
 
-  test('a board row does not, because the pond would ignore it', async () => {
-    const api = makeApi();
+  /**
+   * A BOARD row has one too, since 2026-12-27. Mark: "on share within the
+   * board allow other pond members to choose access type and if type is edit
+   * they can also add to the board from their app."
+   *
+   * What it opens is narrower than a folder's, and the copy has to say so —
+   * a board editor contributes, they do not get the owner's photos.
+   */
+  test('a board row has one too, and says what a board editor may do', async () => {
+    const api = makeApi({
+      patch: jest.fn(async () => ({ success: true, people: [{ ...BEA, permission: 'edit' }] })),
+    });
     const view = await open(api);
+    await waitFor(() => expect(view.getByTestId('pond-access-permission-u_bea')).toBeTruthy());
+    fireEvent.press(view.getByTestId('pond-access-permission-u_bea'));
+
+    const [title, body] = Alert.alert.mock.calls.at(-1);
+    expect(title).toContain('Let Bea add to');
+    expect(body).toContain('their own photos, videos, notes and canvases');
+    expect(body).toContain('cannot remove yours');
+
+    await confirm('Allow editing');
+    expect(api.patch).toHaveBeenCalledWith('/album-access/share_bea', { permission: 'edit' });
+    await waitFor(() => expect(view.getByText('Can edit · tap to change')).toBeTruthy());
+  });
+
+  /** A TRACK is one row handed over — there is nothing to edit about it. */
+  test('a track row has no permission control at all', async () => {
+    const api = makeApi({
+      get: jest.fn(async (path) => {
+        if (path.startsWith('/track-access?')) return { success: true, people: [BEA] };
+        if (path === '/friends') return { success: true, friends: [] };
+        if (path.startsWith('/album-shares')) return { success: true, shares: [] };
+        return {};
+      }),
+    });
+    // `render` is awaited here like the helpers above do it — RNTL's is
+    // async in this version, and a bare call hands back a promise.
+    const view = await render(
+      <VaultShareSheet
+        visible
+        subject={{ kind: 'track', id: 'm_song', name: 'Song' }}
+        api={api}
+        theme={theme}
+        baseUrl="https://pond"
+        onClose={() => {}}
+      />,
+    );
     await waitFor(() => expect(view.getByText('Bea')).toBeTruthy());
     expect(view.queryByTestId('pond-access-permission-u_bea')).toBeNull();
-    expect(view.getByText('Can view and add')).toBeTruthy();
+    expect(view.getByText('Can view')).toBeTruthy();
   });
 
   test('allowing edit PATCHes the share row and redraws from the answer', async () => {
@@ -377,7 +422,7 @@ describe('a folder’s permission', () => {
     await confirm('Allow editing');
 
     await waitFor(() => expect(
-      view.getByText('This pond’s server cannot change a folder’s permission yet.'),
+      view.getByText('This pond’s server cannot change a folder’s access yet.'),
     ).toBeTruthy());
     // And the row still reads what is actually true.
     expect(view.getByText('Can view · tap to change')).toBeTruthy();
