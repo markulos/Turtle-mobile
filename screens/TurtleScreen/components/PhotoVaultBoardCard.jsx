@@ -233,6 +233,16 @@ function PhotoVaultBoardCard({
    * type alone made the name look like a footnote to its own collage.
    */
   wide = false,
+  /**
+   * An explicit collage height, in points, INSTEAD of the reference aspect.
+   *
+   * Mark, 2026-12-28, of the one-per-row grid: "make it the same height it was
+   * before per board". A full-width card at the 1.48 reference is 254pt of
+   * collage and two boards to a screen; the row keeps the height the two-up
+   * card had, so the page scrolls at the rhythm it always did and the width is
+   * all that changed. The panes divide this height the same way.
+   */
+  collageHeight = null,
 }) {
   const covers = board.covers || [];
   const updated = board.metadata.includes(' · ')
@@ -265,6 +275,9 @@ function PhotoVaultBoardCard({
         testID="board-collage"
         style={[
           styles.collage,
+          // One or the other, never both: Yoga cannot honour an explicit
+          // height and an aspect against the same width.
+          collageHeight ? { height: collageHeight } : styles.collageAspect,
           { backgroundColor: theme.colors.surfaceElevated },
           fullBleed && styles.collageFlush,
         ]}
@@ -385,6 +398,13 @@ function PhotoVaultBoardCard({
 // the vertical and horizontal seams have to match or the collage looks skewed.
 const SEAM = StyleSheet.hairlineWidth * 2;
 
+/**
+ * The reference collage's shape, exported because the one-per-row grid sizes
+ * its rows off the height a TWO-UP card had — which is that card's width over
+ * this. One number, two files, no drift.
+ */
+export const COLLAGE_ASPECT = 1.48;
+
 // Caption-row budget. The stack gets what is left after the cog, the SHARED
 // pill (when the board wears one) and a floor kept for the board's own name —
 // a card is not wide enough for a title AND a crowd, and the title wins.
@@ -397,14 +417,14 @@ const styles = StyleSheet.create({
   card: { marginBottom: 26 },
   collage: {
     width: '100%',
-    // Re-measured off the reference (1170px @3x): a 557x375px collage on a
-    // 186pt card, and a corner arc of ~23px rather than the softer radius the
-    // first pass used.
-    aspectRatio: 1.48,
     borderRadius: 9,
     overflow: 'hidden',
     flexDirection: 'row',
   },
+  // Re-measured off the reference (1170px @3x): a 557x375px collage on a
+  // 186pt card, and a corner arc of ~23px rather than the softer radius the
+  // first pass used. Used unless the host gives an explicit height.
+  collageAspect: { aspectRatio: COLLAGE_ASPECT },
   // Square, for the one card that owns the full width: a corner arc only
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },

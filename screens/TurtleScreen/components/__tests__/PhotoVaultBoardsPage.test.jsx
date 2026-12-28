@@ -240,7 +240,7 @@ describe('PhotoVaultBoardsPage', () => {
   describe('one board per row', () => {
     beforeEach(() => AsyncStorage.clear());
 
-    test('is the default, and the card takes the page’s full width', async () => {
+    test('is the default, and the collage runs edge to edge with square corners', async () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
 
@@ -250,10 +250,31 @@ describe('PhotoVaultBoardsPage', () => {
 
       const screen = Dimensions.get('window').width;
       const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
-      // The page's gutter, kept on BOTH sides: a board is not All Photos, and
-      // the full bleed is what distinguishes that one card from these.
-      expect(StyleSheet.flatten(card.props.style).width).toBe(screen - 14);
-      expect(StyleSheet.flatten(within(card).getByTestId('board-collage').props.style).borderRadius).toBe(9);
+      expect(StyleSheet.flatten(card.props.style).width).toBe(screen);
+
+      const collage = StyleSheet.flatten(within(card).getByTestId('board-collage').props.style);
+      expect(collage.borderRadius).toBe(0);
+      // …and the caption does NOT come with it: it stays at the page's gutter
+      // so the title lines up with the search field above.
+      const caption = StyleSheet.flatten(view.getByText('Warm interiors').parent.parent.props.style);
+      expect(caption.paddingHorizontal).toBe(7);
+    });
+
+    test('a row is the HEIGHT a two-up card was — the width is all that changed', async () => {
+      // Mark, 2026-12-28: "make it the same height it was before per board".
+      // The reference aspect over the full screen is 254pt of collage and two
+      // boards to a screen, which is a different page, not a wider one.
+      const screen = Dimensions.get('window').width;
+      const twoUpWidth = (screen - 14 - 7) / 2;
+
+      const { view } = await renderPage();
+      const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
+      const collage = StyleSheet.flatten(within(card).getByTestId('board-collage').props.style);
+
+      expect(collage.height).toBe(Math.round(twoUpWidth / 1.48));
+      // An explicit height and an aspect against the same width cannot both
+      // be honoured — Yoga takes one and the row silently grows.
+      expect(collage.aspectRatio).toBeUndefined();
     });
 
     test('the key at the top right asks for two, and the grid obeys', async () => {
@@ -267,6 +288,11 @@ describe('PhotoVaultBoardsPage', () => {
       const screen = Dimensions.get('window').width;
       const card = view.getByLabelText('Warm interiors, 47 items, updated 2d');
       expect(StyleSheet.flatten(card.props.style).width).toBe((screen - 14 - 7) / 2);
+      // Two-up is the old grid exactly: the gutter is what divides one board
+      // from the next, so the corners come back with it.
+      const collage = StyleSheet.flatten(within(card).getByTestId('board-collage').props.style);
+      expect(collage.borderRadius).toBe(9);
+      expect(collage.aspectRatio).toBeCloseTo(1.48, 2);
       // …and it now offers the way back.
       expect(view.getByLabelText('Show boards one to a row')).toBeTruthy();
     });
@@ -338,9 +364,9 @@ describe('PhotoVaultBoardsPage', () => {
       hasLoadedAlbums: false,
     });
 
-    // Three, because the default density is one board per row: as many as
-    // fill a screen, not a fixed number.
-    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(3);
+    // Five, because the default density is one board per row at the height a
+    // two-up card had: as many as fill a screen, not a fixed number.
+    expect(loading.view.getAllByTestId(/board-skeleton-/)).toHaveLength(5);
     expect(loading.view.queryByLabelText('Phone Uploads, 47 items, updated 2d')).toBeNull();
   });
 

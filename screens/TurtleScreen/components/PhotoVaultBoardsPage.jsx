@@ -14,7 +14,7 @@ import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
-import PhotoVaultBoardCard from './PhotoVaultBoardCard';
+import PhotoVaultBoardCard, { COLLAGE_ASPECT } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -52,13 +52,20 @@ const SCREEN_WIDTH = Dimensions.get('window').width;
 
 /**
  * A card's width for the chosen density. ONE board per row is the default
- * (Mark, 2026-12-28) — but it keeps the page's gutter and its corners, unlike
- * All Photos above it: the bleed is what says "this is the whole library and
- * not one of a set", and giving it to every board would spend it.
+ * (Mark, 2026-12-28), and that row is the SCREEN: edge to edge, square
+ * corners, like the All Photos card above it. The 7pt gutter is what divides
+ * one board from the next in the two-up grid; with one to a row there is no
+ * neighbour to divide it from, and the covers get the width instead.
  */
-const cardWidth = (columns) => (columns === 2
-  ? (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2
-  : SCREEN_WIDTH - EDGE_PAD * 2);
+const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
+const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : SCREEN_WIDTH);
+
+/**
+ * …and it keeps the HEIGHT a two-up card had (Mark: "make it the same height
+ * it was before per board"), rather than the reference aspect over the full
+ * width — which would be 254pt of collage and two boards to a screen.
+ */
+const ONE_UP_COLLAGE_H = Math.round(TWO_UP_WIDTH / COLLAGE_ASPECT);
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -114,12 +121,22 @@ const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, o
   );
 });
 
-function BoardSkeleton({ index, theme, width }) {
+// Shaped like the card it stands in for, at whichever density is on — a
+// placeholder the wrong shape is a jump when the real thing lands.
+function BoardSkeleton({ index, theme, width, collageHeight, captionInset = 0 }) {
   return (
     <View testID={`board-skeleton-${index}`} style={[styles.skeleton, { width }]}>
-      <View style={[styles.skeletonCollage, { backgroundColor: theme.colors.surfaceElevated }]} />
-      <View style={[styles.skeletonLine, { backgroundColor: theme.colors.surfaceHighlight }]} />
-      <View style={[styles.skeletonMeta, { backgroundColor: theme.colors.surface }]} />
+      <View
+        style={[
+          styles.skeletonCollage,
+          collageHeight ? { height: collageHeight, borderRadius: 0 } : styles.skeletonCollageAspect,
+          { backgroundColor: theme.colors.surfaceElevated },
+        ]}
+      />
+      {/* The caption stays at the page's gutter even when the collage has
+          gone edge to edge, exactly as the card's does. */}
+      <View style={[styles.skeletonLine, { marginLeft: captionInset + 2, backgroundColor: theme.colors.surfaceHighlight }]} />
+      <View style={[styles.skeletonMeta, { marginLeft: captionInset + 2, backgroundColor: theme.colors.surface }]} />
     </View>
   );
 }
@@ -505,10 +522,19 @@ const PhotoVaultBoardsPage = forwardRef(({
     if (!hasLoadedAlbums && !error) {
       // As many as fill a screen at the chosen density — four small ones, or
       // three full-width.
-      const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2];
+      const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
       return (
-        <View style={styles.skeletonGrid}>
-          {slots.map((index) => <BoardSkeleton key={index} index={index} theme={theme} width={cardW} />)}
+        <View style={[styles.skeletonGrid, columns === 1 && styles.fullBleedSlot]}>
+          {slots.map((index) => (
+            <BoardSkeleton
+              key={index}
+              index={index}
+              theme={theme}
+              width={cardW}
+              collageHeight={columns === 1 ? ONE_UP_COLLAGE_H : null}
+              captionInset={columns === 1 ? EDGE_PAD : 0}
+            />
+          ))}
         </View>
       );
     }
@@ -606,10 +632,19 @@ const PhotoVaultBoardsPage = forwardRef(({
             onPressIn={onCardPressIn}
           />
         ) : (
+          // The slot gives back the list's own gutter so the collage inside
+          // can reach the screen edges — the same trick the All Photos card
+          // uses in the header above.
+          <View style={columns === 1 ? styles.fullBleedSlot : null}>
           <PhotoVaultBoardCard
             board={item}
             width={cardW}
             wide={columns === 1}
+            // One to a row is the All Photos treatment — the screen's width,
+            // square corners — at the height a two-up card had.
+            fullBleed={columns === 1}
+            captionInset={columns === 1 ? EDGE_PAD : 0}
+            collageHeight={columns === 1 ? ONE_UP_COLLAGE_H : null}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
@@ -621,6 +656,7 @@ const PhotoVaultBoardsPage = forwardRef(({
             playing={!!item.isMusic && playingBoard === item.name}
             baseUrl={baseUrl}
           />
+          </View>
         ))}
         // Elements, NOT functions. VirtualizedList renders a function-valued
         // ListHeaderComponent as `<ListHeaderComponent />`; a header function
@@ -713,6 +749,8 @@ const styles = StyleSheet.create({
   // edges. The header already undoes the list's padding the same way — this
   // is the second half of the same trick, for the one card that needs it.
   allPhotosSlot: { marginTop: 16, marginBottom: 14, marginHorizontal: -EDGE_PAD },
+  // Gives the list's padding back, for anything that must reach the edges.
+  fullBleedSlot: { marginHorizontal: -EDGE_PAD },
   sorts: { flexDirection: 'row', gap: 8, paddingRight: EDGE_PAD },
   // Filled grey pills, no border, ~32pt tall as in the reference. The 44pt
   // accessible target comes from hitSlop rather than the visible height.
@@ -725,7 +763,8 @@ const styles = StyleSheet.create({
   gridRow: { gap: COLUMN_GAP },
   skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: COLUMN_GAP },
   skeleton: { marginBottom: 26 },
-  skeletonCollage: { aspectRatio: 1.46, borderRadius: 12 },
+  skeletonCollage: { borderRadius: 12 },
+  skeletonCollageAspect: { aspectRatio: 1.46 },
   skeletonLine: { width: '68%', height: 16, borderRadius: 8, marginTop: 8, marginHorizontal: 2 },
   skeletonMeta: { width: '45%', height: 13, borderRadius: 7, marginTop: 5, marginHorizontal: 2 },
   empty: { alignItems: 'center', paddingTop: 48, paddingHorizontal: 24 },
