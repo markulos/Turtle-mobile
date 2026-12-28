@@ -173,6 +173,81 @@ describe('PhotoVaultBoardCard', () => {
 
 
 
+  // ── One board to the row: a square face, then the board's contents ───────
+  // Mark, 2026-12-28: "make the board be the one square/full height thumbnail
+  // followed by smaller thumbnail previews of other elements on board".
+  describe('the full-row collage', () => {
+    const wideCard = (over = {}) => render(
+      <PhotoVaultBoardCard
+        board={{ ...board, ...over }}
+        width={402}
+        wide
+        collageHeight={129}
+        theme={theme}
+        resolveCoverUrl={(path) => path}
+        onPress={jest.fn()}
+        onLongPress={jest.fn()}
+      />,
+    );
+
+    test('leads with a SQUARE cover at the row’s full height', async () => {
+      const view = await wideCard();
+      const hero = StyleSheet.flatten(view.getByTestId('board-hero-pane').props.style);
+      // Not a width in points: an aspect against a full-height pane, so the
+      // square survives a different screen or a different row height.
+      expect(hero.height).toBe('100%');
+      expect(hero.aspectRatio).toBe(1);
+      expect(hero.width).toBeUndefined();
+    });
+
+    test('…then three smaller previews, equal, whatever the board holds', async () => {
+      // Three and not "one per cover": sharing the width between however
+      // many a board has would give a three-cover board previews WIDER than
+      // its own square face, and no two rows in the grid would be cut alike.
+      const full = await wideCard();                       // four covers
+      const sparse = await wideCard({ covers: ['/only'] });
+
+      for (const view of [full, sparse]) {
+        const panes = view.getAllByTestId(/board-strip-pane-/);
+        expect(panes).toHaveLength(3);
+        for (const pane of panes) {
+          expect(StyleSheet.flatten(pane.props.style).flex).toBe(1);
+        }
+      }
+      // Every cover is drawn: the face plus the three previews.
+      expect(full.getAllByTestId(/board-cover-/)).toHaveLength(4);
+      expect(sparse.getAllByTestId(/board-cover-/)).toHaveLength(1);
+    });
+
+    test('two empty slots side by side are one field, not two boxes', async () => {
+      // A seam between two greys draws a box around nothing, which reads as
+      // a rendering fault rather than as an empty board.
+      const view = await wideCard({ covers: ['/one', '/two'] });
+      const seams = view.getAllByTestId(/board-strip-pane-/)
+        .map((pane) => StyleSheet.flatten(pane.props.style).borderRightWidth);
+      // pane 0 holds the only preview and divides itself from the empty
+      // field; panes 1 and 2 are that field, undivided.
+      expect(seams[0]).toBeGreaterThan(0);
+      expect(seams[1]).toBeUndefined();
+      expect(seams[2]).toBeUndefined();
+    });
+
+    test('the two-up collage is untouched — 65/35 and a stacked side column', async () => {
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={185}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      expect(StyleSheet.flatten(view.getByTestId('board-hero-pane').props.style).width).toBe('65%');
+      expect(view.queryAllByTestId(/board-strip-pane-/)).toHaveLength(0);
+    });
+  });
+
   test('a card with the row to itself takes its caption up a step', async () => {
     // The grid's default is one board per row (Mark, 2026-12-28). The card is
     // then twice as wide, and type that was right at 186pt reads as a footnote

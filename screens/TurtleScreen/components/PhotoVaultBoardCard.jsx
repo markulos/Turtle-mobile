@@ -228,9 +228,12 @@ function PhotoVaultBoardCard({
   /**
    * This card has the row to itself (the grid's default, one board per row).
    *
-   * Only the CAPTION changes: a 14pt title under a 186pt card is the same
-   * optical size as a 16pt one under a card twice as wide, and leaving the
-   * type alone made the name look like a footnote to its own collage.
+   * Two things follow. The COLLAGE becomes a square cover plus a strip of
+   * smaller previews, because the two-up collage's 65/35 split across a whole
+   * screen is one enormous crop and two slivers. And the CAPTION goes up a
+   * step: a 14pt title under a 186pt card is the same optical size as a 16pt
+   * one under a card twice as wide, and leaving the type alone made the name
+   * look like a footnote to its own collage.
    */
   wide = false,
   /**
@@ -282,7 +285,61 @@ function PhotoVaultBoardCard({
           fullBleed && styles.collageFlush,
         ]}
       >
-        {covers.length ? (
+        {covers.length ? (wide ? (
+          /* ONE BOARD TO THE ROW: a square cover, then the rest of the board
+             beside it (Mark, 2026-12-28). The square is the board's face — a
+             whole photograph at the row's full height rather than a crop two
+             thirds of the way across — and what follows is a strip of the
+             other things on it, each smaller than the face so it reads as a
+             preview of the contents rather than a second cover.
+
+             THREE panes, always, so every row in the grid is cut the same
+             way and each preview stays narrower than the face — share the
+             width between however many covers a board happens to have and a
+             board with three of them gets previews BIGGER than its own
+             cover. A slot with nothing in it is the empty field, and two
+             empties side by side lose the seam between them so a sparse
+             board reads as one quiet space rather than a row of broken
+             boxes. */
+          <>
+            <View
+              testID="board-hero-pane"
+              style={[
+                styles.pane,
+                styles.heroSquare,
+                { borderRightColor: theme.colors.background },
+              ]}
+            >
+              <Cover
+                path={covers[0]}
+                slot="hero"
+                resolveCoverUrl={resolveCoverUrl}
+                hiResPath={board.heroHiRes}
+              />
+            </View>
+            {STRIP_SLOTS.map((slot, i) => {
+              const path = covers[i + 1];
+              // No seam between two empties: they are one field, not two
+              // boxes. The last pane never has one — the card ends there.
+              const seam = i < STRIP_SLOTS.length - 1 && (path || covers[i + 2]);
+              return (
+                <View
+                  key={slot}
+                  testID={`board-strip-pane-${i}`}
+                  style={[
+                    styles.pane,
+                    styles.stripPane,
+                    seam && { borderRightWidth: SEAM, borderRightColor: theme.colors.background },
+                  ]}
+                >
+                  {path
+                    ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} />
+                    : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
+                </View>
+              );
+            })}
+          </>
+        ) : (
           <>
             <View
               testID="board-hero-pane"
@@ -318,7 +375,7 @@ function PhotoVaultBoardCard({
               </View>
             </View>
           </>
-        ) : (
+        )) : (
           <View testID="board-empty-cover" style={styles.emptyCover}>
             {/* A playlist the pond has made no sleeves for still says which
                 kind of empty it is. */}
@@ -405,6 +462,11 @@ const SEAM = StyleSheet.hairlineWidth * 2;
  */
 export const COLLAGE_ASPECT = 1.48;
 
+// The previews beside a full-row board's square face. Three, because the
+// pond hands out four covers per board (`/media/albums`) and the first is
+// the face — so a full board fills the row exactly.
+const STRIP_SLOTS = ['strip-0', 'strip-1', 'strip-2'];
+
 // Caption-row budget. The stack gets what is left after the cog, the SHARED
 // pill (when the board wears one) and a floor kept for the board's own name —
 // a card is not wide enough for a title AND a crowd, and the title wins.
@@ -436,6 +498,13 @@ const styles = StyleSheet.create({
   // Expressed in hairlines, not points, so it stays 2px on any screen density.
   heroPane: { width: '65%', height: '100%', borderRightWidth: SEAM },
   sideColumn: { width: '35%', height: '100%' },
+  // The one-per-row face: SQUARE at the row's height. Expressed as an aspect
+  // against a full-height pane rather than a width in points, so the square
+  // holds whether the collage was sized by `collageHeight` or by the
+  // reference aspect — and so this file needs to know neither number.
+  heroSquare: { height: '100%', aspectRatio: 1, borderRightWidth: SEAM },
+  // What is left of the row, shared equally by the previews.
+  stripPane: { flex: 1, height: '100%' },
   topPane: { height: '50%', borderBottomWidth: SEAM },
   bottomPane: { height: '50%' },
   emptyCover: { flex: 1, alignItems: 'center', justifyContent: 'center' },
