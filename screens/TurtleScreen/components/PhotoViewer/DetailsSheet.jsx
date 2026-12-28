@@ -111,15 +111,34 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
+  // alignItems: 'center' IS THE OPTICAL CENTRING (Mark, 2026-12-28: "why
+  // aren't tags texts optical centered in y direction").
+  //
+  // A wrapping row with no alignItems defaults to STRETCH, and stretch in a
+  // wrap container means every chip on a line is pulled to the height of the
+  // tallest chip on that line. The chip's own padding then stays at the top
+  // and all the won height lands under the words: the short tag beside a tall
+  // one is a pill with its writing sitting high. A tag carrying an EMOJI is
+  // what makes one tall — the line is laid out on the emoji font's metrics,
+  // which are taller than Figtree's — so "Phone Uploads" next to "Harry
+  // Potter Exhibition 🪄" was 7pt taller than its own text needed.
+  //
+  // Measured in a browser on the same numbers: 33pt of chip stretched to 40.
   wrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
   },
   empty: {
     fontSize: 14,
     paddingVertical: 6,
   },
+  // Symmetric, and it belongs that way: Figtree at 14pt puts 13.3pt above the
+  // baseline and 3.5pt below, so an 8/8 pill carries the letter tops 11.3pt
+  // from its top edge and the baseline 11.5pt from its bottom. The writing is
+  // centred to within a fifth of a point as long as the pill is the height of
+  // its own text — which is what `wrap` above is for.
   chip: {
     paddingVertical: 8,
     paddingHorizontal: 12,

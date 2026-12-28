@@ -262,9 +262,14 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 10,
   },
+  // Centred, not stretched — the same chips, one tap from the Details sheet,
+  // and the same trap: a wrapping row defaults to STRETCH, so one emoji tag
+  // makes every chip on its line as tall as itself and the short ones carry
+  // their writing high. DetailsSheet's `wrap` has the long note.
   wrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
   },
   empty: {
