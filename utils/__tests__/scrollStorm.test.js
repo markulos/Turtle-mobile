@@ -46,7 +46,8 @@ describe('createScrollStorm', () => {
     // The sample's number is how many scroll events one bucket held.
     expect(seen[0].ms).toBeGreaterThanOrEqual(STORM_EVENTS);
     // …and the words say how far the offset swung: a loop twitches, a finger travels.
-    expect(seen[0].meta).toBe('span 3');
+    // …and how long it has been going, which is what a loop has and a finger has not.
+    expect(seen[0].meta).toBe(`span 3 run ${(STORM_BUCKETS * BUCKET_MS) / 1000}s`);
   });
 
   test('a storm that goes on is reported again only after the quiet period', () => {
@@ -56,6 +57,9 @@ describe('createScrollStorm', () => {
     // Three minutes of it: the first report, then one per REPORT_EVERY_MS.
     expect(seen.length).toBeGreaterThanOrEqual(2);
     expect(seen.length).toBeLessThanOrEqual(1 + Math.ceil((3 * 60_000) / REPORT_EVERY_MS));
+    // Each later report says the run is longer: that is how a loop reads.
+    const runOf = (s) => Number(/run (\d+)s/.exec(s.meta)[1]);
+    expect(runOf(seen[1])).toBeGreaterThan(runOf(seen[0]));
   });
 
   test('busy buckets with a rest between them do not add up to a storm', () => {
@@ -67,18 +71,18 @@ describe('createScrollStorm', () => {
     expect(seen).toEqual([]);
   });
 
-  test('a throttled list can be given a lower bar', () => {
-    const { clock, seen, note } = setup({ events: 40 });
-    // One event every 64 ms is all a throttled list sends: about 78 a bucket.
-    drive(note, clock, { events: 600, everyMs: 64, step: 1 });
+  test('a list that sends fewer events can be given a lower bar', () => {
+    const { clock, seen, note } = setup({ events: 25 });
+    // One event every 150 ms: about 33 a bucket, under the usual bar.
+    drive(note, clock, { events: 300, everyMs: 150, step: 1 });
     expect(seen).toHaveLength(1);
-    expect(seen[0].ms).toBeGreaterThanOrEqual(40);
+    expect(seen[0].ms).toBeGreaterThanOrEqual(25);
   });
 
   test('an offset that is not a number is counted and does not break the span', () => {
     const { clock, seen, note } = setup();
     for (let i = 0; i < 60 * 40; i += 1) { clock.t += 1000 / 60; note(undefined); }
     expect(seen).toHaveLength(1);
-    expect(seen[0].meta).toBe('span 0');
+    expect(seen[0].meta).toMatch(/^span 0 run \d+s$/);
   });
 });

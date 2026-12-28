@@ -34,11 +34,17 @@
  *
  * ── WHAT COUNTS ──────────────────────────────────────────────────────────
  *
- * Scroll events arriving thick and fast for bucket after bucket with no rest.
- * A person does that for a few seconds and stops; the loop does it for as long
- * as the app lives. The report carries how far the offset swung in the bucket,
- * because that tells the two apart afterwards: a loop twitches by a point or
- * two, a finger travels.
+ * Scroll events in every bucket, bucket after bucket, with no rest. A person
+ * does that for a while and stops; the loop does it for as long as the app
+ * lives. So the report carries the two things that tell them apart afterwards:
+ * how far the offset swung in the bucket, and how long the run has lasted.
+ * Twenty seconds of steady browsing will file a sample too, and that is fine:
+ * a loop is the one that is still filing them ten minutes later.
+ *
+ * THE BAR IS LOW ON PURPOSE. In the loop the JS thread spends half its time
+ * committing, so nobody knows how many scroll events reach it; on the test
+ * phone a finger dragging the planner for 24 seconds without lifting did not
+ * reach thirty a second. Eight a second is a list that is moving.
  *
  * It costs a comparison and two additions per scroll event, and it writes
  * nothing unless the thing it is looking for is happening.
@@ -47,18 +53,18 @@ import { record as recordPerf } from '../services/perfTelemetry';
 
 /** One bucket. */
 export const BUCKET_MS = 5000;
-/** Events in a bucket for it to count as busy: thirty a second. */
-export const STORM_EVENTS = 150;
-/** Busy buckets in a row before it is called a storm: fifteen seconds. */
-export const STORM_BUCKETS = 3;
+/** Events in a bucket for it to count as busy: eight a second. */
+export const STORM_EVENTS = 40;
+/** Busy buckets in a row before it is called a storm: twenty seconds. */
+export const STORM_BUCKETS = 4;
 /** A storm that goes on is said again this often, not every bucket. */
 export const REPORT_EVERY_MS = 60000;
 
 /**
  * `name` is what the sample is filed under: `scroll_storm:<name>`.
  *
- * `events` lowers the bar for a list that throttles its scroll events (the
- * Claude console sends one every 64 ms, so it can never reach thirty a second).
+ * `events` moves the bar for a list that throttles its scroll events harder
+ * than most.
  *
  * Returns `note(offset)`: call it from the list's `onScroll` with the offset
  * along the axis it scrolls.
@@ -83,7 +89,11 @@ export function createScrollStorm(name, { events = STORM_EVENTS, record = record
         streak += 1;
         if (streak >= STORM_BUCKETS && (!lastReport || t - lastReport >= REPORT_EVERY_MS)) {
           lastReport = t;
-          record(`scroll_storm:${name}`, count, `span ${Math.round(hi - lo)}`);
+          record(
+            `scroll_storm:${name}`,
+            count,
+            `span ${Math.round(hi - lo)} run ${Math.round((streak * BUCKET_MS) / 1000)}s`,
+          );
         }
       } else {
         streak = 0;

@@ -30,9 +30,9 @@ import { createScrollStorm } from '../../../utils/scrollStorm';
 import { LOG_CHUNK, LOG_STEP } from '../claudeLogSizes';
 
 // Says so, by name, if the log ever scrolls itself without end. See
-// utils/scrollStorm. The bar is lower here because this list sends one scroll
-// event every 64 ms and could never reach the usual thirty a second.
-const consoleStorm = createScrollStorm('claude-console', { events: 40 });
+// utils/scrollStorm. The bar is lower here because this list sends at most one
+// scroll event every 64 ms.
+const consoleStorm = createScrollStorm('claude-console', { events: 25 });
 
 /**
  * THE LOG IS NOT THE BACKDROP — they were one thing and are now two.
