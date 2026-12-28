@@ -5998,6 +5998,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               topInset={vaultHeaderH || insets.top + 90}
               searchTopInset={insets.top}
               chromePx={vaultChromePx}
+              // The raw offset, for the covers' parallax. `chromePx` above is
+              // the same scroll clamped to the chrome's travel, so it stops a
+              // header's height in and would park every drift.
+              scrollY={albumsScrollAnim}
               onDockHeight={setBoardsDockH}
               resolveCoverUrl={getFullUrl}
               onQueryChange={setAlbumSearchQuery}

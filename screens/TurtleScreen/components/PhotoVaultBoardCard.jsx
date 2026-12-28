@@ -1,10 +1,17 @@
-import React, { memo, useEffect, useRef } from 'react';
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { memo, useEffect, useMemo, useRef } from 'react';
+import { Animated, Dimensions, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { FONTS } from '../../../utils/fonts';
 import { TAP_ONLY_PRESSABLE } from '../../../utils/pressBehavior';
 import FaceStack from '../../../components/FaceStack';
+
+// How far a cover drifts inside its pane as the row crosses the screen, each
+// way from centre. Ten points over a whole screen of travel is a DEPTH CUE,
+// not a movement you watch — at twenty the covers visibly slide and the grid
+// stops feeling like a wall of photographs.
+const PARALLAX = 10;
 
 // `hiResPath` is an OPTIONAL larger source for a pane that renders big enough to
 // show the grid thumbnail's softness (currently only the All Photos hero). It's
@@ -12,21 +19,68 @@ import FaceStack from '../../../components/FaceStack';
 // placeholder, so the cheap already-cached image paints on the first frame and
 // the big one swaps in when it lands — a lazy upgrade, not a blocking load.
 // Every other pane keeps requesting the small thumbnail alone.
-const Cover = ({ path, slot, resolveCoverUrl, hiResPath }) => (
-  <Image
-    testID={`board-cover-${slot}`}
-    source={{ uri: resolveCoverUrl(hiResPath || path) }}
-    placeholder={hiResPath ? { uri: resolveCoverUrl(path) } : undefined}
-    placeholderContentFit="cover"
-    // Low priority so the upgrade never competes with the grid's own
-    // thumbnails for the connection.
-    priority={hiResPath ? 'low' : 'normal'}
-    style={StyleSheet.absoluteFillObject}
-    contentFit="cover"
-    transition={160}
-    recyclingKey={`${slot}:${hiResPath || path}`}
-  />
-);
+//
+// `drift` is the parallax node (or null). The image is then OVERSCANNED by the
+// drift distance top and bottom, so the pane never shows daylight above or
+// below the photograph at the ends of the travel.
+const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
+  const image = (
+    <Image
+      testID={`board-cover-${slot}`}
+      source={{ uri: resolveCoverUrl(hiResPath || path) }}
+      placeholder={hiResPath ? { uri: resolveCoverUrl(path) } : undefined}
+      placeholderContentFit="cover"
+      // Low priority so the upgrade never competes with the grid's own
+      // thumbnails for the connection.
+      priority={hiResPath ? 'low' : 'normal'}
+      style={StyleSheet.absoluteFillObject}
+      contentFit="cover"
+      transition={160}
+      recyclingKey={`${slot}:${hiResPath || path}`}
+    />
+  );
+  if (!drift) return image;
+  return (
+    <Animated.View
+      testID={`board-cover-drift-${slot}`}
+      pointerEvents="none"
+      style={[styles.driftLayer, { transform: [{ translateY: drift }] }]}
+    >
+      {image}
+    </Animated.View>
+  );
+};
+
+/**
+ * The black fall-off along the top and bottom of a board's images.
+ *
+ * Mark, 2026-12-28. It does two things at once: it seats the strip against
+ * the page instead of letting it end on a hard cut, and it gives the covers
+ * an edge now that the seams between them are gone. Black in both themes —
+ * it is a shadow on a photograph, not a surface, and a light-mode version of
+ * it would be a haze.
+ *
+ * Short and weak: a third of the band each way at 0.26, so it reads on the
+ * sky at the top of a photo and never on the subject in the middle.
+ */
+const CoverShade = memo(function CoverShade() {
+  return (
+    <>
+      <LinearGradient
+        testID="board-shade-top"
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0.26)', 'rgba(0,0,0,0)']}
+        style={[styles.shade, styles.shadeTop]}
+      />
+      <LinearGradient
+        testID="board-shade-bottom"
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.26)']}
+        style={[styles.shade, styles.shadeBottom]}
+      />
+    </>
+  );
+});
 
 const withAlpha = (color, hexAlpha) => (
   typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color + hexAlpha : undefined
@@ -246,8 +300,34 @@ function PhotoVaultBoardCard({
    * all that changed. The panes divide this height the same way.
    */
   collageHeight = null,
+  /**
+   * The list's scroll offset, as a natively-driven Animated.Value, and this
+   * card's own y inside that list. Together they are the parallax: the covers
+   * drift against their panes as the row crosses the screen, so the grid has
+   * a little depth instead of being a flat wall.
+   *
+   * Both or neither. Without an anchor there is nothing to interpolate
+   * against and the card simply holds still — which is what every host but
+   * the one-per-row grid does.
+   */
+  scrollY = null,
+  anchorY = null,
 }) {
   const covers = board.covers || [];
+
+  // Native-driven: the transform never touches JS once it is built, so a
+  // flung list costs the same as it did before the drift existed.
+  const drift = useMemo(() => {
+    if (!scrollY || anchorY == null) return null;
+    // A screen of scrolling each side of the row's own position. The window
+    // is what makes it LIGHT — the same 10pt spread over a longer travel.
+    const screenH = Dimensions.get('window').height;
+    return scrollY.interpolate({
+      inputRange: [anchorY - screenH, anchorY + screenH],
+      outputRange: [-PARALLAX, PARALLAX],
+      extrapolate: 'clamp',
+    });
+  }, [scrollY, anchorY]);
   const updated = board.metadata.includes(' · ')
     ? `, updated ${board.metadata.split(' · ')[1]}`
     : '';
@@ -297,43 +377,23 @@ function PhotoVaultBoardCard({
              way and each preview stays narrower than the face — share the
              width between however many covers a board happens to have and a
              board with three of them gets previews BIGGER than its own
-             cover. A slot with nothing in it is the empty field, and two
-             empties side by side lose the seam between them so a sparse
-             board reads as one quiet space rather than a row of broken
-             boxes. */
+             cover. A slot with nothing in it is simply the empty field. */
           <>
-            <View
-              testID="board-hero-pane"
-              style={[
-                styles.pane,
-                styles.heroSquare,
-                { borderRightColor: theme.colors.background },
-              ]}
-            >
+            <View testID="board-hero-pane" style={[styles.pane, styles.heroSquare]}>
               <Cover
                 path={covers[0]}
                 slot="hero"
                 resolveCoverUrl={resolveCoverUrl}
                 hiResPath={board.heroHiRes}
+                drift={drift}
               />
             </View>
             {STRIP_SLOTS.map((slot, i) => {
               const path = covers[i + 1];
-              // No seam between two empties: they are one field, not two
-              // boxes. The last pane never has one — the card ends there.
-              const seam = i < STRIP_SLOTS.length - 1 && (path || covers[i + 2]);
               return (
-                <View
-                  key={slot}
-                  testID={`board-strip-pane-${i}`}
-                  style={[
-                    styles.pane,
-                    styles.stripPane,
-                    seam && { borderRightWidth: SEAM, borderRightColor: theme.colors.background },
-                  ]}
-                >
+                <View key={slot} testID={`board-strip-pane-${i}`} style={[styles.pane, styles.stripPane]}>
                   {path
-                    ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} />
+                    ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
                     : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
                 </View>
               );
@@ -341,36 +401,24 @@ function PhotoVaultBoardCard({
           </>
         ) : (
           <>
-            <View
-              testID="board-hero-pane"
-              style={[
-                styles.pane,
-                styles.heroPane,
-                { borderRightColor: theme.colors.background },
-              ]}
-            >
+            <View testID="board-hero-pane" style={[styles.pane, styles.heroPane]}>
               <Cover
                 path={covers[0]}
                 slot="hero"
                 resolveCoverUrl={resolveCoverUrl}
                 hiResPath={board.heroHiRes}
+                drift={drift}
               />
             </View>
             <View style={styles.sideColumn}>
-              <View
-                style={[
-                  styles.pane,
-                  styles.topPane,
-                  { borderBottomColor: theme.colors.background },
-                ]}
-              >
+              <View style={[styles.pane, styles.topPane]}>
                 {covers[1]
-                  ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} />
+                  ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} drift={drift} />
                   : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
               </View>
               <View style={[styles.pane, styles.bottomPane]}>
                 {covers[2]
-                  ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} />
+                  ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} drift={drift} />
                   : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
               </View>
             </View>
@@ -386,6 +434,11 @@ function PhotoVaultBoardCard({
             />
           </View>
         )}
+        {/* Over the covers, under the controls: the shade is part of the
+            picture, and the play key has to stay legible on top of it. An
+            empty board has no photographs to seat, only a glyph on a flat
+            surface, so it goes without. */}
+        {covers.length ? <CoverShade /> : null}
         {board.isMusic && onPressPlay ? (
           <MusicKey
             boardName={board.name}
@@ -449,11 +502,14 @@ function PhotoVaultBoardCard({
 
 // Proportions measured off the Pinterest boards reference (1170px @3x = 390pt):
 // a 555x380px collage (1.46 aspect, noticeably wider than tall), a 360px hero
-// pane (65% of the card), ~6px internal gutters, and ~85px (26pt) of breathing
-// room under the metadata before the next row of cards.
-// Width of the seams dividing the three cover panes. One constant, two edges —
-// the vertical and horizontal seams have to match or the collage looks skewed.
-const SEAM = StyleSheet.hairlineWidth * 2;
+// pane (65% of the card), and ~85px (26pt) of breathing room under the
+// metadata before the next row of cards.
+//
+// The panes used to be divided by a two-pixel seam in the page's own colour.
+// Mark, 2026-12-28: "remove the line in between the images". They butt up
+// against each other now — with the shade along the top and bottom giving the
+// strip its edges, the covers read as one picture rather than as a diagram of
+// one.
 
 /**
  * The reference collage's shape, exported because the one-per-row grid sizes
@@ -491,22 +547,24 @@ const styles = StyleSheet.create({
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },
   pane: { overflow: 'hidden' },
-  // Seams between the panes: two device pixels. A single hairline vanished
-  // where two covers happened to share a tone; doubling it reads as a
-  // deliberate division without reopening the 2pt channel this started as,
-  // which looked like three separate photos rather than one divided image.
-  // Expressed in hairlines, not points, so it stays 2px on any screen density.
-  heroPane: { width: '65%', height: '100%', borderRightWidth: SEAM },
+  heroPane: { width: '65%', height: '100%' },
   sideColumn: { width: '35%', height: '100%' },
   // The one-per-row face: SQUARE at the row's height. Expressed as an aspect
   // against a full-height pane rather than a width in points, so the square
   // holds whether the collage was sized by `collageHeight` or by the
   // reference aspect — and so this file needs to know neither number.
-  heroSquare: { height: '100%', aspectRatio: 1, borderRightWidth: SEAM },
+  heroSquare: { height: '100%', aspectRatio: 1 },
   // What is left of the row, shared equally by the previews.
   stripPane: { flex: 1, height: '100%' },
-  topPane: { height: '50%', borderBottomWidth: SEAM },
+  topPane: { height: '50%' },
   bottomPane: { height: '50%' },
+  // The parallax layer, overscanned by the drift so the pane never shows
+  // daylight at either end of the travel.
+  driftLayer: { position: 'absolute', left: 0, right: 0, top: -PARALLAX, bottom: -PARALLAX },
+  // A third of the band, each way. `shade` is the geometry both share.
+  shade: { position: 'absolute', left: 0, right: 0, height: '34%' },
+  shadeTop: { top: 0 },
+  shadeBottom: { bottom: 0 },
   emptyCover: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   // Caption block under the collage, scaled 1.3x off the 12/11pt pass. Medium
   // weight keeps the collage leading the card; metadata stays below the title.

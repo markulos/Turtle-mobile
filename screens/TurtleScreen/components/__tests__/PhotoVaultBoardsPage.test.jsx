@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, Keyboard, StyleSheet } from 'react-native';
+import { Animated, Dimensions, Keyboard, StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
@@ -306,6 +306,34 @@ describe('PhotoVaultBoardsPage', () => {
       const ref = React.createRef();
       await renderPage({ ref });
       await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+    });
+
+    // The parallax needs every row's y, and a card cannot measure its own —
+    // `onLayout` inside a list cell reports a position relative to that cell,
+    // which is always zero. The page measures the header and ONE row instead
+    // and does the arithmetic; until it has, nothing drifts.
+    test('the covers drift only once the page knows where its rows are', async () => {
+      const scrollY = new Animated.Value(0);
+      const withCovers = [{ ...boards[0], covers: ['/a', '/b', '/c', '/d'] }];
+      const { view } = await renderPage({ scrollY, boards: withCovers });
+
+      expect(view.queryByTestId('board-cover-drift-hero')).toBeNull();
+
+      const slot = view.getByLabelText('Warm interiors, 47 items, updated 2d').parent;
+      await fireEvent(slot, 'layout', { nativeEvent: { layout: { height: 200, width: 402 } } });
+
+      expect(view.getByTestId('board-cover-drift-hero')).toBeTruthy();
+    });
+
+    test('two-up never drifts — that much travel inside a small pane is a wobble', async () => {
+      const scrollY = new Animated.Value(0);
+      const withCovers = [{ ...boards[0], covers: ['/a', '/b', '/c', '/d'] }];
+      const ref = React.createRef();
+      const { view } = await renderPage({ ref, scrollY, boards: withCovers });
+      await fireEvent.press(view.getByLabelText('Show boards two to a row'));
+      await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+
+      expect(view.queryByTestId('board-cover-drift-hero')).toBeNull();
     });
 
     test('the key is a 44-point target and leaves with the sort chips during a search', async () => {

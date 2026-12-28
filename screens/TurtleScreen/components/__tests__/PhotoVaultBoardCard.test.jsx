@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import PhotoVaultBoardCard from '../PhotoVaultBoardCard';
 
@@ -219,17 +219,20 @@ describe('PhotoVaultBoardCard', () => {
       expect(sparse.getAllByTestId(/board-cover-/)).toHaveLength(1);
     });
 
-    test('two empty slots side by side are one field, not two boxes', async () => {
-      // A seam between two greys draws a box around nothing, which reads as
-      // a rendering fault rather than as an empty board.
-      const view = await wideCard({ covers: ['/one', '/two'] });
-      const seams = view.getAllByTestId(/board-strip-pane-/)
-        .map((pane) => StyleSheet.flatten(pane.props.style).borderRightWidth);
-      // pane 0 holds the only preview and divides itself from the empty
-      // field; panes 1 and 2 are that field, undivided.
-      expect(seams[0]).toBeGreaterThan(0);
-      expect(seams[1]).toBeUndefined();
-      expect(seams[2]).toBeUndefined();
+    test('NOTHING is drawn between the covers', async () => {
+      // Mark, 2026-12-28: "remove the line in between the images". The panes
+      // used to carry a two-pixel border in the page's colour; the shade
+      // along the band's edges is what gives the covers their definition now.
+      const view = await wideCard();
+      const edges = [
+        view.getByTestId('board-hero-pane'),
+        ...view.getAllByTestId(/board-strip-pane-/),
+      ].map((pane) => StyleSheet.flatten(pane.props.style));
+
+      for (const pane of edges) {
+        expect(pane.borderRightWidth).toBeUndefined();
+        expect(pane.borderBottomWidth).toBeUndefined();
+      }
     });
 
     test('the two-up collage is untouched — 65/35 and a stacked side column', async () => {
@@ -245,6 +248,100 @@ describe('PhotoVaultBoardCard', () => {
       );
       expect(StyleSheet.flatten(view.getByTestId('board-hero-pane').props.style).width).toBe('65%');
       expect(view.queryAllByTestId(/board-strip-pane-/)).toHaveLength(0);
+    });
+  });
+
+  // ── The shade, and the drift ─────────────────────────────────────────────
+  describe('the covers’ depth', () => {
+    test('a black fall-off at the top and the bottom of the band, and only there', async () => {
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={402}
+          wide
+          collageHeight={129}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+
+      const top = view.getByTestId('board-shade-top');
+      const bottom = view.getByTestId('board-shade-bottom');
+      // Transparent at the inner end, black at the edge — the other way
+      // round and the shade falls across the middle of the photograph.
+      // The host takes PROCESSED colours, so a fully transparent stop is the
+      // integer 0 rather than the string that was written.
+      expect(top.props.colors[1]).toBe(0);
+      expect(top.props.colors[0]).not.toBe(0);
+      expect(bottom.props.colors[0]).toBe(0);
+      expect(bottom.props.colors[1]).not.toBe(0);
+      // Subtle: a third of the band each way, nowhere near opaque.
+      for (const shade of [top, bottom]) {
+        const style = StyleSheet.flatten(shade.props.style);
+        expect(style.height).toBe('34%');
+        expect(shade.props.pointerEvents).toBe('none');
+      }
+    });
+
+    test('an empty board gets no shade — there is no photograph to seat', async () => {
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={{ ...board, covers: [] }}
+          width={402}
+          wide
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      expect(view.queryByTestId('board-shade-top')).toBeNull();
+    });
+
+    test('the covers drift against the scroll, natively, when given an anchor', async () => {
+      const scrollY = new Animated.Value(0);
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={402}
+          wide
+          collageHeight={129}
+          scrollY={scrollY}
+          anchorY={600}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+
+      // Every cover moves, not just the face.
+      expect(view.getAllByTestId(/board-cover-drift-/)).toHaveLength(4);
+      const layer = StyleSheet.flatten(view.getByTestId('board-cover-drift-hero').props.style);
+      // OVERSCANNED by the drift distance: without this the pane shows a
+      // strip of empty surface at each end of the travel.
+      expect(layer.top).toBeLessThan(0);
+      expect(layer.bottom).toBe(layer.top);
+      expect(layer.top).toBe(-10);
+    });
+
+    test('…and holds perfectly still without one', async () => {
+      // Every host but the one-per-row grid: no anchor, no transform, no
+      // Animated node per cover.
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={185}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      expect(view.queryAllByTestId(/board-cover-drift-/)).toHaveLength(0);
+      expect(view.getAllByTestId(/board-cover-/)).toHaveLength(3);
     });
   });
 

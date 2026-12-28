@@ -208,6 +208,10 @@ const PhotoVaultBoardsPage = forwardRef(({
   // Reports the measured dock height up, so the parent can cap the travel
   // budget at the larger of the two things that hide.
   onDockHeight,
+  // The list's RAW scroll offset as a natively-driven Animated.Value (not
+  // `chromePx`, which is clamped to the chrome's own travel and stops). The
+  // covers drift against it — see `anchorY` below.
+  scrollY,
 }, ref) => {
   const visibleBoards = hasLoadedAlbums ? boards : [];
   const onPrimary = theme.colors.onPrimary ?? theme.colors.background;
@@ -218,6 +222,23 @@ const PhotoVaultBoardsPage = forwardRef(({
   // Measured so the list can reserve exactly the dock's height and the dock can
   // travel exactly its own height when it hides — no guesses, no gap.
   const [dockH, setDockH] = useState(0);
+
+  // ── Where a row sits in the list, for the parallax ──────────────────────
+  // Each cover drifts against the scroll, which means every card has to know
+  // its own y. MEASURED, not threaded: a card's `onLayout` reports its
+  // position inside its own cell (always 0), and reaching for the cell would
+  // mean a custom CellRendererComponent and a state write per cell.
+  //
+  // One-up rows are uniform — same collage height, one line of title, one of
+  // metadata — so two measurements describe all of them: the header above
+  // them, and one row's height. The list's top padding is the dock, which is
+  // already measured here. Arithmetic does the rest, and a row that is a few
+  // points out simply drifts a few points differently; nothing lands wrong.
+  const [headerH, setHeaderH] = useState(0);
+  const [rowH, setRowH] = useState(0);
+  const anchorFor = (index) => (
+    columns === 1 && rowH ? dockH + headerH + index * rowH : null
+  );
 
   // ── The lift ────────────────────────────────────────────────────────────
   // How far the page rises when search takes over: exactly the height of the
@@ -385,7 +406,16 @@ const PhotoVaultBoardsPage = forwardRef(({
   // All Photos card. None of it survives into search mode — the results start
   // directly under the field, which is the whole ask.
   const renderGridHeader = () => (
-    <View style={styles.gridHeader}>
+    <View
+      style={styles.gridHeader}
+      // Half of the parallax anchor: everything above the first board.
+      // Thresholded like the dock's — onLayout fires on every sub-pixel
+      // wobble and a state write per frame would re-render the page.
+      onLayout={(e) => {
+        const h = Math.round(e.nativeEvent.layout.height);
+        if (h > 0) setHeaderH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
+      }}
+    >
 
       {/* All Photos — the whole library as a board, pinned above the user's own.
           Deliberately outside the grid data: it is never reordered by the sort
@@ -622,7 +652,7 @@ const PhotoVaultBoardsPage = forwardRef(({
         data={displayBoards}
         keyExtractor={(board) => board.name}
         numColumns={searching ? 1 : columns}
-        renderItem={({ item }) => (searching ? (
+        renderItem={({ item, index }) => (searching ? (
           <BoardRow
             board={item}
             theme={theme}
@@ -634,8 +664,16 @@ const PhotoVaultBoardsPage = forwardRef(({
         ) : (
           // The slot gives back the list's own gutter so the collage inside
           // can reach the screen edges — the same trick the All Photos card
-          // uses in the header above.
-          <View style={columns === 1 ? styles.fullBleedSlot : null}>
+          // uses in the header above. It is also where a row's height is
+          // measured: one row describes all of them (they are uniform), and
+          // its own margin is inside this box where the card's is not.
+          <View
+            style={columns === 1 ? styles.fullBleedSlot : null}
+            onLayout={columns === 1 && index === 0 ? (e) => {
+              const h = Math.round(e.nativeEvent.layout.height);
+              if (h > 0) setRowH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
+            } : undefined}
+          >
           <PhotoVaultBoardCard
             board={item}
             width={cardW}
@@ -645,6 +683,11 @@ const PhotoVaultBoardsPage = forwardRef(({
             fullBleed={columns === 1}
             captionInset={columns === 1 ? EDGE_PAD : 0}
             collageHeight={columns === 1 ? ONE_UP_COLLAGE_H : null}
+            // The parallax. One-up only: the two-up grid puts two cards on a
+            // line and a drift that size inside a 125pt pane is a wobble,
+            // not depth.
+            scrollY={columns === 1 ? scrollY : null}
+            anchorY={anchorFor(index)}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
