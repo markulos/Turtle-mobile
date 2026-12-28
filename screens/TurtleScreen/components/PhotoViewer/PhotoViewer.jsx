@@ -177,14 +177,23 @@ export default function PhotoViewer({
 
   useEffect(() => {
     if (!activeItem) return;
-    const hasMeta = activeItem.width > 0 && activeItem.height > 0;
+    const isVideo = activeItem.type === 'video';
+    // A video's stored width and height are the ENCODED frame: a clip filmed
+    // upright is 1920x1080 with a rotation flag, and plays as 1080x1920. The
+    // pond's numbers would letterbox the pan bounds the wrong way round, so a
+    // video's shape is left unknown, which the zoom maths reads as "the whole
+    // stage" (looser bounds, never wrong ones).
+    const hasMeta = !isVideo && activeItem.width > 0 && activeItem.height > 0;
     sv.aspect.value = hasMeta
       ? activeItem.width / activeItem.height
       : (aspectByIdRef.current.get(activeItem.id) || 0);
-    sv.maxScale.value = activeItem.width > 0
+    sv.maxScale.value = !isVideo && activeItem.width > 0
       ? nativeMaxScale(activeItem.width, WIN_W, PixelRatio.get())
       : MAX_SCALE;
-    sv.zoomEnabled.value = activeItem.type === 'video' ? 0 : 1;
+    // Videos pinch and double-tap like photos (Mark, 2026-12-27: "allow for
+    // pinch zoom in videos too"). Photos does; the timeline and keys are the
+    // chrome's and sit above the stage, so nothing fights the pinch.
+    sv.zoomEnabled.value = 1;
   }, [sv, activeItem]);
 
   useEffect(() => {

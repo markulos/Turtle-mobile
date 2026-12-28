@@ -68,9 +68,15 @@ export const CHROME_FADE_MS = 200;
  * Decide what a pan is, once, from its first real travel.
  * Returns MODE.NONE while the finger hasn't moved far enough to say.
  */
-export function lockMode({ dx, dy, startX, zoomed }) {
+export function lockMode({ dx, dy, startX, zoomed, afterPinch = false }) {
   'worklet';
   if (zoomed) return MODE.ZOOM_PAN;
+  // THE FINGER LEFT OVER AFTER A PINCH moves a zoomed photo and nothing else.
+  // Two fingers rarely lift on the same frame, and the one still down is a
+  // legal single-finger pan: without this it paged, dismissed or opened the
+  // details of a photo nobody meant to move (the jerk at the end of a pinch).
+  // iOS Photos does the same: a fresh touch is needed for anything else.
+  if (afterPinch) return MODE.NONE;
   const ax = Math.abs(dx);
   const ay = Math.abs(dy);
   if (ax < AXIS_LOCK_DISTANCE && ay < AXIS_LOCK_DISTANCE) return MODE.NONE;
