@@ -331,4 +331,20 @@ describe('repeat and shuffle', () => {
     await controller.setPlayMode({ repeat: 'all', shuffle: true });
     await expect(controller.playQueue(twoTracks, 0)).resolves.toBeUndefined();
   });
+
+  test('…nor by one that REFUSES it — the music matters more than the mode', async () => {
+    // An app binary older than the JS driving it is exactly what an
+    // over-the-air update can produce, and a toggle must never be the reason
+    // there is no music at all.
+    const adapter = makeAdapter({
+      setRepeatMode: jest.fn().mockRejectedValue(new Error('unrecognized selector')),
+    });
+    const controller = createMusicPlayerController(adapter);
+    await controller.setPlayMode({ repeat: 'all', shuffle: false });
+
+    await expect(controller.playQueue(twoTracks, 0)).resolves.toBeUndefined();
+    expect(adapter.play).toHaveBeenCalledTimes(1);
+    // …and a press after that still reaches the player rather than throwing.
+    await expect(controller.setPlayMode({ repeat: 'one', shuffle: true })).resolves.toBe(true);
+  });
 });

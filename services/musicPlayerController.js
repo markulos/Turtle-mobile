@@ -27,10 +27,22 @@ export function createMusicPlayerController(adapter) {
    */
   let queueIds = [];
 
-  /** Hand the native player the mode it is supposed to be in. */
+  /**
+   * Hand the native player the mode it is supposed to be in.
+   *
+   * SWALLOWED, and that is deliberate: this runs inside `ensureReady`, so a
+   * player whose native side does not answer these two (an app binary older
+   * than the JS that is driving it, which is exactly what an over-the-air
+   * update can produce) would otherwise fail SETUP — no music at all, because
+   * of a toggle. Repeat and shuffle are worth losing; the player is not.
+   */
   const applyMode = async () => {
-    if (adapter.setRepeatMode) await adapter.setRepeatMode(repeatMode);
-    if (adapter.setShuffle) await adapter.setShuffle(shuffled);
+    try {
+      if (adapter.setRepeatMode) await adapter.setRepeatMode(repeatMode);
+      if (adapter.setShuffle) await adapter.setShuffle(shuffled);
+    } catch {
+      /* the queue still plays, in order */
+    }
   };
 
   const ensureReady = async () => {
