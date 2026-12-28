@@ -275,7 +275,7 @@ const PhotoVaultBoardsPage = forwardRef(({
           sort choice would not describe them. */}
       {!searching ? (
       <View style={styles.sortRow}>
-      <ScrollView
+        <ScrollView
           testID="board-sort-scroll"
           horizontal
           showsHorizontalScrollIndicator={false}
