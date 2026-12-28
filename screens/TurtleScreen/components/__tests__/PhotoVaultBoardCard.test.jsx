@@ -253,7 +253,11 @@ describe('PhotoVaultBoardCard', () => {
 
   // ── The shade, and the drift ─────────────────────────────────────────────
   describe('the covers’ depth', () => {
-    test('a black fall-off at the top and the bottom of the band, and only there', async () => {
+    test('one even black wash over the pictures, at a low opacity', async () => {
+      // Mark, 2026-12-28, having seen the gradients it replaced: "change the
+      // gradients to a simple black overlay with low opacity". A fade has
+      // something to catch on — an empty pane's flat grey took the two of
+      // them as dark bands — where an even wash has not.
       const view = await render(
         <PhotoVaultBoardCard
           board={board}
@@ -267,25 +271,18 @@ describe('PhotoVaultBoardCard', () => {
         />,
       );
 
-      const top = view.getByTestId('board-shade-top');
-      const bottom = view.getByTestId('board-shade-bottom');
-      // Transparent at the inner end, black at the edge — the other way
-      // round and the shade falls across the middle of the photograph.
-      // The host takes PROCESSED colours, so a fully transparent stop is the
-      // integer 0 rather than the string that was written.
-      expect(top.props.colors[1]).toBe(0);
-      expect(top.props.colors[0]).not.toBe(0);
-      expect(bottom.props.colors[0]).toBe(0);
-      expect(bottom.props.colors[1]).not.toBe(0);
-      // Subtle: a third of the band each way, nowhere near opaque.
-      for (const shade of [top, bottom]) {
-        const style = StyleSheet.flatten(shade.props.style);
-        expect(style.height).toBe('34%');
-        expect(shade.props.pointerEvents).toBe('none');
-      }
+      const shade = view.getByTestId('board-shade');
+      const style = StyleSheet.flatten(shade.props.style);
+      expect(shade.props.pointerEvents).toBe('none');
+      // Covers the whole band, not a share of it.
+      expect(style).toEqual(expect.objectContaining({ top: 0, bottom: 0, left: 0, right: 0 }));
+      // Black, and LOW — a shade you notice only by removing it.
+      const alpha = Number(/rgba\(0,\s*0,\s*0,\s*([\d.]+)\)/.exec(style.backgroundColor)[1]);
+      expect(alpha).toBeGreaterThan(0);
+      expect(alpha).toBeLessThanOrEqual(0.2);
     });
 
-    test('an empty board gets no shade — there is no photograph to seat', async () => {
+    test('an empty board gets no shade — there are no pictures to shade', async () => {
       const view = await render(
         <PhotoVaultBoardCard
           board={{ ...board, covers: [] }}
@@ -297,7 +294,7 @@ describe('PhotoVaultBoardCard', () => {
           onLongPress={jest.fn()}
         />,
       );
-      expect(view.queryByTestId('board-shade-top')).toBeNull();
+      expect(view.queryByTestId('board-shade')).toBeNull();
     });
 
     test('the covers drift against the scroll, natively, when given an anchor', async () => {

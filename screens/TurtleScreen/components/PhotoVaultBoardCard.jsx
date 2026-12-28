@@ -1,7 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef } from 'react';
 import { Animated, Dimensions, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { FONTS } from '../../../utils/fonts';
 import { TAP_ONLY_PRESSABLE } from '../../../utils/pressBehavior';
@@ -52,34 +51,19 @@ const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
 };
 
 /**
- * The black fall-off along the top and bottom of a board's images.
+ * A flat black wash over a board's images.
  *
- * Mark, 2026-12-28. It does two things at once: it seats the strip against
- * the page instead of letting it end on a hard cut, and it gives the covers
- * an edge now that the seams between them are gone. Black in both themes —
- * it is a shadow on a photograph, not a surface, and a light-mode version of
- * it would be a haze.
+ * Mark, 2026-12-28: a pair of top-and-bottom gradients first, then "change
+ * the gradients to a simple black overlay with low opacity". The fades
+ * worked on a photograph and betrayed themselves on everything else — an
+ * empty pane's flat grey picked them up as two dark bands, and a sparse
+ * board is half empty pane. One even wash has nothing to catch on.
  *
- * Short and weak: a third of the band each way at 0.26, so it reads on the
- * sky at the top of a photo and never on the subject in the middle.
+ * Black in both themes: it is a shade on a photograph, not a surface, and a
+ * light-mode version of it would be a haze over the pictures.
  */
 const CoverShade = memo(function CoverShade() {
-  return (
-    <>
-      <LinearGradient
-        testID="board-shade-top"
-        pointerEvents="none"
-        colors={['rgba(0,0,0,0.26)', 'rgba(0,0,0,0)']}
-        style={[styles.shade, styles.shadeTop]}
-      />
-      <LinearGradient
-        testID="board-shade-bottom"
-        pointerEvents="none"
-        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.26)']}
-        style={[styles.shade, styles.shadeBottom]}
-      />
-    </>
-  );
+  return <View testID="board-shade" pointerEvents="none" style={styles.shade} />;
 });
 
 const withAlpha = (color, hexAlpha) => (
@@ -436,7 +420,7 @@ function PhotoVaultBoardCard({
         )}
         {/* Over the covers, under the controls: the shade is part of the
             picture, and the play key has to stay legible on top of it. An
-            empty board has no photographs to seat, only a glyph on a flat
+            empty board has no pictures to shade, only a glyph on a flat
             surface, so it goes without. */}
         {covers.length ? <CoverShade /> : null}
         {board.isMusic && onPressPlay ? (
@@ -561,10 +545,11 @@ const styles = StyleSheet.create({
   // The parallax layer, overscanned by the drift so the pane never shows
   // daylight at either end of the travel.
   driftLayer: { position: 'absolute', left: 0, right: 0, top: -PARALLAX, bottom: -PARALLAX },
-  // A third of the band, each way. `shade` is the geometry both share.
-  shade: { position: 'absolute', left: 0, right: 0, height: '34%' },
-  shadeTop: { top: 0 },
-  shadeBottom: { bottom: 0 },
+  // LOW: 0.14 is a shade you notice only by removing it. The gradients it
+  // replaced reached 0.26 at the very edge and nothing in the middle, so an
+  // even wash at that strength would have been twice the darkening over most
+  // of the picture.
+  shade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.14)' },
   emptyCover: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   // Caption block under the collage, scaled 1.3x off the 12/11pt pass. Medium
   // weight keeps the collage leading the card; metadata stays below the title.
