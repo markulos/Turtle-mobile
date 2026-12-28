@@ -14,6 +14,8 @@
  * generous for the same reason — a mount of this page costs the better part
  * of a second, and a merely-slow test fails looking exactly like a broken one.
  */
+// The page can play a shared video; the native player has no place in a test of adding photos.
+jest.mock('expo-video', () => ({ useVideoPlayer: () => ({ play() {}, pause() {} }), VideoView: 'VideoView' }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   getItem: jest.fn(() => Promise.resolve(null)),
   setItem: jest.fn(() => Promise.resolve()),

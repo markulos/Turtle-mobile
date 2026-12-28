@@ -63,6 +63,7 @@ import {
   ActivityIndicator, Alert, Dimensions, FlatList, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { Image } from 'expo-image';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
@@ -101,12 +102,71 @@ const hasNoCover = (item) => item?.type === 'audio' && !thumbOf(item);
 const fullOf = (item) => item?.compressedUrl || item?.rawUrl || item?.thumbnailLgUrl || item?.thumbnailUrl;
 
 /**
+ * A video in a board you were given, PLAYING.
+ *
+ * Mark, 2026-12-27: "the .mov videos and the one in particular was in the
+ * harry potter shared board that closes the board on play of video".
+ *
+ * The lightbox used to draw a large Play glyph here and nothing behind it.
+ * The page it sat on was one "tap to close" area, so pressing Play closed the
+ * photo and put you back on the grid: a clip somebody shared with you could
+ * not be watched at all, and looked as if it could.
+ *
+ * This is the clip itself, with the PLATFORM'S controls (play, timeline,
+ * sound, full screen). The vault's viewer draws its own chrome because it has
+ * tags, favourites and a share key to put beside them; a board you were given
+ * has none of that, and the system's controls are complete on their own.
+ *
+ *   · Mounted only for the video being LOOKED AT (see the pager below): a
+ *     player is a decoder, and a board of forty clips must not hold forty.
+ *   · Starts silent and mixing, like the vault's: opening a clip must not stop
+ *     whatever the music player is playing. Sound on is the person asking to
+ *     hear it, and only then does it take the audio session.
+ *   · The file is asked for with the caller's sign-in, which the pond needs
+ *     for a file that is served through a capability rather than by name.
+ */
+function SharedVideo({ item, getFullUrl, style }) {
+  const uri = getFullUrl(item.rawUrl || fullOf(item));
+  const token = getApiAuthToken();
+  const source = useMemo(
+    () => (token ? { uri, headers: { Authorization: `Bearer ${token}` } } : { uri }),
+    [uri, token],
+  );
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = false;
+    p.muted = true;
+    p.audioMixingMode = 'mixWithOthers';
+  });
+  useEffect(() => {
+    try { player.play(); } catch { /* released with the page */ }
+    return () => { try { player.pause(); } catch { /* already gone */ } };
+  }, [player]);
+  useEffect(() => {
+    if (typeof player.addListener !== 'function') return undefined;
+    const sub = player.addListener('mutedChange', (e) => {
+      const muted = typeof e?.muted === 'boolean' ? e.muted : !!player.muted;
+      try { player.audioMixingMode = muted ? 'mixWithOthers' : 'doNotMix'; } catch { /* released */ }
+    });
+    return () => { try { sub?.remove?.(); } catch { /* already gone */ } };
+  }, [player]);
+  return (
+    <VideoView
+      testID={`shared-video-${item.id}`}
+      style={style}
+      player={player}
+      contentFit="contain"
+      nativeControls
+    />
+  );
+}
+
+/**
  * The lightbox. A horizontal pager over the same list the grid is showing —
  * deliberately NOT the vault's PhotoViewer, which is wired to the owner's
  * stores, edit actions and tag writes. None of those apply to a board you were
  * given, and borrowing that component would mean disabling most of it.
  */
-function Lightbox({ items, index, onClose, onIndexChange, getFullUrl, theme }) {
+function Lightbox({ items, index, onClose, onIndexChange, getFullUrl, theme, bottomInset = 0 }) {
   const { width, height } = Dimensions.get('window');
   const listRef = useRef(null);
   const c = theme.colors;
@@ -121,24 +181,48 @@ function Lightbox({ items, index, onClose, onIndexChange, getFullUrl, theme }) {
         initialScrollIndex={index}
         getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
         keyExtractor={(item) => `lb:${item.id}`}
+        // Which page is being looked at decides which video holds a player.
+        extraData={index}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => {
           const next = Math.round(e.nativeEvent.contentOffset.x / width);
           if (next !== index) onIndexChange(next);
         }}
-        renderItem={({ item }) => (
-          <Pressable onPress={onClose} style={{ width, height, alignItems: 'center', justifyContent: 'center' }}>
-            {item.type === 'video' || item.type === 'audio' ? (
-              // Playback is the owner's app. Here it is honest about what it is
-              // rather than showing a still that pretends to be tappable.
+        renderItem={({ item, index: at }) => (item.type === 'video' ? (
+          // A VIDEO PAGE IS NOT A "TAP TO CLOSE" AREA: every touch on it is the
+          // player's (play, the timeline, sound). The way out is the close key
+          // and a swipe to the next photo. The box stops short of the close key
+          // above and of the dock below, which paints over this in-tree page and
+          // would otherwise sit on the player's own timeline.
+          <View
+            testID={`shared-video-page-${item.id}`}
+            style={{ width, height, paddingTop: 96, paddingBottom: Math.max(bottomInset, 24) + 44 }}
+          >
+            {at === index ? (
+              <SharedVideo item={item} getFullUrl={getFullUrl} style={{ flex: 1, width }} />
+            ) : (
+              // A neighbour, seen for a moment in passing: its still, no decoder.
+              <Image
+                source={{ uri: getFullUrl(thumbOf(item)) }}
+                style={{ flex: 1, width }}
+                contentFit="contain"
+                recyclingKey={`lbv:${item.id}`}
+              />
+            )}
+          </View>
+        ) : (
+          <Pressable
+            testID={`shared-photo-page-${item.id}`}
+            onPress={onClose}
+            style={{ width, height, alignItems: 'center', justifyContent: 'center' }}
+          >
+            {item.type === 'audio' ? (
+              // A track is played from Music. Here it is honest about what it
+              // is rather than showing a still that pretends to be a photo.
               <View style={{ alignItems: 'center', gap: 10 }}>
-                <MaterialCommunityIcons
-                  name={item.type === 'video' ? 'play-circle-outline' : 'music-circle-outline'}
-                  size={64}
-                  color="#fff"
-                />
+                <MaterialCommunityIcons name="music-circle-outline" size={64} color="#fff" />
                 <Text style={{ color: '#fff', fontSize: 13 }} numberOfLines={1}>
-                  {item.originalName || (item.type === 'video' ? 'Video' : 'Audio')}
+                  {item.originalName || 'Audio'}
                 </Text>
               </View>
             ) : (
@@ -151,13 +235,13 @@ function Lightbox({ items, index, onClose, onIndexChange, getFullUrl, theme }) {
               />
             )}
           </Pressable>
-        )}
+        ))}
       />
       <Pressable
         onPress={onClose}
         hitSlop={14}
         accessibilityRole="button"
-        accessibilityLabel="Close photo"
+        accessibilityLabel={items[index]?.type === 'video' ? 'Close video' : 'Close photo'}
         style={{ position: 'absolute', top: 48, right: 18, width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)' }}
       >
         <MaterialCommunityIcons name="close" size={20} color="#fff" />
@@ -620,6 +704,7 @@ export default function SharedBoardPage({
             onClose={() => setLightbox(null)}
             getFullUrl={getFullUrl}
             theme={theme}
+            bottomInset={bottomInset}
           />
         ) : null}
 

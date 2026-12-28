@@ -50,6 +50,19 @@ jest.mock('../../../../services/vaultAttach', () => ({
 // stand up — but mocking it keeps the whole ServerContext out of this file.
 jest.mock('../../../../context/ServerContext', () => ({ getApiAuthToken: () => 'tok' }));
 
+// The video player. The real one is a native decoder; what these tests are
+// about is that there IS one, pointed at the clip, and that it is told to play.
+const mockPlayer = { play: jest.fn(), pause: jest.fn(), addListener: jest.fn(() => ({ remove: jest.fn() })), muted: true };
+const mockVideoSources = [];
+jest.mock('expo-video', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    useVideoPlayer: (source, setup) => { mockVideoSources.push(source); if (setup) setup(mockPlayer); return mockPlayer; },
+    VideoView: ({ testID, nativeControls }) => React.createElement(View, { testID, nativeControls }),
+  };
+});
+
 // A picture the tests can find: expo-image's native view has no public query.
 jest.mock('expo-image', () => {
   const React = require('react');
@@ -171,12 +184,71 @@ describe('SharedBoardPage', () => {
     spy.mockRestore();
   });
 
-  test('video and audio are marked rather than shown as dead stills', async () => {
-    const api = okApi([item('m1', { type: 'video' }), item('m2', { type: 'audio' })]);
+  test('a track is marked rather than shown as a dead still', async () => {
+    const api = okApi([item('m2', { type: 'audio' })]);
+    const view = await draw(api);
+    await waitFor(() => expect(view.getByTestId('shared-item-m2')).toBeTruthy());
+    fireEvent.press(view.getByTestId('shared-item-m2'));
+    await waitFor(() => expect(view.getByText('m2.jpg')).toBeTruthy());
+  });
+
+  /**
+   * Mark, 2026-12-27: "the .mov videos and the one in particular was in the
+   * harry potter shared board that closes the board on play of video".
+   *
+   * The lightbox drew a large Play glyph for a video and had no player behind
+   * it: the whole page was one "tap to close" area, so pressing Play put the
+   * person back on the grid. A video in a board you were given could not be
+   * watched at all.
+   */
+  test('a video in a board you were given plays, from its own file', async () => {
+    mockPlayer.play.mockClear();
+    mockVideoSources.length = 0;
+    const api = okApi([item('v1', { type: 'video', originalName: 'IMG_5814.mov', rawUrl: '/api/media/raw/v1.mov' }), item('m2')]);
+    const view = await draw(api);
+    await waitFor(() => expect(view.getByTestId('shared-item-v1')).toBeTruthy());
+    fireEvent.press(view.getByTestId('shared-item-v1'));
+    const video = await waitFor(() => view.getByTestId('shared-video-v1'));
+    expect(video.props.nativeControls).toBe(true);
+    expect(mockVideoSources.at(-1)).toEqual({ uri: 'https://pond/api/media/raw/v1.mov', headers: { Authorization: 'Bearer tok' } });
+    expect(mockPlayer.play).toHaveBeenCalled();
+  });
+
+  test('a touch on the video is the player\'s, and does not close it', async () => {
+    const api = okApi([item('v1', { type: 'video', rawUrl: '/api/media/raw/v1.mov' }), item('m2')]);
+    const view = await draw(api);
+    await waitFor(() => expect(view.getByTestId('shared-item-v1')).toBeTruthy());
+    fireEvent.press(view.getByTestId('shared-item-v1'));
+    await waitFor(() => view.getByTestId('shared-video-v1'));
+    fireEvent.press(view.getByTestId('shared-video-page-v1'));
+    expect(view.getByText('1 of 2')).toBeTruthy();
+    // The way out is the close key.
+    fireEvent.press(view.getByLabelText('Close video'));
+    await waitFor(() => expect(view.queryByText('1 of 2')).toBeNull());
+  });
+
+  test('only the video being looked at holds a player', async () => {
+    mockVideoSources.length = 0;
+    const api = okApi([
+      item('v1', { type: 'video', rawUrl: '/api/media/raw/v1.mov' }),
+      item('v2', { type: 'video', rawUrl: '/api/media/raw/v2.mov' }),
+    ]);
+    const view = await draw(api);
+    await waitFor(() => expect(view.getByTestId('shared-item-v1')).toBeTruthy());
+    fireEvent.press(view.getByTestId('shared-item-v1'));
+    await waitFor(() => view.getByTestId('shared-video-v1'));
+    expect(view.queryByTestId('shared-video-v2')).toBeNull();
+    expect(new Set(mockVideoSources.map((x) => x.uri))).toEqual(new Set(['https://pond/api/media/raw/v1.mov']));
+  });
+
+  test('a photo still closes on a tap', async () => {
+    const api = okApi([item('m1'), item('m2')]);
     const view = await draw(api);
     await waitFor(() => expect(view.getByTestId('shared-item-m1')).toBeTruthy());
     fireEvent.press(view.getByTestId('shared-item-m1'));
-    await waitFor(() => expect(view.getByText('m1.jpg')).toBeTruthy());
+    await waitFor(() => expect(view.getByText('1 of 2')).toBeTruthy());
+    fireEvent.press(view.getByTestId('shared-photo-page-m1'));
+    await waitFor(() => expect(view.queryByText('1 of 2')).toBeNull());
   });
 
   test('a second page is appended without duplicating a shifted row', async () => {
