@@ -7,6 +7,8 @@ jest.mock('@rntp/player', () => {
     pause: jest.fn().mockResolvedValue(undefined),
     skipToPrevious: jest.fn().mockResolvedValue(undefined),
     skipToNext: jest.fn().mockResolvedValue(undefined),
+    setRepeatMode: jest.fn(),
+    setShuffleEnabled: jest.fn(),
     seekTo: jest.fn().mockResolvedValue(undefined),
     clear: jest.fn().mockResolvedValue(undefined),
     retry: jest.fn(),
@@ -40,6 +42,8 @@ jest.mock('@rntp/player', () => {
       Next: 'next',
       Seek: 'seek',
     },
+    // The package's own values, which are also the strings this app stores.
+    RepeatMode: { Off: 'off', All: 'all', One: 'one' },
   };
 });
 /**

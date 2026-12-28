@@ -1,7 +1,21 @@
-import TrackPlayer, { Event, PlaybackState, PlayerCommand } from '@rntp/player';
+import TrackPlayer, { Event, PlaybackState, PlayerCommand, RepeatMode } from '@rntp/player';
 import { Platform } from 'react-native';
 import { createMusicPlayerController } from './musicPlayerController';
 import { createAutoResume } from './musicAutoResume';
+import { REPEAT_ALL, REPEAT_OFF, REPEAT_ONE } from '../utils/musicPlayMode';
+
+/**
+ * This app's stored mode → the player's enum.
+ *
+ * They happen to be the same three strings today, and this table is here so
+ * that staying true is the package's business and not a coincidence this code
+ * depends on.
+ */
+const REPEAT_NATIVE = {
+  [REPEAT_OFF]: RepeatMode.Off,
+  [REPEAT_ALL]: RepeatMode.All,
+  [REPEAT_ONE]: RepeatMode.One,
+};
 
 let nativePlayerReady = false;
 
@@ -223,6 +237,23 @@ const nativeAdapter = {
     return Promise.resolve(TrackPlayer.clear());
   },
   setNextEnabled: (enabled) => setNativeCommands(enabled),
+  /**
+   * Repeat and shuffle are the PLAYER's, not this app's.
+   *
+   * Mark, 2026-12-28: "an option for replay all or replay one and shuffle."
+   * Both are native settings, which is the whole reason they are worth having:
+   * a track that ends on the lock screen, in the car, or with the phone in a
+   * pocket is followed by the right next one with no JS awake to pick it. The
+   * enum's own values are the strings this app stores ('off' | 'all' | 'one'),
+   * so the mode travels as itself.
+   *
+   * On the DEFAULT export, like every other call in here — see the note on the
+   * import in MusicPlayerContext and context/__tests__/rntpNamedImports.
+   */
+  setRepeatMode: (mode) => Promise.resolve(
+    TrackPlayer.setRepeatMode(REPEAT_NATIVE[mode] || RepeatMode.Off),
+  ),
+  setShuffle: (enabled) => Promise.resolve(TrackPlayer.setShuffleEnabled(!!enabled)),
 };
 
 export const musicPlayerService = createMusicPlayerController(nativeAdapter);

@@ -46,6 +46,8 @@ import {
 } from '../services/musicPlayerService';
 import { musicOfflineStore } from '../services/musicOfflineStore';
 import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
+import { readPlayMode, writePlayMode } from '../services/musicPlayModeStore';
+import { nextRepeat, normalizePlayMode } from '../utils/musicPlayMode';
 import { holdAudioSession, lingerAudioSession } from '../services/audioSessionKeeper';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
@@ -522,6 +524,63 @@ export function MusicPlayerProvider({ children }) {
     if (activeTrack) writeLastTrack(activeTrack);
   }, [activeTrack]);
 
+  /**
+   * ── HOW THE QUEUE PLAYS: REPEAT ALL, REPEAT ONE, SHUFFLE ────────────────
+   *
+   * Mark, 2026-12-28: "for music in the web app and mobile app, have an option
+   * for replay all or replay one and shuffle." The web player has had both for
+   * a while; this is the phone's, with the same names and the same cycle so a
+   * person moving between the two finds the same thing (utils/musicPlayMode).
+   *
+   * The MODE IS THE NATIVE PLAYER'S. All this holds is what to draw and what
+   * to remember — the player is what plays the right next track when one ends
+   * on the lock screen, in the car, or in a pocket, where there is no JS awake
+   * to decide (see setPlayMode in musicPlayerController).
+   *
+   * Read off disk once per launch, and handed down as soon as it is known: the
+   * controller keeps it until the player is actually set up, so pressing
+   * shuffle before anything has played is not what takes the audio session.
+   */
+  const [playMode, setPlayMode] = useState(() => normalizePlayMode(null));
+  const playModeRef = useRef(playMode);
+  useEffect(() => { playModeRef.current = playMode; }, [playMode]);
+  /** Has somebody pressed one of the two keys this run? */
+  const touchedModeRef = useRef(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const saved = await readPlayMode();
+      // A press while the disk was being read wins: it is the newer answer,
+      // and it has already been written.
+      if (cancelled || touchedModeRef.current) return;
+      setPlayMode(saved);
+      musicPlayerService.setPlayMode(saved);
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const applyPlayMode = useCallback((next) => {
+    touchedModeRef.current = true;
+    setPlayMode(next);
+    // Both are fire-and-forget on purpose: the press has taken effect for this
+    // run either way, and neither a full disk nor a player that is not up yet
+    // is worth an error message over a toggle.
+    writePlayMode(next);
+    musicPlayerService.setPlayMode(next);
+  }, []);
+
+  /** off → all → one → off, the web's own cycle. */
+  const cycleRepeat = useCallback(() => {
+    const cur = playModeRef.current;
+    applyPlayMode({ ...cur, repeat: nextRepeat(cur.repeat) });
+  }, [applyPlayMode]);
+
+  const toggleShuffle = useCallback(() => {
+    const cur = playModeRef.current;
+    applyPlayMode({ ...cur, shuffle: !cur.shuffle });
+  }, [applyPlayMode]);
+
   const runCommand = useCallback(async (operation) => {
     const session = activeSessionRef.current;
     if (!session.authenticated) return;
@@ -677,6 +736,11 @@ export function MusicPlayerProvider({ children }) {
       preparing,
       preparingPct,
       preparingStalled: preparingStalledNow,
+      // The same two names the web player publishes, for the same two keys.
+      repeat: playMode.repeat,
+      shuffle: playMode.shuffle,
+      cycleRepeat,
+      toggleShuffle,
       interrupted,
       resumeInterrupted,
       refreshLibrary,
@@ -703,6 +767,9 @@ export function MusicPlayerProvider({ children }) {
       preparing,
       preparingPct,
       preparingStalledNow,
+      playMode,
+      cycleRepeat,
+      toggleShuffle,
       interrupted,
       resumeInterrupted,
       refreshLibrary,

@@ -93,6 +93,18 @@ const mockInterrupt = (info) => {
   for (const listener of mockInterruptionListeners) listener(info);
 };
 
+/**
+ * What the phone remembers about repeat and shuffle. `mock`-prefixed, the one
+ * name a jest.mock factory may reach for; the array is what a test reads back
+ * to see that a press was written down.
+ */
+let mockStoredPlayMode = { repeat: 'off', shuffle: false };
+const mockWrotePlayMode = [];
+jest.mock('../../services/musicPlayModeStore', () => ({
+  readPlayMode: async () => mockStoredPlayMode,
+  writePlayMode: async (mode) => { mockWrotePlayMode.push(mode); },
+}));
+
 jest.mock('../../services/musicPlayerService', () => ({
   musicPlayerService: {
     ensureReady: jest.fn().mockResolvedValue(undefined),
@@ -102,6 +114,9 @@ jest.mock('../../services/musicPlayerService', () => ({
     next: jest.fn().mockResolvedValue(undefined),
     seekTo: jest.fn().mockResolvedValue(undefined),
     clear: jest.fn().mockResolvedValue(undefined),
+    // Repeat / shuffle. The provider hands it down at launch, before anything
+    // is playing, which is why a mock without it broke every test in the file.
+    setPlayMode: jest.fn().mockResolvedValue(true),
   },
   // Called THROUGH a wrapper, not referenced directly: the factory runs while
   // this file's own const declarations are still in their dead zone, so
@@ -143,6 +158,10 @@ function Probe({ visible = true }) {
       <Text testID="preparing">{String(music.preparing)}</Text>
       <Text testID="preparing-pct">{String(music.preparingPct)}</Text>
       <Text testID="preparing-stalled">{String(music.preparingStalled)}</Text>
+      <Text testID="repeat">{String(music.repeat)}</Text>
+      <Text testID="shuffle">{String(music.shuffle)}</Text>
+      <Button title="cycle-repeat" onPress={() => music.cycleRepeat()} />
+      <Button title="toggle-shuffle" onPress={() => music.toggleShuffle()} />
       <Text testID="interrupted">{music.interrupted ? `${music.interrupted.code}:${music.interrupted.exhausted}` : ''}</Text>
       <Button title="resume" onPress={() => music.resumeInterrupted()} />
       <Button title="play-two" onPress={() => music.playMedia('two')} />
@@ -172,6 +191,8 @@ describe('MusicPlayerProvider', () => {
     mockProgressReads = 0;
     playerOnlyRenders = 0;
     mockMediaVersion = 0;
+    mockStoredPlayMode = { repeat: 'off', shuffle: false };
+    mockWrotePlayMode.length = 0;
     mockInterruptionListeners.length = 0;
     mockResumeNow.mockClear();
     mockAuth = {
@@ -1032,4 +1053,85 @@ describe('MusicPlayerProvider', () => {
       expect(playerOnlyRenders).toBe(before);
     });
   });
+
+  /**
+   * ── HOW THE QUEUE PLAYS ───────────────────────────────────────────────────
+   *
+   * Mark, 2026-12-28: "an option for replay all or replay one and shuffle."
+   *
+   * The provider holds what to draw and what to remember; the native player does
+   * the playing. What is pinned here is the handover — the stored mode reaches
+   * the player at launch, a press reaches it at once, and neither of them is
+   * what starts the audio session.
+   */
+  describe('repeat and shuffle', () => {
+    const mounted = async () => {
+      // AWAITED: `render` is async in this harness, and a bare call hands back a
+      // promise whose getByTestId does not exist.
+      const view = await render(
+        <MusicPlayerProvider>
+          <Probe />
+        </MusicPlayerProvider>,
+      );
+      await waitFor(() => expect(view.getByTestId('count').props.children).toBe(2));
+      return view;
+    };
+
+    test('starts from what was stored, and hands it straight to the player', async () => {
+      mockStoredPlayMode = { repeat: 'one', shuffle: true };
+      const view = await mounted();
+
+      await waitFor(() => expect(view.getByTestId('repeat').props.children).toBe('one'));
+      expect(view.getByTestId('shuffle').props.children).toBe('true');
+      expect(musicPlayerService.setPlayMode).toHaveBeenCalledWith({ repeat: 'one', shuffle: true });
+    });
+
+    test('a phone that has never been told plays in order, with shuffle off', async () => {
+      const view = await mounted();
+      expect(view.getByTestId('repeat').props.children).toBe('off');
+      expect(view.getByTestId('shuffle').props.children).toBe('false');
+    });
+
+    test('a press steps the cycle, tells the player, and writes it down', async () => {
+      const view = await mounted();
+      await waitFor(() => expect(musicPlayerService.setPlayMode).toHaveBeenCalled());
+      musicPlayerService.setPlayMode.mockClear();
+
+      await act(async () => { fireEvent.press(view.getByText('cycle-repeat')); });
+      expect(view.getByTestId('repeat').props.children).toBe('all');
+      expect(musicPlayerService.setPlayMode).toHaveBeenLastCalledWith({ repeat: 'all', shuffle: false });
+      expect(mockWrotePlayMode.at(-1)).toEqual({ repeat: 'all', shuffle: false });
+
+      await act(async () => { fireEvent.press(view.getByText('cycle-repeat')); });
+      expect(view.getByTestId('repeat').props.children).toBe('one');
+      await act(async () => { fireEvent.press(view.getByText('cycle-repeat')); });
+      expect(view.getByTestId('repeat').props.children).toBe('off');
+    });
+
+    test('shuffle is its own switch, and keeps the repeat mode as it is', async () => {
+      const view = await mounted();
+      await act(async () => { fireEvent.press(view.getByText('cycle-repeat')); });
+      await act(async () => { fireEvent.press(view.getByText('toggle-shuffle')); });
+
+      expect(view.getByTestId('shuffle').props.children).toBe('true');
+      expect(view.getByTestId('repeat').props.children).toBe('all');
+      expect(musicPlayerService.setPlayMode).toHaveBeenLastCalledWith({ repeat: 'all', shuffle: true });
+
+      await act(async () => { fireEvent.press(view.getByText('toggle-shuffle')); });
+      expect(view.getByTestId('shuffle').props.children).toBe('false');
+    });
+
+    test('a press does not go through runCommand, so it starts nothing', async () => {
+      // The transport goes through a guard that sets the player up if it is not
+      // already (retrySetup). Turning shuffle on must not be what takes the
+      // audio session — the controller holds the mode until something plays.
+      const view = await mounted();
+      musicPlayerService.ensureReady.mockClear();
+
+      await act(async () => { fireEvent.press(view.getByText('toggle-shuffle')); });
+      expect(musicPlayerService.ensureReady).not.toHaveBeenCalled();
+      expect(musicPlayerService.playQueue).not.toHaveBeenCalled();
+    });
+  });
+
 });

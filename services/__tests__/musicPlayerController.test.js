@@ -11,6 +11,8 @@ function makeAdapter(overrides = {}) {
     seekTo: jest.fn().mockResolvedValue(undefined),
     clear: jest.fn().mockResolvedValue(undefined),
     setNextEnabled: jest.fn().mockResolvedValue(undefined),
+    setRepeatMode: jest.fn().mockResolvedValue(undefined),
+    setShuffle: jest.fn().mockResolvedValue(undefined),
     updateMetadata: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   };
@@ -144,6 +146,9 @@ test('exposes the complete controller contract', () => {
       'previous',
       'renameInQueue',
       'seekTo',
+      // How the queue plays — repeat all / one / off and shuffle, pushed down
+      // to the native player so the lock screen gets them too.
+      'setPlayMode',
       'togglePlayback',
     ].sort()
   );
@@ -213,5 +218,117 @@ describe('renaming a track that is PLAYING', () => {
 
     await controller.renameInQueue('a', 'Moved');
     expect(adapter.updateMetadata).toHaveBeenCalledWith(2, { title: 'Moved' });
+  });
+});
+
+/**
+ * ── HOW THE QUEUE PLAYS ───────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-28: "an option for replay all or replay one and shuffle."
+ *
+ * The mode itself is the native player's — these pin the two decisions that
+ * are NOT, both of which are about the lock screen's next key: whether it is
+ * live, and whether a press on it is forwarded. Getting either wrong is a
+ * dead key on a queue that can plainly go on, or a live key that does nothing.
+ */
+describe('repeat and shuffle', () => {
+  const twoTracks = [{ mediaId: 'a' }, { mediaId: 'b' }];
+
+  test('is handed to the player as soon as it is set up, not before', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+
+    // Pressed with nothing playing: remembered, and the player is left alone.
+    // Setting it up here would be taking the audio session for a button press.
+    await controller.setPlayMode({ repeat: 'all', shuffle: true });
+    expect(adapter.setup).not.toHaveBeenCalled();
+    expect(adapter.setRepeatMode).not.toHaveBeenCalled();
+
+    await controller.playQueue(twoTracks, 0);
+    expect(adapter.setRepeatMode).toHaveBeenCalledWith('all');
+    expect(adapter.setShuffle).toHaveBeenCalledWith(true);
+  });
+
+  test('a press on a running player reaches it at once', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.playQueue(twoTracks, 0);
+    adapter.setRepeatMode.mockClear();
+
+    await controller.setPlayMode({ repeat: 'one', shuffle: false });
+    expect(adapter.setRepeatMode).toHaveBeenCalledWith('one');
+    expect(adapter.setShuffle).toHaveBeenLastCalledWith(false);
+  });
+
+  test('a mode that makes no sense is the default, never passed on as it came', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.playQueue(twoTracks, 0);
+    adapter.setRepeatMode.mockClear();
+
+    await controller.setPlayMode({ repeat: 'sometimes', shuffle: 'yes' });
+    expect(adapter.setRepeatMode).toHaveBeenCalledWith('off');
+    // A boolean or nothing: only `true` is on. Anything else stored under that
+    // name is a value this app did not write, and guessing at it would turn
+    // shuffle on for somebody who never asked for it.
+    expect(adapter.setShuffle).toHaveBeenLastCalledWith(false);
+  });
+
+  test('REPEAT ALL keeps the next key live on the last track, and the press works', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.playQueue(twoTracks, 1); // the final item
+    expect(adapter.setNextEnabled).toHaveBeenLastCalledWith(false);
+
+    await controller.setPlayMode({ repeat: 'all', shuffle: false });
+    expect(adapter.setNextEnabled).toHaveBeenLastCalledWith(true);
+    await controller.next();
+    expect(adapter.next).toHaveBeenCalledTimes(1);
+  });
+
+  test('SHUFFLE keeps it live too — the order is the player’s, not ours', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.playQueue(twoTracks, 1);
+
+    await controller.setPlayMode({ repeat: 'off', shuffle: true });
+    expect(adapter.setNextEnabled).toHaveBeenLastCalledWith(true);
+    await controller.next();
+    expect(adapter.next).toHaveBeenCalledTimes(1);
+    // …and the index is NOT guessed forward: where a shuffled queue goes is
+    // only known once the player says so (handleActiveIndexChanged).
+    expect(adapter.setNextEnabled).toHaveBeenLastCalledWith(true);
+  });
+
+  test('REPEAT ONE is not a reason to advance: it loops what ends on its own', async () => {
+    // The press means "the next one"; the mode means "this one again when it
+    // runs out". The web player's nextIndex draws the same line.
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.playQueue(twoTracks, 1);
+
+    await controller.setPlayMode({ repeat: 'one', shuffle: false });
+    expect(adapter.setNextEnabled).toHaveBeenLastCalledWith(false);
+    await controller.next();
+    expect(adapter.next).not.toHaveBeenCalled();
+  });
+
+  test('an empty player has nothing to advance through, whatever the mode', async () => {
+    const adapter = makeAdapter();
+    const controller = createMusicPlayerController(adapter);
+    await controller.setPlayMode({ repeat: 'all', shuffle: true });
+    await controller.ensureReady();
+
+    expect(adapter.setNextEnabled).not.toHaveBeenCalledWith(true);
+    await controller.next();
+    expect(adapter.next).not.toHaveBeenCalled();
+  });
+
+  test('a player with no mode support is not broken by one', async () => {
+    // Every other adapter capability is optional here; this one is too.
+    const adapter = makeAdapter({ setRepeatMode: undefined, setShuffle: undefined });
+    const controller = createMusicPlayerController(adapter);
+    await controller.setPlayMode({ repeat: 'all', shuffle: true });
+    await expect(controller.playQueue(twoTracks, 0)).resolves.toBeUndefined();
   });
 });
