@@ -13,7 +13,7 @@
  * can also add to the board from their app." So the page has exactly two writes
  * now, and the list is deliberately that short:
  *
- *   · ADD media of your own (the ＋ in the header → VaultImagePicker → POST
+ *   · ADD photos of your own (the ＋ in the header → POST
  *     /api/shared-albums/:id/items). Your rows stay YOURS — a board is a tag,
  *     and the pond widens the board's read pin to its editors rather than
  *     moving your photo into somebody else's library.
@@ -21,6 +21,23 @@
  *     server pins that write to the caller's own rows, so the owner's pictures
  *     are not an editor's to remove, and the page only offers it where the
  *     item came back marked `mine`.
+ *
+ * THE ＋ ASKS WHERE FIRST. Mark, 2026-12-27: "on sharing to shared board from
+ * turtle app, allow to share from phone photos too." The vault was the only
+ * source, which is the wrong library for the photo you just took — it is on
+ * the phone and has never been on the pond. So the two sources a phone has are
+ * both offered, and they converge on the same one write:
+ *
+ *   · TURTLE PHOTOS — a grid of your own vault (VaultImagePicker). The rows
+ *     already exist; only the board's tag is new.
+ *   · PHONE PHOTOS — the system picker, then the ORDINARY media pipeline
+ *     (POST /api/media/upload, one file at a time), and the ids it hands back
+ *     go into the same contribute call. The upload is not undone if the
+ *     contribute then fails: those photos are in your own vault from the
+ *     moment they land, which the wording says rather than hides.
+ *
+ * Pictures only, from both — the phone picker is images-only and so is the
+ * vault one, so neither source can offer a video the other cannot.
  *
  * Still absent, on purpose: renaming, deleting, re-sharing, select mode, and
  * any write at all without `canEdit`. An editor is a contributor, not a second
@@ -49,10 +66,17 @@ import { Image } from 'expo-image';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
-// The contributor's source: a grid of your OWN vault, not the camera roll.
-// An in-tree overlay like this page, for the same reason — iOS will not
-// present a sibling Modal over an open one.
+// One of the contributor's two sources: a grid of your OWN vault. An in-tree
+// overlay like this page, for the same reason — iOS will not present a sibling
+// Modal over an open one.
 import VaultImagePicker from './VaultImagePicker';
+// The other: the phone's camera roll, and the upload that turns a local file
+// into a media row the contribute call can name. Already solved for a note's
+// files and a message's photos — the same two steps, nothing board-specific.
+import { pickPhotos, uploadPickedAsset, uploadErrorMessage, uploadedName } from '../../../services/vaultAttach';
+// A module-level getter, not a hook: this page is drawn (and tested) in places
+// with no ServerContext above it, and useServer() there would be a crash.
+import { getApiAuthToken } from '../../../context/ServerContext';
 import { audioPicturePath } from './trackCover';
 import { tapHaptic, notifyHaptic } from '../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -60,6 +84,11 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 const COLUMNS = 3;
 const GAP = 2;
 const PAGE_SIZE = 200;
+/** How many photos one contribution may carry. The same number for both
+ *  sources, so neither is quietly the bigger door; the server's own cap on the
+ *  contribute call is higher (500), and the phone picker is told this BEFORE
+ *  you choose rather than truncating after. */
+const MAX_ADD = 100;
 
 /** A media row's best thumbnail, falling back the way the owner's own grid does.
  *  Null for a track with no cover: its raw file is the song, not a picture. */
@@ -149,6 +178,11 @@ export default function SharedBoardPage({
   api,
   theme,
   getFullUrl,
+  /** The pond's API origin, for the multipart upload — which does NOT go
+   *  through `api` (it streams a file natively). Absent on a host that cannot
+   *  upload, and then the ＋ goes straight to the vault instead of offering a
+   *  phone source that would have nowhere to send the bytes. */
+  getBaseUrl,
   topInset = 0,
   bottomInset = 0,
   onClose,
@@ -175,8 +209,22 @@ export default function SharedBoardPage({
   const [canEdit, setCanEdit] = useState(!!board?.canEdit);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** `{ done, total }` while photos are going up from the phone, else null.
+   *  An upload is slow enough that a spinner alone is not an answer — the
+   *  header says which one of how many is in the air. */
+  const [sending, setSending] = useState(null);
 
   const shareId = board?.shareId;
+  /**
+   * Which board is on screen NOW, for a write that outlives the page.
+   *
+   * A twenty-photo upload takes minutes and the back-swipe is right there, so
+   * the contribute call has to finish against the board it STARTED on — which
+   * the closures already do — while the re-read must not run if the page has
+   * moved on to another board, or been closed. Re-opening re-reads anyway.
+   */
+  const shareIdRef = useRef(shareId);
+  useEffect(() => { shareIdRef.current = shareId; }, [shareId]);
   const { width } = Dimensions.get('window');
   const cell = Math.floor((width - GAP * (COLUMNS - 1)) / COLUMNS);
   const c = theme.colors;
@@ -257,7 +305,7 @@ export default function SharedBoardPage({
   }, [api, shareId]);
 
   /**
-   * Put photos of mine into this board.
+   * Put media of mine into this board — the one write both sources end at.
    *
    * `added` and `skipped` come back separately because they are different
    * answers: a row already in the board, or one that stopped being mine
@@ -265,17 +313,19 @@ export default function SharedBoardPage({
    * multi-select should not be all or nothing. Saying so matters only when
    * NOTHING landed, which is the one case somebody would otherwise read as
    * the button doing nothing.
+   *
+   * `uploaded` changes only what a FAILURE says. Photos off the phone are in
+   * the vault by the time this runs, so "could not add" has to name where
+   * they did get to — otherwise it reads as the photos having been lost.
    */
-  const addPicked = useCallback(async (picked) => {
-    setPicking(false);
-    const ids = (picked || []).map((p) => p?.id).filter(Boolean);
+  const addIds = useCallback(async (ids, { uploaded = false } = {}) => {
     if (!ids.length) return;
     setAdding(true);
     try {
       const res = await api.post(`/shared-albums/${shareId}/items`, { ids });
       if (!res?.success) throw new Error(res?.message || res?.error || 'Could not add those');
       notifyHaptic('success');
-      await reload();
+      if (shareIdRef.current === shareId) await reload();
       if (!res.added) {
         Alert.alert(
           'Nothing to add',
@@ -286,16 +336,110 @@ export default function SharedBoardPage({
       }
     } catch (e) {
       notifyHaptic('error');
+      const why = /VIEW_ONLY/i.test(e?.message || '')
+        ? 'You have view-only access to this board now.'
+        : (e?.message || 'Please try again.');
       Alert.alert(
         'Could not add to this board',
-        /VIEW_ONLY/i.test(e?.message || '')
-          ? 'You have view-only access to this board now.'
-          : (e?.message || 'Please try again.'),
+        uploaded
+          ? `${why}\n\n${ids.length === 1 ? 'The photo is' : 'Those photos are'} in your own vault — only the board missed out.`
+          : why,
       );
     } finally {
       setAdding(false);
     }
   }, [api, reload, shareId]);
+
+  /** Photos chosen out of my vault: they are already media rows, so the pick
+   *  is the whole of it. */
+  const addFromVault = useCallback((picked) => {
+    setPicking(false);
+    addIds((picked || []).map((p) => p?.id).filter(Boolean));
+  }, [addIds]);
+
+  /**
+   * Photos off this phone: upload each one, then contribute what landed.
+   *
+   * Sequential, like every other picked-photo upload in the app — several
+   * full-size photos at once compete for the same uplink and all finish later
+   * than the first would have alone, and this is a foreground wait somebody is
+   * watching. One that fails does not take the others with it: the ids that
+   * arrived still go into the board, and the count that didn't is said out
+   * loud rather than rounded away.
+   */
+  const addFromPhone = useCallback(async () => {
+    let picked;
+    try {
+      picked = await pickPhotos({ limit: MAX_ADD });
+    } catch (e) {
+      Alert.alert('Could not open your photos', e?.message || 'The picker did not open.');
+      return;
+    }
+    if (picked.status !== 'picked' || !picked.assets.length) return;
+
+    const assets = picked.assets;
+    const uploadUrl = `${getBaseUrl()}/media/upload`;
+    const token = getApiAuthToken();
+    const ids = [];
+    let lastError = null;
+    setSending({ done: 0, total: assets.length, shareId });
+    try {
+      for (const asset of assets) {
+        try {
+          const media = await uploadPickedAsset({
+            uploadUrl, token, asset, label: `board:${asset.fileName}`,
+          });
+          ids.push(media.id);
+          // The vault names a file after the multipart part, which is the
+          // URI's basename — a picker UUID, not what the photo is called.
+          // This row is going into MY library for good, so it is worth a
+          // best-effort rename; a failed one costs a label, not a photo.
+          if (asset.fileName && uploadedName(asset.uri) !== asset.fileName) {
+            api.patch(`/media/${media.id}`, { originalName: asset.fileName })
+              .catch(() => { /* the photo is uploaded; its name is cosmetic */ });
+          }
+        } catch (e) {
+          lastError = e;
+        }
+        setSending((s) => (s ? { ...s, done: s.done + 1 } : s));
+      }
+    } finally {
+      setSending(null);
+    }
+
+    if (!ids.length) {
+      notifyHaptic('error');
+      Alert.alert(
+        assets.length === 1 ? 'Could not upload that photo' : 'Could not upload those photos',
+        uploadErrorMessage(lastError),
+      );
+      return;
+    }
+    await addIds(ids, { uploaded: true });
+    const failed = assets.length - ids.length;
+    if (failed) {
+      Alert.alert(
+        'Some photos didn’t make it',
+        `${failed} of ${assets.length} could not be uploaded. ${uploadErrorMessage(lastError)}`,
+      );
+    }
+  }, [addIds, api, getBaseUrl, shareId]);
+
+  /**
+   * The ＋ asks WHERE first — the same two-source question the Claude
+   * composer's image key asks, in the same words. The vault is not the only
+   * library somebody has, and for a photo just taken it is the wrong one.
+   */
+  const chooseSource = useCallback(() => {
+    if (!getBaseUrl) { setPicking(true); return; }
+    Alert.alert(`Add to “${board?.album}”`, undefined, [
+      { text: 'Turtle photos', onPress: () => setPicking(true) },
+      // Returns the promise rather than swallowing it: Alert ignores it, but
+      // it is the only handle anything has on a write this long.
+      { text: 'Phone photos', onPress: () => addFromPhone() },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }, [addFromPhone, board, getBaseUrl]);
 
   /** Take one of my own contributions back out. Mine only — see the header. */
   const removeMine = useCallback((item) => {
@@ -362,8 +506,13 @@ export default function SharedBoardPage({
           </Pressable>
           <View style={styles.headerTitleSlot}>
             <Text style={styles.headerTitle} numberOfLines={1}>{board?.album}</Text>
+            {/* While photos are going up, the line says how far — a minutes-long
+                upload behind a bare spinner is indistinguishable from a stall.
+                Only for the board the upload STARTED on. */}
             <Text style={styles.headerSubtitle} numberOfLines={1}>
-              {`From ${board?.ownerName || 'someone in your pond'}${total ? ` · ${total} item${total === 1 ? '' : 's'}` : ''}`}
+              {sending && sending.shareId === shareId
+                ? `Adding ${Math.min(sending.done + 1, sending.total)} of ${sending.total}…`
+                : `From ${board?.ownerName || 'someone in your pond'}${total ? ` · ${total} item${total === 1 ? '' : 's'}` : ''}`}
             </Text>
           </View>
           {/* ＋ only where the pond will honour it. A control for a request
@@ -372,14 +521,14 @@ export default function SharedBoardPage({
           {canEdit ? (
             <Pressable
               testID="shared-board-add"
-              onPress={() => { tapHaptic(); setPicking(true); }}
-              disabled={adding}
+              onPress={() => { tapHaptic(); chooseSource(); }}
+              disabled={adding || !!sending}
               hitSlop={10}
               accessibilityRole="button"
               accessibilityLabel={`Add photos to ${board?.album}`}
               style={styles.headerAction}
             >
-              {adding ? (
+              {adding || sending ? (
                 <ActivityIndicator size="small" color={c.textSecondary} />
               ) : (
                 <MaterialCommunityIcons name="plus" size={24} color={c.textPrimary} />
@@ -474,7 +623,7 @@ export default function SharedBoardPage({
           />
         ) : null}
 
-        {/* The contributor's source. Mounted inside this page rather than
+        {/* The vault source. Mounted inside this page rather than
             handed down from MediaGallery, so the whole feature is one file to
             read — and mounted only while it is OPEN rather than hidden behind
             `visible`, because it reads the safe area on every render and this
@@ -484,11 +633,11 @@ export default function SharedBoardPage({
           <VaultImagePicker
             visible
             onClose={() => setPicking(false)}
-            onPick={addPicked}
+            onPick={addFromVault}
             theme={theme}
             api={api}
             getFullUrl={getFullUrl}
-            maxSelection={100}
+            maxSelection={MAX_ADD}
           />
         ) : null}
       </View>

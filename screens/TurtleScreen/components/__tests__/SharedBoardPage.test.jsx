@@ -36,6 +36,20 @@ jest.mock('../VaultImagePicker', () => {
   ) : null);
 });
 
+// The page's OTHER source is the phone, whose two steps are the system picker
+// and a native streaming upload. Stubbed out rather than driven — what this
+// file is about is the vault half; SharedBoardContribute.test.jsx owns the
+// phone half, and stubbing keeps expo-image-picker and expo-file-system out.
+jest.mock('../../../../services/vaultAttach', () => ({
+  pickPhotos: jest.fn(async () => ({ status: 'canceled', assets: [] })),
+  uploadPickedAsset: jest.fn(),
+  uploadErrorMessage: (e) => String(e?.message || ''),
+  uploadedName: (uri) => String(uri).split('/').pop(),
+}));
+// A module-level getter in the real thing too, so there is no provider to
+// stand up — but mocking it keeps the whole ServerContext out of this file.
+jest.mock('../../../../context/ServerContext', () => ({ getApiAuthToken: () => 'tok' }));
+
 // A picture the tests can find: expo-image's native view has no public query.
 jest.mock('expo-image', () => {
   const React = require('react');
@@ -47,6 +61,11 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import SharedBoardPage from '../SharedBoardPage';
+
+// A mount of this page costs the best part of a second in this harness, and
+// there are twenty of them here. Jest's 5s default fails a merely-slow test
+// looking exactly like one that rendered nothing.
+jest.setTimeout(60000);
 
 const theme = {
   colors: {
@@ -238,10 +257,10 @@ describe('SharedBoardPage, with edit', () => {
       success: true, album: 'Trip', items, total: items.length, hasMore: false, canEdit: true,
     })),
     post: jest.fn(async () => ({ success: true, added: 1, skipped: 0, total: items.length + 1 })),
+    patch: jest.fn(async () => ({ success: true })),
     delete: jest.fn(async () => ({ success: true, removed: 1 })),
     ...over,
   });
-
 
   test('a view-only board offers no way to add', async () => {
     // The card may say edit and the server disagree a moment later — what is
@@ -252,7 +271,10 @@ describe('SharedBoardPage, with edit', () => {
     expect(view.queryByTestId('shared-board-add')).toBeNull();
   });
 
-  test('the + opens the vault picker, and nothing is picked until it does', async () => {
+  test('with no upload host the + goes straight to the vault, asking nothing', async () => {
+    // No getBaseUrl means there is nowhere to send a phone photo's bytes, so
+    // the source question would have one answer — and a sheet with one answer
+    // is a tap somebody has to make for nothing.
     const api = editApi([item('m1')]);
     const view = await draw(api, { board: { ...BOARD, canEdit: true } });
     await waitFor(() => expect(view.getByTestId('shared-board-add')).toBeTruthy());
@@ -307,6 +329,4 @@ describe('SharedBoardPage, with edit', () => {
     await act(async () => { await buttons.find((b) => b.text === 'Take out').onPress(); });
     expect(api.delete).toHaveBeenCalledWith('/shared-albums/share_1/items?ids=mine1');
   });
-
-
 });

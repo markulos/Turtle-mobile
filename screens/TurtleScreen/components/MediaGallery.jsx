@@ -6836,14 +6836,18 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           pager and under the two sheets, which are later siblings), and
           box-none so a closed page never eats taps meant for the grid. */}
       <View style={[StyleSheet.absoluteFillObject, { zIndex: 45 }]} pointerEvents="box-none">
-        {/* A board somebody gave me, opened. Read-only — an album share is
-            'view', so there is no select mode, no tagging and no upload. */}
+        {/* A board somebody gave me, opened. Read-only unless the share says
+            edit, and then the only writes are "add photos of mine" (from the
+            vault or off this phone) and "take mine back out" — no select mode,
+            no tagging, no renaming. getBaseUrl is for the phone source's
+            multipart upload, which does not go through `api`. */}
         <SharedBoardPage
           visible={!!openSharedBoard}
           board={openSharedBoard}
           api={api}
           theme={theme}
           getFullUrl={getFullUrl}
+          getBaseUrl={getBaseUrl}
           topInset={insets.top + 6}
           bottomInset={tabBarH}
           onLeft={(shareId) => setSharedBoards((prev) => prev.filter((b) => b.shareId !== shareId))}
