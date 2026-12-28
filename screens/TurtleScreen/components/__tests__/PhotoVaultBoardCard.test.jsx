@@ -253,11 +253,41 @@ describe('PhotoVaultBoardCard', () => {
 
   // ── The shade, and the drift ─────────────────────────────────────────────
   describe('the covers’ depth', () => {
-    test('one even black wash over the pictures, at a low opacity', async () => {
-      // Mark, 2026-12-28, having seen the gradients it replaced: "change the
-      // gradients to a simple black overlay with low opacity". A fade has
-      // something to catch on — an empty pane's flat grey took the two of
-      // them as dark bands — where an even wash has not.
+    test('each cover is darkened by a copy of ITSELF, multiplied', async () => {
+      // Mark, 2026-12-28: "make the dark overlay be more of a multiply
+      // overlay rather than just a normal low opacity overlay black". A flat
+      // black at low alpha already is a multiply — by a uniform grey — which
+      // is exactly why it flattened the pictures. The picture multiplied by
+      // itself is what deepens the shadows and leaves the highlights.
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={402}
+          wide
+          collageHeight={129}
+          theme={theme}
+          resolveCoverUrl={(path) => `https://pond${path}`}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+
+      const layer = view.getByTestId('board-multiply-hero');
+      const style = StyleSheet.flatten(layer.props.style);
+      expect(style.mixBlendMode).toBe('multiply');
+      // Part of the way to a full self-multiply — src² outright is a look,
+      // not a shade.
+      expect(style.opacity).toBeGreaterThan(0);
+      expect(style.opacity).toBeLessThan(1);
+      expect(layer.props.pointerEvents).toBe('none');
+
+      // The SAME uri as the cover under it: the cache's bitmap a second
+      // time, not a second fetch.
+      expect(view.getByTestId('board-multiply-src-hero').props.source)
+        .toEqual(view.getByTestId('board-cover-hero').props.source);
+    });
+
+    test('the band is its own stacking context, or a cover multiplies with the page', async () => {
       const view = await render(
         <PhotoVaultBoardCard
           board={board}
@@ -270,19 +300,10 @@ describe('PhotoVaultBoardCard', () => {
           onLongPress={jest.fn()}
         />,
       );
-
-      const shade = view.getByTestId('board-shade');
-      const style = StyleSheet.flatten(shade.props.style);
-      expect(shade.props.pointerEvents).toBe('none');
-      // Covers the whole band, not a share of it.
-      expect(style).toEqual(expect.objectContaining({ top: 0, bottom: 0, left: 0, right: 0 }));
-      // Black, and LOW — a shade you notice only by removing it.
-      const alpha = Number(/rgba\(0,\s*0,\s*0,\s*([\d.]+)\)/.exec(style.backgroundColor)[1]);
-      expect(alpha).toBeGreaterThan(0);
-      expect(alpha).toBeLessThanOrEqual(0.2);
+      expect(StyleSheet.flatten(view.getByTestId('board-collage').props.style).isolation).toBe('isolate');
     });
 
-    test('an empty board gets no shade — there are no pictures to shade', async () => {
+    test('an empty board darkens nothing — there are no pictures', async () => {
       const view = await render(
         <PhotoVaultBoardCard
           board={{ ...board, covers: [] }}
@@ -294,7 +315,7 @@ describe('PhotoVaultBoardCard', () => {
           onLongPress={jest.fn()}
         />,
       );
-      expect(view.queryByTestId('board-shade')).toBeNull();
+      expect(view.queryAllByTestId(/board-multiply-/)).toHaveLength(0);
     });
 
     test('the covers drift against the scroll, natively, when given an anchor', async () => {

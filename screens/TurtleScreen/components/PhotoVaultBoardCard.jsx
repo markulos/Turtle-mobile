@@ -23,20 +23,46 @@ const PARALLAX = 10;
 // drift distance top and bottom, so the pane never shows daylight above or
 // below the photograph at the ends of the travel.
 const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
+  const uri = resolveCoverUrl(hiResPath || path);
   const image = (
-    <Image
-      testID={`board-cover-${slot}`}
-      source={{ uri: resolveCoverUrl(hiResPath || path) }}
-      placeholder={hiResPath ? { uri: resolveCoverUrl(path) } : undefined}
-      placeholderContentFit="cover"
-      // Low priority so the upgrade never competes with the grid's own
-      // thumbnails for the connection.
-      priority={hiResPath ? 'low' : 'normal'}
-      style={StyleSheet.absoluteFillObject}
-      contentFit="cover"
-      transition={160}
-      recyclingKey={`${slot}:${hiResPath || path}`}
-    />
+    <>
+      <Image
+        testID={`board-cover-${slot}`}
+        source={{ uri }}
+        placeholder={hiResPath ? { uri: resolveCoverUrl(path) } : undefined}
+        placeholderContentFit="cover"
+        // Low priority so the upgrade never competes with the grid's own
+        // thumbnails for the connection.
+        priority={hiResPath ? 'low' : 'normal'}
+        style={StyleSheet.absoluteFillObject}
+        contentFit="cover"
+        transition={160}
+        recyclingKey={`${slot}:${hiResPath || path}`}
+      />
+      {/* THE MULTIPLY. Mark, 2026-12-28: "make the dark overlay be more of a
+          multiply overlay rather than just a normal low opacity overlay
+          black". A flat black at low alpha already IS a multiply — by a
+          uniform grey — which is why it flattened the pictures: it scales
+          every tone by the same factor, so the darks lose as much as the
+          lights and nothing gains depth.
+
+          What reads as "multiplied" is the picture multiplied by ITSELF:
+          out = (1-a)·src + a·src². Highlights are barely touched, midtones
+          and shadows deepen, colour gets denser — a photograph with more in
+          it rather than a photograph behind a grey pane.
+
+          The same URI as the layer under it, so this is the cache's own
+          bitmap a second time, not a second fetch or a second decode. */}
+      <View pointerEvents="none" testID={`board-multiply-${slot}`} style={styles.multiply}>
+        <Image
+          testID={`board-multiply-src-${slot}`}
+          source={{ uri }}
+          style={StyleSheet.absoluteFillObject}
+          contentFit="cover"
+          recyclingKey={`${slot}:multiply:${hiResPath || path}`}
+        />
+      </View>
+    </>
   );
   if (!drift) return image;
   return (
@@ -49,22 +75,6 @@ const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
     </Animated.View>
   );
 };
-
-/**
- * A flat black wash over a board's images.
- *
- * Mark, 2026-12-28: a pair of top-and-bottom gradients first, then "change
- * the gradients to a simple black overlay with low opacity". The fades
- * worked on a photograph and betrayed themselves on everything else — an
- * empty pane's flat grey picked them up as two dark bands, and a sparse
- * board is half empty pane. One even wash has nothing to catch on.
- *
- * Black in both themes: it is a shade on a photograph, not a surface, and a
- * light-mode version of it would be a haze over the pictures.
- */
-const CoverShade = memo(function CoverShade() {
-  return <View testID="board-shade" pointerEvents="none" style={styles.shade} />;
-});
 
 const withAlpha = (color, hexAlpha) => (
   typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color + hexAlpha : undefined
@@ -418,11 +428,6 @@ function PhotoVaultBoardCard({
             />
           </View>
         )}
-        {/* Over the covers, under the controls: the shade is part of the
-            picture, and the play key has to stay legible on top of it. An
-            empty board has no pictures to shade, only a glyph on a flat
-            surface, so it goes without. */}
-        {covers.length ? <CoverShade /> : null}
         {board.isMusic && onPressPlay ? (
           <MusicKey
             boardName={board.name}
@@ -522,6 +527,10 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     overflow: 'hidden',
     flexDirection: 'row',
+    // The multiply layers blend with what is painted UNDER them, so the band
+    // has to be its own stacking context or a cover would multiply with the
+    // page behind the card.
+    isolation: 'isolate',
   },
   // Re-measured off the reference (1170px @3x): a 557x375px collage on a
   // 186pt card, and a corner arc of ~23px rather than the softer radius the
@@ -545,11 +554,11 @@ const styles = StyleSheet.create({
   // The parallax layer, overscanned by the drift so the pane never shows
   // daylight at either end of the travel.
   driftLayer: { position: 'absolute', left: 0, right: 0, top: -PARALLAX, bottom: -PARALLAX },
-  // LOW: 0.14 is a shade you notice only by removing it. The gradients it
-  // replaced reached 0.26 at the very edge and nothing in the middle, so an
-  // even wash at that strength would have been twice the darkening over most
-  // of the picture.
-  shade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.14)' },
+  // A third of the way to a full self-multiply. At 1.0 the covers go to
+  // src², which is a dramatic, contrasty look; at 0.35 the shadows gain
+  // depth and the highlights stay where they were, which is the darkening
+  // the flat wash was reaching for.
+  multiply: { ...StyleSheet.absoluteFillObject, mixBlendMode: 'multiply', opacity: 0.35 },
   emptyCover: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   // Caption block under the collage, scaled 1.3x off the 12/11pt pass. Medium
   // weight keeps the collage leading the card; metadata stays below the title.
