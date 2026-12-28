@@ -42,9 +42,16 @@
  * a loop is the one that is still filing them ten minutes later.
  *
  * THE BAR IS LOW ON PURPOSE. In the loop the JS thread spends half its time
- * committing, so nobody knows how many scroll events reach it; on the test
- * phone a finger dragging the planner for 24 seconds without lifting did not
- * reach thirty a second. Eight a second is a list that is moving.
+ * committing, so nobody knows how many scroll events reach it. A finger
+ * dragging the planner on the test phone delivers forty to fifty a second
+ * (measured 2026-12-28: 199, 251 and 245 events in a five-second bucket), but
+ * that is a phone with nothing else to do. Eight a second is a list that is
+ * moving.
+ *
+ * CORRECTION, for whoever reads the history: the commit that lowered the bar
+ * (a8533a2) says the first version filed nothing on the phone. It had filed
+ * every time; the script used to read the samples back only prints the keys
+ * it knows. Read them with a query on `perf_samples` for `scroll_storm%`.
  *
  * It costs a comparison and two additions per scroll event, and it writes
  * nothing unless the thing it is looking for is happening.
