@@ -3251,7 +3251,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       if (t.kind === 'sharedBoard') {
         const rows = await fetchSharedBoards(api);
         const name = String(t.id || '').toLowerCase();
-        const row = rows.find((b) => sameOwner(b) && b.kind !== 'project' && String(b.album || '').toLowerCase() === name);
+        const named = rows.filter((b) => String(b.album || '').toLowerCase() === name);
+        // Somebody ADDED to a board: either kind, and the one THEY are on. A
+        // board SHARED with me is a photo board of that owner's.
+        const row = t.memberId
+          ? named.find((b) => (b.people || []).some((p) => String(p.userId) === String(t.memberId)))
+          : named.find((b) => sameOwner(b) && b.kind !== 'project');
         if (row) setOpenSharedBoard(row);
         return;
       }

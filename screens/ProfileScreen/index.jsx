@@ -343,7 +343,7 @@ export default function ProfileScreen() {
     if (!target?.tab) return;
     setNotificationsOpen(false);
     if (target.kind) {
-      openTarget({ kind: target.kind, id: target.id, ownerId: target.ownerId, label: target.label });
+      openTarget({ kind: target.kind, id: target.id, ownerId: target.ownerId, memberId: target.memberId, label: target.label });
     }
     navigation.navigate(target.tab);
   }, [navigation, openTarget]);

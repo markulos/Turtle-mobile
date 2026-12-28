@@ -45,6 +45,13 @@ describe('a share row', () => {
     expect(row.itemType).toBe('');
   });
 
+  test('something added to a board I share says so, and opens the board the adder is on', () => {
+    const row = one(share({ subjectType: 'board-add', subjectLabel: 'Beach.mov · Trip' }));
+    expect(notificationLine(row)).toBe('Bea added to a shared board');
+    expect(row.title).toBe('Beach.mov · Trip');
+    expect(rowTarget(row)).toEqual({ kind: 'sharedBoard', id: 'Trip', ownerId: '', memberId: 'u3', tab: 'Photos' });
+  });
+
   test('says who shared what kind of thing', () => {
     expect(notificationLine(one(share()))).toBe('Bea shared a board with you');
     expect(notificationLine(one(share({ subjectType: 'playlist', subjectLabel: 'Roadtrip' }))))

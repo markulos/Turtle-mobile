@@ -53,6 +53,7 @@ export function shareGlyph(subjectType) {
     case 'canvas': return 'view-dashboard-outline';
     case 'all-tasks': return 'calendar-heart';
     case 'album': return 'image-multiple-outline';
+    case 'board-add': return 'image-plus';
     // Not shared things: the two focus modes, which ride the same column.
     // Same two glyphs the chat's finished-block line uses (utils/focusLog).
     case 'focus': return 'brain';
@@ -126,6 +127,8 @@ export function notificationLine(row) {
   if (row.kind === 'share') {
     // The whole of somebody's list is not a thing with a name.
     if (row.subjectType === 'all-tasks') return `${who} shared their calendar with you`;
+    // Something arrived on a board you share; the second line says what and where.
+    if (row.subjectType === 'board-add') return `${who} added to a shared board`;
     const noun = SHARE_NOUNS[row.subjectType] || 'item';
     // The NAME goes on the row's second line, so the headline stays one short
     // sentence whatever the board is called. (The push says the name instead —
@@ -230,6 +233,9 @@ export function rowTarget(row) {
   const id = row.subjectId || '';
   switch (row.subjectType) {
     case 'album': return { kind: 'sharedBoard', id, ownerId, tab: 'Photos' };
+    // The person who ADDED is not always the board's owner, so they are not its
+    // address: the vault looks for the board of that name they are on.
+    case 'board-add': return { kind: 'sharedBoard', id, ownerId: '', memberId: ownerId, tab: 'Photos' };
     case 'playlist': return { kind: 'sharedPlaylist', id, ownerId, tab: 'Photos' };
     case 'track': return { kind: 'sharedTrack', id, ownerId, tab: 'Photos' };
     case 'folder': return { kind: 'sharedFolder', id, ownerId, tab: 'Photos' };
