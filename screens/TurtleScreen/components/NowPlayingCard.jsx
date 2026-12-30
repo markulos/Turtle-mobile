@@ -96,6 +96,7 @@ import { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
+import { blurBandOf } from '../../../utils/barBlurBand';
 
 // The ReText pattern, exactly as TimelineScrubber uses it: a TextInput is the
 // only text node whose contents can be written from the UI thread.
@@ -1168,10 +1169,10 @@ export default function NowPlayingCard({
    * A component that calls its child with `{ position, duration }`. The bar
    * passes one that follows the player, and passes no `position` or
    * `duration` at all: the playhead moves twice a second, and handed down as
-   * a prop it rendered this whole card every time (0.1% of UI frames late
-   * while scrolling photos with the ball out, 3.5% with the bar: the
-   * difference was this). Only the line and the two washes draw the time, so
-   * only they are inside it. See `withPlayhead` below.
+   * a prop it rendered this whole card every time. Only the line and the two
+   * washes draw the time, so only they are inside it. See `withPlayhead`
+   * below. (It is tidier, not faster: scrolling under the bar measured the
+   * same before and after. What that cost was the blur; utils/barBlurBand.)
    *
    * Absent, the two props above are the time, which is what every caller
    * that already knows it (the tests, mostly) wants.
@@ -1895,6 +1896,20 @@ export default function NowPlayingCard({
       ],
     };
   });
+  /**
+   * …except its BLUR, which while the card is a bar covers only the bar. It
+   * goes to the window's size in one step as the card leaves the strip and
+   * back in one step when it lands, so nothing resizes DURING the morph and
+   * the note at the material's render still holds. See utils/barBlurBand.
+   */
+  const winH = win.height;
+  const blurStyle = useAnimatedStyle(() => blurBandOf({
+    open: held(sheet.value),
+    travel: travelOf(surfaceH.value, stripH.value, footerH.value),
+    footer: footerH.value,
+    foot: BAR_FOOT,
+    winH,
+  }));
 
   // …and the content stays exactly where it is while that happens. The clip
   // edge moves over the controls; the controls do not move with it.
@@ -2517,6 +2532,7 @@ export default function NowPlayingCard({
             {withPlayhead(({ position, duration }) => (
               <PlayerGlass
                 blur
+                blurStyle={blurStyle}
                 theme={theme}
                 trackKey={title}
                 wash={washStep(position, duration)}
