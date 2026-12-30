@@ -90,6 +90,11 @@ const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
  * Forty is twenty a side, about 180 panels. A longer library is still windowed.
  */
 const LIST_WINDOW = 41;
+
+/** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
+const STRETCH = 10;
+/** Told at once: the default waits until a row has been up for 250ms. */
+const VIEWABILITY = { minimumViewTime: 0, itemVisiblePercentThreshold: 1 };
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -282,6 +287,25 @@ const PhotoVaultBoardsPage = forwardRef(({
     offset: dockH + headerH + index * (panelH + PANEL_GAP),
     index,
   }), [dockH, headerH, panelH]);
+
+  /**
+   * Which boards are allowed to MOVE: the ones on screen and the stretch or so
+   * either side. The other half of LIST_WINDOW: every row stays mounted, and
+   * React Native moves an animated view on every frame whether or not it is on
+   * screen. 113 drifting rows were a third of the main thread in a fling.
+   *
+   * Counted in stretches so this state changes about once a screen of travel,
+   * and each change renders only the rows that fell asleep or woke. They do it
+   * a full screen away, where nobody sees the drift being put down.
+   */
+  const [stretch, setStretch] = useState(0);
+  const noteVisible = useCallback(({ viewableItems }) => {
+    if (viewableItems.length) setStretch(Math.floor(viewableItems[0].index / STRETCH));
+  }, []);
+  const isAwake = (index) => {
+    const ahead = Math.floor(index / STRETCH) - stretch;
+    return ahead >= -1 && ahead <= 2;
+  };
 
   // ── The lift ────────────────────────────────────────────────────────────
   // How far the page rises when search takes over: exactly the height of the
@@ -722,6 +746,7 @@ const PhotoVaultBoardsPage = forwardRef(({
             // not depth.
             scrollY={columns === 1 ? scrollY : null}
             anchorY={anchorFor(index)}
+            awake={columns !== 1 || isAwake(index)}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
@@ -755,6 +780,8 @@ const PhotoVaultBoardsPage = forwardRef(({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onScroll={onScroll}
+        onViewableItemsChanged={noteVisible}
+        viewabilityConfig={VIEWABILITY}
         // Panels only: two-up cards and search rows are other shapes, and far
         // fewer of them are ever mounted.
         windowSize={!searching && columns === 1 ? LIST_WINDOW : undefined}

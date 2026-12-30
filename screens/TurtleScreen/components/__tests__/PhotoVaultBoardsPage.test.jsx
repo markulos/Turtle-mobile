@@ -1,6 +1,6 @@
 import React from 'react';
 import { Animated, Dimensions, Keyboard, StyleSheet } from 'react-native';
-import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
 import { panelHeightFor, picturesHeightFor } from '../PhotoVaultBoardCard';
@@ -375,6 +375,25 @@ describe('PhotoVaultBoardsPage', () => {
     test('a panel is as tall as its pictures, until big text needs more', () => {
       expect(panelHeightFor(366)).toBe(picturesHeightFor(366));
       expect(panelHeightFor(366, 1.5)).toBe(103);
+    });
+
+    test('only the rows near the screen move, and they follow the scroll', async () => {
+      const many = Array.from({ length: 60 }, (_, i) => ({
+        ...boards[0], name: `Board ${i}`, covers: ['/a', '/b', '/c'],
+      }));
+      const ref = React.createRef();
+      await renderPage({ ref, scrollY: new Animated.Value(0), boards: many });
+      const awakeAt = (index) => ref.current.props.renderItem({ item: many[index], index })
+        .props.children.props.awake;
+
+      expect([0, 9, 29].map(awakeAt)).toEqual([true, true, true]);
+      expect([30, 59].map(awakeAt)).toEqual([false, false]);
+
+      // The 35th board reaches the top of the screen.
+      await act(async () => ref.current.props.onViewableItemsChanged({ viewableItems: [{ index: 35 }] }));
+      expect([0, 19].map(awakeAt)).toEqual([false, false]);
+      // On screen, and a full screen either side of it.
+      expect([20, 35, 45, 55].map(awakeAt)).toEqual([true, true, true, true]);
     });
 
     test('two-up never drifts — that much travel inside a small pane is a wobble', async () => {
