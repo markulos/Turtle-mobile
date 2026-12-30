@@ -43,6 +43,46 @@ import { dockOccupied } from './tabBarLayout';
 import { UNKNOWN_TRACK, titleOf, sourceOf } from '../services/musicTrackMapper';
 import { preparingLabel } from '../services/preparingProgress';
 
+/**
+ * ── THE PLAYHEAD, READ WHERE IT IS DRAWN ─────────────────────────────────
+ *
+ * The bar used to read the playhead itself and hand it to the card as a
+ * prop. It moves twice a second, so that was the whole card — three thousand
+ * lines of it — rendered twice a second for as long as anything played, over
+ * whatever page you were trying to scroll. Measured on a phone, flinging All
+ * Photos: 0.1% of UI frames late with the ball out, 3.5% with the bar.
+ *
+ * The card is handed THIS instead and puts it around the three things that
+ * draw the time (the line, and the wash on the two glasses). A tick renders
+ * those and nothing above them.
+ *
+ * At module scope and never inline: a component made during a render is a
+ * new component every render, and the line would be unmounted and remounted
+ * each time, mid-drag included.
+ *
+ * ── A LENGTH THE PLAYER HAS NOT WORKED OUT YET ───────────────────────────
+ *
+ * `getProgress().duration` is 0 until the native player has the item loaded
+ * and its length parsed, and for a stream that can be a while after the card
+ * is already on screen. The card disables the scrubber on exactly that
+ * (there is nothing to seek INTO without a length) and the right-hand clock
+ * has nothing to count down — which is a dead timeline on a track that
+ * plainly has a length.
+ *
+ * The queue item knows one whenever the media row did
+ * (services/musicTrackMapper), so use it until the player has its own. The
+ * player's answer always wins once it arrives: this is the fallback, not the
+ * preference.
+ */
+function BarPlayhead({ children }) {
+  const { position, duration } = useMusicProgress();
+  const { activeTrack } = useMusicPlayer();
+  return children({
+    position,
+    duration: duration || Number(activeTrack?.duration) || 0,
+  });
+}
+
 /** The player's accent, picked the way the vault has always picked it. */
 export const musicTint = (c) => c?.accent || c?.accentInfo || c?.primary;
 
@@ -54,9 +94,7 @@ function NowPlayingBar() {
     togglePlayback, previous, next, seekTo,
     repeat, shuffle, cycleRepeat, toggleShuffle,
   } = useMusicPlayer();
-  // The bar is the one place that draws the playhead itself, so it is the one
-  // place that follows it.
-  const { position, duration } = useMusicProgress();
+  // NOT the playhead: see BarPlayhead. This function renders the whole card.
   const { theme, soundwave, grain, musicBubble } = useTheme();
   const insets = useSafeAreaInsets();
 
@@ -158,23 +196,9 @@ function NowPlayingBar() {
       preparing={preparing}
       preparingPct={preparingPct}
       preparingStalled={preparingStalled}
-      position={position}
-      /**
-       * ── A LENGTH THE PLAYER HAS NOT WORKED OUT YET ───────────────────
-       *
-       * `getProgress().duration` is 0 until the native player has the item
-       * loaded and its length parsed, and for a stream that can be a while
-       * after the card is already on screen. The card disables the scrubber
-       * on exactly that (there is nothing to seek INTO without a length)
-       * and the right-hand clock has nothing to count down — which is a
-       * dead timeline on a track that plainly has a length.
-       *
-       * The queue item knows one whenever the media row did
-       * (services/musicTrackMapper), so use it until the player has its
-       * own. The player's answer always wins once it arrives: this is the
-       * fallback, not the preference.
-       */
-      duration={duration || Number(activeTrack?.duration) || 0}
+      // The time is not passed: the card reads it through this, where it is
+      // drawn, so a tick does not render the card. See BarPlayhead.
+      Playhead={BarPlayhead}
       // Off the Media tab there is no list to be at the end of, so the keys
       // stay live and the player's own `previous`/`next` decide. A dead key
       // would be a worse lie than a live one that does nothing.

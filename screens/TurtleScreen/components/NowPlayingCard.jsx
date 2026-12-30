@@ -1162,6 +1162,21 @@ export default function NowPlayingCard({
   preparingStalled = false,
   position = 0,
   duration = 0,
+  /**
+   * Where the music is, read where it is drawn.
+   *
+   * A component that calls its child with `{ position, duration }`. The bar
+   * passes one that follows the player, and passes no `position` or
+   * `duration` at all: the playhead moves twice a second, and handed down as
+   * a prop it rendered this whole card every time (0.1% of UI frames late
+   * while scrolling photos with the ball out, 3.5% with the bar: the
+   * difference was this). Only the line and the two washes draw the time, so
+   * only they are inside it. See `withPlayhead` below.
+   *
+   * Absent, the two props above are the time, which is what every caller
+   * that already knows it (the tests, mostly) wants.
+   */
+  Playhead = null,
   canPrev = false,
   canNext = false,
   onPrev,
@@ -1257,6 +1272,20 @@ export default function NowPlayingCard({
   testID = 'now-playing-card',
 }) {
   const c = colors;
+
+  /**
+   * The three things that draw the time go through this, and nothing else in
+   * the card reads `position` or `duration`. With a `Playhead` the drawing is
+   * its child, so a tick renders the drawing and stops there; without one it
+   * is drawn here from the props, exactly as before.
+   *
+   * The argument is named for what it shadows on purpose: inside the arrow
+   * `position` and `duration` are the playhead's, and the JSX reads the same
+   * as it did when they were the card's.
+   */
+  const withPlayhead = (draw) => (
+    Playhead ? <Playhead>{draw}</Playhead> : draw({ position, duration })
+  );
 
   /**
    * IS THERE A COVER? Three ways there is not, and they all look the same on
@@ -2485,15 +2514,17 @@ export default function NowPlayingCard({
               materialStyle,
             ]}
           >
-            <PlayerGlass
-              blur
-              theme={theme}
-              trackKey={title}
-              wash={washStep(position, duration)}
-              grain={grain}
-              width={win.width}
-              height={win.height}
-            />
+            {withPlayhead(({ position, duration }) => (
+              <PlayerGlass
+                blur
+                theme={theme}
+                trackKey={title}
+                wash={washStep(position, duration)}
+                grain={grain}
+                width={win.width}
+                height={win.height}
+              />
+            ))}
           </Reanimated.View>
           </Reanimated.View>
 
@@ -2748,22 +2779,24 @@ export default function NowPlayingCard({
                   remeasure();
                 }}
               >
-                <Slider
-                  position={position}
-                  duration={duration}
-                  onSeek={onSeek}
-                  colors={c}
-                  tint={tint}
-                  grip={grip}
-                  scrubbing={scrubbing}
-                  // The line is the screen wide open and the glass wide on
-                  // the bar; this is what the difference between the two is
-                  // measured against.
-                  screenW={win.width}
-                  // Nothing to scrub through until the player knows how long
-                  // it is.
-                  disabled={!(duration > 0)}
-                />
+                {withPlayhead(({ position, duration }) => (
+                  <Slider
+                    position={position}
+                    duration={duration}
+                    onSeek={onSeek}
+                    colors={c}
+                    tint={tint}
+                    grip={grip}
+                    scrubbing={scrubbing}
+                    // The line is the screen wide open and the glass wide on
+                    // the bar; this is what the difference between the two is
+                    // measured against.
+                    screenW={win.width}
+                    // Nothing to scrub through until the player knows how long
+                    // it is.
+                    disabled={!(duration > 0)}
+                  />
+                ))}
               </Reanimated.View>
 
               <Reanimated.View
@@ -2916,12 +2949,14 @@ export default function NowPlayingCard({
               that cost the whole app the last time. The pane underneath is
               opaque instead, which on a 62pt circle nobody can tell from
               frosted glass. */}
-          <PlayerGlass
-            theme={theme}
-            trackKey={title}
-            wash={washStep(position, duration)}
-            grain={grain}
-          />
+          {withPlayhead(({ position, duration }) => (
+            <PlayerGlass
+              theme={theme}
+              trackKey={title}
+              wash={washStep(position, duration)}
+              grain={grain}
+            />
+          ))}
           {/* …and the bars, which say "still playing" the way a transport
               glyph never did: the ball is not a pause button, it is the
               music where you left it. Tapping it brings the bar back. */}

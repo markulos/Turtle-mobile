@@ -1956,3 +1956,39 @@ describe('how the queue plays', () => {
     expect(file).toContain("const modeKeyTouch = resting === FULL ? 'box-none' : 'none';");
   });
 });
+
+/**
+ * ── THE TIME IS READ WHERE IT IS DRAWN ───────────────────────────────────
+ *
+ * The bar used to read the playhead and pass it down, which rendered this
+ * whole card twice a second (components/__tests__/nowPlayingBarPlayhead has
+ * the numbers). The card can be handed a `Playhead` instead: a component
+ * that calls its child with `{ position, duration }`. Then only the line and
+ * the two washes follow the music, and the props are what a caller without
+ * one — every test above — still uses.
+ */
+describe('a playhead of its own', () => {
+  const Playhead = ({ children }) => children({ position: 75, duration: 200 });
+
+  test('is what the line draws from, whatever the props say', async () => {
+    const view = await open({ position: 0, duration: 0, Playhead });
+    expect(view.getByTestId('now-playing-elapsed').props.defaultValue).toBe('1:15');
+  });
+
+  test('without one the props are the time, as they always were', async () => {
+    const view = await open({ position: 30, duration: 300 });
+    expect(view.getByTestId('now-playing-elapsed').props.defaultValue).toBe('0:30');
+  });
+
+  test('the card reads the time nowhere else', () => {
+    const file = fs.readFileSync(`${__dirname}/../NowPlayingCard.jsx`, 'utf8');
+    const body = file.slice(file.indexOf('export default function NowPlayingCard('));
+    // Three places draw it, and each goes through the playhead.
+    expect(body.match(/withPlayhead\(/g)).toHaveLength(3);
+    // Outside those, the body never touches the two props: one stray read and
+    // the card is back to following the music itself.
+    const outside = body.replace(/withPlayhead\(\(\{ position, duration \}\) => \([\s\S]*?\n\s*\)\)\}/g, '');
+    expect(outside).not.toMatch(/washStep\(position, duration\)/);
+    expect(outside).not.toMatch(/position=\{position\}/);
+  });
+});
