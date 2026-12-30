@@ -52,6 +52,26 @@ import { moodOf, moodWash, washAngle } from '../../../utils/trackMood';
  */
 export const WASH_STEP_S = 4;
 
+/**
+ * ── PAINTED SMALL, SHOWN FULL SIZE ───────────────────────────────────────
+ *
+ * expo-linear-gradient paints on the CPU: each time a stop moves it fills a
+ * bitmap the size of the view, on the main thread. The player's glass is the
+ * size of the window, so every step of the wash was a full screen of pixels
+ * and one frame of 45 to 65 ms, every four seconds that music played, over
+ * whatever was being scrolled (measured on the test phone, 2026-12-30).
+ *
+ * A gradient has no detail to lose. It is painted at an eighth of the size
+ * and scaled up by the compositor, a sixty-fourth of the pixels for the same
+ * picture; its stops are fractions of its box, so the angle is the same one.
+ *
+ * WASH_COVER is a little more than eight, because an eighth of the width is
+ * rounded to a pixel and eight times the rounding can fall short of the edge.
+ * What runs over is clipped by the pane, which clips everything in it.
+ */
+export const WASH_SHRINK = 8;
+export const WASH_COVER = WASH_SHRINK * 1.08;
+
 /** The progress the wash actually sees — quantised, so it re-renders rarely. */
 export function washStep(position, duration) {
   const d = Number(duration) || 0;
@@ -69,12 +89,24 @@ function MoodWash({ trackKey, progress = 0, radius = 0 }) {
     <LinearGradient
       pointerEvents="none"
       testID="mood-wash"
-      style={[StyleSheet.absoluteFill, radius ? { borderRadius: radius } : null]}
+      style={[styles.wash, radius ? { borderRadius: radius / WASH_SHRINK } : null]}
       colors={colors}
       start={start}
       end={end}
     />
   );
 }
+
+const styles = StyleSheet.create({
+  wash: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    width: `${100 / WASH_SHRINK}%`,
+    height: `${100 / WASH_SHRINK}%`,
+    transformOrigin: 'top left',
+    transform: [{ scale: WASH_COVER }],
+  },
+});
 
 export default React.memo(MoodWash);

@@ -135,3 +135,34 @@ describe('the card paints over the header', () => {
     expect(GALLERY).not.toContain('musicNowPlaying');
   });
 });
+
+/**
+ * Mark, 2026-12-30: "when music is playing the photo grid is still fluid
+ * 60fps". The gradient is painted on the CPU at the size of its view, and the
+ * view was the window: a 50 ms frame at every step of the wash.
+ */
+describe('what the wash costs to paint', () => {
+  const React = require('react');
+  const { StyleSheet } = require('react-native');
+  const { render } = require('@testing-library/react-native');
+  const { default: MoodWash, WASH_SHRINK, WASH_COVER } = require('../MoodWash');
+
+  test('it is painted at a fraction of the pane and scaled to cover it', async () => {
+    const view = await render(<MoodWash trackKey="x" progress={0.2} />);
+    const s = StyleSheet.flatten(view.getByTestId('mood-wash').props.style);
+    expect(s.width).toBe(`${100 / WASH_SHRINK}%`);
+    expect(s.height).toBe(`${100 / WASH_SHRINK}%`);
+    expect(s.transformOrigin).toBe('top left');
+    expect(s.transform).toEqual([{ scale: WASH_COVER }]);
+    expect(WASH_SHRINK).toBeGreaterThanOrEqual(8);
+  });
+
+  test('it covers the pane on every size of phone, rounding included', () => {
+    [320, 375, 390, 393, 402, 414, 430, 440, 62].forEach((w) => {
+      [2, 3].forEach((px) => {
+        const painted = Math.floor((w / WASH_SHRINK) * px) / px; // the worst rounding
+        expect(painted * WASH_COVER).toBeGreaterThanOrEqual(w);
+      });
+    });
+  });
+});
