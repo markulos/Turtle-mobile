@@ -57,6 +57,43 @@ export const NOTIFICATION_PREFS = [
     label: 'Focus timer',
     description: 'A focus block or break finishing on your other devices.',
   },
+  /**
+   * ── WHAT THE POND DID WHILE YOU WERE ELSEWHERE ─────────────────────────
+   *
+   * Mark, 2026-12-23: "notify on more actions and group uploads and any
+   * other action that is worth having in notifications."
+   *
+   * One switch per QUESTION a person would ask, not per event: "tell me
+   * about downloads" covers the ones that failed as well, which is why
+   * there is no second row for those. All of them are grouped at the source
+   * (server services/batchNotices.js) — a playlist is one notice, not forty
+   * — so turning one off is about whether you care, never about volume.
+   */
+  {
+    key: 'downloads',
+    label: 'Downloads',
+    description: 'When music or video you asked the pond to fetch has finished — or could not be fetched.',
+  },
+  {
+    key: 'uploads',
+    label: 'Uploads',
+    description: 'When files land in your vault through one of your share links.',
+  },
+  {
+    key: 'transcripts',
+    label: 'Transcriptions',
+    description: 'When a recording you sent to be transcribed is ready to read.',
+  },
+  /**
+   * The pond has gated this one since the daily audit shipped and the phone
+   * never offered the switch — so the only way to stop it was to turn off
+   * notifications for the whole app.
+   */
+  {
+    key: 'mail',
+    label: 'Urgent email',
+    description: 'An email the daily audit judged could not wait until you next looked.',
+  },
 ];
 
 /** Every key the switches own, for a read-modify-write that loses nothing. */
