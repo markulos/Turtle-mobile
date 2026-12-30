@@ -146,9 +146,11 @@ describe('PhotoVaultBoardCard', () => {
     // Weight comes from the family, not fontWeight — RN ignores fontWeight once
     // a custom fontFamily is set, so a numeric weight would silently do nothing.
     //
-    // Bold, not semibold: the caption is a NAME with a note under it, and at a
-    // half-step apart the two lines read as two labels instead.
-    expect(title.fontFamily).toBe('Figtree_700Bold');
+    // EXTRA BOLD, not semibold: the caption is a NAME with a note under it,
+    // and at a half-step apart the two lines read as two labels instead.
+    // 800 since 2026-12-30 ("make the header font weights more bold"); the
+    // family is the weight, so a numeric fontWeight would do nothing at all.
+    expect(title.fontFamily).toBe('Figtree_800ExtraBold');
     expect(title.fontWeight).toBeUndefined();
     // Figtree does not tighten itself at 14pt, so a bolder weight reads wider
     // rather than stronger without this.
@@ -600,9 +602,12 @@ describe('PhotoVaultBoardCard', () => {
     expect(title(wide).fontSize).toBeGreaterThan(title(narrow).fontSize);
     expect(meta(wide).fontSize).toBeGreaterThan(meta(narrow).fontSize);
     expect(meta(wide).fontSize).toBeLessThan(title(wide).fontSize);
-    expect(title(wide).fontFamily).toBe('Figtree_700Bold');
+    expect(title(wide).fontFamily).toBe('Figtree_800ExtraBold');
     expect(meta(wide).fontFamily).toBe('Figtree_300Light');
     expect(meta(wide).color).toBe(theme.colors.textMuted);
+    // Both densities carry the SAME face — a board's name is a board's name,
+    // and only its optical size moves with the card.
+    expect(title(narrow).fontFamily).toBe(title(wide).fontFamily);
   });
 
   test('badges a published board as SHARED, and says so to screen readers', async () => {

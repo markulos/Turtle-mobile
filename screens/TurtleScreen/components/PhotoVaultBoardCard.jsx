@@ -889,9 +889,13 @@ const styles = StyleSheet.create({
   // as a name with a note under it. Opening the gap in BOTH directions is what
   // makes it read as one block with an obvious first line:
   //
-  //   · the name goes to Bold, with a touch of negative tracking. Figtree's
-  //     Bold tightens on its own at display sizes but not at 14pt, and without
-  //     it a bolder weight reads wider rather than stronger.
+  //   · the name goes to EXTRA BOLD, with a touch of negative tracking.
+  //     Figtree tightens on its own at display sizes but not at 14–16pt, and
+  //     without the tracking a bolder weight reads wider rather than stronger.
+  //     800, not 700 (Mark, 2026-12-30: "make the header font weights more
+  //     bold") — and 800 rather than Black because ExtraBold is already one
+  //     of the six faces the app loads, where 900 would bundle a seventh TTF
+  //     for one line of type (see utils/fonts).
   //   · the count drops two weights to Light and all the way out to textMuted
   //     — the app's lightest rung (Mark, 2026-12-28: "a very light grey").
   //     The 0.78 opacity it used to carry on top of textSecondary is gone: one
@@ -902,7 +906,7 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 14,
     lineHeight: 17,
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extrabold,
     letterSpacing: -0.2,
     paddingHorizontal: 2,
   },
