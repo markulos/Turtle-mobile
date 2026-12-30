@@ -222,7 +222,7 @@ const MusicKey = memo(function MusicKey({ boardName, trackCount, playing, onPres
  * so a long board name and six people cannot between them push anything off
  * the card — see `utils/faceStack`.
  */
-const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
+const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16, overlay = false }) {
   const people = board.sharedWith || [];
   // DERIVED from the glyph, not a fixed pair of numbers. It was a flat 14/12,
   // which bought 44 from an 18pt glyph and silently stopped at 37 the moment
@@ -230,6 +230,23 @@ const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
   // invariant (§3); the glyph is the thing that varies, so the slop is what
   // has to give.
   const slop = Math.ceil((TOUCH_TARGET - size) / 2);
+  /**
+   * OVERLAID, in the panel's top-right corner, on the photographs (Mark,
+   * 2026-12-30: "let the settings button be low opacity on the top right
+   * corner of the overall board panel overlaid on top of the thumbnail").
+   *
+   * White, not the muted ink. The muted rung is a fraction of BLACK chosen
+   * against a pale surface; over somebody's photograph it is whatever the
+   * photograph is, and on a dark cover it disappears. The covers are darkened
+   * by their own multiply, so white is the one ink that holds across them —
+   * the same call `MusicKey` makes two components down, and it brings a soft
+   * shadow for the pale-sky case rather than a scrim, because a scrim is a
+   * second object and the owner asked for less, not more.
+   *
+   * A board with no covers at all has no photograph to sit on, only the
+   * band's own grey, so there the ink goes back to the page's.
+   */
+  const onPictures = overlay && (board.covers || []).length > 0;
   return (
     <Pressable
       testID="board-share-settings"
@@ -241,9 +258,19 @@ const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
       }
       onPress={() => onPress?.(board.name)}
       hitSlop={{ top: slop, bottom: slop, left: slop, right: slop }}
-      style={({ pressed }) => [styles.cog, { opacity: pressed ? 0.5 : 1 }]}
+      style={({ pressed }) => [
+        styles.cog,
+        overlay && styles.cogOverlay,
+        { opacity: overlay ? overlayCogOpacity(pressed) : (pressed ? 0.5 : 1) },
+      ]}
     >
-      <Icon testID="board-cog-glyph" name="cog-outline" size={size} color={theme.colors.textMuted} />
+      <Icon
+        testID="board-cog-glyph"
+        name="cog-outline"
+        size={size}
+        color={onPictures ? '#FFFFFF' : theme.colors.textMuted}
+        style={onPictures ? styles.cogOnPictures : null}
+      />
     </Pressable>
   );
 });
@@ -370,6 +397,10 @@ function PhotoVaultBoardCard({
         // One or the other, never both: Yoga cannot honour an explicit
         // height and an aspect against the same width.
         collageHeight ? { height: collageHeight } : styles.collageAspect,
+        // HALF the panel, which is the whole of the 50/50 split — the words
+        // flex into what is left. Stated as half the panel rather than as
+        // the panes' total, so the split survives the panes changing.
+        wide ? { width: width / 2 } : null,
         // A step up from the panel it sits on, not the same tone: the band's
         // own ground IS `surfaceElevated`, which is what a panel is painted
         // in, so a board with no covers at all would otherwise be a floating
@@ -505,22 +536,21 @@ function PhotoVaultBoardCard({
    *     Two lines is the cap — the list's parallax anchors assume rows of a
    *     uniform height (see `anchorFor` on the page), and at the full width
    *     almost every name fits on one line anyway.
-   *   · THE PICTURES ARE THE PANEL'S TOP, full width, corner to corner
-   *     (Mark, 2026-12-30: "make the thumbnail full width and the header and
-   *     settings be underneath it, the split being horizontal at 2/3 instead
-   *     of the current vertical 50/50"). The band's top corners ARE the
-   *     panel's, at the same arc; it is square where it meets the words.
-   *   · THE WORDS ARE A CAPTION UNDER IT, in the bottom third, with the cog
-   *     at the right of the title's line. The panel is a stack now, not a
-   *     row — nothing is beside anything.
+   *   · THE PICTURES ARE THE PANEL'S RIGHT-HAND END: half of it, running its
+   *     full height, with the band's right corners the panel's own at the
+   *     same arc and its left edge square. The words are the other half.
+   *   · THE COG IS OVERLAID on the pictures, in the panel's top-right corner,
+   *     at low opacity (Mark, 2026-12-30: "let the settings button be low
+   *     opacity on the top right corner of the overall board panel overlaid
+   *     on top of the thumbnail"). It is out of the words' way entirely, so
+   *     the title has the whole left half to itself.
    *
-   * The split and the height are one number, not two: two thirds of one and
-   * a half is ONE, so the band keeps exactly the height the whole panel had
-   * before and the extra half is the strip of words. See `picturesHeightFor`.
-   *
-   * THE COG IS HALF THE SIZE IT WAS, 9pt (Mark, same message). Its touch
-   * target is not — `hitSlop` keeps the full 44 (§3), which is the only
-   * reason a glyph that small is allowed to be a control.
+   * THE SPLIT WENT THE OTHER WAY FOR AN HOUR — pictures above, caption below,
+   * two thirds to one. The owner asked for the vertical 50/50 back. What is
+   * kept from that pass, because neither was about the split: the cog's touch
+   * target is derived from its glyph rather than a fixed slop (halving the
+   * glyph had silently taken it to 37pt), and the band draws as many panes as
+   * the board HAS covers rather than padding out to three with empty grey.
    *
    * The panel is LIGHTER than the page in both modes — `surfaceRaised`, the
    * one rung the light ramp has above the page. See ThemeContext.
@@ -530,8 +560,11 @@ function PhotoVaultBoardCard({
    */
   if (wide) {
     // What the count line can spare for faces, once the count has had its
-    // floor. The words have the whole panel now, less their own padding.
-    const faceRoom = Math.max(0, width - PANEL_PAD_H * 2 - NAME_FLOOR);
+    // floor. The words have half the panel, less their own padding.
+    const faceRoom = Math.max(
+      0,
+      width / 2 - PANEL_PAD_LEFT - PANEL_PAD_RIGHT - NAME_FLOOR,
+    );
     return (
       <Pressable
         {...pressProps}
@@ -549,37 +582,25 @@ function PhotoVaultBoardCard({
           press({ pressed }),
         ]}
       >
-        {collage}
-
-        {/* THE BOTTOM THIRD, as a floor rather than a height. Half the band
-            IS one third of the panel, so this is the split stated once and
-            derived from the one number the page passes.
-            A floor and not a fixed height because the type does not scale
-            with the screen: on a narrow phone a third of the panel is less
-            than the two lines need, and a clipped count is a worse failure
-            than a split a few points off. */}
-        <View style={[styles.panelWords, collageHeight ? { minHeight: collageHeight / 2 } : null]}>
+        <View style={styles.panelWords}>
           <View style={styles.panelHeader}>
             <Text
               style={[styles.name, styles.nameWide, styles.panelTitle, { color: theme.colors.textPrimary }]}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {board.name}
             </Text>
-            {/* The caps pill is back: it was cut to its dot while the words
-                had half a panel and a title could not share a line with it.
-                They have the whole width now, so the accommodation goes. */}
+            {/* Still the DOT and not the caps word: the title has half a
+                panel again, and the two cannot share a line. The cog leaving
+                for the pictures bought the title 26pt back; the pill needs
+                86 of them. */}
             {board.isLive ? (
               <SharedBadge
+                compact
                 theme={theme}
                 boardName={board.name}
                 onPress={() => onPressShared?.(board.name)}
               />
-            ) : null}
-            {/* All Photos carries none — the whole library is not a thing
-                you share. */}
-            {onPressShareSettings ? (
-              <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={COG_GLYPH} />
             ) : null}
           </View>
 
@@ -591,8 +612,8 @@ function PhotoVaultBoardCard({
               {board.itemLabel ?? board.metadata}
               {board.recency ? `  ${board.recency}` : ''}
             </Text>
-            {/* Beside the count, not under it: the caption is a third of the
-                panel and a third line does not fit in that. */}
+            {/* Beside the count, not under it: the words are only as tall as
+                the pictures, and a third line does not fit in that. */}
             {board.sharedWith?.length ? (
               <FaceStack
                 people={board.sharedWith}
@@ -604,6 +625,16 @@ function PhotoVaultBoardCard({
             ) : null}
           </View>
         </View>
+
+        {collage}
+
+        {/* LAST, so it is over the photographs rather than under them, and
+            outside the words so it can sit in the panel's own corner. All
+            Photos carries none — the whole library is not a thing you
+            share. */}
+        {onPressShareSettings ? (
+          <ShareCog overlay board={board} theme={theme} onPress={onPressShareSettings} size={18} />
+        ) : null}
       </Pressable>
     );
   }
@@ -692,16 +723,37 @@ const PANEL_PAD_H = 14;
 // panel's top corners.
 const PANEL_RADIUS = 18;
 
-// What the caption has above and below its two lines. The band is sized so
-// that the band plus `2*this + the type` lands on the 2/3 split — which at
-// 19 + 17 of type leaves under two points a side, so this is as much air as
-// the owner's proportion allows, not a choice.
-const PANEL_PAD_V = 2;
+// The words' own padding. The pictures have none — they are the panel's
+// right-hand end, edge to edge.
+const PANEL_PAD_LEFT = 14;
+const PANEL_PAD_RIGHT = 10;
+const PANEL_PAD_V = 10;
 
-// HALF the 18 it was (Mark, 2026-12-30: "make the settings icon be half the
-// icon size"). The glyph only; `ShareCog`'s hitSlop still buys the full 44pt
-// target, which is what makes a 9pt control legitimate (§3).
-const COG_GLYPH = 9;
+/**
+ * How quiet the overlaid cog is at rest.
+ *
+ * "Low opacity" (Mark, 2026-12-30) with a floor under it: this glyph is the
+ * only way into a board's sharing from the grid, so it has to be findable by
+ * someone looking for it while staying out of the way of someone who is not.
+ * Much under a half and it stops being a control you can see at all on a busy
+ * cover.
+ */
+const OVERLAY_REST = 0.55;
+
+/**
+ * The overlaid cog's opacity, which is the whole of its press feedback.
+ *
+ * A function rather than two numbers inline because it is the only part of
+ * this control a test can hold: RNTL hands back a Pressable's RESOLVED style,
+ * so the pressed branch of a `({ pressed }) => …` is unreachable from a test
+ * and `pressIn` alone does not flip it.
+ *
+ * It goes DOWN under the finger. The house rule is that a control dims with
+ * the card beneath it rather than being the one thing on the page that lights
+ * up — and a glyph that brightened on press would also be the only time this
+ * one was ever at full strength.
+ */
+export const overlayCogOpacity = (pressed) => OVERLAY_REST * (pressed ? 0.5 : 1);
 
 // A face plus its previews, measured in faces — the band's own width, back
 // when it had one. It survives as the thing that sets the band's HEIGHT.
@@ -739,28 +791,32 @@ const NAME_FLOOR = 74;
 
 const styles = StyleSheet.create({
   card: { marginBottom: 26 },
-  // THE PANEL. A STACK of two things now: the band of pictures, and the
-  // caption under it. No padding here — the words carry their own and the
-  // pictures want none. No margin either: the gutter between two panels
-  // belongs to the list (`panelSlot` on the page). And no border: the fill
-  // is the edge in dark mode and `depth` is the edge in light.
+  // THE PANEL. A ROW of two things: the words, and the band that ends it.
+  // `stretch` is what makes the band full height — it takes the panel's
+  // height, and since the band is the taller child it also SETS it.
+  //
+  // No padding here: the words carry their own and the pictures want none.
+  // No margin either — the gutter between two panels belongs to the list
+  // (`panelSlot` on the page). And no border: the fill is the edge in dark
+  // mode and `depth` is the edge in light.
   panel: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
     borderRadius: PANEL_RADIUS,
   },
-  // THE BOTTOM THIRD. Its height is not set — it is what the two lines of
-  // type need, and the band above it is sized so that the two together come
-  // out at the 2/3 the owner asked for (see `picturesHeightFor`). Stating it
-  // as a number as well would be the same fact written twice, and the two
-  // would drift the first time the type moved.
+  // The words' half. Centred against the pictures beside it, which is the
+  // only alignment that reads once the band is the full height of the panel.
   panelWords: {
+    flex: 1,
+    minWidth: 0,
     justifyContent: 'center',
-    paddingHorizontal: PANEL_PAD_H,
+    paddingLeft: PANEL_PAD_LEFT,
+    paddingRight: PANEL_PAD_RIGHT,
     paddingVertical: PANEL_PAD_V,
   },
-  // centre, not flex-start: the title takes one line here (the caption is a
-  // third of the panel and has no room for two), so there is nothing for the
-  // cog to sit at the top OF.
-  panelHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // flex-start, not centre: with a name long enough to take two lines the
+  // badge must stay at the TOP of it rather than drifting to the middle.
+  panelHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   // The flexible side, so the cog is pushed to the trailing edge and the name
   // wraps into whatever is left rather than shoving it off.
   panelTitle: { flex: 1, minWidth: 0 },
@@ -785,15 +841,15 @@ const styles = StyleSheet.create({
   // Square, for the one card that owns the full width: a corner arc only
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },
-  // …and inside a panel the band IS the panel's top, so it is rounded on
-  // that edge only, at the panel's own arc. The two corners coincide exactly
-  // with the panel's, which is why both read `PANEL_RADIUS` rather than each
-  // naming a number. The bottom edge is square: there is caption on the
-  // other side of it, not page.
+  // …and inside a panel the band IS the panel's right-hand end, so it is
+  // rounded on that edge only, at the panel's own arc. The two corners
+  // coincide exactly with the panel's, which is why both read `PANEL_RADIUS`
+  // rather than each naming a number. The left edge is square: there is
+  // panel on the other side of it, not page.
   collageInPanel: {
     borderRadius: 0,
-    borderTopLeftRadius: PANEL_RADIUS,
     borderTopRightRadius: PANEL_RADIUS,
+    borderBottomRightRadius: PANEL_RADIUS,
   },
   pane: { overflow: 'hidden' },
   heroPane: { width: '65%', height: '100%' },
@@ -866,6 +922,22 @@ const styles = StyleSheet.create({
   // margin note, not a button.
   shareControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   cog: { alignItems: 'center', justifyContent: 'center' },
+  // The panel's own top-right corner, over the pictures. Inset by the arc's
+  // own radius less a little, so the glyph sits inside the curve rather than
+  // on the point where it starts to turn.
+  cogOverlay: { position: 'absolute', top: 9, right: 9 },
+  // A soft fall-off under the white, for the cover that is a bright sky. It
+  // costs nothing on a dark one and saves the glyph on a pale one — cheaper
+  // and quieter than the scrim a key would need.
+  // Carries the glyph on a BRIGHT cover — a snowfield or a white sky, where
+  // white at this opacity has nothing to sit against. Deeper and wider than
+  // it looks like it needs to be: it is doing the job a scrim would, and at
+  // half this it still vanished over cloud.
+  cogOnPictures: {
+    textShadowColor: 'rgba(0,0,0,0.65)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
   // Bottom-LEFT: the hero pane is the left 65%, so a key in that corner lands
   // on one photo rather than straddling the seam between two.
   musicKey: {

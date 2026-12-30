@@ -6318,6 +6318,26 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                       </Text>
                     )}
                   </View>
+                  {/* SHARING, straight from the open board (Mark,
+                      2026-12-30: the settings button should "also be on open
+                      of the board itself"). The grid's panels carry a cog in
+                      their corner; opening one lost it, and the way back to
+                      the same card was through the menu beside this — two
+                      taps and a guess, for the control the board's own tile
+                      offers in one.
+
+                      Its own glyph rather than a row in that menu: the cog
+                      IS the affordance the owner is following in from, so it
+                      has to look like the thing they just pressed. */}
+                  <TouchableOpacity
+                    testID="board-page-share-settings"
+                    onPress={() => setShareAlbumName(selectedAlbum)}
+                    hitSlop={HIT_SLOP_10}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Sharing for ${selectedAlbum}`}
+                  >
+                    <Icon name="cog-outline" size={20} color={theme.colors.textMuted} />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     onPress={() => showAlbumOptions(selectedAlbum)}
                     hitSlop={HIT_SLOP_10}
