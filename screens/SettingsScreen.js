@@ -127,6 +127,7 @@ const SETTING_TERMS = {
   hideVault: 'hide vault button navbar tab bar navigation photos',
   dockStyle: 'navbar style dock bar bottom appearance backdrop capsule white paper smoked glass dark black hairline border theme look chip underline active tab indicator highlight custom colour color own pick hex background shade',
   autoUpload: 'auto upload camera roll new photos videos background sync vault automatic icloud',
+  warnLargeFiles: 'warn large file big video size data mobile cellular metered allowance ask before opening confirm megabytes download',
   cache: 'cache size storage space photos clear free disk measure',
   offline: 'offline saved photos kept downloaded plane no signal remove free space',
   shareUploads: 'share link upload limit size drive host visitors drop box unlimited megabytes guests',
@@ -238,7 +239,7 @@ async function pollHealToCompletion(api, onProgress, { intervalMs = 2000, maxMs 
 }
 
 export default function SettingsScreen({ active = true }) {
-  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave, musicBubble, setMusicBubble } = useTheme();
+  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, warnLargeFiles, setWarnLargeFiles, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave, musicBubble, setMusicBubble } = useTheme();
   // The custom-colour sheet, opened by the last swatch in the Appearance row.
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const { serverIP, isConnected, pondEnv, loading, saveIP, checkConnection, api, getBaseUrl } = useServer();
@@ -1350,6 +1351,32 @@ export default function SettingsScreen({ active = true }) {
                     trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
                     thumbColor={autoUpload.enabled ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
                     accessibilityLabel={autoUpload.enabled ? 'Auto-upload new photos, on' : 'Auto-upload new photos, off'}
+                  />
+                </View>
+                </SettingsItem>
+
+                {/* OFF by default (Mark, 2026-12-30). This used to be
+                    unconditional, which on a library that is mostly phone
+                    video meant a dialogue between the tap and the photograph
+                    most of the time. It is worth having on a metered
+                    connection and worth nothing at home, and only the person
+                    holding the phone knows which they are on — so it is a
+                    switch rather than a guess. */}
+                <SettingsItem terms={SETTING_TERMS.warnLargeFiles}>
+                <View style={styles.settingRow}>
+                  <View style={styles.settingInfo}>
+                    <Text style={styles.settingLabel}>Ask before opening large files</Text>
+                    <Text style={styles.settingDescription}>
+                      Check with you before opening anything over 100 MB. Worth turning on if you are often on mobile data.
+                    </Text>
+                  </View>
+                  <Switch
+                    value={warnLargeFiles}
+                    onValueChange={setWarnLargeFiles}
+                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
+                    thumbColor={warnLargeFiles ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
+                    testID="setting-warn-large-files"
+                    accessibilityLabel={warnLargeFiles ? 'Ask before opening large files, on' : 'Ask before opening large files, off'}
                   />
                 </View>
                 </SettingsItem>

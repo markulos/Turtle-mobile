@@ -40,6 +40,7 @@ export const THEME_MODES = ['system', 'light', 'dark'];
 export const DEFAULT_THEME_MODE = 'dark';
 const TIME_FORMAT_STORAGE_KEY = '@connected_pass_time_format';
 const HIDE_VAULT_BUTTON_KEY = '@connected_pass_hide_vault_button';
+const WARN_LARGE_FILES_KEY = '@connected_pass_warn_large_files';
 const CALENDAR_DAY_TASKS_KEY = '@connected_pass_calendar_day_tasks';
 const CALENDAR_FREE_SCROLL_KEY = '@connected_pass_calendar_free_scroll';
 const ACCENT_KEY = '@connected_pass_accent';
@@ -411,6 +412,11 @@ const ThemeContext = createContext({
   // then reachable only via the /vault command in chat / terminal.
   hideVaultButton: false,
   setHideVaultButton: () => {},
+  // When true, opening a vault item over 100 MB asks first. OFF by default
+  // (Mark, 2026-12-30) — see `warnLargeFiles` below for why it stopped being
+  // the default rather than being deleted.
+  warnLargeFiles: false,
+  setWarnLargeFiles: () => {},
   // When true, each calendar day cell lists its tasks in small text (iOS
   // Calendar style) instead of the compact project dots. Defaults to dots
   // (false) so the grid stays uncluttered until the user opts in.
@@ -502,6 +508,24 @@ export const ThemeProvider = ({ children }) => {
   // geometry is already wired for it, and anyone who wants the tab back can
   // still switch it on. Not persisted, so the new default applies to everyone.
   const [hideVaultButton, setHideVaultButtonState] = useState(true);
+  /**
+   * ASK BEFORE OPENING A BIG ONE — off unless you turn it on.
+   *
+   * Mark, 2026-12-30: "remove the warning for loading large video on data and
+   * only keep that as an optional option to turn on in settings but by
+   * default dont have it".
+   *
+   * It was unconditional: any vault item over 100 MB put an Alert between the
+   * tap and the photo. On a pond that is mostly phone video that is most of
+   * the library, and the dialogue could not tell you anything you did not
+   * already know — it never looked at the network, only at the file size, so
+   * it said the same thing on home Wi-Fi as on a train.
+   *
+   * KEPT rather than deleted because the thing it guards is real on a metered
+   * connection; it is the DEFAULT that was wrong. A preference nobody has set
+   * reads false, which is exactly the new default, so no migration is needed.
+   */
+  const [warnLargeFiles, setWarnLargeFilesState] = useState(false);
   const [showCalendarDayTasks, setShowCalendarDayTasksState] = useState(false);
   const [calendarFreeScroll, setCalendarFreeScrollState] = useState(false);
   const [dockIndicator, setDockIndicatorState] = useState(DEFAULT_DOCK_INDICATOR);
@@ -546,6 +570,10 @@ export const ThemeProvider = ({ children }) => {
       const savedHideVault = await AsyncStorage.getItem(HIDE_VAULT_BUTTON_KEY);
       if (savedHideVault !== null) {
         setHideVaultButtonState(savedHideVault === 'true');
+      }
+      const savedWarnLarge = await AsyncStorage.getItem(WARN_LARGE_FILES_KEY);
+      if (savedWarnLarge !== null) {
+        setWarnLargeFilesState(savedWarnLarge === 'true');
       }
       const savedDayTasks = await AsyncStorage.getItem(CALENDAR_DAY_TASKS_KEY);
       if (savedDayTasks !== null) {
@@ -659,6 +687,16 @@ export const ThemeProvider = ({ children }) => {
       await AsyncStorage.setItem(HIDE_VAULT_BUTTON_KEY, next ? 'true' : 'false');
     } catch (error) {
       console.error('Error saving hide-vault-button setting:', error);
+    }
+  };
+
+  const setWarnLargeFiles = async (warn) => {
+    const next = !!warn;
+    setWarnLargeFilesState(next);
+    try {
+      await AsyncStorage.setItem(WARN_LARGE_FILES_KEY, next ? 'true' : 'false');
+    } catch (error) {
+      console.error('Error saving warn-large-files setting:', error);
     }
   };
 
@@ -968,6 +1006,7 @@ export const ThemeProvider = ({ children }) => {
       // moment later by this phone's own stored answer.
       isLoading,
       hideVaultButton, setHideVaultButton,
+      warnLargeFiles, setWarnLargeFiles,
       showCalendarDayTasks, setShowCalendarDayTasks,
       calendarFreeScroll, setCalendarFreeScroll,
       dockIndicator, setDockIndicator,
@@ -980,7 +1019,7 @@ export const ThemeProvider = ({ children }) => {
     // and then hands everyone the identical object, so the switch moves in
     // Settings and nothing anywhere else hears about it until some other
     // dep happens to change. Both are in now.
-    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, soundwave, musicBubble, isLoading],
+    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, warnLargeFiles, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, soundwave, musicBubble, isLoading],
   );
 
   if (isLoading) {

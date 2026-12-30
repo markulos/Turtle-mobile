@@ -354,7 +354,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const ms = Date.now() - galleryRenderAt;
     if (ms >= 32) recordPerf(`grid:render:${galleryRenderCauseRef.current.cause}`, ms);
   });
-  const { theme } = useTheme();
+  const { theme, warnLargeFiles } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const insets = useSafeAreaInsets();
   // The audio library and the transport, for the BOARDS page: a board whose
@@ -3050,6 +3050,12 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // screen centre. Everything else about opening (the pop, the stores, the
   // zoom reset) is PhotoViewer's; this only decides WHAT opens, and warns
   // before a very large file.
+  // How big "large" is, for the opt-in warning below.
+  const LARGE_FILE_MB = 100;
+  // The setting, held where a stable callback can read it — see the note at
+  // the Alert itself.
+  const warnLargeFilesRef = useRef(warnLargeFiles);
+  warnLargeFilesRef.current = warnLargeFiles;
   // A photo tapped before the gallery has caught up with the page it came in
   // (see `landedSlots`), waiting for that render. { item, origin, timer }.
   const pendingOpenRef = useRef(null);
@@ -3106,12 +3112,27 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       setSelectedMedia(item);
     };
 
-    const LARGE_FILE_MB = 100;
+    // ── ASKING FIRST IS NOW OPT-IN ───────────────────────────────────────
+    // Mark, 2026-12-30: "remove the warning for loading large video on data
+    // and only keep that as an optional option to turn on in settings but by
+    // default dont have it".
+    //
+    // It used to be unconditional, and on a pond that is mostly phone video
+    // that put a dialogue between the tap and the photograph most of the
+    // time. It could not tell you anything either: it reads the file's SIZE
+    // and nothing else, so it said the same thing on home Wi-Fi as on a
+    // train. Kept because it is worth having on a metered connection — it is
+    // the default that was wrong.
+    //
+    // Through a REF, not the closed-over value: this callback's identity
+    // feeds every grid cell's props and the empty dependency list above is
+    // what keeps it stable, so reading the setting directly would re-render
+    // the whole grid every time the switch moved.
     const sizeMB = item.size ? item.size / (1024 * 1024) : 0;
-    if (sizeMB > LARGE_FILE_MB) {
+    if (warnLargeFilesRef.current && sizeMB > LARGE_FILE_MB) {
       Alert.alert(
-        'Large File Warning',
-        `This file is ${sizeMB.toFixed(1)} MB. Loading it may take a moment or use significant memory. Proceed?`,
+        'Large file',
+        `This one is ${sizeMB.toFixed(1)} MB. Opening it will use that much of your connection. Open it?`,
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Open', onPress: executeOpen },
