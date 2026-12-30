@@ -2,9 +2,8 @@
  * ── THE PLAYHEAD MOVES TWICE A SECOND; THE CARD MUST NOT ─────────────────
  *
  * Written while looking for why scrolling photos under the bar drops frames
- * (Mark, 2026-12-27). It was not the reason: the phone measured the same
- * before and after, and the same with the music paused. The blur was the next
- * suspect (utils/barBlurBand). This stays because it is still true that:
+ * (Mark, 2026-12-27). It was not the reason (NowPlayingBar has the numbers),
+ * and it stays because this is still true:
  *
  * The bar read the playhead itself and handed it down as a prop, so every
  * tick — two a second for as long as anything plays — rendered the whole

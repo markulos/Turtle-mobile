@@ -24,7 +24,6 @@
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import Reanimated from 'react-native-reanimated';
 import { BlurView } from 'expo-blur';
 import { LinearGradient } from 'expo-linear-gradient';
 import Grain from './Grain';
@@ -47,12 +46,6 @@ const OPAQUE_PANE = '#161B24';
 function PlayerGlass({
   /** A real blur, or the opaque pane. See OPAQUE_PANE. */
   blur = false,
-  /**
-   * An animated `{ top, height }` for the blur alone, when it need not cover
-   * the whole pane. A blur over a moving page costs what it covers, every
-   * frame. See utils/barBlurBand.
-   */
-  blurStyle = null,
   /** The app theme — only `mode` is read, by the frost. */
   theme,
   /** The track's name, which is what the wash takes its colour from. */
@@ -75,13 +68,7 @@ function PlayerGlass({
   return (
     <>
       {blur ? (
-        <Reanimated.View
-          pointerEvents="none"
-          testID="player-glass-blur"
-          style={blurStyle ? [styles.band, blurStyle] : StyleSheet.absoluteFill}
-        >
-          <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} {...dimBlurProps()} />
-        </Reanimated.View>
+        <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} {...dimBlurProps()} />
       ) : (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.pane]} />
       )}
@@ -118,7 +105,6 @@ function PlayerGlass({
 
 const styles = StyleSheet.create({
   pane: { backgroundColor: OPAQUE_PANE },
-  band: { position: 'absolute', left: 0, right: 0 },
 });
 
 export default React.memo(PlayerGlass);

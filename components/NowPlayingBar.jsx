@@ -49,8 +49,13 @@ import { preparingLabel } from '../services/preparingProgress';
  * The bar used to read the playhead itself and hand it to the card as a
  * prop. It moves twice a second, so that was the whole card — three thousand
  * lines of it — rendered twice a second for as long as anything played.
- * (Worth not doing, but NOT what made scrolling under the bar rough: that
- * measured the same before and after this. See utils/barBlurBand.)
+ *
+ * Worth not doing, but NOT why scrolling photos under the bar drops frames.
+ * Measured on a phone, 2026-12-30: 4 to 8% of UI frames late with the bar
+ * over the grid, the same before and after this and the same with the music
+ * PAUSED; 1 to 2% with the ball out, card mounted or not. Shrinking the bar's
+ * window-sized blur to the bar did not change it either. Do not try those
+ * two again.
  *
  * The card is handed THIS instead and puts it around the three things that
  * draw the time (the line, and the wash on the two glasses). A tick renders
