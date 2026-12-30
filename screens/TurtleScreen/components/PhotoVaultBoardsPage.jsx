@@ -9,12 +9,13 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
-import PhotoVaultBoardCard, { picturesHeightFor } from './PhotoVaultBoardCard';
+import PhotoVaultBoardCard, { panelHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -77,16 +78,20 @@ const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
 const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
 
 /**
- * How tall a panel's pictures are — and so how tall the PANEL is, since the
- * band runs its full height (Mark, 2026-12-30). DERIVED, not chosen: the band
- * takes half the panel and the shapes inside it are fixed, so the card works
- * the height out from the width (`picturesHeightFor`). It used to be a flat
- * 76 tuned against a full-bleed row, which went wrong the moment the geometry
- * either side of it changed.
+ * How many screens of panels stay mounted: two either side of the one on
+ * screen, where FlatList's default is ten.
+ *
+ * On EVERY commit and every step of a scroll React Native walks every mounted
+ * view in the list (`updateClippedSubviews`, which has nothing to clip on iOS
+ * and walks anyway), then compares every row. With a real library that was all
+ * 113 panels: profiled on an iPhone 13 (2026-12-30), a fling was a commit
+ * every 70ms at 10 to 40ms each, 48 frames a second against 58 for All Photos.
+ *
+ * It can be this small because a panel's height is KNOWN: `getItemLayout`
+ * gives the list its full length without a row being mounted, so the A–Z rail
+ * and the scroll bar reach the end from the first frame.
  */
-const ONE_UP_PICTURES_H = picturesHeightFor(PANEL_WIDTH);
-/** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
-const STRETCH = 10;
+const LIST_WINDOW = 5;
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -264,38 +269,21 @@ const PhotoVaultBoardsPage = forwardRef(({
   // position inside its own cell (always 0), and reaching for the cell would
   // mean a custom CellRendererComponent and a state write per cell.
   //
-  // One-up rows are uniform — same collage height, one line of title, one of
-  // metadata — so two measurements describe all of them: the header above
-  // them, and one row's height. The list's top padding is the dock, which is
-  // already measured here. Arithmetic does the rest, and a row that is a few
-  // points out simply drifts a few points differently; nothing lands wrong.
+  // One-up rows are all one stated height (`panelHeightFor`), so the only
+  // measurements are what stands above them: the header, and the dock, which
+  // is the list's top padding. Arithmetic does the rest, and the list lays
+  // itself out by the same numbers (`getItemLayout`).
+  const { fontScale } = useWindowDimensions();
+  const panelH = panelHeightFor(PANEL_WIDTH, fontScale);
   const [headerH, setHeaderH] = useState(0);
-  const [rowH, setRowH] = useState(0);
   const anchorFor = (index) => (
-    columns === 1 && rowH ? dockH + headerH + index * rowH : null
+    columns === 1 && headerH ? dockH + headerH + index * (panelH + PANEL_GAP) : null
   );
-
-  /**
-   * Which boards are allowed to MOVE: the ones on screen and the stretch or so
-   * either side.
-   *
-   * The list keeps about ten screens mounted each way, and everything animated
-   * in a mounted row costs the main thread its share of every frame whether or
-   * not anybody can see it. With all 113 rows of a real library drifting, a
-   * fling ran at 48 frames a second (iPhone 13, 2026-12-30).
-   *
-   * Counted in stretches so this state changes about once a screen of travel,
-   * and each change renders only the rows that fell asleep or woke. They do it
-   * a full screen away, where the drift is parked at its end anyway.
-   */
-  const [stretch, setStretch] = useState(0);
-  const noteVisible = useCallback(({ viewableItems }) => {
-    setStretch(Math.floor((viewableItems[0]?.index ?? 0) / STRETCH));
-  }, []);
-  const isAwake = (index) => {
-    const ahead = Math.floor(index / STRETCH) - stretch;
-    return ahead >= -1 && ahead <= 2;
-  };
+  const panelLayout = useCallback((_, index) => ({
+    length: panelH + PANEL_GAP,
+    offset: dockH + headerH + index * (panelH + PANEL_GAP),
+    index,
+  }), [dockH, headerH, panelH]);
 
   // ── The lift ────────────────────────────────────────────────────────────
   // How far the page rises when search takes over: exactly the height of the
@@ -464,6 +452,7 @@ const PhotoVaultBoardsPage = forwardRef(({
   // directly under the field, which is the whole ask.
   const renderGridHeader = () => (
     <View
+      testID="boards-grid-header"
       style={styles.gridHeader}
       // Half of the parallax anchor: everything above the first board.
       // Thresholded like the dock's — onLayout fires on every sub-pixel
@@ -618,7 +607,7 @@ const PhotoVaultBoardsPage = forwardRef(({
               index={index}
               theme={theme}
               width={cardW}
-              rowHeight={columns === 1 ? ONE_UP_PICTURES_H : null}
+              rowHeight={columns === 1 ? panelH : null}
             />
           ))}
         </View>
@@ -720,27 +709,21 @@ const PhotoVaultBoardsPage = forwardRef(({
         ) : (
           // The slot is where a panel's inset and the gutter under it live —
           // the list owns both, so there is none above the first board or
-          // under the last. It is also where a row's height is measured: one
-          // row describes all of them (they are uniform), and its own margin
-          // is inside this box where the card's is not.
+          // under the last. It is also what HOLDS every row to one height.
           <View
-            style={columns === 1 ? styles.panelSlot : null}
-            onLayout={columns === 1 && index === 0 ? (e) => {
-              const h = Math.round(e.nativeEvent.layout.height);
-              if (h > 0) setRowH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
-            } : undefined}
+            testID="board-slot"
+            style={columns === 1 ? [styles.panelSlot, { height: panelH }] : null}
           >
           <PhotoVaultBoardCard
             board={item}
             width={cardW}
             wide={columns === 1}
-            collageHeight={columns === 1 ? ONE_UP_PICTURES_H : null}
+            collageHeight={columns === 1 ? panelH : null}
             // The parallax. One-up only: the two-up grid puts two cards on a
             // line and a drift that size inside a 125pt pane is a wobble,
             // not depth.
             scrollY={columns === 1 ? scrollY : null}
             anchorY={anchorFor(index)}
-            awake={isAwake(index)}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
@@ -774,7 +757,10 @@ const PhotoVaultBoardsPage = forwardRef(({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onScroll={onScroll}
-        onViewableItemsChanged={noteVisible}
+        // Panels only: two-up cards and search rows are other shapes, and far
+        // fewer of them are ever mounted.
+        windowSize={!searching && columns === 1 ? LIST_WINDOW : undefined}
+        getItemLayout={!searching && columns === 1 ? panelLayout : undefined}
         // The chrome rides an Animated.event on this prop. Left at the default
         // iOS coalesces scroll events down to a trickle, and one-for-one
         // tracking of a signal that only arrives now and then is a header that

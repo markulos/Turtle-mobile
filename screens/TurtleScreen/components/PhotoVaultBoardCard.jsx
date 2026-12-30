@@ -89,14 +89,11 @@ const withAlpha = (color, hexAlpha) => (
 // it, so the badge is what gives way. Same target, same label, same way in to
 // the insights page — it is the SEARCH ROW's marker, which is a bare dot for
 // exactly this reason.
-//
-// `awake` is the card's: a dot nobody can see does not flash.
-const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false, awake = true }) {
+const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false }) {
   const tint = theme.colors.accentInfo || theme.colors.primary;
   const flash = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!awake) return undefined;
     // A FLASH, not a breath: fade down fast, hold dark for a beat, come back,
     // then rest lit for longer than it was out. The long lit rest is what keeps
     // a grid full of badges from reading as strobing noise.
@@ -110,7 +107,7 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compa
     );
     loop.start();
     return () => loop.stop();
-  }, [flash, awake]);
+  }, [flash]);
 
   return (
     <Pressable
@@ -351,12 +348,6 @@ function PhotoVaultBoardCard({
    */
   scrollY = null,
   anchorY = null,
-  /**
-   * On screen or close to it. A sleeping card looks the same and moves
-   * nothing: its covers hold still and its SHARED dot stays lit. See
-   * `isAwake` on the page for why that matters.
-   */
-  awake = true,
 }) {
   const covers = board.covers || [];
 
@@ -367,14 +358,14 @@ function PhotoVaultBoardCard({
    * every node fed by the offset and pushes its view a new set of props, on
    * the main thread, whether or not the row is on screen and whether or not
    * the number changed; and each time a finger lifts, every one of them
-   * renders again in JS. Measured on an iPhone 13 (2026-12-30), about 45
-   * microseconds a layer: 5ms of a 16.7ms frame for the 113 rows of one real
-   * library, and three times that when every cover had a layer of its own.
-   * The covers of a row all move by the same amount, so the band moves as one
-   * and the picture is the same; and only an `awake` row moves at all.
+   * renders again in JS: about 45 microseconds a layer on an iPhone 13
+   * (2026-12-30). The covers of a row all move by the same amount, so the band
+   * moves as one and the picture is the same for a third of the cost. (What
+   * made the page drop frames was not this but how many rows were mounted:
+   * see LIST_WINDOW on the page.)
    */
   const drift = useMemo(() => {
-    if (!awake || !scrollY || anchorY == null) return null;
+    if (!scrollY || anchorY == null) return null;
     // A screen of scrolling each side of the row's own position. The window
     // is what makes it LIGHT — the same 10pt spread over a longer travel.
     const screenH = Dimensions.get('window').height;
@@ -383,7 +374,7 @@ function PhotoVaultBoardCard({
       outputRange: [-PARALLAX, PARALLAX],
       extrapolate: 'clamp',
     });
-  }, [awake, scrollY, anchorY]);
+  }, [scrollY, anchorY]);
   const updated = board.metadata.includes(' · ')
     ? `, updated ${board.metadata.split(' · ')[1]}`
     : '';
@@ -604,7 +595,6 @@ function PhotoVaultBoardCard({
             {board.isLive ? (
               <SharedBadge
                 compact
-                awake={awake}
                 theme={theme}
                 boardName={board.name}
                 onPress={() => onPressShared?.(board.name)}
@@ -676,7 +666,6 @@ function PhotoVaultBoardCard({
         </View>
         {board.isLive ? (
           <SharedBadge
-            awake={awake}
             theme={theme}
             boardName={board.name}
             onPress={() => onPressShared?.(board.name)}
@@ -788,6 +777,18 @@ const PICTURE_UNITS = 1 + STRIP_SLOTS.length * PREVIEW_OF_FACE;
  */
 export const picturesHeightFor = (panelWidth) => (
   Math.round((panelWidth / 2) / PICTURE_UNITS)
+);
+
+/**
+ * How tall EVERY panel is: the pictures' height, or what the words need when
+ * that is more (two lines of name and the count, on a narrow phone or at a
+ * large system text size). One number for all of them, whatever a board is
+ * called, because the list lays its rows out by arithmetic.
+ */
+export const panelHeightFor = (panelWidth, fontScale = 1) => Math.max(
+  picturesHeightFor(panelWidth),
+  // Two `nameWide` lines and one of `metadataWide`, inside the padding.
+  Math.ceil(PANEL_PAD_V * 2 + (2 * 19 + 17) * fontScale),
 );
 
 // Caption-row budget. The stack gets what is left after the cog, the SHARED

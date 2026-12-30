@@ -1,9 +1,9 @@
 import React from 'react';
 import { Animated, Dimensions, Keyboard, StyleSheet } from 'react-native';
-import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
+import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
-import { picturesHeightFor } from '../PhotoVaultBoardCard';
+import { panelHeightFor, picturesHeightFor } from '../PhotoVaultBoardCard';
 
 // How far a panel sits from the screen edge. The page's own constant, written
 // out here for the same reason the two-up gutter is: a test that imports the
@@ -271,7 +271,7 @@ describe('PhotoVaultBoardsPage', () => {
       // height, with the height following from that width rather than from a
       // number tuned against the old row.
       const band = StyleSheet.flatten(within(panel).getByTestId('board-collage').props.style);
-      expect(band.height).toBe(picturesHeightFor(panelW));
+      expect(band.height).toBe(panelHeightFor(panelW, Dimensions.get('window').fontScale));
       expect(band.aspectRatio).toBeUndefined();
       expect(band.width).toBe(panelW / 2);
       // Rounded on the right edge only, matching the panel's own arc.
@@ -334,42 +334,46 @@ describe('PhotoVaultBoardsPage', () => {
 
     // The parallax needs every row's y, and a card cannot measure its own —
     // `onLayout` inside a list cell reports a position relative to that cell,
-    // which is always zero. The page measures the header and ONE row instead
-    // and does the arithmetic; until it has, nothing drifts.
+    // which is always zero. The page measures the header, states one height for
+    // every row and does the arithmetic; until it has, nothing drifts.
     test('the covers drift only once the page knows where its rows are', async () => {
-      const scrollY = new Animated.Value(0);
       const withCovers = [{ ...boards[0], covers: ['/a', '/b', '/c', '/d'] }];
-      const { view } = await renderPage({ scrollY, boards: withCovers });
-
+      const { view } = await renderPage({ scrollY: new Animated.Value(0), boards: withCovers });
       const drift = () => StyleSheet.flatten(view.getByTestId('board-drift').props.style).transform;
       expect(drift()).toBeUndefined();
 
-      const slot = view.getByLabelText('Warm interiors, 47 items, updated 2d').parent;
-      await fireEvent(slot, 'layout', { nativeEvent: { layout: { height: 200, width: 402 } } });
-
+      await fireEvent(view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
       expect(drift()).toHaveLength(1);
     });
 
-    // Every moving row costs the main thread its share of every frame, seen or
-    // not: a library of 113 drifting rows flung at 48 frames a second.
-    test('only the rows near the screen move, and they follow the scroll', async () => {
-      const many = Array.from({ length: 60 }, (_, i) => ({
-        ...boards[0], name: `Board ${i}`, covers: ['/a', '/b', '/c'],
-      }));
+    // With every row mounted a fling ran at 48 frames a second: React Native
+    // walks all of them on each commit. Few can be mounted only if the list
+    // knows its own length, and it knows it only if no row strays from it.
+    test('the list mounts a few screens and lays the rest out by arithmetic', async () => {
       const ref = React.createRef();
-      const { view } = await renderPage({ ref, scrollY: new Animated.Value(0), boards: many });
-      const awakeAt = (index) => ref.current.props.renderItem({ item: many[index], index })
-        .props.children.props.awake;
+      const { view } = await renderPage({ ref });
+      await fireEvent(view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
+      const { getItemLayout, windowSize, contentContainerStyle } = ref.current.props;
+      const above = 300 + StyleSheet.flatten(contentContainerStyle).paddingTop;
+      const slot = StyleSheet.flatten(view.getByTestId('board-slot').props.style);
+      const step = slot.height + slot.marginBottom;
 
-      expect([0, 9, 29].map(awakeAt)).toEqual([true, true, true]);
-      expect([30, 59].map(awakeAt)).toEqual([false, false]);
+      expect(windowSize).toBe(5);
+      expect(getItemLayout(null, 0)).toEqual({ index: 0, length: step, offset: above });
+      expect(getItemLayout(null, 112)).toEqual({ index: 112, length: step, offset: above + 112 * step });
 
-      // The 35th board reaches the top of the screen.
-      await act(async () => ref.current.props.onViewableItemsChanged({ viewableItems: [{ index: 35 }] }));
-      expect([0, 19].map(awakeAt)).toEqual([false, false]);
-      // On screen, and a full screen either side of it.
-      expect([20, 35, 45, 55].map(awakeAt)).toEqual([true, true, true, true]);
-      expect(view).toBeTruthy();
+      // Two-up cards and search rows are other shapes, so neither may use it.
+      await fireEvent.press(view.getByLabelText('Show boards two to a row'));
+      await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
+      expect(ref.current.props.getItemLayout).toBeUndefined();
+      const found = React.createRef();
+      await renderPage({ ref: found, query: 'warm' });
+      expect(found.current.props.getItemLayout).toBeUndefined();
+    });
+
+    test('a panel is as tall as its pictures, until big text needs more', () => {
+      expect(panelHeightFor(366)).toBe(picturesHeightFor(366));
+      expect(panelHeightFor(366, 1.5)).toBe(103);
     });
 
     test('two-up never drifts — that much travel inside a small pane is a wobble', async () => {
