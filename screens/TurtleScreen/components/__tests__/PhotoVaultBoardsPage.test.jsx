@@ -267,16 +267,16 @@ describe('PhotoVaultBoardsPage', () => {
       // Lighter than the page it sits on (Mark, 2026-12-30).
       expect(box.backgroundColor).toBe(theme.colors.surfaceRaised);
 
-      // The pictures are the panel's right-hand half, running its full
-      // height, with the height following from that width rather than from a
+      // The pictures are the panel's full-width TOP, two thirds of its
+      // height, with that height following from the width rather than from a
       // number tuned against the old row.
       const band = StyleSheet.flatten(within(panel).getByTestId('board-collage').props.style);
       expect(band.height).toBe(picturesHeightFor(panelW));
       expect(band.aspectRatio).toBeUndefined();
-      expect(Math.abs(band.width - panelW / 2)).toBeLessThanOrEqual(2);
-      // Rounded on the right edge only, matching the panel's own arc.
+      expect(band.width).toBe('100%');
+      // Rounded on the top edge only, matching the panel's own arc.
+      expect(band.borderTopLeftRadius).toBe(box.borderRadius);
       expect(band.borderTopRightRadius).toBe(box.borderRadius);
-      expect(band.borderBottomRightRadius).toBe(box.borderRadius);
       expect(band.borderRadius).toBe(0);
     });
 

@@ -192,40 +192,52 @@ describe('PhotoVaultBoardCard', () => {
       />,
     );
 
-    test('leads with a SQUARE cover at the row’s full height', async () => {
+    test('leads with the face, and divides the band by SHARE not by points', async () => {
+      // The band used to be sized from its own height, because what it did
+      // not take was what the words got. It spans the panel now, so the only
+      // thing left to say is the proportion — and the face stops being
+      // square, which it only ever was because the band was as tall as the
+      // row (Mark, 2026-12-30: "make the thumbnail full width").
       const view = await wideCard();
       const hero = StyleSheet.flatten(view.getByTestId('board-hero-pane').props.style);
-      // Not a width in points: an aspect against a full-height pane, so the
-      // square survives a different screen or a different row height.
+
+      expect(hero.flex).toBe(1);
       expect(hero.height).toBe('100%');
-      expect(hero.aspectRatio).toBe(1);
       expect(hero.width).toBeUndefined();
+      expect(hero.aspectRatio).toBeUndefined();
     });
 
-    test('…then a fixed pair of smaller previews, whatever the board holds', async () => {
-      // A FIXED number, not "one per cover": sharing the width between
-      // however many a board has would give a two-cover board previews wider
-      // than its own face, and no two rows in the grid would be cut alike.
-      // Two rather than three because the pictures only have the right-hand
-      // side of the row now — a third took the count line down to ~100pt.
-      const full = await wideCard();                       // four covers
-      const sparse = await wideCard({ covers: ['/only'] });
+    test('…then a preview per further cover, and NO empty slot at full width', async () => {
+      // An empty slot used to be drawn as the bare field, which was a sliver
+      // at the end of a half-panel band. Full width it is not a sliver: a
+      // one-item board came out 41% photograph and 59% grey. So the covers a
+      // board HAS divide the band between them.
+      const full = await wideCard();                        // four covers
+      const two = await wideCard({ covers: ['/a', '/b'] });
+      const one = await wideCard({ covers: ['/only'] });
 
-      for (const view of [full, sparse]) {
-        const panes = view.getAllByTestId(/board-strip-pane-/);
-        expect(panes).toHaveLength(2);
-        for (const pane of panes) {
+      expect(full.getAllByTestId(/board-strip-pane-/)).toHaveLength(2);
+      expect(two.getAllByTestId(/board-strip-pane-/)).toHaveLength(1);
+      expect(one.queryAllByTestId(/board-strip-pane-/)).toHaveLength(0);
+
+      // The face is always the widest thing in the band, whatever the count —
+      // which is what makes "as many as it has" safe. The old fixed count was
+      // guarding against dividing the width EQUALLY, not against this.
+      const hero = StyleSheet.flatten(full.getByTestId('board-hero-pane').props.style);
+      for (const view of [full, two]) {
+        for (const pane of view.getAllByTestId(/board-strip-pane-/)) {
           const style = StyleSheet.flatten(pane.props.style);
-          // Narrower than the face, and a measured width rather than a flex:
-          // the group's total is what is left over for the words, so the row
-          // has to know it.
-          expect(style.width).toBeLessThan(129);
+          expect(style.flex).toBeGreaterThan(0);
+          expect(style.flex).toBeLessThan(hero.flex);
+          expect(style.width).toBeUndefined();
           expect(style.height).toBe('100%');
         }
       }
-      // The face plus the two previews; a sparse board draws what it has.
+
+      // Every pane drawn is a photograph now; none is a hole.
       expect(full.getAllByTestId(/board-cover-/)).toHaveLength(3);
-      expect(sparse.getAllByTestId(/board-cover-/)).toHaveLength(1);
+      expect(two.getAllByTestId(/board-cover-/)).toHaveLength(2);
+      expect(one.getAllByTestId(/board-cover-/)).toHaveLength(1);
     });
 
     // ── The panel (Mark, 2026-12-30) ──────────────────────────────────────
@@ -247,9 +259,10 @@ describe('PhotoVaultBoardCard', () => {
       // The fill and the lift are the edge; a drawn one on top of both is the
       // chrome §8 is about.
       expect(panel.borderWidth).toBeUndefined();
-      // A ROW of two things, and the band stretches to the panel's height.
-      expect(panel.flexDirection).toBe('row');
-      expect(panel.alignItems).toBe('stretch');
+      // A STACK now, not a row: the band on top, the caption under it. The
+      // default direction, so there is nothing to assert but its absence.
+      expect(panel.flexDirection).toBeUndefined();
+      expect(panel.alignItems).toBeUndefined();
       // NO padding of its own: the words carry theirs, the pictures want
       // none. And no `overflow: hidden` — on iOS that is masksToBounds,
       // which would clip `depth`'s shadow away with the corners.
@@ -260,7 +273,10 @@ describe('PhotoVaultBoardCard', () => {
       expect(panel.marginBottom).toBeUndefined();
     });
 
-    test('the settings cog is in the TOP RIGHT, in the title’s own row', async () => {
+    test('the settings cog is at the end of the title’s line, at HALF the glyph', async () => {
+      // Mark, 2026-12-30: "make the settings icon be half the icon size". It
+      // is in the caption under the band now — the panel's top right is a
+      // photograph.
       const view = await wideCard({}, { onPressShareSettings: jest.fn() });
       const cog = view.getByTestId('board-share-settings');
       const header = StyleSheet.flatten(cog.parent.props.style);
@@ -268,53 +284,46 @@ describe('PhotoVaultBoardCard', () => {
       // The title's row, with the title flexing so the cog is pushed to the
       // trailing edge…
       expect(header.flexDirection).toBe('row');
-      // …and pinned to the TOP of it, so a two-line name does not drag it
-      // down to the middle of the title.
-      expect(header.alignItems).toBe('flex-start');
+      // …and centred on it: the title is one line here, so there is nothing
+      // for the cog to sit at the top of.
+      expect(header.alignItems).toBe('center');
       expect(within(cog.parent).getByText('Warm interiors')).toBeTruthy();
       expect(StyleSheet.flatten(view.getByText('Warm interiors').props.style).flex).toBe(1);
+
+      // Half of the 18 it was. The TARGET is untouched — hitSlop still buys
+      // the full 44 (§3), which is what makes a 9pt control legitimate.
+      expect(view.getByTestId('board-cog-glyph').props.size).toBe(9);
+      const slop = cog.props.hitSlop;
+      expect(9 + slop.top + slop.bottom).toBeGreaterThanOrEqual(44);
+      expect(9 + slop.left + slop.right).toBeGreaterThanOrEqual(44);
     });
 
-    test('a shared board wears the DOT here, not the SHARED word', async () => {
-      // The words have half a panel. A title plus the 78pt caps pill plus the
-      // cog does not fit in it — "MBC 2026" wrapped onto two lines to make
-      // room for a word. The name is the content; the badge gives way, and
-      // keeps its target, its label and its way in to the insights page.
+    test('the SHARED word is back — the caption has the whole width now', async () => {
+      // It was cut to a bare dot while the words had half a panel and a title
+      // could not share a line with a 78pt pill. That constraint is gone with
+      // the vertical split, so the accommodation goes with it.
       const view = await wideCard(
         { name: 'MBC 2026', isLive: true },
         { theme: { ...theme, colors: { ...theme.colors, accentInfo: '#38BDF8' } }, onPressShared: jest.fn() },
       );
 
       expect(view.getByTestId('board-shared-badge')).toBeTruthy();
-      expect(view.queryByText('SHARED')).toBeNull();
+      expect(view.getByText('SHARED')).toBeTruthy();
       expect(view.getByLabelText('MBC 2026 is shared on the web. See who has opened it')).toBeTruthy();
     });
 
-    test('…while the two-up card, which has the room, keeps the word', async () => {
-      const view = await render(
-        <PhotoVaultBoardCard
-          board={{ ...board, isLive: true }}
-          width={186}
-          theme={{ ...theme, colors: { ...theme.colors, accentInfo: '#38BDF8' } }}
-          resolveCoverUrl={(path) => path}
-          onPress={jest.fn()}
-          onLongPress={jest.fn()}
-        />,
-      );
-      expect(view.getByText('SHARED')).toBeTruthy();
-    });
-
-    test('the header text WRAPS instead of ending in an ellipsis', async () => {
-      // "Harry Potter Exhibiti…" was the whole complaint. Two lines is the
-      // cap: the list's parallax anchors assume rows of a uniform height.
+    test('a long name reads in full WITHOUT wrapping — the width replaced the second line', async () => {
+      // "Harry Potter Exhibiti…" was the original complaint, and two lines
+      // was the answer while the title had half a panel. The caption is the
+      // bottom THIRD now and cannot hold two lines of anything — but it is
+      // also the full width, which is what the second line was buying.
       const view = await wideCard({ name: 'Harry Potter Exhibition 2026' });
-      expect(view.getByText('Harry Potter Exhibition 2026').props.numberOfLines).toBe(2);
+      expect(view.getByText('Harry Potter Exhibition 2026').props.numberOfLines).toBe(1);
     });
 
-    test('the band is the panel’s RIGHT-HAND END: half of it, full height', async () => {
-      // Mark, 2026-12-30: "make the thumbnail be full height of the board and
-      // border radius only on the right edge (matching the board panel border
-      // radius)".
+    test('the band is the panel’s TOP: full width, rounded on that edge only', async () => {
+      // Mark, 2026-12-30: "make the thumbnail full width and the header and
+      // settings be underneath it".
       const width = 402;
       const height = picturesHeightFor(width);
       const view = await render(
@@ -332,26 +341,20 @@ describe('PhotoVaultBoardCard', () => {
 
       const band = view.getByTestId('board-collage');
       const style = StyleSheet.flatten(band.props.style);
-      // Half the PANEL, not half its content box: it reaches the edge rather
-      // than sitting inside the padding.
-      expect(Math.abs(style.width - width / 2)).toBeLessThanOrEqual(2);
-
-      // FULL HEIGHT. The band is the panel's tallest child, so its own height
-      // is the panel's height — nothing above it and nothing below it.
+      // FULL WIDTH, and no measured width at all — the panes divide it.
+      expect(style.width).toBe('100%');
       expect(style.height).toBe(height);
-      const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
-      expect(panel.alignItems).toBe('stretch');
-      expect(panel.paddingVertical).toBeUndefined();
-      // A direct child of the panel, not of some inner body row — that is
-      // what lets it reach all four of its own edges.
-      expect(band.parent.props.accessibilityLabel).toMatch(/^Warm interiors/);
 
-      // RIGHT EDGE ONLY, at the panel's own arc: square where it meets the
-      // words, the panel's corners where it meets the page.
+      const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
+      // A direct child of the panel, not of some inner row — that is what
+      // lets it reach both top corners.
+      expect(band.parent.props.accessibilityLabel).toMatch(/^Warm interiors/);
+      // TOP EDGE ONLY, at the panel's own arc: the panel's corners where it
+      // meets the page, square where it meets the caption.
+      expect(style.borderTopLeftRadius).toBe(panel.borderRadius);
       expect(style.borderTopRightRadius).toBe(panel.borderRadius);
-      expect(style.borderBottomRightRadius).toBe(panel.borderRadius);
       expect(style.borderRadius).toBe(0);
-      expect(style.borderTopLeftRadius).toBeUndefined();
+      expect(style.borderBottomLeftRadius).toBeUndefined();
 
       // …and the band brings its own ground. A coverless board would
       // otherwise be a glyph floating with no band under it.
@@ -359,21 +362,58 @@ describe('PhotoVaultBoardCard', () => {
       expect(style.backgroundColor).not.toBe(theme.colors.surfaceRaised);
     });
 
-    test('the words are a column beside it, centred against the pictures', async () => {
+    test('the pictures are TWO THIRDS of the panel, which is 1.5x what it was', async () => {
+      // Mark, 2026-12-30: "1.5 the height of each board … the split being
+      // horizontal at 2/3". Those are one number, not two — two thirds of
+      // one and a half is ONE, so the band keeps exactly the height the
+      // whole panel used to have and the extra half is the caption.
+      const width = 402;
+      const band = picturesHeightFor(width);
+      // The caption's floor is HALF the band, which is what makes the split
+      // 2/3 at any width; it only exceeds that on a phone too narrow for two
+      // lines of type to fit in a third (see `panelWords`).
+      const caption = Math.max(band / 2, 19 + 17 + 2 * 2);
+      const panel = band + caption;
+
+      expect(panel).toBeCloseTo(band * 1.5, 0);
+      expect(band / panel).toBeCloseTo(2 / 3, 2);
+
+      // …and the floor really is on the node, not just in this arithmetic.
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={width}
+          wide
+          collageHeight={band}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      const words = StyleSheet.flatten(view.getByText('47 items · 2d').parent.parent.props.style);
+      expect(words.minHeight).toBe(band / 2);
+    });
+
+    test('the words are the bottom third, UNDER the band', async () => {
       const view = await wideCard();
       const name = view.getByText('Warm interiors');
       const meta = view.getByText('47 items · 2d');
 
       expect(StyleSheet.flatten(name.props.style).textAlign).toBeUndefined();
-      // Text > count row > the words column.
+      // Text > count row > the caption.
       const words = StyleSheet.flatten(meta.parent.parent.props.style);
-      expect(words.flex).toBe(1);
-      // Centred, which is the only alignment that reads once the band runs
-      // the full height of the panel.
+      // NOT a flex child any more: it is the shorter half of a stack, and its
+      // height is whatever the two lines of type need.
+      expect(words.flex).toBeUndefined();
       expect(words.justifyContent).toBe('center');
-      // The words keep the padding the panel gave up.
-      expect(words.paddingLeft).toBe(14);
-      expect(words.paddingRight).toBeGreaterThan(0);
+      // The caption keeps the padding the panel gave up, on both sides now.
+      expect(words.paddingHorizontal).toBe(14);
+
+      // …and it comes AFTER the band in the panel, not beside it.
+      const panel = view.getByLabelText(/^Warm interiors/);
+      const kids = panel.props.children.filter(Boolean);
+      expect(kids).toHaveLength(2);
     });
 
     test('NOTHING is drawn between the covers', async () => {

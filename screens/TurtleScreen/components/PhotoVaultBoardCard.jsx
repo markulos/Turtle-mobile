@@ -77,6 +77,9 @@ const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
   );
 };
 
+/** STYLE-RULES §3: nothing you can press is smaller than this. */
+const TOUCH_TARGET = 44;
+
 const withAlpha = (color, hexAlpha) => (
   typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color + hexAlpha : undefined
 );
@@ -221,6 +224,12 @@ const MusicKey = memo(function MusicKey({ boardName, trackCount, playing, onPres
  */
 const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
   const people = board.sharedWith || [];
+  // DERIVED from the glyph, not a fixed pair of numbers. It was a flat 14/12,
+  // which bought 44 from an 18pt glyph and silently stopped at 37 the moment
+  // the panel's cog was halved to 9 (Mark, 2026-12-30). The target is the
+  // invariant (§3); the glyph is the thing that varies, so the slop is what
+  // has to give.
+  const slop = Math.ceil((TOUCH_TARGET - size) / 2);
   return (
     <Pressable
       testID="board-share-settings"
@@ -231,7 +240,7 @@ const ShareCog = memo(function ShareCog({ board, theme, onPress, size = 16 }) {
           : `Sharing for ${board.name}`
       }
       onPress={() => onPress?.(board.name)}
-      hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+      hitSlop={{ top: slop, bottom: slop, left: slop, right: slop }}
       style={({ pressed }) => [styles.cog, { opacity: pressed ? 0.5 : 1 }]}
     >
       <Icon testID="board-cog-glyph" name="cog-outline" size={size} color={theme.colors.textMuted} />
@@ -351,12 +360,6 @@ function PhotoVaultBoardCard({
     ? `, playlist, ${board.trackCount} track${board.trackCount === 1 ? '' : 's'}`
     : `, ${board.count} item${board.count === 1 ? '' : 's'}`;
 
-  // The pictures, in the row layout: a square face at the row's height and two
-  // previews beside it. Their width is what is LEFT for the words, so it is
-  // worked out here rather than left to flex — see `pictures` in the styles.
-  const previewW = Math.round((collageHeight || 0) * PREVIEW_OF_FACE);
-  const picturesW = (collageHeight || 0) + previewW * STRIP_SLOTS.length;
-
   const press = ({ pressed }) => ({ opacity: pressed ? 0.86 : 1 });
 
   const collage = (
@@ -367,31 +370,44 @@ function PhotoVaultBoardCard({
         // One or the other, never both: Yoga cannot honour an explicit
         // height and an aspect against the same width.
         collageHeight ? { height: collageHeight } : styles.collageAspect,
-        wide ? { width: picturesW } : null,
         // A step up from the panel it sits on, not the same tone: the band's
         // own ground IS `surfaceElevated`, which is what a panel is painted
         // in, so a board with no covers at all would otherwise be a floating
         // glyph with no band under it.
         { backgroundColor: wide ? theme.colors.surfaceHighlight : theme.colors.surfaceElevated },
         fullBleed && styles.collageFlush,
-        // In a panel the band is the panel's right-hand end: square where it
-        // meets the words, the panel's own arc where it meets the page.
+        // In a panel the band is the panel's TOP: the panel's own arc where
+        // it meets the page, square where it meets the words below it.
         wide && styles.collageInPanel,
       ]}
     >
       {covers.length ? (wide ? (
-        /* The row's pictures: a square face at the row's height, then a
-           preview of each of the next things on the board (Mark, 2026-12-28).
-           The square is the board's own photograph rather than a crop of it,
-           and each preview is narrower than the face so the group reads as
-           "and here is what else is in there".
+        /* The panel's pictures: the board's own photograph, then a preview of
+           each of the next things on it (Mark, 2026-12-28), across the panel's
+           FULL width (Mark, 2026-12-30).
 
-           A FIXED number of panes, so every row in the grid is cut the same
-           way: shared between however many covers a board happens to have,
-           a two-cover board would get previews wider than its own face. A
-           slot with nothing in it is simply the empty field. */
+           By FLEX, not by measured widths. The band used to be sized from its
+           own height — a square face plus two narrower previews — because what
+           it did not take was what the words got. It spans the panel now, so
+           the only thing left to say is the PROPORTION: one face to 0.7 of a
+           preview, the ratio those measured widths worked out to, now stated
+           once instead of multiplied out. The face stops being square, which
+           it only ever was because the band was as tall as the row.
+
+           AS MANY PANES AS THERE ARE COVERS, up to the three slots. Empty
+           slots used to be drawn as the bare field, because the band was
+           half a panel and a missing preview was a sliver at the end of it.
+           Full width it is not a sliver: a one-item board was 41 % of its
+           own photograph and 59 % grey, which is most of the panel. So the
+           covers a board HAS divide the band between them.
+           The shares make that safe. The old worry — "a two-cover board
+           would get previews wider than its own face" — was about dividing
+           the width EQUALLY; the face keeps flex 1 against a preview's 0.7
+           however many there are, so it is always the widest thing in the
+           band and the group still reads as "the board, then what else is
+           on it". */
         <>
-          <View testID="board-hero-pane" style={[styles.pane, styles.heroSquare]}>
+          <View testID="board-hero-pane" style={[styles.pane, styles.heroShare]}>
             <Cover
               path={covers[0]}
               slot="hero"
@@ -400,20 +416,15 @@ function PhotoVaultBoardCard({
               drift={drift}
             />
           </View>
-          {STRIP_SLOTS.map((slot, i) => {
-            const path = covers[i + 1];
-            return (
-              <View
-                key={slot}
-                testID={`board-strip-pane-${i}`}
-                style={[styles.pane, { width: previewW, height: '100%' }]}
-              >
-                {path
-                  ? <Cover path={path} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
-                  : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
-              </View>
-            );
-          })}
+          {STRIP_SLOTS.slice(0, covers.length - 1).map((slot, i) => (
+            <View
+              key={slot}
+              testID={`board-strip-pane-${i}`}
+              style={[styles.pane, styles.previewShare]}
+            >
+              <Cover path={covers[i + 1]} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
+            </View>
+          ))}
         </>
       ) : (
         <>
@@ -494,22 +505,22 @@ function PhotoVaultBoardCard({
    *     Two lines is the cap — the list's parallax anchors assume rows of a
    *     uniform height (see `anchorFor` on the page), and at the full width
    *     almost every name fits on one line anyway.
-   *   · THE COG goes to the TOP RIGHT, the corner a panel has and a bleeding
-   *     row does not. It is out of the pictures' way entirely now rather than
-   *     wedged between them and the words.
-   *   · THE PICTURES are the panel's RIGHT-HAND END (Mark, 2026-12-30: "make
-   *     the thumbnail be full height of the board and border radius only on
-   *     the right edge"). Half the panel wide, starting at the midway mark,
-   *     and no padding anywhere around them — the band's right corners ARE
-   *     the panel's right corners, at the same arc, and its height IS the
-   *     panel's height.
+   *   · THE PICTURES ARE THE PANEL'S TOP, full width, corner to corner
+   *     (Mark, 2026-12-30: "make the thumbnail full width and the header and
+   *     settings be underneath it, the split being horizontal at 2/3 instead
+   *     of the current vertical 50/50"). The band's top corners ARE the
+   *     panel's, at the same arc; it is square where it meets the words.
+   *   · THE WORDS ARE A CAPTION UNDER IT, in the bottom third, with the cog
+   *     at the right of the title's line. The panel is a stack now, not a
+   *     row — nothing is beside anything.
    *
-   * What follows from that last one: the words are a column beside the band
-   * rather than rows stacked above it, vertically centred against it; and the
-   * cog can no longer sit at the panel's own right edge, because that edge is
-   * a photograph. It keeps the top-right of the WORDS, which is as far right
-   * as a grey glyph can go without needing a scrim to be legible on somebody's
-   * holiday snap.
+   * The split and the height are one number, not two: two thirds of one and
+   * a half is ONE, so the band keeps exactly the height the whole panel had
+   * before and the extra half is the strip of words. See `picturesHeightFor`.
+   *
+   * THE COG IS HALF THE SIZE IT WAS, 9pt (Mark, same message). Its touch
+   * target is not — `hitSlop` keeps the full 44 (§3), which is the only
+   * reason a glyph that small is allowed to be a control.
    *
    * The panel is LIGHTER than the page in both modes — `surfaceRaised`, the
    * one rung the light ramp has above the page. See ThemeContext.
@@ -518,12 +529,9 @@ function PhotoVaultBoardCard({
    * same reason the ridge did — see `panelSlot` on the page.
    */
   if (wide) {
-    // What the count line can spare for faces, once the count itself has had
-    // its floor. The words have half a panel, less their own padding.
-    const faceRoom = Math.max(
-      0,
-      width - picturesW - PANEL_PAD_LEFT - PANEL_PAD_RIGHT - NAME_FLOOR,
-    );
+    // What the count line can spare for faces, once the count has had its
+    // floor. The words have the whole panel now, less their own padding.
+    const faceRoom = Math.max(0, width - PANEL_PAD_H * 2 - NAME_FLOOR);
     return (
       <Pressable
         {...pressProps}
@@ -541,17 +549,28 @@ function PhotoVaultBoardCard({
           press({ pressed }),
         ]}
       >
-        <View style={styles.panelWords}>
+        {collage}
+
+        {/* THE BOTTOM THIRD, as a floor rather than a height. Half the band
+            IS one third of the panel, so this is the split stated once and
+            derived from the one number the page passes.
+            A floor and not a fixed height because the type does not scale
+            with the screen: on a narrow phone a third of the panel is less
+            than the two lines need, and a clipped count is a worse failure
+            than a split a few points off. */}
+        <View style={[styles.panelWords, collageHeight ? { minHeight: collageHeight / 2 } : null]}>
           <View style={styles.panelHeader}>
             <Text
               style={[styles.name, styles.nameWide, styles.panelTitle, { color: theme.colors.textPrimary }]}
-              numberOfLines={2}
+              numberOfLines={1}
             >
               {board.name}
             </Text>
+            {/* The caps pill is back: it was cut to its dot while the words
+                had half a panel and a title could not share a line with it.
+                They have the whole width now, so the accommodation goes. */}
             {board.isLive ? (
               <SharedBadge
-                compact
                 theme={theme}
                 boardName={board.name}
                 onPress={() => onPressShared?.(board.name)}
@@ -560,7 +579,7 @@ function PhotoVaultBoardCard({
             {/* All Photos carries none — the whole library is not a thing
                 you share. */}
             {onPressShareSettings ? (
-              <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
+              <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={COG_GLYPH} />
             ) : null}
           </View>
 
@@ -572,8 +591,8 @@ function PhotoVaultBoardCard({
               {board.itemLabel ?? board.metadata}
               {board.recency ? `  ${board.recency}` : ''}
             </Text>
-            {/* Beside the count, not under it: the panel is only as tall as
-                its pictures now, and a third line does not fit in that. */}
+            {/* Beside the count, not under it: the caption is a third of the
+                panel and a third line does not fit in that. */}
             {board.sharedWith?.length ? (
               <FaceStack
                 people={board.sharedWith}
@@ -585,7 +604,6 @@ function PhotoVaultBoardCard({
             ) : null}
           </View>
         </View>
-        {collage}
       </Pressable>
     );
   }
@@ -666,32 +684,46 @@ const STRIP_SLOTS = ['strip-0', 'strip-1'];
 const PREVIEW_OF_FACE = 0.7;
 
 // ── The panel, one board to a row ────────────────────────────────────────────
-// The words' own padding. The pictures have NONE: they are the panel's right
-// hand end now, edge to edge (Mark, 2026-12-30).
-const PANEL_PAD_LEFT = 14;
-const PANEL_PAD_RIGHT = 10;
-const PANEL_PAD_V = 10;
+// The words' own padding. The pictures have NONE: they are the panel's top
+// now, edge to edge and corner to corner (Mark, 2026-12-30).
+const PANEL_PAD_H = 14;
 
-// Shared by the panel and the band, because the band's right corners ARE the
-// panel's right corners: "border radius only on the right edge (matching the
-// board panel border radius)".
+// Shared by the panel and the band, because the band's top corners ARE the
+// panel's top corners.
 const PANEL_RADIUS = 18;
 
-// The band is as wide as a face plus its previews, measured in faces.
+// What the caption has above and below its two lines. The band is sized so
+// that the band plus `2*this + the type` lands on the 2/3 split — which at
+// 19 + 17 of type leaves under two points a side, so this is as much air as
+// the owner's proportion allows, not a choice.
+const PANEL_PAD_V = 2;
+
+// HALF the 18 it was (Mark, 2026-12-30: "make the settings icon be half the
+// icon size"). The glyph only; `ShareCog`'s hitSlop still buys the full 44pt
+// target, which is what makes a 9pt control legitimate (§3).
+const COG_GLYPH = 9;
+
+// A face plus its previews, measured in faces — the band's own width, back
+// when it had one. It survives as the thing that sets the band's HEIGHT.
 const PICTURE_UNITS = 1 + STRIP_SLOTS.length * PREVIEW_OF_FACE;
 
 /**
- * How tall a panel's band of pictures is, given the panel's width — which is
- * also how tall the PANEL is, because the band runs its full height.
+ * How tall a panel's band of pictures is, given the panel's width.
  *
- * The band takes half the panel (Mark, 2026-12-30: "the thumbnail in the
- * midway mark"), and its height follows from that width because the shapes
- * inside it are fixed — a square face and two narrower previews. Half the
- * PANEL, not half the content box, since it reaches the edge rather than
- * sitting inside the padding.
+ * Mark, 2026-12-30: "1.5 the height of each board … make the thumbnail full
+ * width and the header and settings be underneath it, the split being
+ * horizontal at 2/3 instead of the current vertical 50/50".
  *
- * The page asks for this rather than choosing a number, so it cannot go stale
- * the next time the geometry moves.
+ * Those two asks are the same number arriving twice, which is why there is
+ * only one function here. The panel is one and a half times the height it
+ * was; the band is two thirds of the new panel. Two thirds of one and a half
+ * is ONE — so the band keeps precisely the height the whole panel had, and
+ * what 1.5× bought is the strip of words underneath it.
+ *
+ * The height itself is still the old half-width-over-the-picture-units: that
+ * is the figure the covers were cut to and the one the page scrolled at, and
+ * nothing in either ask moves it. The band's WIDTH is no longer derived at
+ * all — it is the panel's, so the panes divide it by flex instead.
  */
 export const picturesHeightFor = (panelWidth) => (
   Math.round((panelWidth / 2) / PICTURE_UNITS)
@@ -707,32 +739,28 @@ const NAME_FLOOR = 74;
 
 const styles = StyleSheet.create({
   card: { marginBottom: 26 },
-  // THE PANEL. A ROW of two things: the words, and the band that ends it.
-  // `stretch` is what makes the band full height — it takes the panel's
-  // height, and since the band is the taller child it also SETS it.
-  //
-  // No padding here: the words carry their own and the pictures want none.
-  // No margin either — the gutter between two panels belongs to the list
-  // (`panelSlot` on the page). And no border: the fill is the edge in dark
-  // mode and `depth` is the edge in light.
+  // THE PANEL. A STACK of two things now: the band of pictures, and the
+  // caption under it. No padding here — the words carry their own and the
+  // pictures want none. No margin either: the gutter between two panels
+  // belongs to the list (`panelSlot` on the page). And no border: the fill
+  // is the edge in dark mode and `depth` is the edge in light.
   panel: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
     borderRadius: PANEL_RADIUS,
   },
-  // The words' half. Centred against the pictures beside it, which is the
-  // only alignment that reads once the band is the full height of the panel.
+  // THE BOTTOM THIRD. Its height is not set — it is what the two lines of
+  // type need, and the band above it is sized so that the two together come
+  // out at the 2/3 the owner asked for (see `picturesHeightFor`). Stating it
+  // as a number as well would be the same fact written twice, and the two
+  // would drift the first time the type moved.
   panelWords: {
-    flex: 1,
-    minWidth: 0,
     justifyContent: 'center',
-    paddingLeft: PANEL_PAD_LEFT,
-    paddingRight: PANEL_PAD_RIGHT,
+    paddingHorizontal: PANEL_PAD_H,
     paddingVertical: PANEL_PAD_V,
   },
-  // flex-start, not centre: with a name long enough to take two lines the cog
-  // must stay at the TOP of it, not drift down to the middle of the title.
-  panelHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  // centre, not flex-start: the title takes one line here (the caption is a
+  // third of the panel and has no room for two), so there is nothing for the
+  // cog to sit at the top OF.
+  panelHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   // The flexible side, so the cog is pushed to the trailing edge and the name
   // wraps into whatever is left rather than shoving it off.
   panelTitle: { flex: 1, minWidth: 0 },
@@ -757,24 +785,25 @@ const styles = StyleSheet.create({
   // Square, for the one card that owns the full width: a corner arc only
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },
-  // …and inside a panel the band IS the panel's right-hand end, so it is
-  // rounded ONLY on that edge, at the panel's own arc (Mark, 2026-12-30).
-  // The two corners coincide exactly with the panel's, which is why both
-  // read `PANEL_RADIUS` rather than each naming a number. The left edge is
-  // square: there is panel on the other side of it, not page.
+  // …and inside a panel the band IS the panel's top, so it is rounded on
+  // that edge only, at the panel's own arc. The two corners coincide exactly
+  // with the panel's, which is why both read `PANEL_RADIUS` rather than each
+  // naming a number. The bottom edge is square: there is caption on the
+  // other side of it, not page.
   collageInPanel: {
     borderRadius: 0,
+    borderTopLeftRadius: PANEL_RADIUS,
     borderTopRightRadius: PANEL_RADIUS,
-    borderBottomRightRadius: PANEL_RADIUS,
   },
   pane: { overflow: 'hidden' },
   heroPane: { width: '65%', height: '100%' },
   sideColumn: { width: '35%', height: '100%' },
-  // The one-per-row face: SQUARE at the row's height. Expressed as an aspect
-  // against a full-height pane rather than a width in points, so the square
-  // holds whether the collage was sized by `collageHeight` or by the
-  // reference aspect — and so this file needs to know neither number.
-  heroSquare: { height: '100%', aspectRatio: 1 },
+  // The panel band's panes, as SHARES of a full-width band rather than
+  // measured widths: one face to 0.7 of a preview, which is the ratio the
+  // measured widths worked out to. Stating the proportion once means the
+  // band divides itself at any width, and nothing has to know the number.
+  heroShare: { flex: 1, height: '100%' },
+  previewShare: { flex: PREVIEW_OF_FACE, height: '100%' },
   topPane: { height: '50%' },
   bottomPane: { height: '50%' },
   // The parallax layer, overscanned by the drift so the pane never shows
