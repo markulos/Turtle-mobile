@@ -31,9 +31,42 @@
  * how tall the field is, which is what makes this safe to apply to a hundred
  * fields at once. Single line centres; `multiline` sits at the top, where the
  * caret starts.
+ *
+ * ─── A SCROLL IS NOT A TAP ──────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-22: "on scrolling down a page don't let a tap open the keyboard
+ * if finger motion is a scroll motion."
+ *
+ * A field INSIDE a scroll view is already safe — UIScrollView cancels the
+ * touches in its content the moment the pan takes over, so the field never
+ * becomes first responder. A field that is NOT inside the scroller is not: the
+ * chat composer, the vault's search dock and every other bar that floats OVER
+ * a list are their own overlay, nothing cancels them, and a finger that lands
+ * there and drags gets a keyboard on the way back up.
+ *
+ * Nothing in JS can stop a native field focusing a touch it has already been
+ * handed (React Native's touch handler does not cancel native views when the
+ * responder moves), so the touch has to be taken first: while the field is
+ * empty an invisible pane over it takes the touch and decides. Still on
+ * release → focus. Travelled more than TAP_SLOP, or taken away by a parent
+ * scroller → nothing, and the keyboard stays down.
+ *
+ * It is up only while the field is EMPTY and unfocused, which is the whole
+ * cost of it: there is no caret to place in an empty field, so a tap and a
+ * programmatic `focus()` are the same thing. A field with text in it keeps the
+ * native touch, so tapping between two words still puts the caret there. The
+ * one thing that is lost: a long press on an empty field focuses it instead of
+ * offering Paste — press again once it is focused and the menu is back.
  */
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
+
+/**
+ * How far a finger may travel and still have meant a tap. Eight points: under
+ * the ~10 a scroll view needs before it claims a pan, so a guard release and a
+ * scroll start can never both happen.
+ */
+export const TAP_SLOP = 8;
 
 /**
  * Sizing the wrapper SHARES with the input. Both boxes carry these, so each
@@ -117,6 +150,13 @@ const AppTextInput = forwardRef(function AppTextInput({
   defaultValue,
   onChangeText,
   multiline,
+  editable,
+  onFocus,
+  onBlur,
+  /** Set false for a field that must take the touch the instant it lands. */
+  tapGuard = true,
+  /** Lets a test reach the guard pane; it is not an a11y target either. */
+  tapGuardTestID,
   ...rest
 }, ref) {
   // An UNCONTROLLED field (defaultValue, or nothing) still has to know whether
@@ -131,6 +171,26 @@ const AppTextInput = forwardRef(function AppTextInput({
     if (!controlled) setTyped(next);
     onChangeText?.(next);
   };
+
+  // The guard needs the field itself to focus it, and the caller's ref must
+  // still arrive. useCallback so the node isn't detached and reattached on
+  // every render.
+  const fieldRef = useRef(null);
+  const attachRef = useCallback((node) => {
+    fieldRef.current = node;
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+  }, [ref]);
+
+  const [focused, setFocused] = useState(false);
+  const handleFocus = (e) => { setFocused(true); onFocus?.(e); };
+  const handleBlur = (e) => { setFocused(false); onBlur?.(e); };
+
+  // The furthest the finger has been from where it landed — the MAXIMUM, not
+  // the distance at release: a scroll that drags down and comes back to the
+  // same point is still a scroll.
+  const travel = useRef({ x: 0, y: 0, far: 0 });
+  const guarded = tapGuard && empty && !focused && editable !== false;
 
   const flat = StyleSheet.flatten(style) || {};
   const box = { ...pick(flat, SHARED_KEYS), ...pick(flat, MOVED_KEYS) };
@@ -147,12 +207,15 @@ const AppTextInput = forwardRef(function AppTextInput({
           `getByPlaceholderText` still finds it in tests. Only the drawing is
           ours. */}
       <TextInput
-        ref={ref}
+        ref={attachRef}
         style={inputStyle}
         value={value}
         defaultValue={defaultValue}
         onChangeText={handleChangeText}
         multiline={multiline}
+        editable={editable}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
         placeholder={placeholder}
         placeholderTextColor="transparent"
         {...rest}
@@ -179,6 +242,35 @@ const AppTextInput = forwardRef(function AppTextInput({
             {placeholder}
           </Text>
         </View>
+      ) : null}
+
+      {/* THE GUARD PANE — last, so it is over both the field and the drawn
+          placeholder. It holds the touch rather than watching it: a view that
+          only listened could not stop the field underneath focusing.
+          `onResponderTerminationRequest` is the half that keeps a scroller
+          working — a parent list asks for the touch the moment its pan starts,
+          gets it, and the release never reaches us. */}
+      {guarded ? (
+        <View
+          testID={tapGuardTestID}
+          style={StyleSheet.absoluteFill}
+          accessible={false}
+          importantForAccessibility="no"
+          onStartShouldSetResponder={() => true}
+          onResponderGrant={(e) => {
+            travel.current = { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY, far: 0 };
+          }}
+          onResponderMove={(e) => {
+            const { pageX, pageY } = e.nativeEvent;
+            const t = travel.current;
+            const d = Math.sqrt((pageX - t.x) ** 2 + (pageY - t.y) ** 2);
+            if (d > t.far) t.far = d;
+          }}
+          onResponderTerminationRequest={() => true}
+          onResponderRelease={() => {
+            if (travel.current.far <= TAP_SLOP) fieldRef.current?.focus?.();
+          }}
+        />
       ) : null}
     </View>
   );

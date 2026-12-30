@@ -279,40 +279,58 @@ describe('the surfaces that ride the keyboard', () => {
 });
 
 /**
- * ── THE CHAT MOVES ONE THING, AND IT IS THE COMPOSER ────────────────────
+ * ── THE CHAT MOVES ONE THING, AND IT IS EVERYTHING UNDER THE HEADER ─────
  *
  * Mark, 2026-12-10: "the chatbox push up on keyboard come up is so broken —
  * rewrite that logic all together and match it to keyboard behaviour found in
  * messaging and the claude chat orchestrator."
  *
- * Both of those already did the same simple thing. Messaging
- * (FriendChatPage) lifts its composer and nothing else; the Claude console
- * lifted its dock over a backdrop held still. The main chat was the odd one
- * out: it translated the WHOLE COLUMN — inverted message list, header, dock —
- * and then translated the header back by the same amount to undo it, with an
- * atomic hand-off between two nodes gated on a shared bool. A whole mechanism
- * built to keep a header still, which it could have done by not moving it.
+ * The main chat used to translate the WHOLE COLUMN — message list, header,
+ * dock — and then translate the header back by the same amount to undo it,
+ * with an atomic hand-off between two nodes gated on a shared bool. A whole
+ * mechanism built to keep a header still, which it could have done by not
+ * moving it. That is gone and stays gone.
  *
- * What is pinned here is that there is exactly ONE keyboard transform on that
- * screen, and that it is the composer's.
+ * Mark, 2026-12-22, with a screenshot of Notes to self: "why … pushes the
+ * orchestrator up but the messages in the chat don't go up with it?" The
+ * rewrite had left the one lift on the dock ALONE, so the composer rose onto
+ * the newest message. Messaging never did that — FriendChatPage lifts one
+ * column holding the conversation and the composer together.
+ *
+ * What is pinned here: exactly ONE keyboard transform on that screen, on the
+ * node that holds the transcript and the dock, and none on the header.
  */
 describe('the main chat and messaging move the same thing', () => {
   const chat = fs.readFileSync(path.join(ROOT, 'screens', 'TurtleScreen', 'index.jsx'), 'utf8');
   const msg = fs.readFileSync(path.join(ROOT, 'screens', 'ProfileScreen', 'components', 'FriendChatPage.jsx'), 'utf8');
   const code = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
-  test('messaging lifts its composer, through keyboardLift', () => {
+  test('messaging lifts conversation and composer as one, through keyboardLift', () => {
     expect(msg).toMatch(/translateY: -keyboardLift\(keyboard\.height\.value, 1, dockRest, KEYBOARD_GAP\)/);
+    expect(msg).toMatch(/style=\{\[s\.column, keyboardRide\]\}/);
   });
 
-  test('the main chat does the same, and only that', () => {
+  test('the main chat does the same: one ride, holding the transcript and the dock', () => {
     expect(chat).toMatch(/translateY: -keyboardLift\(keyboard\.height\.value, 1, dockH, COMPOSER_MARGIN\)/);
-    expect(code(chat)).toContain('style={[styles.bottomDock, dockKeyboardLift]}');
+    const c = code(chat);
+    expect(c).toContain('style={[styles.chatRide, keyboardRide]}');
+    // In tree order inside it: transcript, jump pill, session backdrop, dock.
+    const ride = c.indexOf('style={[styles.chatRide, keyboardRide]}');
+    const list = c.indexOf('style={styles.messagesContainer}');
+    const dock = c.indexOf('style={styles.bottomDock}');
+    expect(ride).toBeGreaterThan(0);
+    expect(list).toBeGreaterThan(ride);
+    expect(dock).toBeGreaterThan(list);
+    expect(c.indexOf('</Reanimated.View>{/* /the ride */}')).toBeGreaterThan(dock);
+  });
+
+  test('the dock does NOT lift on its own — two styles are two arrival times', () => {
+    expect(code(chat)).not.toMatch(/dockKeyboardLift/);
   });
 
   test('NOTHING ELSE on that screen carries a keyboard transform', () => {
-    // The column lift and the header counter-lift that cancelled it are gone,
-    // and so is the shared bool that handed the lift between them.
+    // The header counter-lift that cancelled the column's is gone, and so is
+    // the shared bool that handed the lift between the two nodes.
     const c = code(chat);
     expect(c).not.toMatch(/keyboardSpacerStyle|headerCounterStyle|sessionDockLift|sessionSV/);
     // One animated style reads the keyboard on this screen. More than one is
@@ -320,7 +338,7 @@ describe('the main chat and messaging move the same thing', () => {
     expect((c.match(/keyboard\.height\.value/g) || []).length).toBe(1);
   });
 
-  test('the column and the header have NO keyboard style, not a zero one', () => {
+  test('the root column and the header have NO keyboard style, not a zero one', () => {
     const c = code(chat);
     expect(c).toContain('style={[styles.container, { flex: 1 }]}');
     expect(c).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}\]\}/);
