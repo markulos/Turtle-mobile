@@ -78,20 +78,18 @@ const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
 const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
 
 /**
- * How many screens of panels stay mounted: two either side of the one on
- * screen, where FlatList's default is ten.
+ * How many screens of panels stay mounted: enough that a real library is built
+ * ONCE, when the page opens, and then left alone.
  *
- * On EVERY commit and every step of a scroll React Native walks every mounted
- * view in the list (`updateClippedSubviews`, which has nothing to clip on iOS
- * and walks anyway), then compares every row. With a real library that was all
- * 113 panels: profiled on an iPhone 13 (2026-12-30), a fling was a commit
- * every 70ms at 10 to 40ms each, 48 frames a second against 58 for All Photos.
+ * What costs a fling its frames is building rows, not having them. Profiled on
+ * an iPhone 13 with 113 boards (2026-12-30): each batch of new rows held the
+ * main thread for about 20ms, and FlatList's default of ten screens a side
+ * still built and dropped rows at its edges all the way down. Five screens in
+ * all was no better, because then every fling builds rows.
  *
- * It can be this small because a panel's height is KNOWN: `getItemLayout`
- * gives the list its full length without a row being mounted, so the A–Z rail
- * and the scroll bar reach the end from the first frame.
+ * Forty is twenty a side, about 180 panels. A longer library is still windowed.
  */
-const LIST_WINDOW = 5;
+const LIST_WINDOW = 41;
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 

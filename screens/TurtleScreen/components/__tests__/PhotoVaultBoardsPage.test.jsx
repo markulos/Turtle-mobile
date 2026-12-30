@@ -346,10 +346,9 @@ describe('PhotoVaultBoardsPage', () => {
       expect(drift()).toHaveLength(1);
     });
 
-    // With every row mounted a fling ran at 48 frames a second: React Native
-    // walks all of them on each commit. Few can be mounted only if the list
-    // knows its own length, and it knows it only if no row strays from it.
-    test('the list mounts a few screens and lays the rest out by arithmetic', async () => {
+    // Building rows is what costs a fling its frames, so a real library is
+    // built once and kept; and the list knows its full length from the start.
+    test('the list keeps a whole library mounted and lays it out by arithmetic', async () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
       await fireEvent(view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
@@ -358,7 +357,9 @@ describe('PhotoVaultBoardsPage', () => {
       const slot = StyleSheet.flatten(view.getByTestId('board-slot').props.style);
       const step = slot.height + slot.marginBottom;
 
-      expect(windowSize).toBe(5);
+      // Twenty screens a side: 113 boards of 86 points are eleven and a half.
+      const { height } = Dimensions.get('window');
+      expect(((windowSize - 1) / 2) * height).toBeGreaterThan(113 * step);
       expect(getItemLayout(null, 0)).toEqual({ index: 0, length: step, offset: above });
       expect(getItemLayout(null, 112)).toEqual({ index: 112, length: step, offset: above + 112 * step });
 

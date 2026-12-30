@@ -361,8 +361,8 @@ function PhotoVaultBoardCard({
    * renders again in JS: about 45 microseconds a layer on an iPhone 13
    * (2026-12-30). The covers of a row all move by the same amount, so the band
    * moves as one and the picture is the same for a third of the cost. (What
-   * made the page drop frames was not this but how many rows were mounted:
-   * see LIST_WINDOW on the page.)
+   * made the page drop frames was not this but building rows mid-fling: see
+   * LIST_WINDOW on the page.)
    */
   const drift = useMemo(() => {
     if (!scrollY || anchorY == null) return null;
