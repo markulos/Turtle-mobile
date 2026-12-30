@@ -96,6 +96,7 @@ import { washStep } from './MoodWash';
 import PreparingRing from './PreparingRing';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { impactHaptic, tapHaptic } from '../../../utils/haptics';
+import { playheadReport } from '../../../utils/playheadReport';
 
 // The ReText pattern, exactly as TimelineScrubber uses it: a TextInput is the
 // only text node whose contents can be written from the UI thread.
@@ -859,6 +860,11 @@ function Slider({
   const holdRef = useRef(null);
   // What the player last said, handed to the UI thread to apply. See below.
   const reported = useSharedValue(null);
+  // The last of those, so a reading that draws nothing new is not handed on.
+  const lastReportRef = useRef(null);
+  // The clock's first words. After that it is written from the UI thread only:
+  // following the playhead here as well was a second commit for every reading.
+  const firstClock = useRef(clock(position)).current;
   // When the track last heard from a finger, for `scrubIsStale`.
   const touchAt = useSharedValue(0);
 
@@ -881,13 +887,14 @@ function Slider({
       const near = Math.abs((Number(position) || 0) - hold.target) <= SEEK_NEAR_S;
       if (!near && Date.now() < hold.until) return;
       holdRef.current = null;
+      // The finger has moved the line since the last report, so even an equal
+      // one has to be applied.
+      lastReportRef.current = null;
     }
-    const d = Number(duration) || 0;
-    reported.value = {
-      f: d > 0 ? Math.min(1, Math.max(0, (Number(position) || 0) / d)) : 0,
-      label: clock(position),
-      left: d > 0 ? `-${clock(d - (Number(position) || 0))}` : '',
-    };
+    const next = playheadReport(lastReportRef.current, position, duration, clock);
+    if (next === lastReportRef.current) return;
+    lastReportRef.current = next;
+    reported.value = next;
   }, [position, duration, reported, total]);
 
   /**
@@ -1133,7 +1140,7 @@ function Slider({
       <View style={[styles.sliderTimes, { left: inset, right: inset }]} pointerEvents="none">
         <AnimatedText
           editable={false}
-          defaultValue={clock(position)}
+          defaultValue={firstClock}
           underlineColorAndroid="transparent"
           style={[styles.time, { color: INK.quiet }]}
           animatedProps={elapsedProps}
