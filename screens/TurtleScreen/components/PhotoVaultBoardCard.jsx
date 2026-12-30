@@ -89,11 +89,14 @@ const withAlpha = (color, hexAlpha) => (
 // it, so the badge is what gives way. Same target, same label, same way in to
 // the insights page — it is the SEARCH ROW's marker, which is a bare dot for
 // exactly this reason.
-const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false }) {
+//
+// `awake` is the card's: a dot nobody can see does not flash.
+const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false, awake = true }) {
   const tint = theme.colors.accentInfo || theme.colors.primary;
   const flash = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
+    if (!awake) return undefined;
     // A FLASH, not a breath: fade down fast, hold dark for a beat, come back,
     // then rest lit for longer than it was out. The long lit rest is what keeps
     // a grid full of badges from reading as strobing noise.
@@ -107,7 +110,7 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compa
     );
     loop.start();
     return () => loop.stop();
-  }, [flash]);
+  }, [flash, awake]);
 
   return (
     <Pressable
@@ -348,6 +351,12 @@ function PhotoVaultBoardCard({
    */
   scrollY = null,
   anchorY = null,
+  /**
+   * On screen or close to it. A sleeping card looks the same and moves
+   * nothing: its covers hold still and its SHARED dot stays lit. See
+   * `isAwake` on the page for why that matters.
+   */
+  awake = true,
 }) {
   const covers = board.covers || [];
 
@@ -358,14 +367,14 @@ function PhotoVaultBoardCard({
    * every node fed by the offset and pushes its view a new set of props, on
    * the main thread, whether or not the row is on screen and whether or not
    * the number changed; and each time a finger lifts, every one of them
-   * renders again in JS. The list keeps about ten screens of rows mounted each
-   * way, so a layer per cover was hundreds of those a frame: 51 frames a
-   * second in a fling on an iPhone 13, against 58 for the photo grid
-   * (2026-12-30). The covers of a row all move by the same amount, so the
-   * band moves as one and the picture is the same.
+   * renders again in JS. Measured on an iPhone 13 (2026-12-30), about 45
+   * microseconds a layer: 5ms of a 16.7ms frame for the 113 rows of one real
+   * library, and three times that when every cover had a layer of its own.
+   * The covers of a row all move by the same amount, so the band moves as one
+   * and the picture is the same; and only an `awake` row moves at all.
    */
   const drift = useMemo(() => {
-    if (!scrollY || anchorY == null) return null;
+    if (!awake || !scrollY || anchorY == null) return null;
     // A screen of scrolling each side of the row's own position. The window
     // is what makes it LIGHT — the same 10pt spread over a longer travel.
     const screenH = Dimensions.get('window').height;
@@ -374,7 +383,7 @@ function PhotoVaultBoardCard({
       outputRange: [-PARALLAX, PARALLAX],
       extrapolate: 'clamp',
     });
-  }, [scrollY, anchorY]);
+  }, [awake, scrollY, anchorY]);
   const updated = board.metadata.includes(' · ')
     ? `, updated ${board.metadata.split(' · ')[1]}`
     : '';
@@ -595,6 +604,7 @@ function PhotoVaultBoardCard({
             {board.isLive ? (
               <SharedBadge
                 compact
+                awake={awake}
                 theme={theme}
                 boardName={board.name}
                 onPress={() => onPressShared?.(board.name)}
@@ -666,6 +676,7 @@ function PhotoVaultBoardCard({
         </View>
         {board.isLive ? (
           <SharedBadge
+            awake={awake}
             theme={theme}
             boardName={board.name}
             onPress={() => onPressShared?.(board.name)}

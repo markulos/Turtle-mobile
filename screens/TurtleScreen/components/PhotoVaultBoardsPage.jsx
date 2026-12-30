@@ -85,6 +85,8 @@ const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
  * either side of it changed.
  */
 const ONE_UP_PICTURES_H = picturesHeightFor(PANEL_WIDTH);
+/** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
+const STRETCH = 10;
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -272,6 +274,28 @@ const PhotoVaultBoardsPage = forwardRef(({
   const anchorFor = (index) => (
     columns === 1 && rowH ? dockH + headerH + index * rowH : null
   );
+
+  /**
+   * Which boards are allowed to MOVE: the ones on screen and the stretch or so
+   * either side.
+   *
+   * The list keeps about ten screens mounted each way, and everything animated
+   * in a mounted row costs the main thread its share of every frame whether or
+   * not anybody can see it. With all 113 rows of a real library drifting, a
+   * fling ran at 48 frames a second (iPhone 13, 2026-12-30).
+   *
+   * Counted in stretches so this state changes about once a screen of travel,
+   * and each change renders only the rows that fell asleep or woke. They do it
+   * a full screen away, where the drift is parked at its end anyway.
+   */
+  const [stretch, setStretch] = useState(0);
+  const noteVisible = useCallback(({ viewableItems }) => {
+    setStretch(Math.floor((viewableItems[0]?.index ?? 0) / STRETCH));
+  }, []);
+  const isAwake = (index) => {
+    const ahead = Math.floor(index / STRETCH) - stretch;
+    return ahead >= -1 && ahead <= 2;
+  };
 
   // ── The lift ────────────────────────────────────────────────────────────
   // How far the page rises when search takes over: exactly the height of the
@@ -716,6 +740,7 @@ const PhotoVaultBoardsPage = forwardRef(({
             // not depth.
             scrollY={columns === 1 ? scrollY : null}
             anchorY={anchorFor(index)}
+            awake={isAwake(index)}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
@@ -749,6 +774,7 @@ const PhotoVaultBoardsPage = forwardRef(({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         onScroll={onScroll}
+        onViewableItemsChanged={noteVisible}
         // The chrome rides an Animated.event on this prop. Left at the default
         // iOS coalesces scroll events down to a trickle, and one-for-one
         // tracking of a signal that only arrives now and then is a header that

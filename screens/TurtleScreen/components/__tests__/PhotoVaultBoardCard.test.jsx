@@ -558,6 +558,36 @@ describe('PhotoVaultBoardCard', () => {
       expect(layer.top).toBe(-10);
     });
 
+    test('a sleeping card moves nothing and draws the same', async () => {
+      const loop = jest.spyOn(Animated, 'loop');
+      const card = (awake) => (
+        <PhotoVaultBoardCard
+          board={{ ...board, isLive: true }}
+          width={402}
+          wide
+          collageHeight={129}
+          scrollY={new Animated.Value(0)}
+          anchorY={600}
+          awake={awake}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />
+      );
+      const view = await render(card(false));
+      expect(StyleSheet.flatten(view.getByTestId('board-drift').props.style).transform).toBeUndefined();
+      expect(loop).not.toHaveBeenCalled();
+      // Still there, still pressable: asleep is about motion only.
+      expect(view.getAllByTestId(/^board-cover-/)).toHaveLength(3);
+      expect(view.getByTestId('board-shared-badge')).toBeTruthy();
+
+      await view.rerender(card(true));
+      expect(StyleSheet.flatten(view.getByTestId('board-drift').props.style).transform).toHaveLength(1);
+      expect(loop).toHaveBeenCalledTimes(1);
+      loop.mockRestore();
+    });
+
     test('…and holds perfectly still without one', async () => {
       // Every host but the one-per-row grid: no anchor, no transform, no
       // Animated node per cover.
