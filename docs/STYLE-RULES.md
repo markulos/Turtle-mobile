@@ -598,6 +598,24 @@ Photos page were not, and were brought over on 2026-11-14.
 - **A card is still right for a single thing**: one summary panel, one hero,
   one callout. The rule is about COLUMNS of peers.
 
+**The one exception: the photo vault's boards** (Mark, 2026-12-30 — "change
+each of these boards to be a border radius panel"). Those rows are PANELS,
+with a radius, a fill and a gutter, and no rule between them. Do not "fix"
+them back; `PhotoVaultBoardCard`'s `wide` branch is deliberate.
+
+Why it earns the exception, so the next surface can tell whether it does too:
+a board row's content is a BAND OF PHOTOGRAPHS, not text with a chevron. §8's
+reasoning is that chrome should be spent on what varies, and on an ordinary
+row the chrome is louder than the content — but a 175pt strip of pictures is
+not something a radius can shout over. What the bleeding row cost was real and
+specific: the trailing edge was a photograph, so the cog had nowhere to live
+but wedged between the words and the pictures, and a long board name had
+nowhere to go but into an ellipsis ("Harry Potter Exhibiti…"). The panel is
+what gives a name the full width to wrap in and the cog a corner of its own.
+
+So the test is **what the row is made of**, not how many of them there are. A
+column of names, glyphs and counts is still a list.
+
 ## 9. A neumorphic surface: one plane, deformed by light
 
 **Where it applies.** The Planner's **Focus** tab and its **Inbox** tab (and

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
-import PhotoVaultBoardCard from '../PhotoVaultBoardCard';
+import { fireEvent, render, within } from '@testing-library/react-native';
+import PhotoVaultBoardCard, { picturesHeightFor } from '../PhotoVaultBoardCard';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -177,7 +177,7 @@ describe('PhotoVaultBoardCard', () => {
   // Mark, 2026-12-28: "make the board be the one square/full height thumbnail
   // followed by smaller thumbnail previews of other elements on board".
   describe('the full-row collage', () => {
-    const wideCard = (over = {}) => render(
+    const wideCard = (over = {}, props = {}) => render(
       <PhotoVaultBoardCard
         board={{ ...board, ...over }}
         width={402}
@@ -187,6 +187,7 @@ describe('PhotoVaultBoardCard', () => {
         resolveCoverUrl={(path) => path}
         onPress={jest.fn()}
         onLongPress={jest.fn()}
+        {...props}
       />,
     );
 
@@ -226,33 +227,101 @@ describe('PhotoVaultBoardCard', () => {
       expect(sparse.getAllByTestId(/board-cover-/)).toHaveLength(1);
     });
 
-    test('the words are on the left, the pictures on the right of the same row', async () => {
-      // Mark, 2026-12-28: "make the header of the board, and a description
-      // below it be on the left side and left justified and the thumbnail
-      // group be on the right side of the same row".
+    // ── The panel (Mark, 2026-12-30) ──────────────────────────────────────
+    // "change each of these boards to be a border radius panel with settings
+    // on the top right and the thumbnail in the midway mark and let the
+    // header text wrap around". One test per clause, because each is a thing
+    // that can be lost on its own.
+
+    test('is a PANEL: a rounded, filled surface with no border', async () => {
       const view = await wideCard();
-      const row = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
+      const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
 
-      expect(row.flexDirection).toBe('row');
-      expect(row.alignItems).toBe('center');
-      // The page's margin on the leading side, nothing on the trailing one —
-      // what ends the row is a photograph, and it runs off the screen edge.
-      expect(row.paddingLeft).toBe(14);
-      expect(row.paddingRight).toBeUndefined();
-      // No air under it: the rule between rows is what divides them now.
-      expect(row.marginBottom).toBeUndefined();
+      expect(panel.borderRadius).toBeGreaterThan(0);
+      expect(panel.backgroundColor).toBe(theme.colors.surfaceElevated);
+      // The fill and the lift are the edge; a drawn one on top of both is the
+      // chrome §8 is about.
+      expect(panel.borderWidth).toBeUndefined();
+      // Padding on BOTH sides now — nothing runs off the screen any more.
+      expect(panel.paddingHorizontal).toBe(14);
+      // The gutter between two panels belongs to the list, not to the panel.
+      expect(panel.marginBottom).toBeUndefined();
+    });
 
-      // Name over count, both left-justified in the flexible column.
+    test('the settings cog is in the TOP RIGHT, in the title’s own row', async () => {
+      const view = await wideCard({}, { onPressShareSettings: jest.fn() });
+      const cog = view.getByTestId('board-share-settings');
+      const header = StyleSheet.flatten(cog.parent.props.style);
+
+      // The title's row, with the title flexing so the cog is pushed to the
+      // trailing edge…
+      expect(header.flexDirection).toBe('row');
+      // …and pinned to the TOP of it, so a two-line name does not drag it
+      // down to the middle of the title.
+      expect(header.alignItems).toBe('flex-start');
+      expect(within(cog.parent).getByText('Warm interiors')).toBeTruthy();
+      expect(StyleSheet.flatten(view.getByText('Warm interiors').props.style).flex).toBe(1);
+    });
+
+    test('the header text WRAPS instead of ending in an ellipsis', async () => {
+      // "Harry Potter Exhibiti…" was the whole complaint. Two lines is the
+      // cap: the list's parallax anchors assume rows of a uniform height.
+      const view = await wideCard({ name: 'Harry Potter Exhibition 2026' });
+      expect(view.getByText('Harry Potter Exhibition 2026').props.numberOfLines).toBe(2);
+    });
+
+    test('the pictures start at the MIDWAY MARK and are centred against the words', async () => {
+      // Half the panel's content box for the band, half for the words — which
+      // is what `picturesHeightFor` works the height back from.
+      const width = 402;
+      const height = picturesHeightFor(width);
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={board}
+          width={width}
+          wide
+          collageHeight={height}
+          theme={theme}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+
+      const band = view.getByTestId('board-collage');
+      const style = StyleSheet.flatten(band.props.style);
+      // A fixed band, not a flexible one: the words take what is left.
+      expect(style.height).toBe(height);
+      const half = (width - 14 * 2) / 2;
+      expect(Math.abs(style.width - half)).toBeLessThanOrEqual(2);
+
+      // TOP-aligned against the note beside it. The band is twice the height
+      // the count needs, so centring the count against it parks it in the
+      // middle of the panel with the title stranded at the top — a name and
+      // its note have to read as one block.
+      const body = StyleSheet.flatten(band.parent.props.style);
+      expect(body.flexDirection).toBe('row');
+      expect(body.alignItems).toBe('flex-start');
+
+      // …and the band brings its own ground. `surfaceElevated` is what the
+      // panel itself is painted in, so a coverless board would be a glyph
+      // floating with no band under it.
+      expect(style.backgroundColor).toBe(theme.colors.surfaceHighlight);
+
+      // Inside a panel there is surface on the other side of the corner
+      // again, so the band is rounded — tighter than the panel's own arc.
+      const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
+      expect(style.borderRadius).toBeGreaterThan(0);
+      expect(style.borderRadius).toBeLessThan(panel.borderRadius);
+    });
+
+    test('the words are still on the left, left-justified, above the count', async () => {
+      const view = await wideCard();
       const name = view.getByText('Warm interiors');
-      const column = StyleSheet.flatten(name.parent.parent.props.style);
-      expect(column.flex).toBe(1);
-      expect(StyleSheet.flatten(name.props.style).textAlign).toBeUndefined();
+      const meta = view.getByText('47 items · 2d');
 
-      // …and the pictures are a fixed band, not a flexible one.
-      const band = StyleSheet.flatten(view.getByTestId('board-collage').props.style);
-      expect(band.width).toBeGreaterThan(0);
-      expect(band.height).toBe(129);
-      expect(band.borderRadius).toBe(0);
+      expect(StyleSheet.flatten(name.props.style).textAlign).toBeUndefined();
+      expect(StyleSheet.flatten(meta.parent.props.style).flex).toBe(1);
     });
 
     test('NOTHING is drawn between the covers', async () => {

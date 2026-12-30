@@ -3,6 +3,12 @@ import { Animated, Dimensions, Keyboard, StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
+import { picturesHeightFor } from '../PhotoVaultBoardCard';
+
+// How far a panel sits from the screen edge. The page's own constant, written
+// out here for the same reason the two-up gutter is: a test that imports the
+// number it is checking cannot catch the number changing.
+const PANEL_INSET = 12;
 
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
@@ -240,7 +246,10 @@ describe('PhotoVaultBoardsPage', () => {
   describe('one board per row', () => {
     beforeEach(() => AsyncStorage.clear());
 
-    test('is the default, and the row spans the screen', async () => {
+    test('is the default, and the board is a panel inset from the screen', async () => {
+      // Mark, 2026-12-30: "change each of these boards to be a border radius
+      // panel". The full-bleed row it replaces WAS the screen's width; a
+      // panel is the screen less its inset, on both sides.
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
 
@@ -249,41 +258,36 @@ describe('PhotoVaultBoardsPage', () => {
       expect(ref.current.props.columnWrapperStyle).toBeUndefined();
 
       const screen = Dimensions.get('window').width;
-      const row = view.getByLabelText('Warm interiors, 47 items, updated 2d');
-      expect(StyleSheet.flatten(row.props.style).width).toBe(screen);
+      const panel = view.getByLabelText('Warm interiors, 47 items, updated 2d');
+      const box = StyleSheet.flatten(panel.props.style);
+      expect(box.width).toBe(screen - PANEL_INSET * 2);
+      expect(box.borderRadius).toBeGreaterThan(0);
 
-      // The pictures are a band at the row's trailing edge: square corners,
-      // a fixed height, and a measured width that leaves the words the rest.
-      const band = StyleSheet.flatten(within(row).getByTestId('board-collage').props.style);
-      expect(band.borderRadius).toBe(0);
-      expect(band.height).toBe(76);
-      expect(band.width).toBeLessThan(screen / 2);
+      // The pictures take the half of the panel's content box the words do
+      // not, and the height follows from that width rather than from a
+      // number tuned against the old row.
+      const band = StyleSheet.flatten(within(panel).getByTestId('board-collage').props.style);
+      expect(band.height).toBe(picturesHeightFor(screen - PANEL_INSET * 2));
+      expect(band.borderRadius).toBeGreaterThan(0);
       expect(band.aspectRatio).toBeUndefined();
+      // Half, to within the rounding of a preview pane's width.
+      const half = (screen - PANEL_INSET * 2 - 14 * 2) / 2;
+      expect(Math.abs(band.width - half)).toBeLessThanOrEqual(2);
     });
 
-    test('a RIDGE divides the rows — drawn by the list, not by the row', async () => {
-      // Mark, 2026-12-28: "make a ridge line be between each row". As a
-      // separator rather than a border: §8 wants none above the first board
-      // or under the last, which a border on the row cannot do.
+    test('NO rule between panels — the gutter is what divides them', async () => {
+      // The ridge was right while the rows bled off both edges (Mark,
+      // 2026-12-28). A panel carries its own edge, so a rule drawn in the
+      // gutter on top of it would be the chrome twice.
       const ref = React.createRef();
-      const { view } = await renderPage({ ref });
-
-      const Separator = ref.current.props.ItemSeparatorComponent;
-      expect(Separator).toBeTruthy();
-
-      const rule = await render(<Separator />);
-      const style = StyleSheet.flatten(rule.toJSON().props.style);
-      // Inset to the words' own margin, and off the trailing edge where the
-      // pictures go. The list's own 7pt padding is already in the sum.
-      expect(style.marginLeft).toBe(7);
-      expect(style.marginRight).toBe(-7);
-
+      await renderPage({ ref });
+      expect(ref.current.props.ItemSeparatorComponent).toBeUndefined();
     });
 
-    // Its own test, not a second half: rendering the separator above mounts a
-    // second tree, and a press into the first one after that does not settle
-    // (the act() family in the mobile jest memory).
-    test('…and two-up has none — a gutter already divides those cards', async () => {
+    // Its own test, not a second half: a press into a tree after another has
+    // been mounted does not settle (the act() family in the mobile jest
+    // memory).
+    test('…and two-up has none either — a gutter already divides those cards', async () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
 

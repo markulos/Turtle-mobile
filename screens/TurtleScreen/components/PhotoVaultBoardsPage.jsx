@@ -14,7 +14,7 @@ import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { tapHaptic } from '../../../utils/haptics';
-import PhotoVaultBoardCard from './PhotoVaultBoardCard';
+import PhotoVaultBoardCard, { picturesHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -51,26 +51,39 @@ const NOOP = () => {};
 const SCREEN_WIDTH = Dimensions.get('window').width;
 
 /**
- * A card's width for the chosen density. ONE board per row is the default
- * (Mark, 2026-12-28), and that row is the SCREEN: the words keep the page's
- * margin on the leading side and the pictures run off the trailing edge.
- * The 7pt gutter is what divides one board from the next in the two-up grid;
- * with one to a row the dividing is done by a rule.
+ * ONE BOARD TO A PANEL, which is the default (Mark, 2026-12-30: "change each
+ * of these boards to be a border radius panel"). Replaces the full-bleed row
+ * divided by a ridge, so the geometry is an INSET and a GUTTER again rather
+ * than the screen's own width.
+ *
+ * 12pt from the screen edge, not the two-up grid's 7: a panel wants to look
+ * placed on the page, and at 7 a rounded corner that close to the bezel reads
+ * as a full-bleed row somebody forgot to square off.
+ *
+ * The gutter belongs to the LIST, not to the panel (`panelSlot`), for the same
+ * reason the ridge did — nothing above the first board, nothing under the
+ * last.
  */
-const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
-const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : SCREEN_WIDTH);
+const PANEL_INSET = 12;
+const PANEL_GAP = 10;
+const PANEL_WIDTH = SCREEN_WIDTH - PANEL_INSET * 2;
 
 /**
- * How tall a row's pictures are, which is how tall the row is.
- *
- * It was the two-up card's own collage height (≈125pt) while the pictures
- * had the whole width. Now they have the right-hand side and the words have
- * the left, so the figure is a LIST ROW's: tall enough for a square face and
- * two previews beside it, short enough to leave the count line its words.
- * At 76 the group is 182pt wide and the words keep ~170 of a 402pt screen;
- * every 10pt taller takes 15 off the writing.
+ * A card's width for the chosen density. The 7pt gutter is what divides one
+ * board from the next in the two-up grid; one to a row it is the panel's own
+ * inset.
  */
-const ONE_UP_PICTURES_H = 76;
+const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
+const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
+
+/**
+ * How tall a panel's pictures are. DERIVED, not chosen: the band takes half
+ * the panel's content box and the shapes inside it are fixed, so the card
+ * works the height out from the width (`picturesHeightFor`). It used to be a
+ * flat 76 tuned against a full-bleed row, which went wrong the moment the
+ * padding either side of it changed.
+ */
+const ONE_UP_PICTURES_H = picturesHeightFor(PANEL_WIDTH);
 const LOAD_ERROR_COPY = 'Unable to load boards';
 const REFRESH_ERROR_COPY = 'Couldn’t refresh boards.';
 
@@ -128,22 +141,28 @@ const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, o
 
 // Shaped like the thing it stands in for, at whichever density is on — a
 // placeholder the wrong shape is a jump when the real thing lands. One board
-// to a row is words on the left and a band of pictures on the right; two-up
-// is a collage with its caption underneath.
+// to a row is a panel: a title across the top, the count on the left and a
+// band of pictures on the right. Two-up is a collage with its caption
+// underneath.
 function BoardSkeleton({ index, theme, width, rowHeight }) {
   if (rowHeight) {
     return (
-      <View testID={`board-skeleton-${index}`} style={[styles.skeletonRow, { width }]}>
-        <View style={styles.skeletonRowText}>
-          <View style={[styles.skeletonLine, { backgroundColor: theme.colors.surfaceHighlight }]} />
-          <View style={[styles.skeletonMeta, { backgroundColor: theme.colors.surface }]} />
+      <View
+        testID={`board-skeleton-${index}`}
+        style={[styles.skeletonPanel, { width, backgroundColor: theme.colors.surfaceElevated }]}
+      >
+        <View style={[styles.skeletonLine, { marginTop: 0, backgroundColor: theme.colors.surfaceHighlight }]} />
+        <View style={styles.skeletonPanelBody}>
+          <View style={styles.skeletonRowText}>
+            <View style={[styles.skeletonMeta, { marginTop: 0, backgroundColor: theme.colors.surface }]} />
+          </View>
+          <View
+            style={[
+              styles.skeletonPictures,
+              { width: rowHeight * 2.4, height: rowHeight, backgroundColor: theme.colors.surfaceHighlight },
+            ]}
+          />
         </View>
-        <View
-          style={[
-            styles.skeletonPictures,
-            { width: rowHeight * 2.4, height: rowHeight, backgroundColor: theme.colors.surfaceElevated },
-          ]}
-        />
       </View>
     );
   }
@@ -569,7 +588,7 @@ const PhotoVaultBoardsPage = forwardRef(({
       // three full-width.
       const slots = columns === 2 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4, 5, 6];
       return (
-        <View style={[styles.skeletonGrid, columns === 1 && styles.fullBleedSlot]}>
+        <View style={[styles.skeletonGrid, columns === 1 && styles.panelColumn]}>
           {slots.map((index) => (
             <BoardSkeleton
               key={index}
@@ -676,13 +695,13 @@ const PhotoVaultBoardsPage = forwardRef(({
             onPressIn={onCardPressIn}
           />
         ) : (
-          // The slot gives back the list's own gutter so the collage inside
-          // can reach the screen edges — the same trick the All Photos card
-          // uses in the header above. It is also where a row's height is
-          // measured: one row describes all of them (they are uniform), and
-          // its own margin is inside this box where the card's is not.
+          // The slot is where a panel's inset and the gutter under it live —
+          // the list owns both, so there is none above the first board or
+          // under the last. It is also where a row's height is measured: one
+          // row describes all of them (they are uniform), and its own margin
+          // is inside this box where the card's is not.
           <View
-            style={columns === 1 ? styles.fullBleedSlot : null}
+            style={columns === 1 ? styles.panelSlot : null}
             onLayout={columns === 1 && index === 0 ? (e) => {
               const h = Math.round(e.nativeEvent.layout.height);
               if (h > 0) setRowH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
@@ -692,10 +711,6 @@ const PhotoVaultBoardsPage = forwardRef(({
             board={item}
             width={cardW}
             wide={columns === 1}
-            // One to a row is the All Photos treatment — the screen's width,
-            // square corners — at the height a two-up card had.
-            fullBleed={columns === 1}
-            captionInset={columns === 1 ? EDGE_PAD : 0}
             collageHeight={columns === 1 ? ONE_UP_PICTURES_H : null}
             // The parallax. One-up only: the two-up grid puts two cards on a
             // line and a drift that size inside a 125pt pane is a wobble,
@@ -715,17 +730,11 @@ const PhotoVaultBoardsPage = forwardRef(({
           />
           </View>
         ))}
-        // THE RIDGE BETWEEN ROWS (Mark, 2026-12-28). `insetRule` is the app's
-        // one separator — two hairlines a point apart, a shadow with a
-        // highlight under it (§1). As a SEPARATOR rather than a border on the
-        // row: the list draws none above the first board or under the last,
-        // which is what §8 asks for and what a border cannot do.
+        // NO SEPARATOR, at either density (Mark, 2026-12-30). The ridge was
+        // what divided one full-bleed row from the next; a panel carries its
+        // own edge, and a rule between two of them would be a line drawn in
+        // the gutter that already does the dividing.
         //
-        // Inset to the words' own margin on the leading side and run off the
-        // trailing one, because that is where the pictures go.
-        ItemSeparatorComponent={!searching && columns === 1 ? (
-          () => <View pointerEvents="none" style={[insetRule(theme), styles.rowRule]} />
-        ) : undefined}
         // Elements, NOT functions. VirtualizedList renders a function-valued
         // ListHeaderComponent as `<ListHeaderComponent />`; a header function
         // defined in this render body is a new identity — and therefore a new
@@ -817,11 +826,13 @@ const styles = StyleSheet.create({
   // edges. The header already undoes the list's padding the same way — this
   // is the second half of the same trick, for the one card that needs it.
   allPhotosSlot: { marginTop: 16, marginBottom: 14, marginHorizontal: -EDGE_PAD },
-  // Gives the list's padding back, for anything that must reach the edges.
-  fullBleedSlot: { marginHorizontal: -EDGE_PAD },
-  // The row's own 14pt margin, less the list's 7pt padding, on the leading
-  // side; all the way off on the trailing one.
-  rowRule: { marginLeft: 14 - EDGE_PAD, marginRight: -EDGE_PAD },
+  // A panel's place on the page: its inset past the list's own padding, and
+  // the gutter under it. Both belong here rather than to the panel so the
+  // last board has no trailing gap and the first has no leading one.
+  panelSlot: { marginHorizontal: PANEL_INSET - EDGE_PAD, marginBottom: PANEL_GAP },
+  // The same inset for the column of skeletons, which are panels too. `gap`
+  // lands after `skeletonGrid`'s, so it is the panels' gutter that wins.
+  panelColumn: { marginHorizontal: PANEL_INSET - EDGE_PAD, gap: PANEL_GAP },
   sorts: { flexDirection: 'row', gap: 8, paddingRight: EDGE_PAD },
   // Filled grey pills, no border, ~32pt tall as in the reference. The 44pt
   // accessible target comes from hitSlop rather than the visible height.
@@ -834,10 +845,13 @@ const styles = StyleSheet.create({
   gridRow: { gap: COLUMN_GAP },
   skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: COLUMN_GAP },
   skeleton: { marginBottom: 26 },
-  // The row's shape: words left, a band of pictures right, same paddings.
-  skeletonRow: { flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingVertical: 8, gap: 10 },
+  // The panel's shape: a title across the top, then the count on the left and
+  // a band of pictures on the right. Same radius and paddings as the real one
+  // — a placeholder the wrong shape is a jump when the content lands.
+  skeletonPanel: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
+  skeletonPanelBody: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
   skeletonRowText: { flex: 1, minWidth: 0 },
-  skeletonPictures: { borderRadius: 0 },
+  skeletonPictures: { borderRadius: 12 },
   skeletonCollage: { borderRadius: 12 },
   skeletonCollageAspect: { aspectRatio: 1.46 },
   skeletonLine: { width: '68%', height: 16, borderRadius: 8, marginTop: 8, marginHorizontal: 2 },

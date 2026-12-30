@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { FONTS } from '../../../utils/fonts';
 import { TAP_ONLY_PRESSABLE } from '../../../utils/pressBehavior';
+import { depth } from '../../../utils/surfaceDepth';
 import FaceStack from '../../../components/FaceStack';
 
 // How far a cover drifts inside its pane as the row crosses the screen, each
@@ -281,24 +282,25 @@ function PhotoVaultBoardCard({
   fullBleed = false,
   captionInset = 0,
   /**
-   * This card has the row to itself (the grid's default, one board per row).
+   * This board has the row to itself — a PANEL (the grid's default, one board
+   * per row). The shape it draws is documented at the branch itself, below.
    *
-   * Two things follow. The COLLAGE becomes a square cover plus a strip of
-   * smaller previews, because the two-up collage's 65/35 split across a whole
-   * screen is one enormous crop and two slivers. And the CAPTION goes up a
-   * step: a 14pt title under a 186pt card is the same optical size as a 16pt
-   * one under a card twice as wide, and leaving the type alone made the name
-   * look like a footnote to its own collage.
+   * Two things follow for the pictures and the type. The COLLAGE becomes a
+   * square cover plus a strip of smaller previews, because the two-up
+   * collage's 65/35 split across a whole screen is one enormous crop and two
+   * slivers. And the TYPE goes up a step: a 14pt title under a 186pt card is
+   * the same optical size as a 16pt one under a card twice as wide, and
+   * leaving it alone made the name look like a footnote to its own collage.
    */
   wide = false,
   /**
    * An explicit collage height, in points, INSTEAD of the reference aspect.
    *
-   * Mark, 2026-12-28, of the one-per-row grid: "make it the same height it was
-   * before per board". A full-width card at the 1.48 reference is 254pt of
-   * collage and two boards to a screen; the row keeps the height the two-up
-   * card had, so the page scrolls at the rhythm it always did and the width is
-   * all that changed. The panes divide this height the same way.
+   * For a panel this is NOT a number anybody chose: the band takes half the
+   * panel's content box (Mark, 2026-12-30: "the thumbnail in the midway
+   * mark"), and its height follows from that width — `picturesHeightFor`,
+   * exported below, is what the page calls to get it. The panes divide this
+   * height the same way.
    */
   collageHeight = null,
   /**
@@ -355,8 +357,17 @@ function PhotoVaultBoardCard({
         // height and an aspect against the same width.
         collageHeight ? { height: collageHeight } : styles.collageAspect,
         wide ? { width: picturesW } : null,
-        { backgroundColor: theme.colors.surfaceElevated },
-        (fullBleed || wide) && styles.collageFlush,
+        // A step up from the panel it sits on, not the same tone: the band's
+        // own ground IS `surfaceElevated`, which is what a panel is painted
+        // in, so a board with no covers at all would otherwise be a floating
+        // glyph with no band under it.
+        { backgroundColor: wide ? theme.colors.surfaceHighlight : theme.colors.surfaceElevated },
+        fullBleed && styles.collageFlush,
+        // Inside a panel the band is a thing ON a surface again, so the
+        // corners come back — a little tighter than the panel's own, which is
+        // what keeps a radius nested inside a radius from reading as a
+        // mistake.
+        wide && styles.collageInPanel,
       ]}
     >
       {covers.length ? (wide ? (
@@ -456,39 +467,74 @@ function PhotoVaultBoardCard({
   };
 
   /**
-   * ONE BOARD TO A ROW — the name and its note on the left, the pictures on
-   * the right, a ridge between rows (Mark, 2026-12-28: "make the header of
-   * the board, and a description below it be on the left side and left
-   * justified and the thumbnail group be on the right side of the same row
-   * and make a ridge line be between each row").
+   * ONE BOARD TO A PANEL (Mark, 2026-12-30: "change each of these boards to be
+   * a border radius panel with settings on the top right and the thumbnail in
+   * the midway mark and let the header text wrap around").
    *
-   * This is STYLE-RULES §8 arriving at the boards: a column of things you can
-   * tap is a list of rows divided by a rule, not a stack of panels. What is
-   * unusual here is that the row's trailing element is a band of photographs
-   * rather than a chevron, so it bleeds to the screen's right edge while the
-   * words keep the page's own 14pt margin.
+   * This replaces the full-bleed row divided by a ridge that shipped two days
+   * earlier, and it is a deliberate exception to STYLE-RULES §8 — see the note
+   * added there. §8 is about spending chrome on rows whose content is text;
+   * these rows ARE photographs, and a band of them running off the screen edge
+   * had nowhere to put the cog but between the words and the pictures, and
+   * nowhere to let a long name go but into an ellipsis.
    *
-   * The rule itself belongs to the LIST, not to the row — the page draws it
-   * with `ItemSeparatorComponent`, which is what keeps it from appearing
-   * above the first board or under the last.
+   * The panel is what buys back both:
+   *
+   *   · THE HEADER has the panel's whole width to wrap in, so "Harry Potter
+   *     Exhibition 2026" reads in full instead of stopping at "Exhibiti…".
+   *     Two lines is the cap — the list's parallax anchors assume rows of a
+   *     uniform height (see `anchorFor` on the page), and at the full width
+   *     almost every name fits on one line anyway.
+   *   · THE COG goes to the TOP RIGHT, the corner a panel has and a bleeding
+   *     row does not. It is out of the pictures' way entirely now rather than
+   *     wedged between them and the words.
+   *   · THE PICTURES start at the MIDWAY MARK: the band is exactly half the
+   *     panel's content box and the words have the other half, and it is
+   *     centred against them rather than hung off the top.
+   *
+   * The gutter between panels belongs to the LIST, not to the panel, for the
+   * same reason the ridge did — see `panelSlot` on the page.
    */
   if (wide) {
+    // What the note line can spare for faces: the words' own half, less the
+    // body's gap and a floor kept for the count itself.
+    const faceRoom = Math.max(0, width - PANEL_PAD * 2 - picturesW - PANEL_BODY_GAP);
     return (
-      <Pressable {...pressProps} style={({ pressed }) => [styles.row, { width }, press({ pressed })]}>
-        <View style={styles.rowText}>
-          <View style={styles.rowLine}>
-            <Text style={[styles.name, styles.nameWide, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-              {board.name}
-            </Text>
-            {board.isLive ? (
-              <SharedBadge
-                theme={theme}
-                boardName={board.name}
-                onPress={() => onPressShared?.(board.name)}
-              />
-            ) : null}
-          </View>
-          <View style={styles.rowLine}>
+      <Pressable
+        {...pressProps}
+        style={({ pressed }) => [
+          styles.panel,
+          { width, backgroundColor: theme.colors.surfaceElevated },
+          // Empty in dark mode, where tone already separates the panel from
+          // the page (utils/surfaceDepth). No border either way: the fill and
+          // the lift are the edge.
+          depth(theme),
+          press({ pressed }),
+        ]}
+      >
+        <View style={styles.panelHeader}>
+          <Text
+            style={[styles.name, styles.nameWide, styles.panelTitle, { color: theme.colors.textPrimary }]}
+            numberOfLines={2}
+          >
+            {board.name}
+          </Text>
+          {board.isLive ? (
+            <SharedBadge
+              theme={theme}
+              boardName={board.name}
+              onPress={() => onPressShared?.(board.name)}
+            />
+          ) : null}
+          {/* THE TOP RIGHT. All Photos carries none — the whole library is
+              not a thing you share. */}
+          {onPressShareSettings ? (
+            <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
+          ) : null}
+        </View>
+
+        <View style={styles.panelBody}>
+          <View style={styles.panelNote}>
             <Text
               style={[styles.metadata, styles.metadataWide, { color: theme.colors.textMuted }]}
               numberOfLines={1}
@@ -496,26 +542,22 @@ function PhotoVaultBoardCard({
               {board.itemLabel ?? board.metadata}
               {board.recency ? `  ${board.recency}` : ''}
             </Text>
+            {/* Under the count rather than beside it: the words have half a
+                panel now, and "11701 items  today" already fills it. */}
             {board.sharedWith?.length ? (
-              <FaceStack
-                people={board.sharedWith}
-                // What the line can spare once the count has had its say.
-                available={Math.max(0, width - picturesW - ROW_PAD - COG_SLOT - NAME_FLOOR)}
-                size={FACE_SIZE}
-                theme={theme}
-                baseUrl={baseUrl}
-              />
+              <View style={styles.panelFaces}>
+                <FaceStack
+                  people={board.sharedWith}
+                  available={faceRoom}
+                  size={FACE_SIZE}
+                  theme={theme}
+                  baseUrl={baseUrl}
+                />
+              </View>
             ) : null}
           </View>
+          {collage}
         </View>
-        {/* Between the words and the pictures, centred on the row: the only
-            place a control can sit now that the trailing edge is a
-            photograph. All Photos carries none — the whole library is not a
-            thing you share. */}
-        {onPressShareSettings ? (
-          <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
-        ) : null}
-        {collage}
       </Pressable>
     );
   }
@@ -595,11 +637,26 @@ const COLLAGE_ASPECT = 1.48;
 const STRIP_SLOTS = ['strip-0', 'strip-1'];
 const PREVIEW_OF_FACE = 0.7;
 
-// The words' margin from the screen's left edge, and the slot the cog takes
-// between them and the pictures. A row is the page's own 14pt inset on the
-// leading side and nothing on the trailing one, because what ends it is a
-// photograph.
-const ROW_PAD = 14;
+// ── The panel, one board to a row ────────────────────────────────────────────
+// Its own padding, and the gap between the words and the pictures.
+const PANEL_PAD = 14;
+const PANEL_BODY_GAP = 10;
+
+// The band is as wide as a face plus its previews, measured in faces.
+const PICTURE_UNITS = 1 + STRIP_SLOTS.length * PREVIEW_OF_FACE;
+
+/**
+ * How tall a panel's band of pictures is, given the panel's width.
+ *
+ * The band takes the HALF of the content box the words do not want (Mark,
+ * 2026-12-30: "the thumbnail in the midway mark"), and its height follows from
+ * that width because the shapes inside it are fixed — a square face and two
+ * narrower previews. So the page asks for it rather than choosing a number
+ * that would have to be re-chosen every time the padding moved.
+ */
+export const picturesHeightFor = (panelWidth) => (
+  Math.round(((panelWidth - PANEL_PAD * 2) / 2) / PICTURE_UNITS)
+);
 
 // Caption-row budget. The stack gets what is left after the cog, the SHARED
 // pill (when the board wears one) and a floor kept for the board's own name —
@@ -611,23 +668,28 @@ const NAME_FLOOR = 74;
 
 const styles = StyleSheet.create({
   card: { marginBottom: 26 },
-  // THE ROW. No margin and no fill: what separates one board from the next is
-  // the rule the list draws between them (§8), and 26pt of air underneath as
-  // well would read as a gap rather than a division. The words keep the
-  // page's 14pt margin; the pictures run off the trailing edge.
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: ROW_PAD,
-    paddingVertical: 8,
-    gap: 10,
+  // THE PANEL. No margin — the gutter between two of them belongs to the list
+  // (see `panelSlot` on the page) — and no border: the fill is the edge in
+  // dark mode and `depth` is the edge in light.
+  panel: {
+    borderRadius: 18,
+    paddingHorizontal: PANEL_PAD,
+    paddingVertical: 12,
   },
-  // The flexible side, so a long board name truncates instead of pushing the
-  // pictures off the screen.
-  rowText: { flex: 1, minWidth: 0 },
-  // Title and badge, then count and faces: each line is its own row so the
-  // trailing piece sits beside the text rather than under it.
-  rowLine: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  // flex-start, not centre: with a name long enough to take two lines the cog
+  // must stay in the CORNER, not drift down to the middle of the title.
+  panelHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  // The flexible side, so the cog is pushed to the trailing edge and the name
+  // wraps into whatever is left rather than shoving it off.
+  panelTitle: { flex: 1, minWidth: 0 },
+  // The words and the pictures. TOP-aligned, not centred: the band is twice
+  // the height the count needs, and centring the count against it parked it
+  // in the middle of the panel with the title stranded at the top — a name
+  // and its note have to read as one block, which is the whole reason the
+  // caption below is tightened the way it is.
+  panelBody: { flexDirection: 'row', alignItems: 'flex-start', gap: PANEL_BODY_GAP, marginTop: 6 },
+  panelNote: { flex: 1, minWidth: 0 },
+  panelFaces: { flexDirection: 'row', marginTop: 8, paddingHorizontal: 2 },
   collage: {
     width: '100%',
     borderRadius: 9,
@@ -645,6 +707,10 @@ const styles = StyleSheet.create({
   // Square, for the one card that owns the full width: a corner arc only
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },
+  // …and inside a panel there IS surface on the other side of it again, so
+  // the band is rounded — one step tighter than the panel's own 18 so the two
+  // arcs read as nested rather than as a near-miss.
+  collageInPanel: { borderRadius: 12 },
   pane: { overflow: 'hidden' },
   heroPane: { width: '65%', height: '100%' },
   sideColumn: { width: '35%', height: '100%' },
