@@ -15,7 +15,9 @@ describe('playheadReport', () => {
   test('a long track is drawn when its clocks turn, not on every reading', () => {
     // 43 minutes: 40 readings, and the line itself moves too little to see.
     const drawn = play(20, 2588);
-    expect(drawn).toBeLessThanOrEqual(24);
+    // Twenty turns of the clocks, and the line's own steps where they fall between.
+    expect(drawn).toBeLessThanOrEqual(20 + Math.ceil((20 / 2588) * LINE_STEPS / 2));
+    expect(drawn).toBeGreaterThanOrEqual(20);
   });
 
   test('the two clocks always add up to the track', () => {
