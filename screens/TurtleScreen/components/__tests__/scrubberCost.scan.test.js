@@ -49,7 +49,10 @@ const SCRUB_CODE = codeOnly(SCRUB);
 const styleBody = (name) => {
   const at = SCRUB.indexOf(`const ${name} = useAnimatedStyle(`);
   expect(at).toBeGreaterThan(-1);
-  return SCRUB.slice(at, SCRUB.indexOf('\n  });', at));
+  // Both ways a style can end: `});` for a block body, `}));` for an object.
+  const len = SCRUB.slice(at).search(/\n {2}\}\)?\);/);
+  expect(len).toBeGreaterThan(-1);
+  return SCRUB.slice(at, at + len);
 };
 
 describe('the rail’s per-frame worklets', () => {
@@ -65,6 +68,28 @@ describe('the rail’s per-frame worklets', () => {
     expect(SCRUB).toMatch(/const bubbleScale = useDerivedValue\(\s*\(\) => withSpring\(dragging\.value === 1/);
     expect(styleBody('thumbStyle')).toContain('scale: thumbScale.value');
     expect(styleBody('bubbleStyle')).toContain('scale: bubbleScale.value');
+  });
+
+  /**
+   * Mark, 2026-12-30: "when music is playing the photo grid is still fluid
+   * 60fps". iOS's own report on the photo grid put a third of the main thread
+   * in Reanimated committing the view tree from the display clock.
+   *
+   * Two facts of Reanimated 4.1 make that out of nothing. A value under
+   * `withDelay` is WRITTEN every frame it waits, changed or not, and
+   * `visible` waits 1.4 s after every movement. And a style holding a
+   * `transform` list is never equal to its last self, because the list is
+   * compared by reference. So a transform style that reads `visible`, or a
+   * scroll position at full precision, is a whole commit per frame. These
+   * read derived values, which do stop at an equal number.
+   */
+  test('THE PHOTO RAIL’S TRANSFORM STYLES READ NOTHING THAT IS WRITTEN EVERY FRAME', () => {
+    ['thumbStyle', 'bubbleStyle'].forEach((name) => {
+      expect(codeOnly(styleBody(name))).not.toMatch(/\b(visible|frac|trackH|scrollY|awake)\.value/);
+    });
+    expect(SCRUB_CODE).toMatch(/const railShown = useDerivedValue\(\s*\(\) => Math\.round\(visible\.value \* 100\) \/ 100/);
+    expect(SCRUB_CODE).toMatch(/const thumbY = useDerivedValue\([\s\S]{0,220}snapPixel\(/);
+    expect(SCRUB_CODE).toMatch(/const bubbleY = useDerivedValue\([\s\S]{0,320}snapPixel\(/);
   });
 
   test('countStyle MAY keep its timings — it only moves when dragging does', () => {

@@ -40,7 +40,7 @@ import React, { memo, useEffect, useMemo, useState } from 'react';
 // motion is the list's own native scroll node and has to be that same node
 // or the line's top edge and the row it sits on disagree by a frame — and
 // under a busy JS thread by much more than that. See headStart.
-import { Animated as RNAnimated, Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
+import { Animated as RNAnimated, PixelRatio, Platform, StyleSheet, Text, TextInput, Vibration, View } from 'react-native';
 import Reanimated, {
   Easing,
   useSharedValue,
@@ -60,6 +60,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
 import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
+import { snapPixel } from '../../../utils/snapPixel';
 
 // Haptics: expo-haptics once the dev app is rebuilt with it; a 4ms vibration
 // on Android until then; silent no-op on iOS without the module.
@@ -916,6 +917,8 @@ const RailHead = ({ colors, right, width, style }) => (
     <LinearGradient pointerEvents="none" colors={colors} style={StyleSheet.absoluteFill} />
   </RNAnimated.View>
 );
+// Physical pixels per point. A number, because a worklet freezes what it sees.
+const PIXELS = PixelRatio.get();
 const HIDE_DELAY_MS = 1400;  // idle time before the rail fades
 /**
  * ── THE SHAPE GOES WHEN THE MOVEMENT DOES ──────────────────────────────────
@@ -2003,15 +2006,34 @@ const TimelineScrubber = ({
   // The PHOTO rail's dot, and only that one: the index's own mark is the
   // thumb on the track (`handleStyle`), which rides the slot the letters are
   // printed on. There is no lens any more — see the JSX.
-  const thumbStyle = useAnimatedStyle(() => {
+  //
+  // ── WHAT THESE TWO STYLES MAY READ ─────────────────────────────────────
+  //
+  // Only the three values below, and the springs. A style with a `transform`
+  // list is sent to the view tree every time it RUNS, equal or not (the list
+  // is compared by reference), and each send is a commit of the whole tree
+  // on the main thread. `visible` is written on every frame of the 1.4 s it
+  // waits to fade, and `frac` on every frame of a scroll, so a style reading
+  // either was sixty commits a second for as long as the rail was showing: a
+  // third of the main thread, on iOS's own count. A derived value stops at an
+  // equal number, so these wake a style only when a pixel really changes.
+  const railShown = useDerivedValue(() => Math.round(visible.value * 100) / 100);
+  const thumbY = useDerivedValue(() => {
     const vf = inverted ? 1 - frac.value : frac.value;
-    return {
-      transform: [
-        { translateY: vf * Math.max(0, trackH.value - THUMB) },
-        { scale: thumbScale.value },
-      ],
-    };
+    return snapPixel(vf * Math.max(0, trackH.value - THUMB), PIXELS);
   });
+  const bubbleY = useDerivedValue(() => {
+    const vf = inverted ? 1 - frac.value : frac.value;
+    const y = vf * Math.max(0, trackH.value - THUMB) + THUMB / 2;
+    return snapPixel(Math.min(Math.max(y, 26), Math.max(26, trackH.value - 26)), PIXELS);
+  });
+
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: thumbY.value },
+      { scale: thumbScale.value },
+    ],
+  }));
 
   /**
    * The handle rides the SAME point the notch does — `slotTop + slotPos *
@@ -2028,18 +2050,13 @@ const TimelineScrubber = ({
     ],
   }));
 
-  const bubbleStyle = useAnimatedStyle(() => {
-    const vf = inverted ? 1 - frac.value : frac.value;
-    const y = vf * Math.max(0, trackH.value - THUMB) + THUMB / 2;
-    const clamped = Math.min(Math.max(y, 26), Math.max(26, trackH.value - 26));
-    return {
-      opacity: visible.value,
-      transform: [
-        { translateY: clamped },
-        { scale: bubbleScale.value },
-      ],
-    };
-  });
+  const bubbleStyle = useAnimatedStyle(() => ({
+    opacity: railShown.value,
+    transform: [
+      { translateY: bubbleY.value },
+      { scale: bubbleScale.value },
+    ],
+  }));
 
   // Count line grows in only while dragging — the compact pill stays terse.
   const countStyle = useAnimatedStyle(() => ({
