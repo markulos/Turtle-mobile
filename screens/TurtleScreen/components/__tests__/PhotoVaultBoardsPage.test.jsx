@@ -363,6 +363,9 @@ describe('PhotoVaultBoardsPage', () => {
       expect(getItemLayout(null, 0)).toEqual({ index: 0, length: step, offset: above });
       expect(getItemLayout(null, 112)).toEqual({ index: 112, length: step, offset: above + 112 * step });
 
+      // …and what is mounted but off screen is not walked on every frame.
+      expect(ref.current.props.removeClippedSubviews).toBe(true);
+
       // Two-up cards and search rows are other shapes, so neither may use it.
       await fireEvent.press(view.getByLabelText('Show boards two to a row'));
       await waitFor(() => expect(ref.current.props.numColumns).toBe(2));

@@ -785,6 +785,12 @@ const PhotoVaultBoardsPage = forwardRef(({
         // Panels only: two-up cards and search rows are other shapes, and far
         // fewer of them are ever mounted.
         windowSize={!searching && columns === 1 ? LIST_WINDOW : undefined}
+        // The third part of keeping every row mounted. On each commit and each
+        // step of a scroll React Native walks every view in the list; told
+        // this, it takes a row that is off screen out of the page and does not
+        // look inside it. 60% of the main thread in a fling without it.
+        // Never flips on a mounted list: `key` changes with the layout.
+        removeClippedSubviews={!searching && columns === 1}
         getItemLayout={!searching && columns === 1 ? panelLayout : undefined}
         // The chrome rides an Animated.event on this prop. Left at the default
         // iOS coalesces scroll events down to a trickle, and one-for-one
