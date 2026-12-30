@@ -541,9 +541,16 @@ describe('PhotoVaultBoardCard', () => {
         />,
       );
 
-      // Every cover moves, not just the face.
-      expect(view.getAllByTestId(/board-cover-drift-/)).toHaveLength(3);
-      const layer = StyleSheet.flatten(view.getByTestId('board-cover-drift-hero').props.style);
+      // Every cover moves, and they move as ONE layer. A layer per cover is
+      // what took this page to 51 frames a second: React Native updates each
+      // of them every frame of a scroll, for every mounted row.
+      expect(view.getAllByTestId(/drift/)).toHaveLength(1);
+      const band = view.getByTestId('board-drift');
+      expect(within(band).getAllByTestId(/^board-cover-/)).toHaveLength(3);
+      const layer = StyleSheet.flatten(band.props.style);
+      expect(layer.transform).toHaveLength(1);
+      // The panes still sit side by side inside it.
+      expect(layer.flexDirection).toBe('row');
       // OVERSCANNED by the drift distance: without this the pane shows a
       // strip of empty surface at each end of the travel.
       expect(layer.top).toBeLessThan(0);
@@ -564,7 +571,7 @@ describe('PhotoVaultBoardCard', () => {
           onLongPress={jest.fn()}
         />,
       );
-      expect(view.queryAllByTestId(/board-cover-drift-/)).toHaveLength(0);
+      expect(view.queryAllByTestId(/drift/)).toHaveLength(0);
       expect(view.getAllByTestId(/board-cover-/)).toHaveLength(3);
     });
   });

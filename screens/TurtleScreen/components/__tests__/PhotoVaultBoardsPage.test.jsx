@@ -341,12 +341,13 @@ describe('PhotoVaultBoardsPage', () => {
       const withCovers = [{ ...boards[0], covers: ['/a', '/b', '/c', '/d'] }];
       const { view } = await renderPage({ scrollY, boards: withCovers });
 
-      expect(view.queryByTestId('board-cover-drift-hero')).toBeNull();
+      const drift = () => StyleSheet.flatten(view.getByTestId('board-drift').props.style).transform;
+      expect(drift()).toBeUndefined();
 
       const slot = view.getByLabelText('Warm interiors, 47 items, updated 2d').parent;
       await fireEvent(slot, 'layout', { nativeEvent: { layout: { height: 200, width: 402 } } });
 
-      expect(view.getByTestId('board-cover-drift-hero')).toBeTruthy();
+      expect(drift()).toHaveLength(1);
     });
 
     test('two-up never drifts — that much travel inside a small pane is a wobble', async () => {
@@ -357,7 +358,7 @@ describe('PhotoVaultBoardsPage', () => {
       await fireEvent.press(view.getByLabelText('Show boards two to a row'));
       await waitFor(() => expect(ref.current.props.numColumns).toBe(2));
 
-      expect(view.queryByTestId('board-cover-drift-hero')).toBeNull();
+      expect(view.queryByTestId('board-drift')).toBeNull();
     });
 
     test('the key is a 44-point target and leaves with the sort chips during a search', async () => {

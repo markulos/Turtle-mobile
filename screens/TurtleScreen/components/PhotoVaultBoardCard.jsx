@@ -19,13 +19,9 @@ const PARALLAX = 10;
 // placeholder, so the cheap already-cached image paints on the first frame and
 // the big one swaps in when it lands — a lazy upgrade, not a blocking load.
 // Every other pane keeps requesting the small thumbnail alone.
-//
-// `drift` is the parallax node (or null). The image is then OVERSCANNED by the
-// drift distance top and bottom, so the pane never shows daylight above or
-// below the photograph at the ends of the travel.
-const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
+const Cover = ({ path, slot, resolveCoverUrl, hiResPath }) => {
   const uri = resolveCoverUrl(hiResPath || path);
-  const image = (
+  return (
     <>
       <Image
         testID={`board-cover-${slot}`}
@@ -64,16 +60,6 @@ const Cover = ({ path, slot, resolveCoverUrl, hiResPath, drift }) => {
         />
       </View>
     </>
-  );
-  if (!drift) return image;
-  return (
-    <Animated.View
-      testID={`board-cover-drift-${slot}`}
-      pointerEvents="none"
-      style={[styles.driftLayer, { transform: [{ translateY: drift }] }]}
-    >
-      {image}
-    </Animated.View>
   );
 };
 
@@ -365,8 +351,19 @@ function PhotoVaultBoardCard({
 }) {
   const covers = board.covers || [];
 
-  // Native-driven: the transform never touches JS once it is built, so a
-  // flung list costs the same as it did before the drift existed.
+  /**
+   * ONE moving layer per row, never one per cover.
+   *
+   * "Native-driven" is not free. On every frame of a scroll React Native walks
+   * every node fed by the offset and pushes its view a new set of props, on
+   * the main thread, whether or not the row is on screen and whether or not
+   * the number changed; and each time a finger lifts, every one of them
+   * renders again in JS. The list keeps about ten screens of rows mounted each
+   * way, so a layer per cover was hundreds of those a frame: 51 frames a
+   * second in a fling on an iPhone 13, against 58 for the photo grid
+   * (2026-12-30). The covers of a row all move by the same amount, so the
+   * band moves as one and the picture is the same.
+   */
   const drift = useMemo(() => {
     if (!scrollY || anchorY == null) return null;
     // A screen of scrolling each side of the row's own position. The window
@@ -437,14 +434,16 @@ function PhotoVaultBoardCard({
            however many there are, so it is always the widest thing in the
            band and the group still reads as "the board, then what else is
            on it". */
-        <>
+        <Animated.View
+          testID="board-drift"
+          style={[styles.driftLayer, drift && { transform: [{ translateY: drift }] }]}
+        >
           <View testID="board-hero-pane" style={[styles.pane, styles.heroShare]}>
             <Cover
               path={covers[0]}
               slot="hero"
               resolveCoverUrl={resolveCoverUrl}
               hiResPath={board.heroHiRes}
-              drift={drift}
             />
           </View>
           {STRIP_SLOTS.slice(0, covers.length - 1).map((slot, i) => (
@@ -453,10 +452,10 @@ function PhotoVaultBoardCard({
               testID={`board-strip-pane-${i}`}
               style={[styles.pane, styles.previewShare]}
             >
-              <Cover path={covers[i + 1]} slot={slot} resolveCoverUrl={resolveCoverUrl} drift={drift} />
+              <Cover path={covers[i + 1]} slot={slot} resolveCoverUrl={resolveCoverUrl} />
             </View>
           ))}
-        </>
+        </Animated.View>
       ) : (
         <>
           <View testID="board-hero-pane" style={[styles.pane, styles.heroPane]}>
@@ -465,18 +464,17 @@ function PhotoVaultBoardCard({
               slot="hero"
               resolveCoverUrl={resolveCoverUrl}
               hiResPath={board.heroHiRes}
-              drift={drift}
             />
           </View>
           <View style={styles.sideColumn}>
             <View style={[styles.pane, styles.topPane]}>
               {covers[1]
-                ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} drift={drift} />
+                ? <Cover path={covers[1]} slot="top" resolveCoverUrl={resolveCoverUrl} />
                 : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
             </View>
             <View style={[styles.pane, styles.bottomPane]}>
               {covers[2]
-                ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} drift={drift} />
+                ? <Cover path={covers[2]} slot="bottom" resolveCoverUrl={resolveCoverUrl} />
                 : <View style={[StyleSheet.absoluteFillObject, { backgroundColor: theme.colors.surfaceHighlight }]} />}
             </View>
           </View>
@@ -862,9 +860,11 @@ const styles = StyleSheet.create({
   previewShare: { flex: PREVIEW_OF_FACE, height: '100%' },
   topPane: { height: '50%' },
   bottomPane: { height: '50%' },
-  // The parallax layer, overscanned by the drift so the pane never shows
-  // daylight at either end of the travel.
-  driftLayer: { position: 'absolute', left: 0, right: 0, top: -PARALLAX, bottom: -PARALLAX },
+  // The parallax layer: the whole band of panes, overscanned by the drift so
+  // it never shows daylight at either end of the travel. The band clips it.
+  driftLayer: {
+    position: 'absolute', left: 0, right: 0, top: -PARALLAX, bottom: -PARALLAX, flexDirection: 'row',
+  },
   // A third of the way to a full self-multiply. At 1.0 the covers go to
   // src², which is a dramatic, contrasty look; at 0.35 the shadows gain
   // depth and the highlights stay where they were, which is the darkening
