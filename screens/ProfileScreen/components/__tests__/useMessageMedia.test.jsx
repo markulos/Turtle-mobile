@@ -34,15 +34,26 @@ function deferred() {
   return { promise, settle, fail };
 }
 
-/** The hook's answer, as a sorted string — the hook returns a Set. */
+/**
+ * The hook's answer, as two sorted strings — it reports videos AND tracks
+ * now, because a song cannot be drawn as a frame while the lookup is in
+ * flight (see isAudio) and its card needs the name this carries.
+ */
 function Probe({ messages }) {
-  const videos = useMessageMedia(messages);
-  return <Text testID="videos">{[...videos].sort().join(',')}</Text>;
+  const { videos, tracks } = useMessageMedia(messages);
+  return (
+    <>
+      <Text testID="videos">{[...videos].sort().join(',')}</Text>
+      <Text testID="tracks">{[...tracks.keys()].sort().join(',')}</Text>
+      <Text testID="names">{[...tracks.values()].map((t) => t.name || '?').sort().join(',')}</Text>
+    </>
+  );
 }
 
 /** The hook's answer, read off the view rather than the module-level `screen`:
  *  this file unmounts and re-renders, and only the view is certainly current. */
 const shown = (view) => view.getByTestId('videos').props.children;
+const songs = (view) => view.getByTestId('tracks').props.children;
 const flush = () => act(async () => { await Promise.resolve(); });
 
 beforeEach(() => {
@@ -177,6 +188,41 @@ describe('useMessageMedia', () => {
     await flush();
 
     expect(shown(view)).toBe('41');
+  });
+
+  /**
+   * ── A TRACK IS NEITHER ────────────────────────────────────────────────
+   *
+   * Mark, 2026-12-23: a track shared from the music vault now lands in the
+   * conversation. It cannot be drawn as a frame — the display tier answers
+   * for a song with its cover or with nothing — so the hook carries the ROW
+   * for an audio attachment, not just its id: the card is made of the name
+   * and the cover this brings back.
+   */
+  it('reports a track with its row, and never as a video', async () => {
+    mockApi.get.mockResolvedValue({
+      items: [
+        { id: '41', type: 'video' },
+        { id: '42', type: 'audio', name: 'Caribbean Blue', thumbnailUrl: '/t/42.webp', blurhash: 'L00' },
+        { id: '43', type: 'image' },
+      ],
+    });
+
+    const view = await render(<Probe messages={thread('41', '42', '43')} />);
+    await flush();
+
+    expect(shown(view)).toBe('41');
+    expect(songs(view)).toBe('42');
+    expect(view.getByTestId('names').props.children).toBe('Caribbean Blue');
+  });
+
+  it('believes the mime when the server has no type for it', async () => {
+    // The same fallback isVideo has, and for the same reason: a row typed
+    // before that column was filled in is still a song.
+    mockApi.get.mockResolvedValue({ items: [{ id: '42', mimeType: 'audio/mpeg', name: 'Old import' }] });
+    const view = await render(<Probe messages={thread('42')} />);
+    await flush();
+    expect(songs(view)).toBe('42');
   });
 
   it('treats an id the server omits as a picture rather than throwing', async () => {

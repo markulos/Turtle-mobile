@@ -58,6 +58,25 @@ export function isVideo(m) {
 }
 
 /**
+ * Is this attachment a TRACK?
+ *
+ * The third of the same family, and the one that cannot be drawn as a frame
+ * at all. A photo and a video are both a picture until you press them; a song
+ * has no picture of its own — the display tier answers for it with its cover
+ * or with nothing, so a message carrying one used to be a black square you
+ * could tap to see a black square.
+ *
+ * Mark, 2026-12-23: "when sharing a track from music to another user in pond
+ * share it in messages too" — which only means anything if the thing that
+ * arrives says what it is.
+ */
+export function isAudio(m) {
+  if (!m) return false;
+  if (m.type) return m.type === 'audio';
+  return String(m.mimeType || '').startsWith('audio/');
+}
+
+/**
  * What PLAYS a video addressed by id alone — `GET /api/media/video/:id`.
  *
  * The counterpart to viewerImageUrl, and it exists for the same reason that

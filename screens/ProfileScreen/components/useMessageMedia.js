@@ -1,5 +1,6 @@
 /**
- * useMessageMedia — which of a thread's attachments are videos.
+ * useMessageMedia — what a thread's attachments actually ARE: which are
+ * videos, and which are tracks.
  *
  * ── Why a lookup at all, when the pictures need none ───────────────────────
  *
@@ -50,7 +51,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useServer } from '../../../context/ServerContext';
-import { BY_IDS_MAX, chunkIds, isVideo } from '../../../utils/mediaAttachments';
+import { BY_IDS_MAX, chunkIds, isAudio, isVideo } from '../../../utils/mediaAttachments';
 import { attachmentIdsOf } from '../../../utils/messageAttachments';
 
 /** Every attachment id in the thread that we have not already asked about. */
@@ -68,13 +69,20 @@ export function unaskedIds(messages, asked) {
 }
 
 /**
- * @returns {Set<string>} the ids known to be videos. An id missing from it is
- *   "a picture, or not answered for yet" — which are the same thing to a
- *   caller, because both draw as the still the display tier already gave them.
+ * @returns {{videos: Set<string>, tracks: Map<string, object>}}
+ *   `videos` — the ids known to be videos. An id missing from it is "a
+ *   picture, or not answered for yet", which are the same thing to a caller:
+ *   both draw as the still the display tier already gave them.
+ *
+ *   `tracks` — id → its row, for the attachments that are AUDIO. A song is
+ *   the one kind that cannot be drawn as a frame while it waits (see
+ *   `isAudio`), so this carries the name and the cover rather than just
+ *   saying which ids they are. Missing until the answer lands, which is why
+ *   the card it feeds is rendered from the attachment id and filled in after.
  */
 export default function useMessageMedia(messages) {
   const { api } = useServer();
-  const [videos, setVideos] = useState(() => new Set());
+  const [media, setMedia] = useState(() => ({ videos: new Set(), tracks: new Map() }));
   const askedRef = useRef(new Set());
   // The hook's own life, which is what a request in flight is allowed to
   // outlive a render by. Declared above the lookup so it is armed first on a
@@ -96,13 +104,18 @@ export default function useMessageMedia(messages) {
         try {
           const r = await api.get(`/media/by-ids?ids=${encodeURIComponent(batch.join(','))}`);
           if (!aliveRef.current) return;
-          const found = (Array.isArray(r?.items) ? r.items : []).filter(isVideo);
-          if (found.length === 0) continue;
-          setVideos((prev) => {
-            const next = new Set(prev);
-            for (const m of found) next.add(String(m.id));
-            return next;
-          });
+          const items = Array.isArray(r?.items) ? r.items : [];
+          const clips = items.filter(isVideo);
+          const songs = items.filter(isAudio);
+          if (clips.length === 0 && songs.length === 0) continue;
+          setMedia((prev) => ({
+            videos: clips.length
+              ? new Set([...prev.videos, ...clips.map((m) => String(m.id))])
+              : prev.videos,
+            tracks: songs.length
+              ? new Map([...prev.tracks, ...songs.map((m) => [String(m.id), m])])
+              : prev.tracks,
+          }));
         } catch {
           // Quiet, but NOT forgotten: un-marked, so the next refetch of the
           // thread asks again. Staying marked would spend one failed request
@@ -113,5 +126,5 @@ export default function useMessageMedia(messages) {
     })();
   }, [messages, api]);
 
-  return videos;
+  return media;
 }
