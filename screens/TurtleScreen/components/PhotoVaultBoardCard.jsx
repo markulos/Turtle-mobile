@@ -92,7 +92,15 @@ const withAlpha = (color, hexAlpha) => (
 // who has opened it.
 //
 // Only shared boards mount this, so no animation runs for the ordinary case.
-const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress }) {
+//
+// `compact` drops the caps label and keeps the flashing dot. The panel layout
+// (Mark, 2026-12-30) gives the words half a panel, and a title plus a 78pt
+// pill plus the cog does not fit in it — "MBC 2026" wrapped onto two lines to
+// make room for a word. The name is the content; the badge is a note about
+// it, so the badge is what gives way. Same target, same label, same way in to
+// the insights page — it is the SEARCH ROW's marker, which is a bare dot for
+// exactly this reason.
+const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false }) {
   const tint = theme.colors.accentInfo || theme.colors.primary;
   const flash = useRef(new Animated.Value(0)).current;
 
@@ -122,6 +130,7 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress }) {
       hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
       style={({ pressed }) => [
         styles.sharedPill,
+        compact && styles.sharedPillCompact,
         { backgroundColor: withAlpha(tint, pressed ? '3D' : '24'), opacity: pressed ? 0.9 : 1 },
       ]}
     >
@@ -135,7 +144,9 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress }) {
           },
         ]}
       />
-      <Text style={[styles.sharedPillText, { color: theme.colors.accentInk }]}>SHARED</Text>
+      {compact ? null : (
+        <Text style={[styles.sharedPillText, { color: theme.colors.accentInk }]}>SHARED</Text>
+      )}
     </Pressable>
   );
 });
@@ -363,10 +374,8 @@ function PhotoVaultBoardCard({
         // glyph with no band under it.
         { backgroundColor: wide ? theme.colors.surfaceHighlight : theme.colors.surfaceElevated },
         fullBleed && styles.collageFlush,
-        // Inside a panel the band is a thing ON a surface again, so the
-        // corners come back — a little tighter than the panel's own, which is
-        // what keeps a radius nested inside a radius from reading as a
-        // mistake.
+        // In a panel the band is the panel's right-hand end: square where it
+        // meets the words, the panel's own arc where it meets the page.
         wide && styles.collageInPanel,
       ]}
     >
@@ -488,53 +497,74 @@ function PhotoVaultBoardCard({
    *   · THE COG goes to the TOP RIGHT, the corner a panel has and a bleeding
    *     row does not. It is out of the pictures' way entirely now rather than
    *     wedged between them and the words.
-   *   · THE PICTURES start at the MIDWAY MARK: the band is exactly half the
-   *     panel's content box and the words have the other half, and it is
-   *     centred against them rather than hung off the top.
+   *   · THE PICTURES are the panel's RIGHT-HAND END (Mark, 2026-12-30: "make
+   *     the thumbnail be full height of the board and border radius only on
+   *     the right edge"). Half the panel wide, starting at the midway mark,
+   *     and no padding anywhere around them — the band's right corners ARE
+   *     the panel's right corners, at the same arc, and its height IS the
+   *     panel's height.
+   *
+   * What follows from that last one: the words are a column beside the band
+   * rather than rows stacked above it, vertically centred against it; and the
+   * cog can no longer sit at the panel's own right edge, because that edge is
+   * a photograph. It keeps the top-right of the WORDS, which is as far right
+   * as a grey glyph can go without needing a scrim to be legible on somebody's
+   * holiday snap.
+   *
+   * The panel is LIGHTER than the page in both modes — `surfaceRaised`, the
+   * one rung the light ramp has above the page. See ThemeContext.
    *
    * The gutter between panels belongs to the LIST, not to the panel, for the
    * same reason the ridge did — see `panelSlot` on the page.
    */
   if (wide) {
-    // What the note line can spare for faces: the words' own half, less the
-    // body's gap and a floor kept for the count itself.
-    const faceRoom = Math.max(0, width - PANEL_PAD * 2 - picturesW - PANEL_BODY_GAP);
+    // What the count line can spare for faces, once the count itself has had
+    // its floor. The words have half a panel, less their own padding.
+    const faceRoom = Math.max(
+      0,
+      width - picturesW - PANEL_PAD_LEFT - PANEL_PAD_RIGHT - NAME_FLOOR,
+    );
     return (
       <Pressable
         {...pressProps}
         style={({ pressed }) => [
           styles.panel,
-          { width, backgroundColor: theme.colors.surfaceElevated },
+          { width, backgroundColor: theme.colors.surfaceRaised },
           // Empty in dark mode, where tone already separates the panel from
           // the page (utils/surfaceDepth). No border either way: the fill and
           // the lift are the edge.
+          //
+          // And NO `overflow: 'hidden'` to clip the band's corners — that is
+          // `masksToBounds` on iOS, which clips the shadow away with them.
+          // The band rounds its own two corners instead.
           depth(theme),
           press({ pressed }),
         ]}
       >
-        <View style={styles.panelHeader}>
-          <Text
-            style={[styles.name, styles.nameWide, styles.panelTitle, { color: theme.colors.textPrimary }]}
-            numberOfLines={2}
-          >
-            {board.name}
-          </Text>
-          {board.isLive ? (
-            <SharedBadge
-              theme={theme}
-              boardName={board.name}
-              onPress={() => onPressShared?.(board.name)}
-            />
-          ) : null}
-          {/* THE TOP RIGHT. All Photos carries none — the whole library is
-              not a thing you share. */}
-          {onPressShareSettings ? (
-            <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
-          ) : null}
-        </View>
+        <View style={styles.panelWords}>
+          <View style={styles.panelHeader}>
+            <Text
+              style={[styles.name, styles.nameWide, styles.panelTitle, { color: theme.colors.textPrimary }]}
+              numberOfLines={2}
+            >
+              {board.name}
+            </Text>
+            {board.isLive ? (
+              <SharedBadge
+                compact
+                theme={theme}
+                boardName={board.name}
+                onPress={() => onPressShared?.(board.name)}
+              />
+            ) : null}
+            {/* All Photos carries none — the whole library is not a thing
+                you share. */}
+            {onPressShareSettings ? (
+              <ShareCog board={board} theme={theme} onPress={onPressShareSettings} size={18} />
+            ) : null}
+          </View>
 
-        <View style={styles.panelBody}>
-          <View style={styles.panelNote}>
+          <View style={styles.panelCount}>
             <Text
               style={[styles.metadata, styles.metadataWide, { color: theme.colors.textMuted }]}
               numberOfLines={1}
@@ -542,22 +572,20 @@ function PhotoVaultBoardCard({
               {board.itemLabel ?? board.metadata}
               {board.recency ? `  ${board.recency}` : ''}
             </Text>
-            {/* Under the count rather than beside it: the words have half a
-                panel now, and "11701 items  today" already fills it. */}
+            {/* Beside the count, not under it: the panel is only as tall as
+                its pictures now, and a third line does not fit in that. */}
             {board.sharedWith?.length ? (
-              <View style={styles.panelFaces}>
-                <FaceStack
-                  people={board.sharedWith}
-                  available={faceRoom}
-                  size={FACE_SIZE}
-                  theme={theme}
-                  baseUrl={baseUrl}
-                />
-              </View>
+              <FaceStack
+                people={board.sharedWith}
+                available={faceRoom}
+                size={FACE_SIZE}
+                theme={theme}
+                baseUrl={baseUrl}
+              />
             ) : null}
           </View>
-          {collage}
         </View>
+        {collage}
       </Pressable>
     );
   }
@@ -638,24 +666,35 @@ const STRIP_SLOTS = ['strip-0', 'strip-1'];
 const PREVIEW_OF_FACE = 0.7;
 
 // ── The panel, one board to a row ────────────────────────────────────────────
-// Its own padding, and the gap between the words and the pictures.
-const PANEL_PAD = 14;
-const PANEL_BODY_GAP = 10;
+// The words' own padding. The pictures have NONE: they are the panel's right
+// hand end now, edge to edge (Mark, 2026-12-30).
+const PANEL_PAD_LEFT = 14;
+const PANEL_PAD_RIGHT = 10;
+const PANEL_PAD_V = 10;
+
+// Shared by the panel and the band, because the band's right corners ARE the
+// panel's right corners: "border radius only on the right edge (matching the
+// board panel border radius)".
+const PANEL_RADIUS = 18;
 
 // The band is as wide as a face plus its previews, measured in faces.
 const PICTURE_UNITS = 1 + STRIP_SLOTS.length * PREVIEW_OF_FACE;
 
 /**
- * How tall a panel's band of pictures is, given the panel's width.
+ * How tall a panel's band of pictures is, given the panel's width — which is
+ * also how tall the PANEL is, because the band runs its full height.
  *
- * The band takes the HALF of the content box the words do not want (Mark,
- * 2026-12-30: "the thumbnail in the midway mark"), and its height follows from
- * that width because the shapes inside it are fixed — a square face and two
- * narrower previews. So the page asks for it rather than choosing a number
- * that would have to be re-chosen every time the padding moved.
+ * The band takes half the panel (Mark, 2026-12-30: "the thumbnail in the
+ * midway mark"), and its height follows from that width because the shapes
+ * inside it are fixed — a square face and two narrower previews. Half the
+ * PANEL, not half the content box, since it reaches the edge rather than
+ * sitting inside the padding.
+ *
+ * The page asks for this rather than choosing a number, so it cannot go stale
+ * the next time the geometry moves.
  */
 export const picturesHeightFor = (panelWidth) => (
-  Math.round(((panelWidth - PANEL_PAD * 2) / 2) / PICTURE_UNITS)
+  Math.round((panelWidth / 2) / PICTURE_UNITS)
 );
 
 // Caption-row budget. The stack gets what is left after the cog, the SHARED
@@ -668,28 +707,39 @@ const NAME_FLOOR = 74;
 
 const styles = StyleSheet.create({
   card: { marginBottom: 26 },
-  // THE PANEL. No margin — the gutter between two of them belongs to the list
-  // (see `panelSlot` on the page) — and no border: the fill is the edge in
-  // dark mode and `depth` is the edge in light.
+  // THE PANEL. A ROW of two things: the words, and the band that ends it.
+  // `stretch` is what makes the band full height — it takes the panel's
+  // height, and since the band is the taller child it also SETS it.
+  //
+  // No padding here: the words carry their own and the pictures want none.
+  // No margin either — the gutter between two panels belongs to the list
+  // (`panelSlot` on the page). And no border: the fill is the edge in dark
+  // mode and `depth` is the edge in light.
   panel: {
-    borderRadius: 18,
-    paddingHorizontal: PANEL_PAD,
-    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    borderRadius: PANEL_RADIUS,
+  },
+  // The words' half. Centred against the pictures beside it, which is the
+  // only alignment that reads once the band is the full height of the panel.
+  panelWords: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: 'center',
+    paddingLeft: PANEL_PAD_LEFT,
+    paddingRight: PANEL_PAD_RIGHT,
+    paddingVertical: PANEL_PAD_V,
   },
   // flex-start, not centre: with a name long enough to take two lines the cog
-  // must stay in the CORNER, not drift down to the middle of the title.
+  // must stay at the TOP of it, not drift down to the middle of the title.
   panelHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   // The flexible side, so the cog is pushed to the trailing edge and the name
   // wraps into whatever is left rather than shoving it off.
   panelTitle: { flex: 1, minWidth: 0 },
-  // The words and the pictures. TOP-aligned, not centred: the band is twice
-  // the height the count needs, and centring the count against it parked it
-  // in the middle of the panel with the title stranded at the top — a name
-  // and its note have to read as one block, which is the whole reason the
-  // caption below is tightened the way it is.
-  panelBody: { flexDirection: 'row', alignItems: 'flex-start', gap: PANEL_BODY_GAP, marginTop: 6 },
-  panelNote: { flex: 1, minWidth: 0 },
-  panelFaces: { flexDirection: 'row', marginTop: 8, paddingHorizontal: 2 },
+  // The count and the faces, on one line directly under the name — no margin
+  // between, for the same reason the two-up caption has none: a name and its
+  // note are one block.
+  panelCount: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
   collage: {
     width: '100%',
     borderRadius: 9,
@@ -707,10 +757,16 @@ const styles = StyleSheet.create({
   // Square, for the one card that owns the full width: a corner arc only
   // reads as a corner when there is page on the other side of it.
   collageFlush: { borderRadius: 0 },
-  // …and inside a panel there IS surface on the other side of it again, so
-  // the band is rounded — one step tighter than the panel's own 18 so the two
-  // arcs read as nested rather than as a near-miss.
-  collageInPanel: { borderRadius: 12 },
+  // …and inside a panel the band IS the panel's right-hand end, so it is
+  // rounded ONLY on that edge, at the panel's own arc (Mark, 2026-12-30).
+  // The two corners coincide exactly with the panel's, which is why both
+  // read `PANEL_RADIUS` rather than each naming a number. The left edge is
+  // square: there is panel on the other side of it, not page.
+  collageInPanel: {
+    borderRadius: 0,
+    borderTopRightRadius: PANEL_RADIUS,
+    borderBottomRightRadius: PANEL_RADIUS,
+  },
   pane: { overflow: 'hidden' },
   heroPane: { width: '65%', height: '100%' },
   sideColumn: { width: '35%', height: '100%' },
@@ -801,6 +857,8 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.35)',
   },
   sharedPill: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 999 },
+  // Dot only. Square padding so it is a disc rather than a stubby pill.
+  sharedPillCompact: { paddingHorizontal: 5, paddingVertical: 5, gap: 0 },
   sharedDot: { width: 5, height: 5, borderRadius: 2.5 },
   sharedPillText: { fontSize: 9, fontWeight: '800', letterSpacing: 0.6 },
 });

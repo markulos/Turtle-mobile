@@ -52,6 +52,22 @@ describe('the light page is paper, not a lightbox', () => {
     const lums = RAMP.map((k) => rgb(LIGHT_THEME_COLORS[k]).reduce((a, b) => a + b, 0));
     for (let i = 1; i < lums.length; i += 1) expect(lums[i]).toBeLessThan(lums[i - 1]);
   });
+
+  // …and exactly one rung the other way. Without it there is no way to raise
+  // a panel off a light page at all, only a shadow implying it was raised.
+  test('surfaceRaised is the one rung ABOVE the page, and is still paper', () => {
+    const lum = (k) => rgb(LIGHT_THEME_COLORS[k]).reduce((a, b) => a + b, 0);
+    expect(lum('surfaceRaised')).toBeGreaterThan(lum('background'));
+    // A step, not a leap: no brighter than the gap between the page and the
+    // rung below it, or the panel stops being the same paper.
+    expect(lum('surfaceRaised') - lum('background'))
+      .toBeLessThanOrEqual(lum('background') - lum('surface'));
+    // Never the brightest thing the screen can make, same as the page.
+    expect(LIGHT_THEME_COLORS.surfaceRaised).not.toBe('#FFFFFF');
+    // And it carries the ramp's warmth rather than going cold at the top.
+    expect(Math.abs(deficit(LIGHT_THEME_COLORS.surfaceRaised)
+      - deficit(LIGHT_THEME_COLORS.background))).toBeLessThanOrEqual(1);
+  });
 });
 
 /**
@@ -71,7 +87,7 @@ describe('the dark page carries surfaces, not outlines', () => {
   });
 
   test('every rung above it is warm, by the same blue deficit as the light page', () => {
-    for (const key of ['surface', 'surfaceElevated', 'surfaceHighlight', 'inputBackground']) {
+    for (const key of ['surface', 'surfaceElevated', 'surfaceHighlight', 'surfaceRaised', 'inputBackground']) {
       const d = deficit(C[key]);
       expect(d).toBeGreaterThan(0);
       // Same ceiling as the light page: past this it is a tint somebody chose.

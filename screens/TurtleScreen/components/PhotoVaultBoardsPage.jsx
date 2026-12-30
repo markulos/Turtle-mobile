@@ -77,11 +77,12 @@ const TWO_UP_WIDTH = (SCREEN_WIDTH - EDGE_PAD * 2 - COLUMN_GAP) / 2;
 const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
 
 /**
- * How tall a panel's pictures are. DERIVED, not chosen: the band takes half
- * the panel's content box and the shapes inside it are fixed, so the card
- * works the height out from the width (`picturesHeightFor`). It used to be a
- * flat 76 tuned against a full-bleed row, which went wrong the moment the
- * padding either side of it changed.
+ * How tall a panel's pictures are — and so how tall the PANEL is, since the
+ * band runs its full height (Mark, 2026-12-30). DERIVED, not chosen: the band
+ * takes half the panel and the shapes inside it are fixed, so the card works
+ * the height out from the width (`picturesHeightFor`). It used to be a flat
+ * 76 tuned against a full-bleed row, which went wrong the moment the geometry
+ * either side of it changed.
  */
 const ONE_UP_PICTURES_H = picturesHeightFor(PANEL_WIDTH);
 const LOAD_ERROR_COPY = 'Unable to load boards';
@@ -141,28 +142,26 @@ const BoardRow = React.memo(function BoardRow({ board, theme, resolveCoverUrl, o
 
 // Shaped like the thing it stands in for, at whichever density is on — a
 // placeholder the wrong shape is a jump when the real thing lands. One board
-// to a row is a panel: a title across the top, the count on the left and a
-// band of pictures on the right. Two-up is a collage with its caption
+// to a row is a panel: the words on the left, and a band of pictures running
+// its full height on the right. Two-up is a collage with its caption
 // underneath.
 function BoardSkeleton({ index, theme, width, rowHeight }) {
   if (rowHeight) {
     return (
       <View
         testID={`board-skeleton-${index}`}
-        style={[styles.skeletonPanel, { width, backgroundColor: theme.colors.surfaceElevated }]}
+        style={[styles.skeletonPanel, { width, height: rowHeight, backgroundColor: theme.colors.surfaceRaised }]}
       >
-        <View style={[styles.skeletonLine, { marginTop: 0, backgroundColor: theme.colors.surfaceHighlight }]} />
-        <View style={styles.skeletonPanelBody}>
-          <View style={styles.skeletonRowText}>
-            <View style={[styles.skeletonMeta, { marginTop: 0, backgroundColor: theme.colors.surface }]} />
-          </View>
-          <View
-            style={[
-              styles.skeletonPictures,
-              { width: rowHeight * 2.4, height: rowHeight, backgroundColor: theme.colors.surfaceHighlight },
-            ]}
-          />
+        <View style={styles.skeletonPanelWords}>
+          <View style={[styles.skeletonLine, { marginTop: 0, backgroundColor: theme.colors.surfaceHighlight }]} />
+          <View style={[styles.skeletonMeta, { backgroundColor: theme.colors.surface }]} />
         </View>
+        <View
+          style={[
+            styles.skeletonPictures,
+            { width: width / 2, backgroundColor: theme.colors.surfaceHighlight },
+          ]}
+        />
       </View>
     );
   }
@@ -845,13 +844,12 @@ const styles = StyleSheet.create({
   gridRow: { gap: COLUMN_GAP },
   skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: COLUMN_GAP },
   skeleton: { marginBottom: 26 },
-  // The panel's shape: a title across the top, then the count on the left and
-  // a band of pictures on the right. Same radius and paddings as the real one
-  // — a placeholder the wrong shape is a jump when the content lands.
-  skeletonPanel: { borderRadius: 18, paddingHorizontal: 14, paddingVertical: 12 },
-  skeletonPanelBody: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  skeletonRowText: { flex: 1, minWidth: 0 },
-  skeletonPictures: { borderRadius: 12 },
+  // The panel's shape: the words on the left, a full-height band on the
+  // right rounded only on that edge. Same radius and paddings as the real
+  // one — a placeholder the wrong shape is a jump when the content lands.
+  skeletonPanel: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 18, overflow: 'hidden' },
+  skeletonPanelWords: { flex: 1, minWidth: 0, justifyContent: 'center', paddingLeft: 14, paddingRight: 10 },
+  skeletonPictures: { borderTopRightRadius: 18, borderBottomRightRadius: 18 },
   skeletonCollage: { borderRadius: 12 },
   skeletonCollageAspect: { aspectRatio: 1.46 },
   skeletonLine: { width: '68%', height: 16, borderRadius: 8, marginTop: 8, marginHorizontal: 2 },

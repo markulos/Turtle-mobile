@@ -207,6 +207,9 @@ export const DARK_THEME = {
     surface: '#141110',               // A warm step off the page
     surfaceElevated: '#1C1817',       // Elevated cards
     surfaceHighlight: '#262120',      // Highlight/selection
+    // Lighter than the page, which on a climbing ramp the elevated surface
+    // already is. The token exists for LIGHT mode, whose ramp descends.
+    surfaceRaised: '#1C1817',
     
     // Primary - White for contrast on black
     primary: '#FFFFFF',               // White
@@ -316,7 +319,19 @@ const LIGHT_THEME = {
     surface: '#EEECE9',
     surfaceElevated: '#E7E5E2',
     surfaceHighlight: '#DCDAD7',
-    
+
+    // The one rung ABOVE the page. The light ramp only ever descends — a
+    // surface is a step DOWN from what carries it — which means there was no
+    // way to raise a panel OFF the page in light mode, only `depth()`'s
+    // shadow hinting that it was. Mark, 2026-12-30, of the photo vault's
+    // boards: "make them lighter than the backdrop".
+    //
+    // Still paper, not a lightbox: one step up on the ramp's own tread,
+    // carrying the same blue deficit as every other rung, and short of
+    // #FFFFFF. In dark mode the ramp already climbs, so there it is simply
+    // the elevated surface by another name.
+    surfaceRaised: '#FCFAF7',
+
     primary: '#000000',
     primaryLight: '#333333',
     primaryDark: '#000000',

@@ -21,6 +21,7 @@ const theme = {
     background: '#000',
     surface: '#0a0a0a',
     surfaceElevated: '#111',
+    surfaceRaised: '#131313',
     surfaceHighlight: '#1a1a1a',
     border: '#222',
     primary: '#fff',
@@ -260,19 +261,23 @@ describe('PhotoVaultBoardsPage', () => {
       const screen = Dimensions.get('window').width;
       const panel = view.getByLabelText('Warm interiors, 47 items, updated 2d');
       const box = StyleSheet.flatten(panel.props.style);
-      expect(box.width).toBe(screen - PANEL_INSET * 2);
+      const panelW = screen - PANEL_INSET * 2;
+      expect(box.width).toBe(panelW);
       expect(box.borderRadius).toBeGreaterThan(0);
+      // Lighter than the page it sits on (Mark, 2026-12-30).
+      expect(box.backgroundColor).toBe(theme.colors.surfaceRaised);
 
-      // The pictures take the half of the panel's content box the words do
-      // not, and the height follows from that width rather than from a
+      // The pictures are the panel's right-hand half, running its full
+      // height, with the height following from that width rather than from a
       // number tuned against the old row.
       const band = StyleSheet.flatten(within(panel).getByTestId('board-collage').props.style);
-      expect(band.height).toBe(picturesHeightFor(screen - PANEL_INSET * 2));
-      expect(band.borderRadius).toBeGreaterThan(0);
+      expect(band.height).toBe(picturesHeightFor(panelW));
       expect(band.aspectRatio).toBeUndefined();
-      // Half, to within the rounding of a preview pane's width.
-      const half = (screen - PANEL_INSET * 2 - 14 * 2) / 2;
-      expect(Math.abs(band.width - half)).toBeLessThanOrEqual(2);
+      expect(Math.abs(band.width - panelW / 2)).toBeLessThanOrEqual(2);
+      // Rounded on the right edge only, matching the panel's own arc.
+      expect(band.borderTopRightRadius).toBe(box.borderRadius);
+      expect(band.borderBottomRightRadius).toBe(box.borderRadius);
+      expect(band.borderRadius).toBe(0);
     });
 
     test('NO rule between panels — the gutter is what divides them', async () => {

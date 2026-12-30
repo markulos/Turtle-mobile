@@ -11,6 +11,7 @@ const theme = {
   colors: {
     background: '#000',
     surfaceElevated: '#111',
+    surfaceRaised: '#131313',
     surfaceHighlight: '#1a1a1a',
     border: '#222',
     textPrimary: '#fff',
@@ -233,17 +234,28 @@ describe('PhotoVaultBoardCard', () => {
     // header text wrap around". One test per clause, because each is a thing
     // that can be lost on its own.
 
-    test('is a PANEL: a rounded, filled surface with no border', async () => {
+    test('is a PANEL: a rounded surface LIGHTER than the page, with no border', async () => {
       const view = await wideCard();
       const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
 
       expect(panel.borderRadius).toBeGreaterThan(0);
-      expect(panel.backgroundColor).toBe(theme.colors.surfaceElevated);
+      // Mark, 2026-12-30: "make them lighter than the backdrop". The light
+      // ramp descends, so `surfaceElevated` is DARKER than the page there —
+      // `surfaceRaised` is the one rung that goes the other way.
+      expect(panel.backgroundColor).toBe(theme.colors.surfaceRaised);
+      expect(panel.backgroundColor).not.toBe(theme.colors.surfaceElevated);
       // The fill and the lift are the edge; a drawn one on top of both is the
       // chrome §8 is about.
       expect(panel.borderWidth).toBeUndefined();
-      // Padding on BOTH sides now — nothing runs off the screen any more.
-      expect(panel.paddingHorizontal).toBe(14);
+      // A ROW of two things, and the band stretches to the panel's height.
+      expect(panel.flexDirection).toBe('row');
+      expect(panel.alignItems).toBe('stretch');
+      // NO padding of its own: the words carry theirs, the pictures want
+      // none. And no `overflow: hidden` — on iOS that is masksToBounds,
+      // which would clip `depth`'s shadow away with the corners.
+      expect(panel.paddingHorizontal).toBeUndefined();
+      expect(panel.paddingVertical).toBeUndefined();
+      expect(panel.overflow).toBeUndefined();
       // The gutter between two panels belongs to the list, not to the panel.
       expect(panel.marginBottom).toBeUndefined();
     });
@@ -263,6 +275,35 @@ describe('PhotoVaultBoardCard', () => {
       expect(StyleSheet.flatten(view.getByText('Warm interiors').props.style).flex).toBe(1);
     });
 
+    test('a shared board wears the DOT here, not the SHARED word', async () => {
+      // The words have half a panel. A title plus the 78pt caps pill plus the
+      // cog does not fit in it — "MBC 2026" wrapped onto two lines to make
+      // room for a word. The name is the content; the badge gives way, and
+      // keeps its target, its label and its way in to the insights page.
+      const view = await wideCard(
+        { name: 'MBC 2026', isLive: true },
+        { theme: { ...theme, colors: { ...theme.colors, accentInfo: '#38BDF8' } }, onPressShared: jest.fn() },
+      );
+
+      expect(view.getByTestId('board-shared-badge')).toBeTruthy();
+      expect(view.queryByText('SHARED')).toBeNull();
+      expect(view.getByLabelText('MBC 2026 is shared on the web. See who has opened it')).toBeTruthy();
+    });
+
+    test('…while the two-up card, which has the room, keeps the word', async () => {
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={{ ...board, isLive: true }}
+          width={186}
+          theme={{ ...theme, colors: { ...theme.colors, accentInfo: '#38BDF8' } }}
+          resolveCoverUrl={(path) => path}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      expect(view.getByText('SHARED')).toBeTruthy();
+    });
+
     test('the header text WRAPS instead of ending in an ellipsis', async () => {
       // "Harry Potter Exhibiti…" was the whole complaint. Two lines is the
       // cap: the list's parallax anchors assume rows of a uniform height.
@@ -270,9 +311,10 @@ describe('PhotoVaultBoardCard', () => {
       expect(view.getByText('Harry Potter Exhibition 2026').props.numberOfLines).toBe(2);
     });
 
-    test('the pictures start at the MIDWAY MARK and are centred against the words', async () => {
-      // Half the panel's content box for the band, half for the words — which
-      // is what `picturesHeightFor` works the height back from.
+    test('the band is the panel’s RIGHT-HAND END: half of it, full height', async () => {
+      // Mark, 2026-12-30: "make the thumbnail be full height of the board and
+      // border radius only on the right edge (matching the board panel border
+      // radius)".
       const width = 402;
       const height = picturesHeightFor(width);
       const view = await render(
@@ -290,38 +332,48 @@ describe('PhotoVaultBoardCard', () => {
 
       const band = view.getByTestId('board-collage');
       const style = StyleSheet.flatten(band.props.style);
-      // A fixed band, not a flexible one: the words take what is left.
+      // Half the PANEL, not half its content box: it reaches the edge rather
+      // than sitting inside the padding.
+      expect(Math.abs(style.width - width / 2)).toBeLessThanOrEqual(2);
+
+      // FULL HEIGHT. The band is the panel's tallest child, so its own height
+      // is the panel's height — nothing above it and nothing below it.
       expect(style.height).toBe(height);
-      const half = (width - 14 * 2) / 2;
-      expect(Math.abs(style.width - half)).toBeLessThanOrEqual(2);
-
-      // TOP-aligned against the note beside it. The band is twice the height
-      // the count needs, so centring the count against it parks it in the
-      // middle of the panel with the title stranded at the top — a name and
-      // its note have to read as one block.
-      const body = StyleSheet.flatten(band.parent.props.style);
-      expect(body.flexDirection).toBe('row');
-      expect(body.alignItems).toBe('flex-start');
-
-      // …and the band brings its own ground. `surfaceElevated` is what the
-      // panel itself is painted in, so a coverless board would be a glyph
-      // floating with no band under it.
-      expect(style.backgroundColor).toBe(theme.colors.surfaceHighlight);
-
-      // Inside a panel there is surface on the other side of the corner
-      // again, so the band is rounded — tighter than the panel's own arc.
       const panel = StyleSheet.flatten(view.getByLabelText(/^Warm interiors/).props.style);
-      expect(style.borderRadius).toBeGreaterThan(0);
-      expect(style.borderRadius).toBeLessThan(panel.borderRadius);
+      expect(panel.alignItems).toBe('stretch');
+      expect(panel.paddingVertical).toBeUndefined();
+      // A direct child of the panel, not of some inner body row — that is
+      // what lets it reach all four of its own edges.
+      expect(band.parent.props.accessibilityLabel).toMatch(/^Warm interiors/);
+
+      // RIGHT EDGE ONLY, at the panel's own arc: square where it meets the
+      // words, the panel's corners where it meets the page.
+      expect(style.borderTopRightRadius).toBe(panel.borderRadius);
+      expect(style.borderBottomRightRadius).toBe(panel.borderRadius);
+      expect(style.borderRadius).toBe(0);
+      expect(style.borderTopLeftRadius).toBeUndefined();
+
+      // …and the band brings its own ground. A coverless board would
+      // otherwise be a glyph floating with no band under it.
+      expect(style.backgroundColor).toBe(theme.colors.surfaceHighlight);
+      expect(style.backgroundColor).not.toBe(theme.colors.surfaceRaised);
     });
 
-    test('the words are still on the left, left-justified, above the count', async () => {
+    test('the words are a column beside it, centred against the pictures', async () => {
       const view = await wideCard();
       const name = view.getByText('Warm interiors');
       const meta = view.getByText('47 items · 2d');
 
       expect(StyleSheet.flatten(name.props.style).textAlign).toBeUndefined();
-      expect(StyleSheet.flatten(meta.parent.props.style).flex).toBe(1);
+      // Text > count row > the words column.
+      const words = StyleSheet.flatten(meta.parent.parent.props.style);
+      expect(words.flex).toBe(1);
+      // Centred, which is the only alignment that reads once the band runs
+      // the full height of the panel.
+      expect(words.justifyContent).toBe('center');
+      // The words keep the padding the panel gave up.
+      expect(words.paddingLeft).toBe(14);
+      expect(words.paddingRight).toBeGreaterThan(0);
     });
 
     test('NOTHING is drawn between the covers', async () => {

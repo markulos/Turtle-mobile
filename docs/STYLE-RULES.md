@@ -47,6 +47,13 @@ repo skill (loaded before any UI work) and by review.
   name, but the difference between "paper" and "grey". The ramp keeps its DIRECTION (surfaces step
   DOWN from the page, same distance between rungs, re-based warm); inverting it so cards are white
   on a darker page is a different design system and none of the `depth()` shadows are tuned for it.
+  - …with ONE rung the other way: **`surfaceRaised`**, added 2026-12-30 for the photo vault's board
+    panels ("make them lighter than the backdrop"). A descending ramp means a light-mode panel can
+    only ever be DARKER than what carries it, so nothing can actually be raised off the page — only
+    `depth()`'s shadow implying it was. One step up, the same warmth, still short of #FFFFFF, and
+    `themeWarmth.test` pins all three. It is a RUNG, not a licence to invert the ramp: the bullet
+    above still stands for every other surface, and reaching for this one on a column of ordinary
+    rows gets you the lightbox it warns about.
 - A SEPARATOR IS TWO LINES, a point each (`RULE_W`) — `insetRule(theme)` / `ridgeRule(theme)` from
   `utils/surfaceDepth`, spread onto a View of its own (they bring no height; the borders ARE the
   line). A shadow with a highlight beneath it is a GROOVE and reads as a cut; reverse the pair and
