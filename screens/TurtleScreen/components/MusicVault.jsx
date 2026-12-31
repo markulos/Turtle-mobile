@@ -2915,16 +2915,14 @@ export default function MusicVault({
     sortAZ, visibleTracks.length, onHeadRowsLayout]);
 
   /** A playlist's picture, from the covers of the songs on it. */
-  const sleeveOf = useCallback((rows, size = 44) => (
+  const sleeveOf = useCallback((name, rows, size = 44) => (
     <PlaylistSleeve
+      name={name}
       covers={playlistCovers(rows, mediaBase)}
       size={size}
       radius={size < 40 ? 8 : 10}
-      glyph={size < 40 ? 18 : 22}
-      tint={trackStyles.artTint.backgroundColor}
-      ink={glyphInk.onTile}
     />
-  ), [mediaBase, trackStyles, glyphInk]);
+  ), [mediaBase]);
 
   const renderPlaylistRow = useCallback(({ item }) => {
     // Through the same accessor the page below uses, so a playlist's count and
@@ -2947,7 +2945,7 @@ export default function MusicVault({
         onPress={() => { tapHaptic(); setOpenPlaylist(item); }}
         style={styles.row}
       >
-        {sleeveOf(rows)}
+        {sleeveOf(item, rows)}
         <View style={trackStyles.body}>
           <Text style={trackStyles.titleIdle} numberOfLines={1}>{item}</Text>
           <Text style={trackStyles.source} numberOfLines={1}>
@@ -2993,7 +2991,7 @@ export default function MusicVault({
         onPress={() => { tapHaptic(); setOpenRecordingPlaylist(item); }}
         style={styles.row}
       >
-        {sleeveOf(rows)}
+        {sleeveOf(item, rows)}
         <View style={trackStyles.body}>
           <Text style={trackStyles.titleIdle} numberOfLines={1}>{item}</Text>
           <Text style={trackStyles.source} numberOfLines={1}>{recordingCountLabel(count)}</Text>
@@ -3966,7 +3964,7 @@ export default function MusicVault({
                     onPress={() => { tapHaptic(); openShared(album); }}
                     style={styles.row}
                   >
-                    {sleeveOf(album.tracks)}
+                    {sleeveOf(album.album, album.tracks)}
                     <View style={trackStyles.body}>
                       <Text style={trackStyles.titleIdle} numberOfLines={1}>{album.album}</Text>
                       <Text style={trackStyles.source} numberOfLines={1}>
@@ -4026,7 +4024,7 @@ export default function MusicVault({
                 >
                   <Icon name="chevron-left" size={28} color={c.textPrimary} />
                 </TouchableOpacity>
-                {!!openPlaylist && <View style={styles.pageSleeve}>{sleeveOf(openPlaylistTracks, 36)}</View>}
+                {!!openPlaylist && <View style={styles.pageSleeve}>{sleeveOf(openPlaylist, openPlaylistTracks, 36)}</View>}
                 <Text style={[styles.pageTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {openPlaylist || ''}
                 </Text>
@@ -4075,7 +4073,7 @@ export default function MusicVault({
                   <Icon name="chevron-left" size={28} color={c.textPrimary} />
                 </TouchableOpacity>
                 {!!openSharedPlaylist && (
-                  <View style={styles.pageSleeve}>{sleeveOf(openSharedPlaylist.tracks, 36)}</View>
+                  <View style={styles.pageSleeve}>{sleeveOf(openSharedPlaylist.album, openSharedPlaylist.tracks, 36)}</View>
                 )}
                 <Text style={[styles.pageTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {openSharedPlaylist?.album || ''}
@@ -4124,7 +4122,7 @@ export default function MusicVault({
             visible={!!playlistSheet}
             name={playlistSheet}
             trackCount={playlistSheet ? tracksInPlaylist(playlistSheet).length : 0}
-            sleeve={playlistSheet ? sleeveOf(tracksInPlaylist(playlistSheet)) : null}
+            sleeve={playlistSheet ? sleeveOf(playlistSheet, tracksInPlaylist(playlistSheet)) : null}
             guestCount={playlistSheet ? guestIdsFor(guests, playlistSheet).length : 0}
             api={api}
             baseUrl={getBaseUrl?.()}

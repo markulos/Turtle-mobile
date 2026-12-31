@@ -80,6 +80,7 @@ import {
   Keyboard,
   StatusBar,
 } from 'react-native';
+import { Image as Picture } from 'expo-image';
 import Reanimated, {
   Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming,
 } from 'react-native-reanimated';
@@ -93,6 +94,7 @@ import { hexToRgb } from '../utils/accentColor';
 import { useServer } from '../context/ServerContext';
 import { serverOrigin } from '../utils/serverOrigin';
 import { useShareUpload } from '../context/ShareUploadContext';
+import { normalizeAlbumsPayload } from '../utils/photoVaultBoards';
 import { impactHaptic, notifyHaptic, markGesture } from '../utils/haptics';
 import {
   classifySharedFile,
@@ -178,6 +180,8 @@ const SKELETON_WASH = ['rgba(255,255,255,0.03)', 'rgba(255,255,255,0.10)', 'rgba
 // instead of waiting on the network — we show the cached list immediately and
 // refresh /boards in the background. Bumped suffix if the row shape changes.
 const BOARDS_CACHE_KEY = 'shareBoardsCache:v1';
+/** Each board's first picture, by name in small letters, kept for the same reason. */
+const COVERS_CACHE_KEY = 'shareBoardCovers:v1';
 /**
  * The playlist names, kept so the second share of a track paints them
  * instantly. Only the NAMES and counts are stored, never the library they
@@ -376,6 +380,33 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   useEffect(() => {
     loadBoards();
   }, [loadBoards]);
+
+  // A board's picture says which one it is before its name is read. `/boards`
+  // has none, the vault's own list has, so it is asked for after: the names
+  // never wait for it, and without it the rows are what they were.
+  const [covers, setCovers] = useState({});
+  useEffect(() => {
+    let gone = false;
+    AsyncStorage.getItem(COVERS_CACHE_KEY)
+      .then((raw) => { if (raw && !gone) setCovers((prev) => (Object.keys(prev).length ? prev : JSON.parse(raw))); })
+      .catch(() => {});
+    if (isConnected) {
+      Promise.resolve(api.get('/media/albums')).then((res) => {
+        if (!res?.success || gone) return;
+        const { coversByName } = normalizeAlbumsPayload(res);
+        const first = {};
+        Object.entries(coversByName || {}).forEach(([name, list]) => { if (list?.[0]) first[name.toLowerCase()] = list[0]; });
+        setCovers(first);
+        AsyncStorage.setItem(COVERS_CACHE_KEY, JSON.stringify(first)).catch(() => {});
+      }).catch(() => {});
+    }
+    return () => { gone = true; };
+  }, [api, isConnected]);
+  const coverOf = useCallback((name) => {
+    const at = covers[String(name || '').toLowerCase()];
+    if (!at) return null;
+    return /^https?:/.test(at) ? at : `${serverOrigin(serverIP)}${at.startsWith('/') ? '' : '/'}${at}`;
+  }, [covers, serverIP]);
 
   /**
    * ── A TRACK GOES IN A PLAYLIST, NOT ON A BOARD ───────────────────────
@@ -780,6 +811,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
   // Shared across the Suggested / All boards / search-results sections.
   const renderBoard = (b, onLayout) => {
     const key = `${b.kind}::${b.name}`;
+    const cover = b.isPlaylist ? null : coverOf(b.name);
     return (
       <TouchableOpacity
         key={key}
@@ -823,6 +855,16 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
             size={22}
             color={SHEET.inkSecondary}
           />
+          {cover ? (
+            <Picture
+              source={{ uri: cover }}
+              style={[StyleSheet.absoluteFill, styles.boardCover]}
+              contentFit="cover"
+              transition={120}
+              recyclingKey={key}
+              testID={`share-cover-${b.name}`}
+            />
+          ) : null}
         </View>
         <View style={{ flex: 1 }}>
           {/* ── EVERY ONE OF THESE IS A BOARD ────────────────────────────
@@ -1790,9 +1832,8 @@ const styles = StyleSheet.create({
     // was meant to fix.
     paddingVertical: 5,
   },
-  // A rounded SQUARE, which is where Pinterest puts the board's cover. Ours
-  // holds the kind glyph until a board can hand us a cover to put in it —
-  // `/boards` does not return one today.
+  // A rounded SQUARE, which is where Pinterest puts the board's cover. The kind
+  // glyph stands in it until the cover is there, and where there is none.
   boardIcon: {
     width: 48,
     height: 48,
@@ -1800,6 +1841,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  boardCover: { borderRadius: 12 },
   createRow: {
     paddingHorizontal: 12,
     borderRadius: 14,

@@ -6,13 +6,13 @@
  *
  * One cover fills the tile; four different ones share it. Two or three do not:
  * a 2 x 2 with a hole in it reads as a picture that failed to load. With none,
- * the glyph the row always had (trackCover says why an address is no proof of a
- * picture).
+ * the record the player draws for a song without a cover, in the playlist's own
+ * colour (trackCover says why an address is no proof of a picture).
  */
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import AlbumPlaceholder from './AlbumPlaceholder';
 import { trackCoverUri } from './trackCover';
 
 /** The covers to draw: none, one, or four, no two the same picture. */
@@ -32,12 +32,12 @@ export function playlistCovers(rows, base) {
   return out.slice(0, 1);
 }
 
-const PlaylistSleeve = React.memo(({ covers, size = 44, radius = 10, tint, ink, glyph = 22 }) => {
+const PlaylistSleeve = React.memo(({ name, covers, size = 44, radius = 10 }) => {
   const box = { width: size, height: size, borderRadius: radius };
   if (!covers || !covers.length) {
     return (
-      <View style={[styles.box, box, { backgroundColor: tint }]}>
-        <Icon name="playlist-music" size={glyph} color={ink} />
+      <View style={[styles.box, styles.bare, box]} testID="playlist-record">
+        <AlbumPlaceholder size={size} trackKey={name || ''} />
       </View>
     );
   }
@@ -56,13 +56,15 @@ const PlaylistSleeve = React.memo(({ covers, size = 44, radius = 10, tint, ink, 
     </View>
   );
 }, (a, b) => (
-  a.size === b.size && a.tint === b.tint && a.ink === b.ink && a.radius === b.radius
-  && a.glyph === b.glyph && (a.covers || []).join() === (b.covers || []).join()
+  a.name === b.name && a.size === b.size && a.radius === b.radius
+  && (a.covers || []).join() === (b.covers || []).join()
 ));
 PlaylistSleeve.displayName = 'PlaylistSleeve';
 export default PlaylistSleeve;
 
 const styles = StyleSheet.create({
   box: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  // The sleeve a record is drawn on is dark on either page, like a real cover.
+  bare: { backgroundColor: '#1F2024' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-start' },
 });

@@ -2,7 +2,11 @@ import React from 'react';
 import { render, screen } from '@testing-library/react-native';
 import PlaylistSleeve, { playlistCovers } from '../PlaylistSleeve';
 
-jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
+jest.mock('../AlbumPlaceholder', () => {
+  const { View } = require('react-native');
+  const R = require('react');
+  return (p) => R.createElement(View, { testID: `record:${p.trackKey}` });
+});
 jest.mock('expo-image', () => {
   const { View } = require('react-native');
   const R = require('react');
@@ -30,10 +34,11 @@ test('a CD, twelve files of one sleeve, is one cover', () => {
   expect(playlistCovers(cd, base)).toHaveLength(1);
 });
 
-test('songs without a cover are passed over; with none at all, the glyph', async () => {
+test('songs without a cover are passed over; with none at all, its own record', async () => {
   const bare = { id: 'x', thumbnailUrl: '/t/x.webp', blurhash: null };
   expect(playlistCovers([bare, song(1)], base)).toEqual(['https://pond/t/s1.webp']);
   expect(playlistCovers([bare], base)).toEqual([]);
-  await render(<PlaylistSleeve covers={[]} />);
+  await render(<PlaylistSleeve name="Hymns" covers={[]} />);
   expect(screen.queryByTestId('playlist-sleeve')).toBeNull();
+  expect(screen.getByTestId('record:Hymns')).toBeTruthy();
 });
