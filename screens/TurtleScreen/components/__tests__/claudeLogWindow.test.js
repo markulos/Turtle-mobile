@@ -307,7 +307,7 @@ describe('the two layers of "earlier"', () => {
    *  still "there is earlier output", and the control has to say so. */
   test('the control appears for local OR remote history', () => {
     expect(SRC).toMatch(/const canShowEarlier = older > 0 \|\| logHasMore;/);
-    expect(SRC).toMatch(/\{canShowEarlier && \(/);
+    expect(SRC).toMatch(/\{canShowEarlier \? \(/);
     expect(SRC).toMatch(/if \(!canShowEarlier \|\| growing\.current\) return;/);
   });
 

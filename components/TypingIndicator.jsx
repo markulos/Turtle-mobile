@@ -4,22 +4,13 @@
  * the way every messenger signals a reply on its way. Sits where the next
  * assistant bubble will land (left-aligned, same radius as messageBubble).
  *
- * All motion is Reanimated on the UI thread (withRepeat / withSequence), so
- * it keeps ticking while the JS thread is busy with the reply itself.
+ * All motion is on the native driver (utils/useBreath), so it keeps ticking
+ * while the JS thread is busy with the reply itself.
  */
-import React, { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React from 'react';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import Animated, {
-  cancelAnimation,
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withDelay,
-  withRepeat,
-  withSequence,
-  withTiming,
-} from 'react-native-reanimated';
+import { across, useBreath } from '../utils/useBreath';
 
 const turtleIcon = require('../assets/turtle-icon.png');
 
@@ -29,48 +20,20 @@ const DOT_STAGGER_MS = 140;
 const BOB_MS = 900;
 
 function Dot({ color, delay }) {
-  const v = useSharedValue(0);
-  useEffect(() => {
-    v.value = withDelay(
-      delay,
-      withRepeat(
-        withSequence(
-          withTiming(1, { duration: DOT_MS, easing: Easing.inOut(Easing.quad) }),
-          withTiming(0, { duration: DOT_MS, easing: Easing.inOut(Easing.quad) }),
-        ),
-        -1,
-        false,
-      ),
-    );
-    // The bubble comes and goes with every reply, and a forever-repeat outlives
-    // the dot that started it unless it is stopped — same as TabSkeleton.
-    return () => cancelAnimation(v);
-  }, [v, delay]);
-  const style = useAnimatedStyle(() => ({
-    opacity: 0.35 + v.value * 0.65,
-    transform: [{ translateY: -v.value * 3 }, { scale: 0.85 + v.value * 0.25 }],
-  }));
+  const v = useBreath({ halfMs: DOT_MS, delay });
+  const style = {
+    opacity: across(v, 0.35, 1),
+    transform: [{ translateY: across(v, 0, -3) }, { scale: across(v, 0.85, 1.1) }],
+  };
   return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />;
 }
 
 export default function TypingIndicator({ theme, testID = 'typing-indicator' }) {
   const c = theme?.colors || {};
-  const bob = useSharedValue(0);
-  useEffect(() => {
-    bob.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: BOB_MS, easing: Easing.inOut(Easing.sin) }),
-        withTiming(0, { duration: BOB_MS, easing: Easing.inOut(Easing.sin) }),
-      ),
-      -1,
-      false,
-    );
-    // Stopped with the bubble, for the same reason as the dots above.
-    return () => cancelAnimation(bob);
-  }, [bob]);
-  const bobStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -bob.value * 2 }, { rotate: `${(bob.value - 0.5) * 8}deg` }],
-  }));
+  const bob = useBreath({ halfMs: BOB_MS, easing: Easing.inOut(Easing.sin) });
+  const bobStyle = {
+    transform: [{ translateY: across(bob, 0, -2) }, { rotate: across(bob, '-4deg', '4deg') }],
+  };
 
   return (
     <View

@@ -887,6 +887,27 @@ export default function ClaudeConsole({ transcript: transcriptProp = NO_TRANSCRI
           keeps its resting height (see transcriptHoldStyle). */}
       <View style={styles.bodySlot}>
       <Animated.View style={[styles.bodyHold, transcriptHoldStyle]}>
+      {transcript.length === 0 ? (
+        /* NOTHING TO SCROLL, SO NO SCROLL VIEW. "Keep the first visible line in
+           place" starts at the second row, and iOS keeps the last row it found.
+           With one row it never finds another: each update moved the log by the
+           same amount again, which was an update, for ever. "Starting Claude"
+           was a million points down the page, the log looked empty, and the
+           phone spent 90% of a core on it behind every other tab (2026-12-31). */
+        <View
+          style={[styles.body, styles.bodyExpanded, styles.bodyContent]}
+          onLayout={(e) => {
+            boxHeightRef.current = e.nativeEvent.layout.height;
+            contentHeightRef.current = 0;
+            noteTranscript();
+          }}
+          testID="claude-log-empty"
+        >
+          <Text style={styles.metaLine}>
+            {isLogin ? 'Starting sign-in…' : paused ? 'What Claude writes shows here when you go live.' : 'Starting Claude…'}
+          </Text>
+        </View>
+      ) : (
       <ScrollView {...scrollIndicator({ top: hiddenTop })}
         ref={scrollRef}
         // ALWAYS flex:1. The panel now has a concrete Reanimated-driven height
@@ -943,7 +964,7 @@ export default function ClaudeConsole({ transcript: transcriptProp = NO_TRANSCRI
           if (e.nativeEvent.contentOffset.y <= 24) showEarlier();
         }}
       >
-        {canShowEarlier && (
+        {canShowEarlier ? (
           /* THE EARLIER OUTPUT, and a way to ask for it.
              Scrolling to the top loads the next chunk on its own, but a
              gesture nobody has been told about is half a feature — and
@@ -959,13 +980,17 @@ export default function ClaudeConsole({ transcript: transcriptProp = NO_TRANSCRI
               ? `▲ ${older} earlier line${older === 1 ? '' : 's'} — tap or scroll up to load`
               : '▲ Earlier output — tap or scroll up to fetch it'}
           </Text>
+        ) : (
+          /* Row 0 is always there, so the lines start at row 1, which is where
+             `minIndexForVisible` starts looking. A log of ONE line would run
+             away the same way otherwise (see the empty log above). */
+          <View collapsable={false} style={styles.logTop} testID="claude-log-top" />
         )}
-        {transcript.length === 0 ? (
-          <Text style={styles.metaLine}>{isLogin ? 'Starting sign-in…' : 'Starting Claude…'}</Text>
-        ) : shownLines.map((line) => (
+        {shownLines.map((line) => (
           <LogLine key={line.id} line={line} styles={styles} />
         ))}
       </ScrollView>
+      )}
       </Animated.View>
 
       {/* ── BACK TO THE NEWEST LINE ──────────────────────────────────────
@@ -1098,6 +1123,8 @@ const createStyles = (theme) => StyleSheet.create({
   // the card's 28pt corner curve — the top padding stands in for the chrome
   // that used to hold it clear.
   bodyContent: { paddingTop: 16, paddingBottom: 12, gap: 6 },
+  // Takes back the gap the empty first row would add above the first line.
+  logTop: { marginBottom: -6 },
   lineRow: {},
   bannerScroll: { marginVertical: 4 },
   bannerLine: { fontFamily: MONO, fontSize: 11, lineHeight: 14, color: theme.colors.accentInk },

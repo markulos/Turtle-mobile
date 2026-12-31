@@ -22,11 +22,9 @@
  * The row drops the send-to-Claude key while this is up, which also means the
  * same note cannot be queued twice from the list.
  */
-import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming,
-} from 'react-native-reanimated';
+import React from 'react';
+import { Animated, StyleSheet, Text, View } from 'react-native';
+import { across, useBreath } from '../../utils/useBreath';
 
 /** The two things a note can be while Claude holds it, and what each says. */
 export const CLAUDE_WORK_LABELS = {
@@ -37,29 +35,10 @@ export const CLAUDE_WORK_LABELS = {
 const DOT = 6;
 const BREATH_MS = 820;
 
-/**
- * The breathing dot. Reanimated on the UI thread, so it keeps its rhythm while
- * the list is scrolling — and `cancelAnimation` on the way out, because a
- * forever-repeat outlives the row that started it (the same cleanup
- * TypingIndicator and TabSkeleton need, for the same reason).
- */
+/** The breathing dot. On the native driver: see useBreath for why. */
 function LiveDot({ color }) {
-  const v = useSharedValue(0);
-  useEffect(() => {
-    v.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: BREATH_MS, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: BREATH_MS, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      false,
-    );
-    return () => cancelAnimation(v);
-  }, [v]);
-  const style = useAnimatedStyle(() => ({
-    opacity: 0.45 + v.value * 0.55,
-    transform: [{ scale: 0.8 + v.value * 0.35 }],
-  }));
+  const v = useBreath({ halfMs: BREATH_MS });
+  const style = { opacity: across(v, 0.45, 1), transform: [{ scale: across(v, 0.8, 1.15) }] };
   return <Animated.View testID="claude-work-dot-live" style={[styles.dot, { backgroundColor: color }, style]} />;
 }
 

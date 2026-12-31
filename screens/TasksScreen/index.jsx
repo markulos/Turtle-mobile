@@ -3968,6 +3968,7 @@ export default function TasksScreen() {
           // page and slides away with it, rather than being switched off a
           // beat after the swipe.
           slideX={plannerSlideX}
+          pageActive={viewMode === 'calendar'}
           onInspectTask={(task, dateStr) => (isImported(task) ? setImportedOpen(task) : setInspector({ id: task.id, date: dateStr || null }))}
           onToggleComplete={handleToggleComplete}
           onStartPomodoro={startPomodoroFor}

@@ -21,14 +21,11 @@ import {
   AppState,
 } from 'react-native';
 import { depth } from '../../../utils/surfaceDepth';
-import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import Reanimated, {
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withRepeat,
   withTiming,
-  cancelAnimation,
   Easing,
   runOnJS,
   interpolate,
@@ -66,6 +63,7 @@ import { landedPageAction, msUntilNextLocalMidnight, reanchorTarget, sameLocalDa
 import { accentFrostInk, FROST_TINT_ALPHA } from '../../../utils/accentColor';
 import { finderDestination, KIND_SEP, FIELD_SEP } from '../utils/finderDestination';
 import { needsCreateRow } from '../utils/taskSearch';
+import SwipeHints from './SwipeHints';
 import TaskFinderOverlay from './TaskFinderOverlay';
 import { BRING_CONTINUE, BRING_HERE, bringToDay } from '../utils/finderReadd';
 // (HatchBackdrop's import went with the task-card hatch. The month grid's
@@ -2175,6 +2173,9 @@ export const CalendarView = ({
    * the card simply stays put.
    */
   slideX,
+  // Is the calendar the Planner page in front? All four pages stay mounted, so
+  // anything that moves by itself has to ask.
+  pageActive = true,
   // () => void — leave the calendar for the Inbox page. The day sheet's
   // "Pending Tasks" line goes there instead of unfolding the backlog under
   // itself; see the strip for why.
@@ -2458,43 +2459,6 @@ export const CalendarView = ({
     [monthTopInset],
   );
 
-
-  // Faint swipe-hint carets (up = previous month, down = next month).
-  // A single shared value loops 0→1→0; the two chevrons read it with
-  // opposite translateY so they breathe outward from the grid edges.
-  const hintSV = useSharedValue(0);
-  const startHint = useCallback(() => {
-    // From rest every time: a repeat started mid-way would breathe between
-    // wherever it was stopped and 1, not between 0 and 1.
-    hintSV.value = 0;
-    hintSV.value = withRepeat(
-      withTiming(1, { duration: 1500, easing: Easing.inOut(Easing.quad) }),
-      -1,
-      true,
-    );
-  }, [hintSV]);
-  // …and only while the Tasks tab is the one on screen. Tabs stay mounted, so
-  // "until the calendar is gone" was "for the life of the app": two carets
-  // animated on every frame behind whichever tab you were actually on.
-  const hintScreenFocused = useScreenFocusRef({
-    onFocus: startHint,
-    onBlur: () => cancelAnimation(hintSV),
-  });
-  useEffect(() => {
-    if (hintScreenFocused.current) startHint();
-    // A forever-repeat does not end with the component that started it: left
-    // alone it keeps driving both carets' styles on the UI thread after the
-    // calendar is gone. Stopped here, on the way out.
-    return () => cancelAnimation(hintSV);
-  }, [hintSV, hintScreenFocused, startHint]);
-  const hintTopStyle = useAnimatedStyle(() => ({
-    opacity: 0.12 + hintSV.value * 0.20,
-    transform: [{ translateY: hintSV.value * -4 }],
-  }));
-  const hintBottomStyle = useAnimatedStyle(() => ({
-    opacity: 0.12 + hintSV.value * 0.20,
-    transform: [{ translateY: hintSV.value * 4 }],
-  }));
 
   // Snap the sheet to docked/raised and keep `dockedRef` in sync.
   // `raise=true` → panel up (docked false); `raise=false` → docked.
@@ -3676,12 +3640,13 @@ export const CalendarView = ({
               so they read as a light hint, never a solid overlay band. They live
               inside CalendarView, so they only ever show on the calendar page —
               never on the Upcoming list tab. */}
-          <Reanimated.View pointerEvents="none" style={[styles.swipeHintTop, hintTopStyle]}>
-            <Icon name="chevron-up" size={28} color={theme.colors.textSecondary} />
-          </Reanimated.View>
-          <Reanimated.View pointerEvents="none" style={[styles.swipeHintBottom, { bottom: peekReserve + 2 }, hintBottomStyle]}>
-            <Icon name="chevron-down" size={28} color={theme.colors.textSecondary} />
-          </Reanimated.View>
+          <SwipeHints
+            active={pageActive}
+            bottom={peekReserve + 2}
+            color={theme.colors.textSecondary}
+            topStyle={styles.swipeHintTop}
+            bottomStyle={styles.swipeHintBottom}
+          />
 
           {/* Jump-to-today button — pinned under the grid (just above the sheet
               peek), bottom-right so it clears the centred swipe-hint caret. Only
