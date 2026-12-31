@@ -1341,7 +1341,7 @@ export default function NotesScreen() {
         // what the tab is for: the things captured but not yet given a day.
         ListHeaderComponent={
           (filterKey === FILTER_TODO || filterKey === FILTER_FEEDBACK) && inboxCountLabel(inboxCount)
-            ? <Text style={styles.inboxLine}>{inboxCountLabel(inboxCount)} · schedule one on the Tasks tab</Text>
+            ? <Text style={styles.inboxLine}>{inboxCountLabel(inboxCount)} · schedule one in the Planner</Text>
             : null
         }
         // The line BETWEEN two notes, and the only thing that separates them

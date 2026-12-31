@@ -713,12 +713,13 @@ export default function TasksScreen() {
   // plain "Boards" and stays unlit, so a lit key always means the list you are
   // looking at is not the whole list. The key is named for what it OPENS (the
   // boards), not for the abstract act of filtering.
-  // What the title's second half says. The board you are scoped to, or "All
-  // Boards" when you are not — never blank, and never the bare sentinel 'All',
-  // which reads as a truncation rather than as a scope.
+  // What the title's second half says. The board you are scoped to, or "All"
+  // when you are not, the word Notes rests on too (STYLE-RULES §4b). It used to
+  // read "All Boards", from when the title had no dot and no chevron to say
+  // that this half is a scope.
   const plannerScopeLabel = selectedProject && selectedProject !== 'All'
     ? boardLabel(selectedProject)
-    : 'All Boards';
+    : 'All';
   const filterScoped = selectedProject !== 'All' || statusFilter !== 'todo';
   const filterKeyLabel = selectedProject !== 'All'
     ? boardLabel(selectedProject)
@@ -3306,7 +3307,7 @@ export default function TasksScreen() {
           narrowed: selectedProject !== 'All',
           ink: plannerScopeInk,
           onPress: () => { setBoardQuery(''); setBoardPickerOpen(true); },
-          accessibilityLabel: `Planner, ${plannerScopeLabel}. Choose a board.`,
+          accessibilityLabel: `Planner, ${plannerScopeLabel === 'All' ? 'all boards' : plannerScopeLabel}. Choose a board.`,
           testID: 'planner-scope-key',
         }}
         keys={[

@@ -188,7 +188,7 @@ export default function MessagesPage({ visible, onClose, onOpenThread, theme, in
                 <Text style={[styles.emptyHint, { color: c.textTertiary }]}>
                   {error
                     ? 'Pull down to try again.'
-                    : 'Open someone from Friends to start one, or send them a photo from the Photos tab.'}
+                    : 'Open someone from Friends to start one, or send them a photo from the Library.'}
                 </Text>
               </View>
             )

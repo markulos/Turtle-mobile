@@ -133,7 +133,7 @@ const guarded = (Screen, name, kind, said = name) => withBoundary(
   withTabSkeleton(withTabTiming(Screen, name), kind),
   said,
 );
-const GuardedTasks = guarded(TasksScreen, 'Tasks', 'tasks');
+const GuardedTasks = guarded(TasksScreen, 'Tasks', 'tasks', 'Planner');
 const GuardedNotes = guarded(NotesScreen, 'Notes', 'notes');
 const GuardedPhotos = guarded(PhotosScreen, 'Photos', 'photos', 'Library');
 const GuardedVault = guarded(PasswordsScreen, 'Vault', 'vault');
@@ -628,7 +628,7 @@ function TabNavigator() {
       <Tab.Screen
         name="Tasks"
         component={GuardedTasks}
-        options={{ title: 'TO-DO', freezeOnBlur: true }}
+        options={{ title: 'Planner', freezeOnBlur: true }}
       />
       <Tab.Screen
         name="Notes"

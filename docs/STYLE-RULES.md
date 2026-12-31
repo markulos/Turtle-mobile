@@ -490,7 +490,7 @@ Same place on every page. Under the safe area, in points (`utils/headerType`):
 - **104 tall, always** (`SCREEN_HEADER_H`). Loading, an error, a search, a filter and dark mode may not change it:
   the whole page hangs from it. A page that starts under a floating header adds the constant to the safe
   area. It never measures the header, because a measured height is wrong for the first frame.
-- **The name is one word, in bold, and the same word everywhere**: on the dock, in Settings, in messages. The
+- **The name is one word, in bold, and the same word everywhere**: what the dock says aloud, in Settings, in messages. Planner, Notes, Library. The
   photos, music and files are the **Library** ("vault" on its own is the password vault). Size and line
   box are `SCREEN_TITLE`; 20 pt, 700.
 - **What the page is narrowed to stands beside the name, and it is the key that changes it.** At rest it is

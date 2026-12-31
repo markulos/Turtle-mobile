@@ -31,7 +31,7 @@ import { impactHaptic } from '../utils/haptics';
  * it but the card.
  */
 const TABS = [
-  { key: 'tasks', label: 'Tasks', icon: 'checkbox-marked-circle-outline' },
+  { key: 'tasks', label: 'Planner', icon: 'checkbox-marked-circle-outline' },
   { key: 'notes', label: 'Notes', icon: 'note-text-outline' },
   { key: 'photos', label: 'Library', icon: 'image-multiple-outline' },
   { key: 'profile', label: 'Profile', icon: 'account-circle-outline' },
