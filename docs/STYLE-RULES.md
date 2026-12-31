@@ -263,6 +263,19 @@ repo skill (loaded before any UI work) and by review.
   answers by falling back to the factory bundle). Anything that runs at module load in App.js must be
   wrapped so it cannot throw.
 
+### Light, dark and Automatic
+
+- **Automatic** is the phone's own light or dark where the installed build can hear it, and sunset to sunrise
+  where it cannot (`utils/autoDark.js`, `utils/nightTime.js`). Never the light in the room. A screen reads
+  `isDark` or the theme and nothing else: no `useColorScheme`, which answers "light" at midnight on a build
+  made with `userInterfaceStyle: "light"`, and every build so far is one.
+- It changes at once when somebody comes back to the app, and otherwise only when nobody has touched it for a
+  minute and nobody is typing.
+- The keyboard, alerts, menus and the share sheet are drawn by iOS and follow the app by themselves
+  (`matchSystemParts`). Never set `keyboardAppearance` on a field.
+- On the dark page every grey that is a word is at least 4.5 to 1 on every surface: white at 48 % is the floor
+  (`textMuted`). `themeWarmth.test.js` holds it.
+
 ## 2. Text never overflows its container
 
 - A `Text` inside a row gets `flexShrink: 1`. Single-line labels also get `numberOfLines={1}`;

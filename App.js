@@ -96,6 +96,7 @@ import LoginApproval from './components/LoginApproval';
 import SshKnockApproval from './components/SshGate';
 import GestureProbeOverlay from './components/GestureProbeOverlay';
 import gestureProbe from './utils/gestureProbe';
+import { noteTouch } from './utils/autoDark';
 import { setScope as setPerfScope } from './services/perfTelemetry';
 import DevProfiler from './components/DevProfiler';
 import PomodoroNotifications from './components/PomodoroNotifications';
@@ -878,7 +879,7 @@ export default function App() {
       // gesture routing. In a release build the handler is a no-op call.
       // (Modals render into their own native root, so their touches don't
       // reach here — the photo viewer arms the probe from its own responder.)
-      onStartShouldSetResponderCapture={() => { gestureProbe.touchStart('app'); return false; }}
+      onStartShouldSetResponderCapture={() => { noteTouch(); gestureProbe.touchStart('app'); return false; }}
       // Same contract for MOVES: a drag's latency is timed from the first
       // movement, not from the finger landing (a finger resting still is dwell,
       // not lag). Capture + false, so routing is untouched here too.

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { neutralInk, normalizeHex } from '../utils/accentColor';
+import useAutoDark, { matchSystemParts } from '../utils/autoDark';
 import {
   DOCK_STYLES, DEFAULT_DOCK_STYLE, DEFAULT_DOCK_COLOR, DOCK_INKS, DEFAULT_DOCK_INK, DEFAULT_DOCK_INK_COLOR, DEFAULT_DOCK_GLOW,
 } from '../components/dockSkins';
@@ -14,25 +14,11 @@ import {
 const THEME_STORAGE_KEY = '@connected_pass_theme';
 
 /**
- * LIGHT, DARK, OR WHATEVER THE PHONE IS DOING.
+ * LIGHT, DARK, OR BY ITSELF.
  *
- * 'system' is the auto mode, and it is auto by DELEGATION — which is the
- * whole trick. iOS and Android already own this problem: they read the
- * ambient light sensor, they know the user's location and therefore the real
- * sunset where they are and on this date, and they expose the answer as one
- * value that updates live. Anything this app computed itself would be a worse
- * version of that:
- *
- *   • a light sensor needs a native module, which changes the OTA runtime
- *     fingerprint and so cannot ship over the air at all;
- *   • a clock-and-calendar schedule needs LATITUDE to know when dusk is in
- *     November, and asking for location permission to decide a colour is a
- *     bad trade — without it, "19:00" is dusk in one hemisphere and midday in
- *     the other.
- *
- * So: follow the system. It is the platform convention, it is what every
- * other app on the phone does, and it is the one implementation that is
- * already right on the first evening in a new timezone.
+ * 'system' is "Automatic" in Settings: the phone's own light or dark where the
+ * installed build can hear it, sunset to sunrise where it cannot. How, and why
+ * it is not the light in the room, is utils/autoDark.
  *
  * Stored in the SAME key the old boolean used, which still reads correctly —
  * 'dark' and 'light' were always the two values written there.
@@ -217,8 +203,11 @@ export const DARK_THEME = {
     // Text - Light grey on black for readability
     textPrimary: '#E0E0E0',           // Light grey (not pure white)
     textSecondary: 'rgba(255, 255, 255, 0.6)',
-    textTertiary: 'rgba(255, 255, 255, 0.45)',
-    textMuted: 'rgba(255, 255, 255, 0.3)',
+    // The two faintest are still WORDS (section names, "4d ago", "57 items"), so
+    // each clears 4.5:1 on every surface above. They were 0.45 and 0.3, and at
+    // 0.3 (2.5:1) "YOUR FOLDERS" could not be read at night. Mark, 2026-12-31.
+    textTertiary: 'rgba(255, 255, 255, 0.55)',
+    textMuted: 'rgba(255, 255, 255, 0.48)',
     textPlaceholder: 'rgba(255, 255, 255, 0.55)',
     
     // Accents
@@ -398,7 +387,7 @@ const ThemeContext = createContext({
   theme: DARK_THEME,
   isDark: true,
   toggleTheme: () => {},
-  // 'system' (follow the phone), or 'light' / 'dark' pinned by hand. `isDark`
+  // 'system' (by itself), or 'light' / 'dark' pinned by hand. `isDark`
   // is the ANSWER; this is the question. See THEME_MODES.
   themeMode: DEFAULT_THEME_MODE,
   setThemeMode: () => {},
@@ -487,16 +476,10 @@ const ThemeContext = createContext({
 
 export const ThemeProvider = ({ children }) => {
   const [themeMode, setThemeModeState] = useState(DEFAULT_THEME_MODE);
-  // Live: the OS pushes a new value the moment it flips, so 'system' follows
-  // sunset without this app owning a timer or a subscription.
-  const systemScheme = useColorScheme();
   // The one derivation. Every consumer still reads `isDark` and knows nothing
   // about modes — which is why adding the auto mode touched no screen.
-  // A system that reports nothing (older Android, a simulator mid-launch)
-  // falls back to the app's own default rather than to light.
-  const isDark = themeMode === 'system'
-    ? (systemScheme ? systemScheme === 'dark' : DEFAULT_THEME_MODE === 'dark')
-    : themeMode === 'dark';
+  const autoDark = useAutoDark(themeMode === 'system');
+  const isDark = themeMode === 'system' ? autoDark : themeMode === 'dark';
   const [timeFormat, setTimeFormatState] = useState('12h');
   // Defaults to HIDDEN now: the vault's entry point is the Profile tab's card,
   // and the /vault chat command still works as the secondary route. Keeping the
@@ -546,6 +529,11 @@ export const ThemeProvider = ({ children }) => {
   useEffect(() => {
     loadTheme();
   }, []);
+
+  // The keyboard, alerts and menus are drawn by the phone, not by this theme.
+  useEffect(() => {
+    if (!isLoading) matchSystemParts(isDark, themeMode === 'system');
+  }, [isLoading, isDark, themeMode]);
 
   const loadTheme = async () => {
     try {

@@ -27,6 +27,8 @@ import ServerStatsPanel from '../components/ServerStatsPanel';
 import UpdatesPanel from '../components/UpdatesPanel';
 import { SshGatePanel } from '../components/SshGate';
 import { resolveAvatarUrl } from '../utils/avatarUrl';
+import { appearanceText } from '../utils/autoDark';
+import { clockLabel } from './TasksScreen/utils/focusDay';
 import SmsDebugPanel from '../components/SmsDebugPanel';
 import ErrorBoundary from '../components/ErrorBoundary';
 import PerfFindingsPanel from '../components/PerfFindingsPanel';
@@ -146,7 +148,7 @@ const MUSIC_MINI_ROWS = {
 
 const SETTING_TERMS = {
   profile: 'profile display name avatar photo picture alias points stats tasks pomodoros',
-  darkMode: 'dark mode theme appearance night light colour color automatic auto system follow phone sunset sunrise schedule day',
+  darkMode: 'dark mode theme appearance night light colour color automatic auto system follow phone sunset sunrise schedule day evening',
   accent: 'highlight colour color accent theme appearance swatch pink light pink custom own pick picker hex shade hue rainbow',
   grain: 'grain texture noise speckle surface finish matte material focus panels neumorphism appearance',
   hideVault: 'hide vault button navbar tab bar navigation photos',
@@ -1149,9 +1151,7 @@ export default function SettingsScreen({ active = true }) {
                   <View style={styles.settingInfo}>
                     <Text style={styles.settingLabel}>Appearance</Text>
                     <Text style={styles.settingDescription}>
-                      {themeMode === 'system'
-                        ? `Following your phone — ${isDark ? 'dark' : 'light'} right now. It switches when your phone does, including at sunset if that is how your phone is set.`
-                        : `Pinned to ${themeMode}. Choose Automatic to follow your phone instead.`}
+                      {appearanceText(themeMode, isDark, (ms) => clockLabel(ms, timeFormat === '24h'))}
                     </Text>
                   </View>
                 </View>

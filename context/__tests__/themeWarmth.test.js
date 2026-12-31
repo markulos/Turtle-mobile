@@ -112,3 +112,25 @@ describe('the dark page carries surfaces, not outlines', () => {
     expect(alpha(C.borderStrong)).toBeGreaterThan(alpha(C.border));
   });
 });
+
+describe('the dark page can be read at night', () => {
+  const linear = (c) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+  const light = ([r, g, b]) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+  /** Contrast of white at `alpha` laid over `hex`. */
+  const contrast = (alpha, hex) => {
+    const under = rgb(hex);
+    return (light(under.map((c) => 255 * alpha + c * (1 - alpha))) + 0.05) / (light(under) + 0.05);
+  };
+  const alphaOf = (key) => Number(/([\d.]+)\)$/.exec(DARK_THEME.colors[key])[1]);
+  const GREYS = ['textSecondary', 'textTertiary', 'textMuted'];
+
+  test.each(GREYS)('%s is a word on every dark surface: 4.5 to 1', (key) => {
+    RAMP.forEach((s) => expect(contrast(alphaOf(key), DARK_THEME.colors[s])).toBeGreaterThanOrEqual(4.5));
+  });
+
+  test('and they are still three steps, each fainter than the last', () => {
+    const steps = GREYS.map(alphaOf);
+    expect(steps[0]).toBeGreaterThan(steps[1]);
+    expect(steps[1]).toBeGreaterThan(steps[2]);
+  });
+});
