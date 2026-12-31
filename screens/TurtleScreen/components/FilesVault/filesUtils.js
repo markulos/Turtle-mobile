@@ -51,6 +51,20 @@ export function isPdf(item) {
   return /\.pdf$/i.test(name);
 }
 
+/**
+ * The address of a file's own picture, or null for the icon.
+ *
+ * The pond gives every upload a thumbnail, and one it could not draw (a zip, a
+ * Word file, a 3D model) gets a black square. Such a square has no blurhash, and
+ * everything with a real picture has one (91 and 1,098 documents on the live
+ * library, no exceptions), so that is how the two are told apart. A black square
+ * says less than the file's icon does.
+ */
+export function pictureOf(item) {
+  if (!item?.thumbnailUrl) return null;
+  return item.type === 'document' && !item.blurhash ? null : item.thumbnailUrl;
+}
+
 /** The icon for a vault row. The map itself lives in utils/fileBadge beside
  *  the badge words, because the canvas needs the same answer from a bare
  *  filename and two copies of it is how a .csv ends up with two faces. */

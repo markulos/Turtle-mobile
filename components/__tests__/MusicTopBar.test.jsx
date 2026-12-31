@@ -58,6 +58,21 @@ test('the picture, the name, and the three keys', async () => {
   expect(mockPlayer.next).toHaveBeenCalledTimes(1);
 });
 
+// The Music page tells the bar what it knows while it is in front, and nothing
+// on any other page: the bar was one line on Notes and two on Library, and
+// Previous was grey on one and live on the other, for the same song.
+test('the same on every page, whether the Music page is in front or not', async () => {
+  mockPlayer.activeTrack = { mediaId: '1', title: 'A file', artist: 'Turtle Music' };
+  const away = await render(<MusicTopBar />);
+  expect(away.getByText('Audio')).toBeTruthy();
+  expect(away.getByTestId('music-top-bar-previous').props.accessibilityState.disabled).toBe(false);
+  mockBall = { nowPlaying: { title: 'A file', subtitle: 'Audio', canPrev: false, canNext: false }, setBalled: jest.fn() };
+  const front = await render(<MusicTopBar />);
+  expect(front.getByText('Audio')).toBeTruthy();
+  expect(front.getByTestId('music-top-bar-previous').props.accessibilityState.disabled).toBe(false);
+  expect(front.getByTestId('music-top-bar-next').props.accessibilityState.disabled).toBe(false);
+});
+
 test('exactly as tall as the room made for it, and so is every key', async () => {
   const view = await render(<MusicTopBar />);
   expect(flat(view.getByTestId('music-top-bar')).height).toBe(MUSIC_BAR_HEIGHT);

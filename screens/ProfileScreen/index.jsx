@@ -8,6 +8,7 @@ import Grain from '../../components/Grain';
 import { navBlockSurface } from '../../components/navSurface';
 import AppTextInput from '../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useScreenInsets } from '../../utils/focusChromeShare';
 import useKeyboardHeight from '../../utils/useKeyboardHeight';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -109,6 +110,7 @@ export default function ProfileScreen() {
 
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  const screenInsets = useScreenInsets();
   // Name edit keyboard: pad the page so the field can scroll clear of it.
   const navigation = useNavigation();
   const { api, getBaseUrl } = useServer();
@@ -551,8 +553,10 @@ export default function ProfileScreen() {
         contentContainerStyle={{
           // Generous headroom above the identity card — the page has no title
           // bar, so this gap IS the top chrome and a tight one made the card
-          // look jammed under the status bar.
-          paddingTop: insets.top + 44,
+          // look jammed under the status bar. A focus or music bar up there IS a
+          // title bar, so it stands in the headroom instead of adding to it, and
+          // the card does not move when one arrives.
+          paddingTop: Math.max(screenInsets.top + 44, insets.top),
           // Scrollable, so it may pass UNDER the dock — but it must be able to
           // scroll clear of it (turtle-chrome-underlay).
           paddingBottom: dockOccupied(insets.bottom) + 24 + keyboardHeight,

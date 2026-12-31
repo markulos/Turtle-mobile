@@ -59,7 +59,7 @@ import PdfViewer, { canRenderPdf } from './PdfViewer';
 import DocxViewer from './DocxViewer';
 import { isDocx } from '../../../../utils/docx';
 import DocumentPeek from './DocumentPeek';
-import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf, sortFolderItems } from './filesUtils';
+import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf, pictureOf, sortFolderItems } from './filesUtils';
 import { buildFolderRows, useChunkChain } from './folderList';
 import VideoTranscribeSheet from './VideoTranscribeSheet';
 import TranscriptionPanel from '../../../../components/TranscriptionPanel';
@@ -169,7 +169,7 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
   const pageCount = (data?.items || []).length;
   const docs = useMemo(() => items.filter(isDocument), [items]);
   const media = useMemo(() => items.filter((i) => !isDocument(i)), [items]);
-  const thumbOf = useCallback((i) => (i.thumbnailUrl ? getFullUrl(i.thumbnailUrl) : null), [getFullUrl]);
+  const thumbOf = useCallback((i) => (pictureOf(i) ? getFullUrl(pictureOf(i)) : null), [getFullUrl]);
 
   const toggle = useCallback((id) => { setMenuOpen(false); setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }); }, []);
   const clearSelection = useCallback(() => setSelected(new Set()), []);
@@ -598,7 +598,7 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
           item={peek}
           // The LARGE variant: the peek is the one place the 200px grid
           // thumbnail is visibly not enough.
-          thumbUri={peek ? (peek.thumbnailLgUrl ? getFullUrl(peek.thumbnailLgUrl) : thumbOf(peek)) : null}
+          thumbUri={peek && pictureOf(peek) ? getFullUrl(peek.thumbnailLgUrl || peek.thumbnailUrl) : null}
           onClose={() => setPeek(null)}
           onOpen={() => { const it = peek; setPeek(null); open(it); }}
           onSelect={() => { const it = peek; setPeek(null); setSelected(new Set([it.id])); }}

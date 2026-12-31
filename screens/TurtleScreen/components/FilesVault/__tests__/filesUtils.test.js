@@ -1,5 +1,5 @@
 import {
-  folderHue, folderColor, folderTint, formatSize, documentIcon, isDocument, isPdf, collapseCrumbs, sortFolderItems, messageOf, gridCellSize,
+  folderHue, folderColor, folderTint, formatSize, documentIcon, isDocument, isPdf, collapseCrumbs, sortFolderItems, messageOf, gridCellSize, pictureOf,
 } from '../filesUtils';
 
 describe('filesUtils', () => {
@@ -19,6 +19,15 @@ describe('filesUtils', () => {
     expect(folderHue('🎉')).toBe(boardsWay('🎉'));
     expect(folderHue('Ünïcode 🎉')).toBe(boardsWay('Ünïcode 🎉'));
     expect(folderHue('🎉')).toBe(261);
+  });
+
+  it('a file the pond could not draw has no picture, whatever its address says', () => {
+    expect(pictureOf({ type: 'document', thumbnailUrl: '/t/a.webp', blurhash: 'LEHV6n' })).toBe('/t/a.webp');
+    expect(pictureOf({ type: 'document', thumbnailUrl: '/t/zip.webp', blurhash: null })).toBeNull();
+    // Photos and videos keep theirs: one without a blurhash is only an old one.
+    expect(pictureOf({ type: 'image', thumbnailUrl: '/t/b.webp', blurhash: null })).toBe('/t/b.webp');
+    expect(pictureOf({ type: 'document', thumbnailUrl: '' })).toBeNull();
+    expect(pictureOf(null)).toBeNull();
   });
 
   it('formats sizes for a row', () => {

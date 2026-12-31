@@ -56,7 +56,7 @@ import PdfViewer, { canRenderPdf } from './PdfViewer';
 import DocxViewer from './DocxViewer';
 import { isDocx } from '../../../../utils/docx';
 import { openDocument } from './documentOpen';
-import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf } from './filesUtils';
+import { collapseCrumbs, gridCellSize, isDocument, isPdf, messageOf, pictureOf } from './filesUtils';
 import { buildFolderRows, useChunkChain } from './folderList';
 import { useServer, getApiAuthToken } from '../../../../context/ServerContext';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../../utils/haptics';
@@ -262,7 +262,7 @@ export default function SharedFolderPage({
     () => collapseCrumbs([{ id: '__shared__', name: 'Shared' }, ...(data?.crumbs || [])], 4),
     [data],
   );
-  const thumbOf = useCallback((i) => (i.thumbnailUrl ? getFullUrl(i.thumbnailUrl) : null), [getFullUrl]);
+  const thumbOf = useCallback((i) => (pictureOf(i) ? getFullUrl(pictureOf(i)) : null), [getFullUrl]);
 
   /** The documents as rows, then the photos three to a row — see folderList. */
   const rows = useMemo(() => buildFolderRows(docs, media, GRID_COLS), [docs, media]);
@@ -515,7 +515,7 @@ export default function SharedFolderPage({
         <DocumentPeek
           visible={!!peek}
           item={peek}
-          thumbUri={peek ? (peek.thumbnailLgUrl ? getFullUrl(peek.thumbnailLgUrl) : thumbOf(peek)) : null}
+          thumbUri={peek && pictureOf(peek) ? getFullUrl(peek.thumbnailLgUrl || peek.thumbnailUrl) : null}
           onClose={() => setPeek(null)}
           onOpen={() => { const it = peek; setPeek(null); openDoc(it); }}
           onShare={() => { const it = peek; setPeek(null); shareOut(it); }}

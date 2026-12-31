@@ -122,7 +122,13 @@ function MusicTopBar({ canOpen = true }) {
 
   const known = ball?.nowPlaying || null;
   const title = playingTitle(activeTrack, known?.title);
-  const from = known?.subtitle || (activeTrack.artist === 'Turtle Music' ? '' : activeTrack.artist) || sourceOf(activeTrack);
+  // Always a second line, and the same one on every page. The Music page tells
+  // the bar what it knows only while it is in front, so whatever is taken from it
+  // needs an answer for when it is not. That is also why its canPrev and canNext
+  // are not used: they are about the list on that page. Previous is never a dead
+  // key anyway (the player starts the song again, or steps back).
+  const from = known?.subtitle || (activeTrack.artist === 'Turtle Music' ? '' : activeTrack.artist)
+    || sourceOf(activeTrack) || 'Audio';
   const cover = known?.artworkUri || activeTrack.artworkUrl || null;
   const railFill = c.accent || c.accentInfo || c.primary;
   const resting = !isPlaying && !preparing;
@@ -175,8 +181,7 @@ function MusicTopBar({ canOpen = true }) {
         )}
         <Key
           icon="skip-previous" size={22} color={c.textPrimary}
-          label="Previous track" onPress={previous}
-          disabled={known ? known.canPrev === false : false} testID="music-top-bar-previous"
+          label="Previous track" onPress={previous} testID="music-top-bar-previous"
         />
         <Key
           icon={isPlaying ? 'pause' : 'play'} size={26} color={c.textPrimary} busy={preparing}
@@ -185,8 +190,7 @@ function MusicTopBar({ canOpen = true }) {
         />
         <Key
           icon="skip-next" size={22} color={c.textPrimary}
-          label="Next track" onPress={next}
-          disabled={known ? known.canNext === false : false} testID="music-top-bar-next"
+          label="Next track" onPress={next} testID="music-top-bar-next"
         />
       </View>
       <Rail fill={railFill} />
