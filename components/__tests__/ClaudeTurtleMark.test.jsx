@@ -494,7 +494,7 @@ describe('ClaudeTurtleMark', () => {
     // back down by an exact negation to appear still. Since 2026-12-10 only
     // the composer moves (see keyboardMotion.scan), so the header is still
     // because nothing moves it. Since 2026-12-31 the scroll does, in Notes to
-    // self; with a session open it is held where it is (`held`).
+    // self; with a session open it is held where it is (`pinned`).
     expect(src).toMatch(/styles\.chatHeader,\s*\{ paddingTop: insets\.top \+ HEADER_PAD_TOP, transform/);
     // …and the row itself is one height in both: out of a session the
     // search key set it, in one nothing did.

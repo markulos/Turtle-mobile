@@ -509,8 +509,11 @@ Same place on every page. Under the safe area, in points (`utils/headerType`):
 - **Its loading template** (`components/TabSkeleton`) uses the same heights.
 
 **It goes up with the page.** Scrolled into, a page's header goes up one point for one point until only the strip under the
-clock is left; scrolled back, it comes down at the same rate, from anywhere in the page. Library, Notes, the Planner,
-Messages, a friend's chat and Notes to self do it, and a new page with a tall header does too:
+clock is left. It is where the page says it is: coming back to the top it comes down at the same rate, on the last stretch,
+and deep in a page it does not jump in when somebody turns back a little (`utils/scrollChrome` says why). The Agenda's top
+is Upcoming; the past lies above it, with the header out. A chat opens at its end, so there it comes back at the end too,
+and going back through the chat. Library, Notes, the Planner, Messages, a friend's chat and Notes to self do it, and a new
+page with a tall header does too:
 
 - `useSlidingHeader` (`utils/slidingHeader`) and `<SlidingHeader>`; never the sums again. The header lies over the list,
   the list starts `slide.height` down by its own padding, and nothing is laid out while it moves.
