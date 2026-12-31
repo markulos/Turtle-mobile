@@ -3658,10 +3658,14 @@ export default function MusicVault({
                   style={styles.row}
                 >
                   <View style={[styles.art, trackStyles.artTint]}>
-                    <Icon
-                      name={active && isPlaying ? 'pause' : 'music-note'}
+                    <TrackSleeve
+                      cover={trackCoverUri(item, mediaBase)}
+                      active={active}
+                      isPlaying={isPlaying}
                       size={20}
-                      color={active ? c.accentInk || MUSIC_TINT(c) : c.textSecondary}
+                      activeInk={c.accentInk || MUSIC_TINT(c)}
+                      idleInk={c.textSecondary}
+                      testID={`shared-cover-${item.id}`}
                     />
                   </View>
                   <View style={trackStyles.body}>

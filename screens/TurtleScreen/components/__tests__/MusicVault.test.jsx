@@ -905,6 +905,24 @@ describe('a shared track on my playlist', () => {
     });
   };
 
+  test('shows its own cover on the page of what was shared with me', async () => {
+    withPond();
+    const tracks = [
+      { ...SHARED_TRACK, thumbnailUrl: '/api/media/thumbnails/s9.webp', blurhash: 'U57msPx?04900zV]}stiNMX7xnr?,?oLE#WV' },
+      { ...SHARED_TRACK, id: 'shared-10', shareId: 'sh-10', thumbnailUrl: '/api/media/thumbnails/s10.webp', blurhash: null },
+    ];
+    const get = mockApi.get;
+    mockApi.get = jest.fn((path) => (path === '/shared-tracks' ? Promise.resolve({ tracks }) : get(path)));
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    await waitFor(() => expect(view.getByTestId('music-shared-with-you')).toBeTruthy());
+    await fireEvent.press(view.getByTestId('music-shared-with-you'));
+    await waitFor(() => expect(view.getByTestId('shared-cover-shared-9')).toBeTruthy());
+    expect([].concat(view.getByTestId('shared-cover-shared-9').props.source)[0].uri)
+      .toBe('http://pond.local/api/media/thumbnails/s9.webp');
+    // One without a picture keeps the note.
+    expect(view.queryByTestId('shared-cover-shared-10')).toBeNull();
+  });
+
   const openSharedOptions = async (view) => {
     await fireEvent.press(view.getByTestId('music-shared-with-you'));
     await waitFor(() => expect(view.getByTestId('shared-track-options-sh-9')).toBeTruthy());
