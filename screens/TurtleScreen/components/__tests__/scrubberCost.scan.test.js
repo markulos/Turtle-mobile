@@ -217,7 +217,7 @@ describe('how much of the music library stays mounted', () => {
   const libProps = lib.slice(0, lib.indexOf('</Animated.View>'));
 
   test('the library list bounds its window and its batches', () => {
-    expect(libProps).toMatch(/windowSize=\{LIST_WINDOW\}/);
+    expect(libProps).toMatch(/windowSize=\{seen\.current \? LIST_WINDOW : LIST_WINDOW_UNSEEN\}/);
     expect(libProps).toMatch(/initialNumToRender=\{LIST_INITIAL\}/);
     expect(libProps).toMatch(/maxToRenderPerBatch=\{LIST_BATCH\}/);
     // Smaller than the defaults it is overriding, or it is not an override.
@@ -234,7 +234,7 @@ describe('how much of the music library stays mounted', () => {
    */
   test('the library list’s off-screen rows are not walked', () => {
     const at = MUSIC.indexOf('testID="music-library-list"');
-    expect(MUSIC.slice(at, MUSIC.indexOf('/>', MUSIC.indexOf('windowSize={LIST_WINDOW}', at)))).toMatch(/^\s*removeClippedSubviews$/m);
+    expect(MUSIC.slice(at, MUSIC.indexOf('/>', MUSIC.indexOf('windowSize={seen.current ? LIST_WINDOW', at)))).toMatch(/^\s*removeClippedSubviews$/m);
   });
 
   test('…nor are the Notes pages’, which stay mounted behind every other tab', () => {

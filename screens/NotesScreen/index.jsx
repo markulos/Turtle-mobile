@@ -1231,6 +1231,11 @@ export default function NotesScreen() {
   const pagerWidth = pagerBox.width;
   const filterRef = useRef(filter);
   filterRef.current = filter;
+  // The pages that have been in front. One that has not keeps only its first
+  // screen of rows: its neighbours are in the same pager, so all three lists
+  // are mounted from the start, and every page of the app pays for each row.
+  const seenPages = useRef(new Set());
+  seenPages.current.add(filter);
   /** Tap a tab → set the kind AND glide to its page. */
   const goToPage = useCallback((kind) => {
     setFilter(kind);
@@ -1372,6 +1377,8 @@ export default function NotesScreen() {
         // iOS walks every mounted row of every list on each commit, whichever
         // tab is showing. A row off screen is one rectangle test with this.
         removeClippedSubviews
+        // Five screens either side. The default is ten, about 200 notes.
+        windowSize={seenPages.current.has(filterKey) ? 11 : 1}
         // The thumbnail batch lands AFTER the rows are mounted, and `data` does
         // not change when it does — without this the pictures would wait for
         // some unrelated re-render to appear.

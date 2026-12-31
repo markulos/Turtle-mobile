@@ -130,7 +130,19 @@ function CodeBlock({ block, base, colors, gap, style: blockStyle }) {
   );
 }
 
-function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
+/**
+ * `insideScroller`: this text is in a list, and may be taller than the screen.
+ *
+ * iOS then holds back the blocks that are off screen, and a block held back is
+ * not drawn. Without it a long reply drew every paragraph the moment its row
+ * was made: 57 to 92 ms of one frame in the chat (iPhone 13, 2026-12-31).
+ *
+ * ONLY inside a scroller. It is the scroller that puts the blocks on screen as
+ * they come into view, so anywhere else they would never appear at all. And
+ * always the same for one caller: a recycled row that has it switched off
+ * never gets the blocks back that were being held.
+ */
+function MarkdownText({ text, style, theme, testID, numberOfLines = 0, insideScroller = false }) {
   const all = useMemo(() => parseCached(text), [text]);
   /**
    * CLAMPED, for a list row.
@@ -180,7 +192,7 @@ function MarkdownText({ text, style, theme, testID, numberOfLines = 0 }) {
   const clamp = numberOfLines > 0 ? { numberOfLines, selectable: false } : null;
 
   return (
-    <View testID={testID}>
+    <View testID={testID} removeClippedSubviews={insideScroller}>
       {blocks.map((b, i) => {
         const gap = i < blocks.length - 1 ? { marginBottom: 6 } : null;
         switch (b.type) {

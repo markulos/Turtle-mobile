@@ -2417,6 +2417,7 @@ export default function TurtleScreen() {
               <MarkdownText
                 text={textToRender}
                 theme={theme}
+                insideScroller
                 style={[styles.messageText, message.isWelcome ? styles.welcomeText : styles.serverText]}
               />
             </View>

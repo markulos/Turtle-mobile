@@ -1324,7 +1324,9 @@ function OverviewPage({
 
           <Text style={[styles.section, { color: c.textTertiary }]}>Boards · {rows.length}</Text>
           {rows.length === 0 && <Text style={[styles.empty, { color: c.textTertiary }]}>No boards yet.</Text>}
-          <View style={styles.grid}>
+          {/* The tiles are in here and not in the scroller itself, so this has
+              to let the hidden ones go too, or one visible tile keeps all. */}
+          <View style={styles.grid} removeClippedSubviews>
             {rows.map((row) => (
               <BoardTile
                 key={row.name}

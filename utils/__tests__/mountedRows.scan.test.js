@@ -20,6 +20,22 @@ const KEEPS_ALL = [
   ['screens/TasksScreen/components/CalendarView.jsx', 'windowSize={13}'],
 ];
 
+// Rows inside a wrapper are the wrapper's children, not the scroller's, so the
+// wrapper has to let them go as well.
+test('the board tiles are let go by the grid they are in', () => {
+  expect(fs.readFileSync('screens/TasksScreen/components/OverviewPage.jsx', 'utf8'))
+    .toMatch(/<View style=\{styles\.grid\} removeClippedSubviews>/);
+});
+
+// Pages side by side are mounted together, so a list nobody has looked at yet
+// keeps one screen of rows. Once seen it stays built: coming back is instant.
+test.each([
+  ['screens/NotesScreen/index.jsx', 'windowSize={seenPages.current.has(filterKey) ? 11 : 1}'],
+  ['screens/TurtleScreen/components/MusicVault.jsx', 'windowSize={seen.current ? LIST_WINDOW : LIST_WINDOW_UNSEEN}'],
+])('%s builds a page in full only once it has been in front', (file, how) => {
+  expect(fs.readFileSync(file, 'utf8')).toContain(how);
+});
+
 test.each(KEEPS_ALL)('%s skips the rows that are off screen', (file, mark) => {
   const src = fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
   const at = src.indexOf(mark);

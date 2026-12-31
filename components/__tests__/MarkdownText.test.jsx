@@ -24,6 +24,30 @@ const theme = {
 
 const renderMd = async (text) => render(<MarkdownText text={text} theme={theme} style={{ fontSize: 15 }} />);
 
+describe('a long text in a list', () => {
+  const held = (view) => view.getByTestId('md').props.removeClippedSubviews;
+
+  test('its hidden blocks are held back only where a scroller will show them', async () => {
+    // Outside a scroller nothing ever puts a held block on screen, so the
+    // default has to be off: a note's own page would lose its lower half.
+    const still = await render(<MarkdownText testID="md" text={'one\n\ntwo'} theme={theme} />);
+    expect(held(still)).toBe(false);
+    const listed = await render(<MarkdownText testID="md" text={'one\n\ntwo'} theme={theme} insideScroller />);
+    expect(held(listed)).toBe(true);
+    // The same for a one-line text: a row is reused, and the switch must not
+    // move under it.
+    const short = await render(<MarkdownText testID="md" text="one" theme={theme} insideScroller />);
+    expect(held(short)).toBe(true);
+  });
+
+  test('the chat asks for it, and nobody outside a list does', () => {
+    const fs = require('fs');
+    const users = ['screens/TurtleScreen/index.jsx', 'screens/NotesScreen/index.jsx', 'screens/TurtleScreen/components/SharedBoardPage.jsx']
+      .filter((f) => fs.readFileSync(f, 'utf8').includes('insideScroller'));
+    expect(users).toEqual(['screens/TurtleScreen/index.jsx']);
+  });
+});
+
 describe('MarkdownText copy affordance', () => {
   beforeEach(() => {
     mockSetString.mockReset().mockResolvedValue(undefined);

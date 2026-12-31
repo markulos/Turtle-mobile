@@ -251,6 +251,13 @@ const TrackSeparator = () => <View style={styles.trackSep} />;
  * fast fling outruns it trades jitter for blank rows, which is worse.
  */
 const LIST_WINDOW = 11;
+/**
+ * …and until the page has been looked at once, the rows on the first screen.
+ * The whole Library is mounted together, so opening Boards built 120 track rows
+ * for somebody who may never come here, and every other page went on paying to
+ * have them walked (see removeClippedSubviews below).
+ */
+const LIST_WINDOW_UNSEEN = 1;
 
 /**
  * The gutter the rows keep on the RIGHT, where the duration and the ⋯ are.
@@ -1006,6 +1013,9 @@ export default function MusicVault({
   // A rail over a handful of tracks is noise — same threshold the Boards rail
   // uses — and only on the page you are looking at; see `pageActive`.
   const musicScrubEnabled = pageActive && visibleTracks.length >= 20;
+  // Once looked at, the rows stay: coming back must not rebuild them.
+  const seen = useRef(pageActive);
+  if (pageActive) seen.current = true;
 
 
 
@@ -3425,7 +3435,7 @@ export default function MusicVault({
           ItemSeparatorComponent={TrackSeparator}
           // See LIST_WINDOW: the library is the only list here long enough for
           // the defaults to matter, and it is the one Mark is scrolling.
-          windowSize={LIST_WINDOW}
+          windowSize={seen.current ? LIST_WINDOW : LIST_WINDOW_UNSEEN}
           // The window's other half: iOS walks every mounted row of every list
           // on each commit, and a row that is off screen is now one rectangle
           // test. The Boards page has had this since 2026-12-30.
