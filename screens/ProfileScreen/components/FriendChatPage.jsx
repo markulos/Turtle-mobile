@@ -108,6 +108,8 @@ import { panelTopInset, panelBottomInset } from '../../../components/tabBarLayou
 import { depth } from '../../../utils/surfaceDepth';
 import { inkOn } from '../../../utils/accentColor';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../../utils/haptics';
+import { justMade } from '../../../utils/sentMotion';
+import SentRise from '../../../components/SentRise';
 import { KEYBOARD_GAP, keyboardLift, useKeyboardFrame } from '../../../utils/keyboardMotion';
 import { resolveAvatarUrl } from '../../../utils/avatarUrl';
 import { copyText } from '../../../utils/copyText';
@@ -808,7 +810,11 @@ function FriendChatPage({
       && trackIds.length === 0
       && !item.failed;
     const body = (
-      <View style={mine ? s.wrapMine : s.wrapTheirs}>
+      <SentRise
+        id={item.localId || item.id}
+        fresh={!!item.local && justMade(item.createdAt)}
+        style={mine ? s.wrapMine : s.wrapTheirs}
+      >
         <Pressable
           // A failed bubble keeps its tap-to-retry; every other bubble has
           // nothing to do on a tap, and `disabled` would take the HOLD away
@@ -904,7 +910,7 @@ function FriendChatPage({
             </Text>
           )}
         </Pressable>
-      </View>
+      </SentRise>
     );
     if (!newDay) return body;
     return (

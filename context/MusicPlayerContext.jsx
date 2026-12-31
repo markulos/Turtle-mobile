@@ -815,6 +815,16 @@ export function useMusicPlayer() {
 }
 
 /**
+ * The clock itself, a live value (utils/liveValue) of `{ position, duration }`:
+ * for something that moves with the song without rendering.
+ */
+export function useMusicClock() {
+  const clock = useContext(MusicProgressContext);
+  if (!clock) throw new Error('useMusicClock must be used inside MusicPlayerProvider');
+  return clock;
+}
+
+/**
  * `{ position, duration }` in seconds. Changes twice a second while audio
  * plays, so call it from the SMALLEST component that draws the playhead —
  * never from a screen.

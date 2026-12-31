@@ -38,12 +38,13 @@ import {
   clampIndex,
   dismissBackdrop,
 } from '../../../../utils/viewerGestureMath';
-import { MAX_SCALE, nativeMaxScale } from '../../../../utils/zoomMath';
+import { photoShape, zoomCeiling } from '../../../../utils/photoShape';
 import { useOfflineMedia } from '../../../../context/OfflineMediaContext';
 import DetailsSheet from './DetailsSheet';
 import TagsSheet from './TagsSheet';
 import ViewerChrome from './ViewerChrome';
 import ViewerPage from './ViewerPage';
+import { OutsideChrome } from '../../../../utils/focusChromeShare';
 import ViewerStage from './ViewerStage';
 import { useStageValues } from './stageValues';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
@@ -74,12 +75,11 @@ const noop = () => {};
  * is an approximation, but it reads as the picture becoming its own tile.
  * A bare tap point (no size) keeps the old centre pop.
  */
-function originFor(rect, item) {
+function originFor(rect, aspect) {
   if (!rect) return { x: 0, y: 0, scale: FALLBACK_SCALE };
   const x = rect.x - WIN_W / 2;
   const y = rect.y - WIN_H / 2;
   if (!(rect.width > 0)) return { x, y, scale: FALLBACK_SCALE };
-  const aspect = item && item.width > 0 && item.height > 0 ? item.width / item.height : 0;
   const containW = aspect > 0 ? Math.min(WIN_W, WIN_H * aspect) : WIN_W;
   const containH = aspect > 0 ? Math.min(WIN_H, WIN_W / aspect) : WIN_H;
   // The page crops itself to a square of the photo's SHORT side as the pop
@@ -172,29 +172,28 @@ export default function PhotoViewer({
   // (the chrome bands) goes away while it is up and comes back when it closes.
   const chromeShown = chromeVisible && !zoomed && !detailsOpen;
 
+  const shapeOf = useCallback((item) => (
+    photoShape(item, item ? aspectByIdRef.current.get(item.id) : 0)
+  ), []);
+  const applyShape = useCallback((item) => {
+    const aspect = shapeOf(item);
+    sv.aspect.value = aspect;
+    sv.maxScale.value = zoomCeiling(item, aspect, WIN_W, WIN_H, PixelRatio.get());
+  }, [sv, shapeOf]);
+
   // ── mirrors into the shared values (all at rest) ─────────────────────────
   useEffect(() => { sv.count.value = count; }, [sv, count]);
 
   useEffect(() => {
     if (!activeItem) return;
-    const isVideo = activeItem.type === 'video';
-    // A video's stored width and height are the ENCODED frame: a clip filmed
-    // upright is 1920x1080 with a rotation flag, and plays as 1080x1920. The
-    // pond's numbers would letterbox the pan bounds the wrong way round, so a
-    // video's shape is left unknown, which the zoom maths reads as "the whole
-    // stage" (looser bounds, never wrong ones).
-    const hasMeta = !isVideo && activeItem.width > 0 && activeItem.height > 0;
-    sv.aspect.value = hasMeta
-      ? activeItem.width / activeItem.height
-      : (aspectByIdRef.current.get(activeItem.id) || 0);
-    sv.maxScale.value = !isVideo && activeItem.width > 0
-      ? nativeMaxScale(activeItem.width, WIN_W, PixelRatio.get())
-      : MAX_SCALE;
+    // The shape decides how far a zoomed photo can be dragged. As drawn, once
+    // it has been drawn; what the pond wrote down only until then.
+    applyShape(activeItem);
     // Videos pinch and double-tap like photos (Mark, 2026-12-27: "allow for
     // pinch zoom in videos too"). Photos does; the timeline and keys are the
     // chrome's and sit above the stage, so nothing fights the pinch.
     sv.zoomEnabled.value = 1;
-  }, [sv, activeItem]);
+  }, [sv, activeItem, applyShape]);
 
   useEffect(() => {
     sv.chrome.value = withTiming(chromeShown ? 1 : 0, { duration: CHROME_FADE_MS });
@@ -225,7 +224,7 @@ export default function PhotoViewer({
     sv.dragY.value = 0;
     sv.settling.value = 0;
     sv.chrome.value = 1;
-    const from = originFor(origin, first);
+    const from = originFor(origin, shapeOf(first));
     sv.originX.value = from.x;
     sv.originY.value = from.y;
     sv.originScale.value = from.scale;
@@ -274,7 +273,7 @@ export default function PhotoViewer({
     // while the backdrop clears.
     const run = (rect) => {
       sv.closing.value = 1;
-      const to = originFor(rect, item);
+      const to = originFor(rect, shapeOf(item));
       sv.originX.value = to.x;
       sv.originY.value = to.y;
       sv.originScale.value = to.scale;
@@ -305,7 +304,7 @@ export default function PhotoViewer({
     } catch { start(null); }
     // Never hang a close on a measurement that doesn't come back.
     setTimeout(() => start(null), MEASURE_GRACE_MS);
-  }, [sv, finishClose, measureCell]);
+  }, [sv, finishClose, measureCell, shapeOf]);
 
   const handleRequestClose = useCallback(() => {
     if (onBackIntercept?.()) return;
@@ -370,8 +369,9 @@ export default function PhotoViewer({
   // ── page callbacks ───────────────────────────────────────────────────────
   const handleAspect = useCallback((id, aspect) => {
     aspectByIdRef.current.set(id, aspect);
-    if (id === activeIdRef.current) sv.aspect.value = aspect;
-  }, [sv]);
+    if (id !== activeIdRef.current) return;
+    applyShape(itemsRef.current.find((it) => it && it.id === id) || null);
+  }, [applyShape]);
 
   // The active video page lends the shell its player (controls) and streams
   // its truth (state: playing / muted / time / duration, from the player's
@@ -471,6 +471,8 @@ export default function PhotoViewer({
       onRequestClose={handleRequestClose}
       testID="photo-viewer-modal"
     >
+      {/* A window of its own that draws no bars: nothing in it leaves room for them. */}
+      <OutsideChrome>
       <GestureHandlerRootView style={styles.root} testID="photo-viewer">
         <StatusBar hidden={!chromeShown} animated />
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]} />
@@ -537,6 +539,7 @@ export default function PhotoViewer({
           />
         )}
       </GestureHandlerRootView>
+      </OutsideChrome>
     </Modal>
   );
 }

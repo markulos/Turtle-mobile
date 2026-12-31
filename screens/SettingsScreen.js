@@ -37,6 +37,7 @@ import { useTheme, ACCENTS, CUSTOM_ACCENT, THEME_MODES } from '../context/ThemeC
 import AccentColorPicker from '../components/AccentColorPicker';
 import DockStylePicker from '../components/DockStylePicker';
 import { inkOn } from '../utils/accentColor';
+import { MUSIC_MINIS } from '../utils/musicMini';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../context/AuthContext';
 import * as SecureStore from 'expo-secure-store';
@@ -119,6 +120,25 @@ const GRAIN_LEVELS = [
   { key: 'strong', label: 'Strong', value: 1.6 },
 ];
 
+/** What the closed player can be, as Settings says it (utils/musicMini). */
+const MUSIC_MINI_ROWS = {
+  bar: {
+    label: 'Top bar',
+    icon: 'dock-top',
+    says: 'A slim bar at the top of every page while music is on: what is playing, previous, pause and next. Touch the name to open the player.',
+  },
+  ball: {
+    label: 'Ball',
+    icon: 'circle-outline',
+    says: 'A ball that floats over every page. Tap it to open the player, hold it to pause or play, drag it to move it.',
+  },
+  off: {
+    label: 'Music only',
+    icon: 'music-note',
+    says: 'Nothing on the other pages. The player stays in Library, under Music.',
+  },
+};
+
 const SETTING_TERMS = {
   profile: 'profile display name avatar photo picture alias points stats tasks pomodoros',
   darkMode: 'dark mode theme appearance night light colour color automatic auto system follow phone sunset sunrise schedule day',
@@ -133,7 +153,7 @@ const SETTING_TERMS = {
   shareUploads: 'share link upload limit size drive host visitors drop box unlimited megabytes guests',
   notifications: 'notifications push alerts reminders test sms text badge sound',
   soundwave: 'soundwave spectrum analyser analyzer visualizer visualiser bars music equaliser equalizer now playing artwork mp3',
-  musicBubble: 'floating player ball bubble chat head music mini player overlay globally every tab throw bounce navbar disable turn off keep in music only',
+  musicMini: 'closed player bar top header now playing mini player floating ball bubble chat head pause next previous every page keep in music only turn off',
   gestureProbe: 'gesture probe debug developer performance lag jank stalls diagnostics',
   timeFormat: '24 hour time format clock twelve twenty four am pm military',
   deviceCalendars: 'calendars from this phone import iCloud google outlook exchange work events device sync bring in',
@@ -239,7 +259,7 @@ async function pollHealToCompletion(api, onProgress, { intervalMs = 2000, maxMs 
 }
 
 export default function SettingsScreen({ active = true }) {
-  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, warnLargeFiles, setWarnLargeFiles, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave, musicBubble, setMusicBubble } = useTheme();
+  const { theme, isDark, themeMode, setThemeMode, timeFormat, setTimeFormat, hideVaultButton, setHideVaultButton, warnLargeFiles, setWarnLargeFiles, showCalendarDayTasks, setShowCalendarDayTasks, calendarFreeScroll, setCalendarFreeScroll, accent, setAccent, accentColor, customAccent, setCustomAccent, grain, setGrain, soundwave, setSoundwave, musicMini, setMusicMini } = useTheme();
   // The custom-colour sheet, opened by the last swatch in the Appearance row.
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const { serverIP, isConnected, pondEnv, loading, saveIP, checkConnection, api, getBaseUrl } = useServer();
@@ -1385,24 +1405,40 @@ export default function SettingsScreen({ active = true }) {
 
               {(searching || tabKey === 'music') && (
               <SettingsSection title="Music" icon="music-circle-outline" query={searchQuery} styles={styles} theme={theme}>
-                <SettingsItem terms={SETTING_TERMS.musicBubble}>
+                <SettingsItem terms={SETTING_TERMS.musicMini}>
                 <View style={styles.settingRow}>
                   <View style={styles.settingInfo}>
-                    <Text style={styles.settingLabel}>Floating player</Text>
-                    <Text style={styles.settingDescription}>
-                      {musicBubble
-                        ? 'Pull the player down and it becomes a ball you can throw around any screen — it bounces off the navbar and the message box, fades out of the way when you leave it, and taps back into the bar.'
-                        : 'Off — the player stays in Music. The bar can be opened and closed there, but it never leaves the tab.'}
-                    </Text>
+                    <Text style={styles.settingLabel}>When the player is closed</Text>
+                    <Text style={styles.settingDescription}>{MUSIC_MINI_ROWS[musicMini].says}</Text>
                   </View>
-                  <Switch
-                    value={!!musicBubble}
-                    onValueChange={setMusicBubble}
-                    trackColor={{ false: theme.colors.surfaceElevated, true: theme.colors.accent }}
-                    thumbColor={musicBubble ? inkOn(theme.colors.accent) : theme.colors.textTertiary}
-                    testID="setting-music-bubble"
-                    accessibilityLabel={musicBubble ? 'Floating player, on' : 'Floating player, off'}
-                  />
+                </View>
+                <View style={styles.modeRow}>
+                  {MUSIC_MINIS.map((mini) => {
+                    const selected = musicMini === mini;
+                    const ink = selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary;
+                    return (
+                      <TouchableOpacity
+                        key={mini}
+                        testID={`music-mini-${mini}`}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={MUSIC_MINI_ROWS[mini].label}
+                        onPress={() => { if (!selected) { tapHaptic(); setMusicMini(mini); } }}
+                        style={[
+                          styles.modeKey,
+                          {
+                            borderColor: selected ? theme.colors.accent : theme.colors.border,
+                            backgroundColor: selected ? theme.colors.accent : 'transparent',
+                          },
+                        ]}
+                      >
+                        <Icon name={MUSIC_MINI_ROWS[mini].icon} size={16} color={ink} />
+                        <Text numberOfLines={1} style={[styles.modeKeyLabel, { color: ink }]}>
+                          {MUSIC_MINI_ROWS[mini].label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
                 </SettingsItem>
 

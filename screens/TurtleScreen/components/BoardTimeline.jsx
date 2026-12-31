@@ -12,6 +12,8 @@ import { Image } from 'expo-image';
 import { useTheme } from '../../../context/ThemeContext';
 import { useServer } from '../../../context/ServerContext';
 import { tapHaptic } from '../../../utils/haptics';
+import { justMade } from '../../../utils/sentMotion';
+import SentRise from '../../../components/SentRise';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
 import { audioPicturePath } from './trackCover';
@@ -329,7 +331,6 @@ export default function BoardTimeline({ visible, board, onClose }) {
       backgroundColor: c.surfaceElevated, borderBottomRightRadius: 18, borderBottomLeftRadius: 5,
       ...depth(theme, 'card'),
     },
-    bubbleSending: { opacity: 0.65 },
     fromUser: { fontSize: 11, fontWeight: '700', color: '#ffffffB0', marginBottom: 2 },
     fromAI: { fontSize: 11, fontWeight: '700', color: c.accentSuccess, marginBottom: 2 },
     // Your own bubble is filled with the accent, so its words are inked
@@ -385,7 +386,12 @@ export default function BoardTimeline({ visible, board, onClose }) {
           onPress={() => item.failed && sendBoardMessage(body, item.id)}
           style={isUser ? rowStyles.chatWrapUser : rowStyles.chatWrapAI}
         >
-          <View style={item.local && !item.failed ? [bubble, rowStyles.bubbleSending] : bubble}>
+          <SentRise
+            id={item.id}
+            fresh={isUser && !!item.local && justMade(item.ts)}
+            dim={item.local && !item.failed ? 0.65 : 1}
+            style={bubble}
+          >
             {!!from && (
               <Text style={isUser ? rowStyles.fromUser : rowStyles.fromAI}>
                 {from}
@@ -397,7 +403,7 @@ export default function BoardTimeline({ visible, board, onClose }) {
             <Text style={isUser ? rowStyles.stampUser : rowStyles.stampAI}>
               {item.failed ? 'Failed — tap to retry' : item.local ? 'sending…' : timeAgo(item.ts)}
             </Text>
-          </View>
+          </SentRise>
         </TouchableOpacity>
       );
     }

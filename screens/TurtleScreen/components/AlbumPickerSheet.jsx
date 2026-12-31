@@ -33,6 +33,7 @@ import {
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Image } from 'expo-image';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AppTextInput from '../../../components/AppTextInput';
 import { INPUT_FIELD } from '../../../utils/inputField';
@@ -51,7 +52,8 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
  * behind `onEditTags`. Optional: the caller that has no tag editor to offer
  * simply does not pass one, and no key appears.
  *
- * @param albums     [{ name, count }] — what exists already.
+ * @param albums     [{ name, count, cover }] — what exists already; `cover` is
+ *                   an address to draw, or null for the glyph.
  * @param count      how many photos are being filed, for the title.
  * @param inAlbums   names the photos are ALREADY in, shown ticked.
  * @param onEditTags hand the same items to the full tag editor (optional).
@@ -229,7 +231,11 @@ export default function AlbumPickerSheet({
                 testID={`album-pick-${item.name}`}
               >
                 <View style={[styles.art, { backgroundColor: c.surface, borderColor: c.border }]}>
-                  <Icon name="image-multiple-outline" size={18} color={c.textSecondary} />
+                  {item.cover ? (
+                    <Image source={{ uri: item.cover }} style={styles.artImage} contentFit="cover" transition={120} recyclingKey={item.name} />
+                  ) : (
+                    <Icon name="image-multiple-outline" size={18} color={c.textSecondary} />
+                  )}
                 </View>
                 <View style={styles.body}>
                   <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={1}>{item.name}</Text>
@@ -292,6 +298,7 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     borderWidth: StyleSheet.hairlineWidth,
   },
+  artImage: { ...StyleSheet.absoluteFillObject, borderRadius: 9 },
   body: { flex: 1, minWidth: 0 },
   name: { fontSize: 15.5, fontWeight: '600' },
   meta: { fontSize: 12, marginTop: 1 },

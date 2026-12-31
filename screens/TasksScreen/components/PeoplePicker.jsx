@@ -27,7 +27,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useScreenInsets } from '../../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AppTextInput from '../../../components/AppTextInput';
 import { useTheme } from '../../../context/ThemeContext';
@@ -83,7 +83,7 @@ export default function PeoplePicker({
 }) {
   const { theme } = useTheme();
   const { api } = useServer();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
   const [friends, setFriends] = useState([]);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');

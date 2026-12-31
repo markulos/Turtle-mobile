@@ -53,11 +53,22 @@ jest.mock('expo-image', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
-    Image: (props) => React.createElement(View, {
-      testID: `img:${props.source?.uri}`,
-      accessibilityLabel: props.accessibilityLabel,
-    }),
+    Image: (props) => {
+      if (props.source?.uri) mockImages.set(props.source.uri, props);
+      return React.createElement(View, {
+        testID: `img:${props.source?.uri}`,
+        accessibilityLabel: props.accessibilityLabel,
+      });
+    },
   };
+});
+/** The last props each address was drawn with, to answer as the phone would. */
+const mockImages = new Map();
+/** The stage's shared values, to read what the zoom was told. */
+const mockStage = { sv: null };
+jest.mock('../stageValues', () => {
+  const actual = jest.requireActual('../stageValues');
+  return { ...actual, useStageValues: (w, h) => { mockStage.sv = actual.useStageValues(w, h); return mockStage.sv; } };
 });
 const mockFullscreen = { calls: 0, options: null };
 /** Every player expo-video was asked for, in creation order. */
@@ -94,6 +105,7 @@ jest.mock('expo-blur', () => {
 });
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+  SafeAreaInsetsContext: require('react').createContext(null),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 
@@ -147,6 +159,8 @@ describe('viewer helpers', () => {
     expect(mergeTags(['A'], [' B ', '', 'A', 'C'])).toEqual(['A', 'B', 'C']);
   });
 });
+
+const DISPLAY = (id) => `https://pond/api/media/display/${id}.webp`;
 
 const makeStore = () => {
   let value = null;
@@ -244,10 +258,10 @@ async function renderViewerOffline(overrides = {}) {
 }
 
 describe('PhotoViewer', () => {
-  test('renders the active photo on its fast uri, both neighbours, and the chrome', async () => {
+  test('renders the active photo, both neighbours, and the chrome', async () => {
     const { props } = await renderViewer();
-    expect(screen.getByTestId('img:https://pond/c/m1.jpg')).toBeTruthy();
-    expect(screen.getByTestId('img:https://pond/c/m0.jpg')).toBeTruthy();
+    expect(screen.getByTestId(`img:${DISPLAY('m1')}`)).toBeTruthy();
+    expect(screen.getByTestId('viewer-page-m0')).toBeTruthy();
     expect(screen.getByTestId('viewer-page-m2')).toBeTruthy();
     expect(screen.getByText(/Sep 9, 2026/)).toBeTruthy();
     expect(screen.getByText('4032 × 3024')).toBeTruthy();
@@ -255,11 +269,41 @@ describe('PhotoViewer', () => {
     expect(props.activeStore.get()).toBe('m1');
   });
 
-  test('the HD store flips the page to the display variant', async () => {
+  test('a neighbour asks for its picture only once it is on the phone', async () => {
     const { props } = await renderViewer();
-    expect(screen.queryByTestId('img:https://pond/api/media/display/m1.webp')).toBeNull();
-    await act(async () => { props.hdStore.mark('m1'); });
-    expect(screen.getByTestId('img:https://pond/api/media/display/m1.webp')).toBeTruthy();
+    expect(screen.queryByTestId(`img:${DISPLAY('m0')}`)).toBeNull();
+    await act(async () => { props.hdStore.mark('m0'); });
+    expect(screen.getByTestId(`img:${DISPLAY('m0')}`)).toBeTruthy();
+  });
+
+  test('the heavy copy of an old photo is never asked for, unless the light one fails', async () => {
+    await renderViewer();
+    expect(screen.queryByTestId('img:https://pond/c/m1.jpg')).toBeNull();
+    await act(async () => { mockImages.get(DISPLAY('m1')).onError({ error: 'gone' }); });
+    expect(screen.getByTestId('img:https://pond/c/m1.jpg')).toBeTruthy();
+  });
+
+  test('the tile’s own picture stands in until the photo has landed, then goes', async () => {
+    const withTiles = items.map((it) => ({ ...it, thumbnailUrl: `/t/${it.id}.webp` }));
+    await renderViewer({ items: withTiles });
+    // The video too: it has nothing to show before its first frame.
+    for (const id of ['m0', 'm1', 'm2']) expect(screen.getByTestId(`img:https://pond/t/${id}.webp`)).toBeTruthy();
+    jest.useFakeTimers();
+    try {
+      await act(async () => { mockImages.get(DISPLAY('m1')).onLoad({ source: { width: 1600, height: 1200 } }); });
+      expect(screen.getByTestId('img:https://pond/t/m1.webp')).toBeTruthy(); // under the fade
+      await act(async () => { jest.advanceTimersByTime(400); });
+      expect(screen.queryByTestId('img:https://pond/t/m1.webp')).toBeNull();
+      expect(screen.getByTestId('img:https://pond/t/m0.webp')).toBeTruthy();
+    } finally { jest.useRealTimers(); }
+  });
+
+  test('a zoomed drag is measured on the photo as it is DRAWN, not as it was written down', async () => {
+    // m1 is stored 4032 x 3024 and arrives upright: the camera's numbers.
+    await renderViewer();
+    expect(mockStage.sv.aspect.value).toBeCloseTo(4 / 3);
+    await act(async () => { mockImages.get(DISPLAY('m1')).onLoad({ source: { width: 1200, height: 1600 } }); });
+    expect(mockStage.sv.aspect.value).toBeCloseTo(0.75);
   });
 
   test('the tags button opens the sheet, and every add commits immediately', async () => {
@@ -382,7 +426,7 @@ describe('PhotoViewer', () => {
 
     // The still is still there underneath the whole time, so the lift has
     // nothing to reload.
-    expect(screen.getByTestId('img:https://pond/c/m1.jpg')).toBeTruthy();
+    expect(screen.getByTestId(`img:${DISPLAY('m1')}`)).toBeTruthy();
 
     await act(async () => { mockLongPress.onFinalize(); });
     expect(screen.queryByTestId('viewer-motion-m1')).toBeNull();
@@ -451,7 +495,7 @@ describe('Save for offline', () => {
     await user.press(screen.getByTestId('viewer-offline'));
     expect(screen.getByTestId('viewer-offline').props.accessibilityLabel).toBe('Save for offline');
     expect(screen.queryByTestId('img:file:///docs/offline-media/m1__IMG_0001.jpg')).toBeNull();
-    expect(screen.getByTestId('img:https://pond/c/m1.jpg')).toBeTruthy();
+    expect(screen.getByTestId(`img:${DISPLAY('m1')}`)).toBeTruthy();
   });
 
   test('a failed download leaves nothing saved', async () => {
@@ -459,7 +503,7 @@ describe('Save for offline', () => {
     const { user } = await renderViewerOffline();
     await user.press(screen.getByTestId('viewer-offline'));
     expect(screen.getByTestId('viewer-offline').props.accessibilityLabel).toBe('Save for offline');
-    expect(screen.getByTestId('img:https://pond/c/m1.jpg')).toBeTruthy();
+    expect(screen.getByTestId(`img:${DISPLAY('m1')}`)).toBeTruthy();
   });
 
   test('a video has no offline button — its original is a different decision', async () => {

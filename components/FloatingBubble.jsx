@@ -532,6 +532,10 @@ export const IDLE_AFTER_MS = 1800;
 export const IDLE_FADE_MS = 520;
 /** Coming back is FASTER than going: a touch should feel answered. */
 export const ROUSE_MS = 130;
+/** How long a finger rests before it is a hold. */
+export const HOLD_MS = 400;
+const TAP_ACTIONS = [{ name: 'activate' }];
+const HOLD_ACTIONS = [{ name: 'activate' }, { name: 'longpress', label: 'Pause or play' }];
 
 function FloatingBubble({
   /** Mounted and catchable. Fades and shrinks away when false. */
@@ -564,6 +568,12 @@ function FloatingBubble({
   /** The rect it morphs OUT of: `{ x, y, width, height, radius }`. */
   from = null,
   onPress,
+  /** A finger that stays put. Omit it and a hold is nothing. */
+  onHold = null,
+  /** Never fades while true: something on screen is talking about it. */
+  awakeWhile = false,
+  /** What a screen reader says, and what its two actions do. */
+  label,
   children,
   style,
   testID = 'floating-bubble',
@@ -616,10 +626,11 @@ function FloatingBubble({
   /** Left alone — start counting down to the ghost. */
   const goIdle = useCallback(() => {
     stopIdleClock();
+    if (awakeWhile) return;
     idleTimer.current = setTimeout(() => {
       awake.value = withTiming(IDLE_OPACITY, { duration: IDLE_FADE_MS });
     }, IDLE_AFTER_MS);
-  }, [awake, stopIdleClock]);
+  }, [awake, stopIdleClock, awakeWhile]);
   /** Touched or thrown — full colour, now. */
   const rouse = useCallback(() => {
     stopIdleClock();
@@ -659,6 +670,11 @@ function FloatingBubble({
     onPress?.();
   }, [onPress]);
   const grabbed = useCallback(() => { impactHaptic('light'); }, []);
+  const hold = useCallback(() => {
+    impactHaptic('medium');
+    onHold?.();
+    goIdle();
+  }, [onHold, goIdle]);
 
   useEffect(() => {
     shown.value = withTiming(visible ? 1 : 0, { duration: visible ? 220 : 160 });
@@ -671,9 +687,10 @@ function FloatingBubble({
    * stop it on the way out so a timer cannot fire into a dead component.
    */
   useEffect(() => {
-    goIdle();
+    if (awakeWhile) rouse();
+    else goIdle();
     return stopIdleClock;
-  }, [goIdle, stopIdleClock]);
+  }, [awakeWhile, goIdle, rouse, stopIdleClock]);
 
   /**
    * ── IT LANDS ─────────────────────────────────────────────────────────
@@ -769,9 +786,23 @@ function FloatingBubble({
       if (success) runOnJS(fire)();
     }), [fire, testID]);
 
+  const canHold = !!onHold;
+  const long = useMemo(() => Gesture.LongPress()
+    .withTestId(`${testID}-hold`)
+    .enabled(canHold)
+    .minDuration(HOLD_MS)
+    .maxDistance(TAP_SLOP)
+    .onStart(() => { runOnJS(hold)(); }), [canHold, hold, testID]);
+
   // RACE, not Exclusive: whichever recognises first owns the touch, which is
-  // the drag-or-press distinction the offsets above already encode.
-  const gesture = useMemo(() => Gesture.Race(pan, tap), [pan, tap]);
+  // the drag-or-press distinction the offsets above already encode. A hold
+  // wins at its own moment, so the tap under the same finger never fires.
+  const gesture = useMemo(() => Gesture.Race(pan, long, tap), [pan, long, tap]);
+
+  const onAction = useCallback((e) => {
+    if (e.nativeEvent.actionName === 'longpress') hold();
+    else fire();
+  }, [fire, hold]);
 
   const bubbleStyle = useAnimatedStyle(() => {
     // No `from` rect means there is nothing to morph out of: it is a ball
@@ -825,6 +856,11 @@ function FloatingBubble({
         // under the same thumb is how a pull-down turns into a throw
         // nobody asked for.
         pointerEvents={visible && interactive ? 'auto' : 'none'}
+        accessible={!!label && visible && interactive}
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityActions={canHold ? HOLD_ACTIONS : TAP_ACTIONS}
+        onAccessibilityAction={onAction}
         style={[styles.bubble, style, bubbleStyle]}
       >
         {children}

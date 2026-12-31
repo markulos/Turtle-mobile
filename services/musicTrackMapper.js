@@ -29,6 +29,18 @@ export function titleOf(row) {
   return UNKNOWN_TRACK;
 }
 
+/**
+ * What to call the track that is playing. The Music page knows it by its row
+ * (`known`); away from there the player's own item has the title it was queued
+ * with, which is the only name a song somebody shared has here. `titleOf` reads
+ * a media ROW, which the player's item is not, so it is asked last.
+ */
+export function playingTitle(track, known) {
+  if (known) return known;
+  const queued = String(track?.title || '').trim();
+  return queued || titleOf(track);
+}
+
 export function sourceOf(row) {
   const value = row?.sourceUrl || row?.originalPath || '';
   try {

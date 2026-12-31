@@ -8,7 +8,9 @@ import { useServer } from '../context/ServerContext';
 import { useSyncSignals } from '../context/DownloadsContext';
 import { focusCardFor } from '../utils/pomodoroState';
 import { FocusChromeContext } from '../utils/focusChromeShare';
+import { useMusicBarShown } from '../utils/musicBarUp';
 import FocusTopBar, { FOCUS_BAR_HEIGHT } from './FocusTopBar';
+import MusicTopBar, { MUSIC_BAR_HEIGHT } from './MusicTopBar';
 
 /**
  * ── THE FOCUS BAR'S ROOM, AND WHY NO SCREEN HAD TO BE TOLD ABOUT IT ──────
@@ -89,6 +91,20 @@ import FocusTopBar, { FOCUS_BAR_HEIGHT } from './FocusTopBar';
  * DownloadsContext, socket.io) to draw a 40pt band.
  */
 
+/**
+ * ── THE MUSIC BAR STANDS HERE TOO ────────────────────────────────────────
+ *
+ * Mark, 2026-12-31: the closed player is "a bar on the top similar to focus
+ * bar", and "fix the margins for focus on every page and the new music top
+ * header". So it is the same mechanism and not a second one: both bars add
+ * their height to the one number every page reads, and one place draws them,
+ * the block first and the song under it. The song slides out from under the
+ * block's band, and moves down by itself when a block starts.
+ *
+ * A window that draws no bars (the photo viewer) must not leave room for them:
+ * it wraps itself in `OutsideChrome` (utils/focusChromeShare).
+ */
+
 /** The reveal's length. One number for the page's slide and the bar's. */
 const REVEAL_MS = 260;
 
@@ -98,6 +114,24 @@ const REVEAL_MS = 260;
 // phone that has not opened it the pages would snap rather than slide.
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+/** A bar's coming and going: 0 to 1 on the native driver, and mounted until gone. */
+function useReveal(on) {
+  const [mounted, setMounted] = useState(on);
+  const reveal = useRef(new Animated.Value(on ? 1 : 0)).current;
+  useEffect(() => {
+    if (on) setMounted(true);
+    const anim = Animated.timing(reveal, {
+      toValue: on ? 1 : 0,
+      duration: REVEAL_MS,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    anim.start(({ finished }) => { if (finished && !on) setMounted(false); });
+    return () => anim.stop();
+  }, [on, reveal]);
+  return { mounted: mounted || on, reveal };
 }
 
 export default function FocusChrome({ children }) {
@@ -139,20 +173,22 @@ export default function FocusChrome({ children }) {
   const lastCard = useRef(card);
   if (card) lastCard.current = card;
 
+  const musicOn = useMusicBarShown();
+
   // Mounted spans the block AND its exit. `active` alone is the layout.
-  const [mounted, setMounted] = useState(active);
-  const reveal = useRef(new Animated.Value(active ? 1 : 0)).current;
-  useEffect(() => {
-    if (active) setMounted(true);
-    const anim = Animated.timing(reveal, {
-      toValue: active ? 1 : 0,
-      duration: REVEAL_MS,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    });
-    anim.start(({ finished }) => { if (finished && !active) setMounted(false); });
-    return () => anim.stop();
-  }, [active, reveal]);
+  const { mounted, reveal } = useReveal(active);
+  const { mounted: musicMounted, reveal: musicReveal } = useReveal(musicOn);
+  const barsH = (active ? FOCUS_BAR_HEIGHT : 0) + (musicOn ? MUSIC_BAR_HEIGHT : 0);
+
+  /** The song's place: under the block, or under the hood when there is none. */
+  const musicY = useMemo(() => Animated.add(
+    reveal.interpolate({ inputRange: [0, 1], outputRange: [-MUSIC_BAR_HEIGHT, FOCUS_BAR_HEIGHT - MUSIC_BAR_HEIGHT] }),
+    musicReveal.interpolate({ inputRange: [0, 1], outputRange: [0, MUSIC_BAR_HEIGHT] }),
+  ), [reveal, musicReveal]);
+  /** The strip over them, there as soon as either is. */
+  const hoodShown = useMemo(() => Animated.subtract(
+    Animated.add(reveal, musicReveal), Animated.multiply(reveal, musicReveal),
+  ), [reveal, musicReveal]);
 
   /**
    * The page's half of the reveal, configured DURING RENDER — this commit is
@@ -160,13 +196,13 @@ export default function FocusChrome({ children }) {
    * too late and miss the move it is meant to animate. Same shape as the chat
    * header's `chatTopLayoutSig`.
    */
-  const prevActive = useRef(active);
-  if (prevActive.current !== active) {
+  const prevBarsH = useRef(barsH);
+  if (prevBarsH.current !== barsH) {
     LayoutAnimation.configureNext({
       duration: REVEAL_MS,
       update: { type: LayoutAnimation.Types.easeInEaseOut },
     });
-    prevActive.current = active;
+    prevBarsH.current = barsH;
   }
 
   /**
@@ -174,14 +210,14 @@ export default function FocusChrome({ children }) {
    * and nothing else moves — the dock, which reads `bottom`, must not.
    */
   const shifted = useMemo(
-    () => (active ? { ...insets, top: insets.top + FOCUS_BAR_HEIGHT } : insets),
-    [insets, active],
+    () => (barsH ? { ...insets, top: insets.top + barsH } : insets),
+    [insets, barsH],
   );
 
   /** What a page inside its own native root needs to draw the band itself. */
   const share = useMemo(
-    () => ({ card, stop, theme, hoodTop: insets.top }),
-    [card, stop, theme, insets.top],
+    () => ({ card, stop, theme, hoodTop: insets.top, insets, MusicBar: musicOn ? MusicTopBar : null }),
+    [card, stop, theme, insets, musicOn],
   );
 
   return (
@@ -191,7 +227,7 @@ export default function FocusChrome({ children }) {
           {children}
         </SafeAreaInsetsContext.Provider>
       </FocusChromeContext.Provider>
-      {mounted && (
+      {(mounted || musicMounted) && (
         // The hood. The band's ground is the page's own background, so the
         // strip between it and the top of the screen has to be that ground
         // too. A page whose header collapses on scroll (Profile, the vault)
@@ -205,9 +241,22 @@ export default function FocusChrome({ children }) {
           testID="focus-chrome-hood"
           style={[
             styles.hood,
-            { height: insets.top, backgroundColor: theme.colors.background, opacity: reveal },
+            { height: insets.top, backgroundColor: theme.colors.background, opacity: hoodShown },
           ]}
         />
+      )}
+      {musicMounted && (
+        // Drawn before the block's band, which it comes out from under. The
+        // box is as tall as both, so it lets touches through where it is empty.
+        <View
+          style={[styles.clip, styles.musicClip, { top: insets.top }]}
+          pointerEvents="box-none"
+          testID="music-chrome-bar"
+        >
+          <Animated.View style={{ opacity: musicReveal, transform: [{ translateY: musicY }] }}>
+            <MusicTopBar />
+          </Animated.View>
+        </View>
       )}
       {mounted && (
         // The clip. The band travels out from UNDER the hood rather than over
@@ -250,6 +299,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
     elevation: 10,
   },
+  musicClip: { height: FOCUS_BAR_HEIGHT + MUSIC_BAR_HEIGHT },
   /** The status-bar strip above the band. Same layer as the band. */
   hood: {
     position: 'absolute',

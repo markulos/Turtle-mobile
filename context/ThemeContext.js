@@ -6,6 +6,7 @@ import {
   DOCK_STYLES, DEFAULT_DOCK_STYLE, DEFAULT_DOCK_COLOR, DOCK_INKS, DEFAULT_DOCK_INK, DEFAULT_DOCK_INK_COLOR, DEFAULT_DOCK_GLOW,
 } from '../components/dockSkins';
 import { isDockTheme, legacyInkFor } from '../components/dockThemes';
+import { DEFAULT_MUSIC_MINI, MUSIC_MINIS, readMusicMini } from '../utils/musicMini';
 import {
   addLook, captureLook, newLookId, readLooks, removeLook, renameLook,
 } from '../components/savedLooks';
@@ -65,18 +66,13 @@ const GRAIN_KEY = '@connected_pass_grain';
 // screen, not something the pond needs to know.
 const SOUNDWAVE_KEY = '@connected_pass_soundwave';
 /**
- * Whether the player may leave the Music tab as a floating ball.
- *
- * Mark, 2026-11-27: "in settings … have an option to not have the bubble and
- * simply the controls for music is just in music but by default have the
- * bubble active."
- *
- * ON by default, which is why a stored value is read as "anything but the
- * string 'false'": a phone that has never been asked gets the ball, and only
- * an explicit no turns it off. Per DEVICE like the rest of this file — it is
- * where you want the controls on THIS screen, not something the pond needs
- * to know.
+ * What the player becomes when it is closed: a bar at the top, the floating
+ * ball, or nothing (utils/musicMini). Per DEVICE like the rest of this file: it
+ * is where you want the controls on THIS screen, not something the pond needs
+ * to know. The second key is the switch it replaced, read once to keep an
+ * explicit "no".
  */
+const MUSIC_MINI_KEY = '@connected_pass_music_mini';
 const MUSIC_BUBBLE_KEY = '@connected_pass_music_bubble';
 
 /**
@@ -471,8 +467,8 @@ const ThemeContext = createContext({
   grain: 1,
   soundwave: false,
   setSoundwave: () => {},
-  musicBubble: true,
-  setMusicBubble: () => {},
+  musicMini: DEFAULT_MUSIC_MINI,
+  setMusicMini: () => {},
   setGrain: () => {},
   // The person's own named looks, newest first — see components/savedLooks.
   savedLooks: [],
@@ -539,7 +535,7 @@ export const ThemeProvider = ({ children }) => {
   const [savedLooks, setSavedLooksState] = useState([]);
   const [grain, setGrainState] = useState(1);
   const [soundwave, setSoundwaveState] = useState(false);
-  const [musicBubble, setMusicBubbleState] = useState(true);
+  const [musicMini, setMusicMiniState] = useState(DEFAULT_MUSIC_MINI);
   const [accent, setAccentState] = useState(DEFAULT_ACCENT);
   // The user's own colour, '#RRGGBB', or null if they have never mixed one.
   // Remembered even while a preset is selected, so the custom swatch still
@@ -555,10 +551,10 @@ export const ThemeProvider = ({ children }) => {
     try {
       const savedWave = await AsyncStorage.getItem(SOUNDWAVE_KEY);
       if (savedWave === 'true' || savedWave === 'false') setSoundwaveState(savedWave === 'true');
-      // Default ON: only an explicit 'false' turns the ball off, so a phone
-      // that has never seen this setting still gets one.
-      const savedBubble = await AsyncStorage.getItem(MUSIC_BUBBLE_KEY);
-      if (savedBubble !== null) setMusicBubbleState(savedBubble !== 'false');
+      const [savedMini, oldSwitch] = await Promise.all([
+        AsyncStorage.getItem(MUSIC_MINI_KEY), AsyncStorage.getItem(MUSIC_BUBBLE_KEY),
+      ]);
+      setMusicMiniState(readMusicMini(savedMini, oldSwitch));
       const savedTheme = await AsyncStorage.getItem(THEME_STORAGE_KEY);
       if (THEME_MODES.includes(savedTheme)) {
         setThemeModeState(savedTheme);
@@ -840,13 +836,13 @@ export const ThemeProvider = ({ children }) => {
     }
   };
 
-  const setMusicBubble = async (on) => {
-    const next = !!on;
-    setMusicBubbleState(next);
+  const setMusicMini = async (mini) => {
+    if (!MUSIC_MINIS.includes(mini)) return;
+    setMusicMiniState(mini);
     try {
-      await AsyncStorage.setItem(MUSIC_BUBBLE_KEY, String(next));
+      await AsyncStorage.setItem(MUSIC_MINI_KEY, mini);
     } catch (error) {
-      console.error('Error saving music bubble setting:', error);
+      console.error('Error saving the closed player setting:', error);
     }
   };
 
@@ -1000,7 +996,7 @@ export const ThemeProvider = ({ children }) => {
       savedLooks, saveLook, deleteLook, renameSavedLook,
       grain, setGrain,
       soundwave, setSoundwave,
-      musicBubble, setMusicBubble,
+      musicMini, setMusicMini,
       // Exposed so useAccountAccent can wait for AsyncStorage before it
       // adopts the account's colour — reconciling first would be undone a
       // moment later by this phone's own stored answer.
@@ -1013,13 +1009,13 @@ export const ThemeProvider = ({ children }) => {
       dockStyle, setDockStyle, dockColor, setDockColor, dockInk, setDockInk, dockInkColor, setDockInkColor, dockGlow, setDockGlow, dockGlowColor, setDockGlowColor,
       dockTheme, setDockTheme,
     }),
-    // `soundwave` was MISSING from this list, and `musicBubble` would have
+    // `soundwave` was MISSING from this list, and the music setting would have
     // inherited the same hole. The memo is what consumers read: a value
     // whose state changes but whose dep is absent re-renders this provider
     // and then hands everyone the identical object, so the switch moves in
     // Settings and nothing anywhere else hears about it until some other
     // dep happens to change. Both are in now.
-    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, warnLargeFiles, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, soundwave, musicBubble, isLoading],
+    [dockGlow, dockGlowColor, dockInkColor, theme, isDark, themeMode, timeFormat, hideVaultButton, warnLargeFiles, showCalendarDayTasks, calendarFreeScroll, dockIndicator, dockStyle, dockColor, dockInk, dockTheme, accent, accentColor, customAccent, savedLooks, grain, soundwave, musicMini, isLoading],
   );
 
   if (isLoading) {

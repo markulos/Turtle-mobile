@@ -61,6 +61,8 @@ export default function PlaylistActionsSheet({
   name,
   trackCount = 0,
   guestCount = 0,
+  /** The playlist's picture, as its row draws it. */
+  sleeve = null,
   api,
   baseUrl,
   colors,
@@ -111,9 +113,11 @@ export default function PlaylistActionsSheet({
           </View>
 
           <View style={styles.headerRow}>
-            <View style={[styles.art, { backgroundColor: `${c.accent}22` }]}>
-              <Icon name="playlist-music" size={20} color={c.accentInk} />
-            </View>
+            {sleeve || (
+              <View style={[styles.art, { backgroundColor: `${c.accent}22` }]}>
+                <Icon name="playlist-music" size={20} color={c.accentInk} />
+              </View>
+            )}
             <View style={styles.headerText}>
               <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>{name}</Text>
               <Text style={[styles.subtitle, { color: c.textTertiary }]} numberOfLines={1}>

@@ -17,6 +17,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { useKeyboardFrame } from '../../../utils/keyboardMotion';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import TrackSleeve from './TrackSleeve';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { COMMIT_DY, COMMIT_VY, DRAG_SLOP, useSheetDismiss } from '../../../utils/useSheetDismiss';
 import { usePondAccess } from '../../../utils/usePondAccess';
@@ -59,6 +60,8 @@ export default function TrackActionsSheet({
   track,
   title,
   subtitle,
+  /** The song's cover, when it has one (trackCover). */
+  cover = null,
   isActive = false,
   isPlaying = false,
   playlists = [],
@@ -433,7 +436,7 @@ export default function TrackActionsSheet({
           <>
             <View style={styles.headerRow}>
               <View style={[styles.art, { backgroundColor: tint + '22' }]}>
-                <Icon name="music-note" size={20} color={tintInk} />
+                <TrackSleeve cover={cover} size={20} idleInk={tintInk} />
               </View>
               <View style={styles.headerText}>
                 <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>

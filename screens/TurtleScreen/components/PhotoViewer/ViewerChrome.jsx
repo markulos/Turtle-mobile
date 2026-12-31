@@ -17,18 +17,21 @@
  * state; that complexity sat on the exact path a swipe had to cross.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated as RNAnimated, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 
+import { usePop } from '../../../../utils/sentMotion';
 import { dismissChrome } from '../../../../utils/viewerGestureMath';
 import { formatViewerResolution, formatViewerTimestamp, isFavourite } from '../../../../utils/viewerFormat';
 
 const HIT = { top: 12, bottom: 12, left: 12, right: 12 };
 const SHADOW = { textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 4 };
 
-function ChromeButton({ icon, label, onPress, color = '#fff', size = 26, testID }) {
+function ChromeButton({ icon, label, onPress, color = '#fff', size = 26, testID, on = false, of = null }) {
+  // Marking a photo pops the mark; taking it off again does not.
+  const pop = usePop(on, of);
   return (
     <Pressable
       onPress={onPress}
@@ -38,7 +41,9 @@ function ChromeButton({ icon, label, onPress, color = '#fff', size = 26, testID 
       testID={testID}
       style={({ pressed }) => [styles.button, pressed && styles.pressed]}
     >
-      <Icon name={icon} size={size} color={color} style={SHADOW} />
+      <RNAnimated.View style={pop}>
+        <Icon name={icon} size={size} color={color} style={SHADOW} />
+      </RNAnimated.View>
     </Pressable>
   );
 }
@@ -51,7 +56,7 @@ const OFFLINE_ON = '#34d399';
  * is a spinner in the icon's place — same 44 pt target, so the pill never
  * reflows mid-download and the next tap can't land on a moved neighbour.
  */
-function OfflineButton({ state, onPress }) {
+function OfflineButton({ state, onPress, of }) {
   if (state === 'saving') {
     return (
       <View style={styles.button} testID="viewer-offline-busy" accessibilityLabel="Saving for offline">
@@ -66,6 +71,8 @@ function OfflineButton({ state, onPress }) {
       label={saved ? 'Remove offline copy' : 'Save for offline'}
       onPress={onPress}
       color={saved ? OFFLINE_ON : '#fff'}
+      on={saved}
+      of={of}
       size={28}
       testID="viewer-offline"
     />
@@ -363,7 +370,7 @@ function ViewerChrome({
             {/* Images only: a video's original is tens to hundreds of MB and
                 keeping one is a different decision from keeping a photo. */}
             {!isVideo && !!onToggleOffline && (
-              <OfflineButton state={offlineState} onPress={onToggleOffline} />
+              <OfflineButton state={offlineState} onPress={onToggleOffline} of={item?.id} />
             )}
             <ChromeButton icon="share-variant" label="Share" onPress={onShare} size={28} testID="viewer-share" />
             <ChromeButton
@@ -371,6 +378,8 @@ function ViewerChrome({
               label={favourite ? 'Remove from favourites' : 'Add to favourites'}
               onPress={onToggleFavourite}
               color={favourite ? '#ef4444' : '#fff'}
+              on={!!favourite}
+              of={item?.id}
               size={28}
               testID="viewer-favourite"
             />

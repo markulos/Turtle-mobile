@@ -42,6 +42,7 @@ import { useTheme } from '../context/ThemeContext';
 import { dockOccupied } from './tabBarLayout';
 import { UNKNOWN_TRACK, titleOf, sourceOf } from '../services/musicTrackMapper';
 import { preparingLabel } from '../services/preparingProgress';
+import { leavesMusic } from '../utils/musicMini';
 
 /**
  * ── THE PLAYHEAD, READ WHERE IT IS DRAWN ─────────────────────────────────
@@ -100,7 +101,7 @@ function NowPlayingBar() {
     repeat, shuffle, cycleRepeat, toggleShuffle,
   } = useMusicPlayer();
   // NOT the playhead: see BarPlayhead. This function renders the whole card.
-  const { theme, soundwave, grain, musicBubble } = useTheme();
+  const { theme, soundwave, grain, musicMini } = useTheme();
   const insets = useSafeAreaInsets();
 
   const vault = ball?.nowPlaying || null;
@@ -242,7 +243,8 @@ function NowPlayingBar() {
       onDockTouch={ball?.setLandX}
       soundwave={soundwave}
       grain={grain}
-      bubbleEnabled={musicBubble}
+      bubbleEnabled={leavesMusic(musicMini)}
+      closesTo={musicMini}
       onExpandedChange={onExpandedChange}
       testID="now-playing-bar"
     />

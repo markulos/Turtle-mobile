@@ -1,4 +1,5 @@
-import { createContext, useContext } from 'react';
+import { createContext, createElement, useContext } from 'react';
+import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
  * What `components/FocusChrome` already knows, published for the ONE kind of
@@ -22,12 +23,34 @@ import { createContext, useContext } from 'react';
  *
  * So the block, the way to stop it, the theme and the real top of the screen
  * are WORKED OUT ONCE, where they already were, and handed down. A page that
- * draws the band imports this (react, and nothing else) and the band itself.
+ * draws the band imports this (which imports no context of ours) and the band.
  *
  * Null when no FocusChrome is above — a page rendered bare in a test, say —
  * and every reader treats that as "no block", which is the honest answer.
  */
 export const FocusChromeContext = createContext(null);
 
-/** `{ card, stop, theme, hoodTop }`, or null outside FocusChrome. */
+/**
+ * `{ card, stop, theme, hoodTop, insets, MusicBar }`, or null outside FocusChrome.
+ * `insets` are the phone's own; `MusicBar` is the song's bar while it is up.
+ */
 export const useFocusChrome = () => useContext(FocusChromeContext);
+
+/**
+ * The phone's own insets, without the room the bars take.
+ *
+ * For a window that draws NO bars: a photo viewer, a full-screen editor, a
+ * sheet with a window of its own. It reads the same grown number every page
+ * does, so its top keys sat 40 points too low during a focus block with nothing
+ * in the gap. A page that draws the bars (EdgeSwipePage) must keep the grown one.
+ */
+export function useScreenInsets() {
+  const grown = useSafeAreaInsets();
+  return useFocusChrome()?.insets || grown;
+}
+
+/** The same, for everything inside: what is in here reads the phone's own insets. */
+export function OutsideChrome({ children }) {
+  const insets = useScreenInsets();
+  return createElement(SafeAreaInsetsContext.Provider, { value: insets }, children);
+}

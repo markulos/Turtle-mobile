@@ -35,14 +35,16 @@
  * inside the viewer's Modal and one at the screen root and shows whichever
  * belongs to what is on screen; see renderSendInTurtleSheet in MediaGallery.
  */
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, BackHandler, FlatList, Pressable, StyleSheet, Text, View,
+  ActivityIndicator, Animated, BackHandler, FlatList, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AnimalAvatar from '../../../components/AnimalAvatar';
 import DirectMessageIcon from '../../../components/DirectMessageIcon';
 import { tapHaptic } from '../../../utils/haptics';
+import { usePop } from '../../../utils/sentMotion';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { MAX_MESSAGE_ATTACHMENTS } from '../../../utils/messageAttachments';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -67,7 +69,19 @@ export function sendSummary(count) {
   return messages > 1 ? `${photos}, as ${messages} messages` : photos;
 }
 
-function PersonRow({ person, busy, onPress, theme }) {
+/** It went. The row says so for the moment before the sheet closes. */
+function SentMark({ color }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { setOn(true); }, []);
+  const pop = usePop(on);
+  return (
+    <Animated.View style={pop} testID="send-in-turtle-sent">
+      <Icon name="check-circle" size={20} color={color} />
+    </Animated.View>
+  );
+}
+
+function PersonRow({ person, busy, sent, onPress, theme }) {
   const c = theme.colors;
   return (
     <Pressable
@@ -87,13 +101,14 @@ function PersonRow({ person, busy, onPress, theme }) {
       </Text>
       {busy
         ? <ActivityIndicator size="small" color={c.textMuted} />
+        : sent ? <SentMark color={c.accentSuccess || c.accentInk || c.primary} />
         : <DirectMessageIcon size={18} color={c.accentInk || c.primary} />}
     </Pressable>
   );
 }
 
 export default function SendInTurtleSheet({
-  visible, people = [], count = 0, busyFor = null, onClose, onSend, bottomInset = 0, theme,
+  visible, people = [], count = 0, busyFor = null, sentTo = null, onClose, onSend, bottomInset = 0, theme,
 }) {
   const c = theme.colors;
   const insets = useSafeAreaInsets();
@@ -107,9 +122,9 @@ export default function SendInTurtleSheet({
   }, [visible, onClose]);
 
   const pick = useCallback((person) => {
-    if (busyFor) return;
+    if (busyFor || sentTo) return;
     onSend?.(person);
-  }, [busyFor, onSend]);
+  }, [busyFor, sentTo, onSend]);
 
   if (!visible) return null;
 
@@ -154,6 +169,7 @@ export default function SendInTurtleSheet({
             <PersonRow
               person={item}
               busy={busyFor === item.userId}
+              sent={sentTo === item.userId}
               onPress={() => pick(item)}
               theme={theme}
             />

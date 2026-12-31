@@ -91,11 +91,14 @@ import ClaudeConsole, { CONSOLE_FADE_MS, MIN_PANEL_HEIGHT, COMPACT_MAX_HEIGHT } 
 import ClaudeBackdrop from './components/ClaudeBackdrop';
 import ClaudeSessionControls from './components/ClaudeSessionControls';
 import TerminalConsole from './components/TerminalConsole';
+import { useScreenInsets } from '../../utils/focusChromeShare';
 import FriendCard from './components/FriendCard';
 import EdgeSwipePage from './components/EdgeSwipePage';
 import ConversationsOverlay from './components/ConversationsOverlay';
 import GlobalSearchPage from './components/GlobalSearchPage';
 import ChatComposer from '../../components/ChatComposer';
+import SentRise from '../../components/SentRise';
+import { justMade } from '../../utils/sentMotion';
 import LinkDesktop from './components/LinkDesktop';
 import ErrorBoundary from '../../components/ErrorBoundary';
 import ApiProposalCard from '../../components/ApiProposalCard';
@@ -368,6 +371,8 @@ export default function TurtleScreen() {
     [theme.colors.accent, theme.colors.accentInfo, composerSurface],
   );
   const insets = useSafeAreaInsets();
+  // For a window that covers the bars on top of the page (the terminal).
+  const screenInsets = useScreenInsets();
   /**
    * ── THE COMPOSER'S HITBOX LIVES AND DIES WITH THE TAB ──────────────────
    *
@@ -2369,7 +2374,9 @@ export default function TurtleScreen() {
     // that had to become visible is the one nothing on screen announced
     // (STYLE-RULES: a gesture alone is half a feature).
     const bubble = (
-      <View
+      <SentRise
+        id={message.id}
+        fresh={message.sender === 'user' && justMade(message.timestamp)}
         style={[
         styles.messageBubble,
         message.isWelcome ? styles.welcomeBubble :
@@ -2455,7 +2462,7 @@ export default function TurtleScreen() {
             <Text style={{ fontSize: 9, color: '#fff', fontWeight: 'bold' }}>TG</Text>
           </View>
         )}
-      </View>
+      </SentRise>
     );
 
     if (!board.length) return bubble;
@@ -3511,7 +3518,7 @@ export default function TurtleScreen() {
           onStop={terminalStop}
           onClose={terminalClose}
           onSend={terminalSend}
-          insets={insets}
+          insets={screenInsets}
         />
       )}
 

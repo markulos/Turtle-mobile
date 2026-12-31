@@ -4,25 +4,27 @@ import { useFocusChrome } from '../utils/focusChromeShare';
 import FocusTopBar, { FOCUS_BAR_HEIGHT } from './FocusTopBar';
 
 /**
- * The focus bar again, for a page presented in its OWN native root.
+ * The bars at the top again (the focus block and the song), for a page
+ * presented in its OWN native root.
  *
  * A react-native `Modal` is drawn above everything `FocusChrome` can reach, so
  * a full-screen page in modal form — every default `EdgeSwipePage` — covers
- * the app's copy of the band while still holding its height open, because the
- * page clears the hood from the same grown inset. This puts the band back,
- * inside that page, in the strip the page has already left empty.
+ * the app's copy of the bars while still holding their height open, because the
+ * page clears the hood from the same grown inset. This puts them back, inside
+ * that page, in the strip the page has already left empty.
  *
  * NO REVEAL ANIMATION, deliberately: the page this lives in is itself sliding
- * in over one that already had the bar. Something fading in on top of that
+ * in over one that already had the bars. Something fading in on top of that
  * would be a second motion for a thing that was never away.
  *
  * It reads everything it draws off FocusChrome's own context rather than
  * working any of it out again — see utils/focusChromeShare for what that cost
- * the first time round. Nothing above it means no block, and nothing drawn.
+ * the first time round. Nothing above it means no bars, and nothing drawn.
  */
 export default function FocusBarOverlay() {
   const chrome = useFocusChrome();
-  if (!chrome?.card) return null;
+  const MusicBar = chrome?.MusicBar;
+  if (!chrome?.card && !MusicBar) return null;
 
   return (
     <>
@@ -37,9 +39,19 @@ export default function FocusBarOverlay() {
           { height: chrome.hoodTop, backgroundColor: chrome.theme.colors.background },
         ]}
       />
-      <View testID="focus-bar-overlay" style={[styles.clip, { top: chrome.hoodTop }]}>
-        <FocusTopBar card={chrome.card} onStop={chrome.stop} theme={chrome.theme} />
-      </View>
+      {!!chrome.card && (
+        <View testID="focus-bar-overlay" style={[styles.clip, { top: chrome.hoodTop }]}>
+          <FocusTopBar card={chrome.card} onStop={chrome.stop} theme={chrome.theme} />
+        </View>
+      )}
+      {!!MusicBar && (
+        <View
+          testID="music-bar-overlay"
+          style={[styles.music, { top: chrome.hoodTop + (chrome.card ? FOCUS_BAR_HEIGHT : 0) }]}
+        >
+          <MusicBar canOpen={false} />
+        </View>
+      )}
     </>
   );
 }
@@ -55,6 +67,7 @@ const styles = StyleSheet.create({
     zIndex: 10,
     elevation: 10,
   },
+  music: { position: 'absolute', left: 0, right: 0, zIndex: 10, elevation: 10 },
   hood: {
     position: 'absolute',
     top: 0,

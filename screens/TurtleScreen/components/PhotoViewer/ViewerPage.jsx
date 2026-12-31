@@ -3,13 +3,13 @@
  *
  * A page is a full-screen absolutely positioned view whose transform is a pure
  * function of the stage's shared values (useAnimatedStyle → no JS on a gesture
- * frame), and whose content is ONE expo-image (or one expo-video view). The
- * image's URI is a pure function of two inputs: the media row, and a per-photo
- * "HD is warm" flag read from MediaGallery's HD store. No dwell timers, no
- * commit latches, no drag subscriptions — every one of those used to live in a
- * cell and could fire React state on the frame a finger landed. All HD
- * orchestration stays in MediaGallery's viewer HD manager, which prefetches the
- * display variant into the disk cache and flips the flag only on quiet frames.
+ * frame), and whose content is ONE expo-image (or one expo-video view), over the
+ * tile's own picture until it has arrived (utils/viewerPicture). The page on
+ * screen asks for its picture at once; a neighbour asks when MediaGallery's HD
+ * manager says it is on the phone, so it never competes with the photo being
+ * looked at. That flag flips only on quiet frames. No dwell timers, no commit
+ * latches, no drag subscriptions — every one of those used to live in a cell
+ * and could fire React state on the frame a finger landed.
  *
  * Layout (spec §5):
  *   translateX = pageTranslate(index, active, pagerX) + (isActive ? dragX : 0)
@@ -42,8 +42,9 @@ import { useMusicPlayer } from '../../../../context/MusicPlayerContext';
 import { useOfflineMedia } from '../../../../context/OfflineMediaContext';
 import { dismissScale, pageTranslate } from '../../../../utils/viewerGestureMath';
 import { containSize } from '../../../../utils/zoomMath';
-import { rotatedUrl, rotationOf } from '../../../../utils/mediaRotation';
-import { displayPath } from '../../../../utils/mediaDisplay';
+import { rotationOf } from '../../../../utils/mediaRotation';
+import { photoShape } from '../../../../utils/photoShape';
+import { photoBox, pictureSources, tileBox, tileSource } from '../../../../utils/viewerPicture';
 import { useHdReady, useIsActive, useMotionPlaying } from './stores';
 
 /**
@@ -124,45 +125,67 @@ function useMediaStyle(sv) {
 }
 
 // ── Photo ────────────────────────────────────────────────────────────────────
-const PhotoBody = React.memo(({ item, hdStore, getFullUrl, onAspect }) => {
+/** The tile stays under the photo this long after it landed: its fade-in. */
+const TILE_LINGERS_MS = 240;
+
+/** What stands in for a picture on its way: the tile's own, over its blur. */
+const StandIn = React.memo(({ item, aspect, width, height, getFullUrl }) => {
+  const tile = tileSource(item, getFullUrl);
+  const blur = item.blurhash ? { blurhash: item.blurhash } : null;
+  return (
+    <>
+      {aspect > 0 && !!blur && (
+        <Image source={blur} style={photoBox(aspect, width, height)} contentFit="fill" />
+      )}
+      {(!!tile || !!blur) && (
+        <Image
+          source={tile ? { uri: tile } : blur}
+          style={tileBox(aspect, width, height)}
+          contentFit="cover"
+          cachePolicy="memory-disk"
+          recyclingKey={item.id}
+          placeholder={blur}
+          placeholderContentFit="cover"
+        />
+      )}
+    </>
+  );
+});
+StandIn.displayName = 'StandIn';
+
+const PhotoBody = React.memo(({ item, isActive, hdStore, getFullUrl, onAspect, width, height }) => {
   const hdReady = useHdReady(hdStore, item.id);
   const { uriFor } = useOfflineMedia();
-  const hasMetaAspect = item.width > 0 && item.height > 0;
   // A picture the user kept: read the local file and nothing else. These are
   // the display tier's own bytes, so this is the same picture the HD path
   // would have fetched — it just doesn't need the pond to be reachable.
   const offlineUri = uriFor(item.id);
 
-  // Fast source: compressed > thumbnail > raw. Thumbnail before raw on purpose
-  // — on tunnel mode or unmigrated rows the raw can be a 25MB HEIC, and
-  // streaming it to fill a screen for half a second is the opposite of fast;
-  // the thumbnail is ~60KB and always exists.
-  //
-  // Every tier carries the `?r=<angle>` rotation token (a no-op for the photos
-  // nobody has rotated): the pond serves these immutable for 30 days, and a
-  // rotate reuses both the thumbnail filenames and the display URL, so without
-  // the token a rotated photo would keep painting its old orientation here.
-  // The raw fallback gets NO token: /api/media/raw is a static mount of the
-  // ORIGINAL bytes, and rotation is applied by the derived tiers only — so a
-  // token there would promise a turn the pond never performs. In practice this
-  // branch is for local device assets that have no pond row yet (thumbnailUrl
-  // is NOT NULL for anything the pond has ingested), and those are never rotated.
-  const fastUri = item.compressedUrl
-    ? rotatedUrl(getFullUrl, item, item.compressedUrl)
-    : (item.thumbnailUrl
-      ? rotatedUrl(getFullUrl, item, item.thumbnailUrl)
-      : getFullUrl(item.rawUrl || item.url || ''));
-  // HD source: the ~1600px display variant. By the time hdReady is true the
-  // manager has already prefetched these exact bytes into the disk cache, so
-  // this swap decodes from disk — never a cold network fetch on a view.
-  const displayUri = rotatedUrl(getFullUrl, item, displayPath(item.id));
-  const uri = offlineUri || (hdReady ? displayUri : fastUri);
+  // Best address first; `failed` counts the ones that did not answer. Coming
+  // back to the photo starts over, so a dropped connection is not remembered.
+  const [failed, setFailed] = useState(0);
+  useEffect(() => { if (isActive) setFailed(0); }, [isActive]);
+  const sources = pictureSources(item, getFullUrl);
+  const uri = offlineUri || (isActive || hdReady ? (sources[failed] || null) : null);
 
+  // The shape as DRAWN, always reported: the pond's own numbers are missing for
+  // two photos in three and on their side for one in twelve (utils/photoShape).
+  const [seen, setSeen] = useState(0);
+  const [landed, setLanded] = useState(false);
+  const [standIn, setStandIn] = useState(true);
   const handleLoad = useCallback((e) => {
-    if (hasMetaAspect || !onAspect) return;
     const src = e?.source || e?.nativeEvent?.source || {};
-    if (src.width > 0 && src.height > 0) onAspect(item.id, src.width / src.height);
-  }, [hasMetaAspect, onAspect, item.id]);
+    if (src.width > 0 && src.height > 0) {
+      setSeen(src.width / src.height);
+      onAspect?.(item.id, src.width / src.height);
+    }
+    setLanded(true);
+  }, [onAspect, item.id]);
+  useEffect(() => {
+    if (!landed) return undefined;
+    const t = setTimeout(() => setStandIn(false), TILE_LINGERS_MS);
+    return () => clearTimeout(t);
+  }, [landed]);
 
   const handleError = useCallback((e) => {
     // Degraded, not broken: the previous texture stays visible.
@@ -172,25 +195,29 @@ const PhotoBody = React.memo(({ item, hdStore, getFullUrl, onAspect }) => {
         uri, mediaId: item.id, hdReady, error: native?.error || native?.message || String(native),
       }));
     } catch { /* logger must never throw */ }
-  }, [uri, item.id, hdReady]);
+    if (!offlineUri) setFailed((n) => n + 1);
+  }, [uri, item.id, hdReady, offlineUri]);
 
   return (
-    <Image
-      source={{ uri }}
-      style={StyleSheet.absoluteFillObject}
-      contentFit="contain"
-      // Blur-up on first paint, and the SAME native crossfade carries the
-      // fast → HD swap in place. No second view, no unmount, no texture
-      // teardown.
-      transition={160}
-      recyclingKey={item.id}
-      cachePolicy="memory-disk"
-      placeholder={item.blurhash ? { blurhash: item.blurhash } : null}
-      placeholderContentFit="cover"
-      onLoad={handleLoad}
-      onError={handleError}
-      accessibilityLabel={item.filename || 'Photo'}
-    />
+    <>
+      {standIn && (
+        <StandIn item={item} aspect={photoShape(item, seen)} width={width} height={height} getFullUrl={getFullUrl} />
+      )}
+      <Image
+        source={uri ? { uri } : null}
+        style={StyleSheet.absoluteFillObject}
+        contentFit="contain"
+        transition={160}
+        recyclingKey={item.id}
+        // On disk, not in memory: three pages are mounted, and those are the
+        // only full-size pictures held. Leafing through a hundred photos used to
+        // keep a hundred of them, 4 to 8 MB each, until the phone complained.
+        cachePolicy="disk"
+        onLoad={handleLoad}
+        onError={handleError}
+        accessibilityLabel={item.filename || 'Photo'}
+      />
+    </>
   );
 });
 PhotoBody.displayName = 'PhotoBody';
@@ -241,7 +268,7 @@ const MotionBody = React.memo(({ item, getFullUrl, width, height }) => {
 MotionBody.displayName = 'MotionBody';
 
 // ── Video ────────────────────────────────────────────────────────────────────
-const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onVideoState }) => {
+const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onVideoState, width, height }) => {
   const sourceUrl = getFullUrl(item.rawUrl || item.url || '');
   const { pause: pauseMusic } = useMusicPlayer();
   // The native player view, for fullscreen. expo-video presents its own
@@ -271,6 +298,15 @@ const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onV
   // While the scrubber's finger is down: playback paused, the player's own
   // time reports ignored (they would fight the finger), and whether to resume.
   const scrubRef = useRef({ active: false, resume: false });
+  // Its tile stands in until there is a frame to show.
+  const [drawn, setDrawn] = useState(false);
+  // A neighbour reads ahead two seconds, enough to start on arrival, and leaves
+  // the connection (and the memory) to the page being looked at.
+  useEffect(() => {
+    try {
+      player.bufferOptions = { preferredForwardBufferDuration: isActive ? 0 : 2 };
+    } catch { /* a player already let go */ }
+  }, [isActive, player]);
   // Native controls, on ONLY while fullscreen — see enterFullscreen below.
   const [fullscreenControls, setFullscreenControls] = useState(false);
   const pendingFullscreenRef = useRef(false);
@@ -422,8 +458,11 @@ const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onV
   }, [isActive]);
 
   return (
+    <>
+    {!drawn && <StandIn item={item} aspect={0} width={width} height={height} getFullUrl={getFullUrl} />}
     <VideoView
       ref={viewRef}
+      onFirstFrameRender={() => setDrawn(true)}
       style={StyleSheet.absoluteFillObject}
       player={player}
       contentFit="contain"
@@ -437,6 +476,7 @@ const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onV
       // auto-exit. Whichever fired, the inline video goes back to bare.
       onFullscreenExit={() => { pendingFullscreenRef.current = false; setFullscreenControls(false); }}
     />
+    </>
   );
 });
 VideoBody.displayName = 'VideoBody';
@@ -468,10 +508,20 @@ export const ViewerPage = React.memo(({
               getFullUrl={getFullUrl}
               onVideoControls={onVideoControls}
               onVideoState={onVideoState}
+              width={sv.width}
+              height={sv.height}
             />
           ) : (
             <>
-              <PhotoBody item={item} hdStore={hdStore} getFullUrl={getFullUrl} onAspect={onAspect} />
+              <PhotoBody
+                item={item}
+                isActive={isActive}
+                hdStore={hdStore}
+                getFullUrl={getFullUrl}
+                onAspect={onAspect}
+                width={sv.width}
+                height={sv.height}
+              />
               {/* The clip sits OVER the still rather than replacing it, so the
                   frame underneath is still there the instant the finger lifts
                   and this unmounts — no gap, no reload, no blurhash flash. */}

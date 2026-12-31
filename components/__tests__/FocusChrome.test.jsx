@@ -45,7 +45,20 @@ jest.mock('../../context/ThemeContext', () => ({
   }),
 }));
 
+let mockMusicOn = false;
+jest.mock('../../utils/musicBarUp', () => ({ useMusicBarShown: () => mockMusicOn }));
+jest.mock('../MusicTopBar', () => {
+  const ReactLib = require('react');
+  const { Text: T } = require('react-native');
+  return {
+    __esModule: true,
+    MUSIC_BAR_HEIGHT: 44,
+    default: ({ canOpen = true }) => ReactLib.createElement(T, { testID: 'music-top-bar' }, String(canOpen)),
+  };
+});
+
 import FocusChrome from '../FocusChrome';
+import { OutsideChrome, useScreenInsets } from '../../utils/focusChromeShare';
 import FocusBarOverlay from '../FocusBarOverlay';
 import { FOCUS_BAR_HEIGHT } from '../FocusTopBar';
 
@@ -74,6 +87,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockView = null;
   mockFocusSession = null;
+  mockMusicOn = false;
   seen = null;
 });
 
@@ -233,5 +247,75 @@ describe('the strip between the band and the top of the screen', () => {
     expect(hood.top).toBe(0);
     expect(hood.height).toBe(PHONE.top);
     expect(hood.backgroundColor).toBe('#101010');
+  });
+});
+
+/**
+ * Mark, 2026-12-31: the closed player is "a bar on the top similar to focus
+ * bar", with "the margins for focus on every page and the new music top header"
+ * right. One number for both, added up in one place.
+ */
+describe('the song stands there too', () => {
+  const flat = (node) => Object.assign({}, ...[].concat(node.props.style).filter(Boolean));
+
+  test('music alone: every page comes down by the music bar', async () => {
+    mockMusicOn = true;
+    const view = await mount();
+    expect(seen.top).toBe(PHONE.top + 44);
+    expect(seen.bottom).toBe(PHONE.bottom);
+    expect(view.getByTestId('music-top-bar')).toBeTruthy();
+    expect(view.getByTestId('focus-chrome-hood')).toBeTruthy();
+    expect(view.queryByTestId('focus-top-bar')).toBeNull();
+  });
+
+  test('a block and a song: room for both, one under the other', async () => {
+    mockMusicOn = true;
+    mockView = running();
+    const view = await mount();
+    expect(seen.top).toBe(PHONE.top + FOCUS_BAR_HEIGHT + 44);
+    // The box over the pages is empty in places, and must not take touches there.
+    expect(view.getByTestId('music-chrome-bar').props.pointerEvents).toBe('box-none');
+  });
+
+  test('a page in a window of its own draws both, the song under the block', async () => {
+    mockMusicOn = true;
+    mockView = running();
+    const view = await render(
+      <SafeAreaInsetsContext.Provider value={PHONE}>
+        <FocusChrome><FocusBarOverlay /></FocusChrome>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    expect(flat(view.getByTestId('music-bar-overlay')).top).toBe(PHONE.top + FOCUS_BAR_HEIGHT);
+    // The player would open under this window, so there the name is only a name.
+    expect(view.getAllByTestId('music-top-bar').map((n) => n.props.children)).toEqual(['false', 'true']);
+  });
+
+  test('…and the song alone sits right under the clock', async () => {
+    mockMusicOn = true;
+    const view = await render(
+      <SafeAreaInsetsContext.Provider value={PHONE}>
+        <FocusChrome><FocusBarOverlay /></FocusChrome>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    expect(flat(view.getByTestId('music-bar-overlay')).top).toBe(PHONE.top);
+    expect(view.queryByTestId('focus-bar-overlay')).toBeNull();
+  });
+
+  /**
+   * The photo viewer is a window that draws no bars. It read the grown number
+   * all the same, and its top keys sat 40 points too low during a focus block.
+   */
+  test('a window that draws no bars leaves no room for them', async () => {
+    mockMusicOn = true;
+    mockView = running();
+    let own = null;
+    function Outside() { own = useScreenInsets(); return null; }
+    await render(
+      <SafeAreaInsetsContext.Provider value={PHONE}>
+        <FocusChrome><Outside /><OutsideChrome><Page /></OutsideChrome></FocusChrome>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    expect(own).toEqual(PHONE);
+    expect(seen).toEqual(PHONE);
   });
 });

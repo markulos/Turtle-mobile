@@ -35,11 +35,11 @@ import PlayerGlass from './PlayerGlass';
 import { washStep } from '../screens/TurtleScreen/components/MoodWash';
 import { useMusicPlayer, useMusicProgress } from '../context/MusicPlayerContext';
 import { useMusicBall } from '../context/MusicBallContext';
-import { useOpenTarget } from '../context/OpenTargetContext';
 import { useTheme } from '../context/ThemeContext';
 
-import { titleOf } from '../services/musicTrackMapper';
-import { navigateToTab } from '../services/navigationRef';
+import { playingTitle, titleOf } from '../services/musicTrackMapper';
+import useOpenPlayer, { PLAYER_TAB } from '../utils/useOpenPlayer';
+import BallHint, { useBallHint } from './BallHint';
 import { dockOccupied } from './tabBarLayout';
 
 /** The same circle the card used to draw, and the same clearance. */
@@ -56,7 +56,7 @@ const BALL_EDGE = 'rgba(255,255,255,0.14)';
  * what actually restores the bar, and the card does that for itself when it
  * sees `balled` go false.
  */
-export const BALL_HOME_TAB = 'Photos';
+export const BALL_HOME_TAB = PLAYER_TAB;
 
 /**
  * The ball's glass, following the playhead.
@@ -80,12 +80,14 @@ function BallGlass({ theme, trackKey, grain }) {
 
 function MusicBall() {
   const ball = useMusicBall();
-  const { activeTrack, isPlaying, preparing } = useMusicPlayer();
+  const {
+    activeTrack, isPlaying, preparing, interrupted, resumeInterrupted, togglePlayback,
+  } = useMusicPlayer();
   // DESTRUCTURED. `useTheme()` hands back the whole context — the colour
   // object is one field of it — so passing the context itself to
   // `panelFrostDim` reads `.mode` off the wrong object and silently takes
   // the light branch on a card that is dark in both app modes.
-  const { theme, musicBubble, grain } = useTheme();
+  const { theme, musicMini, grain } = useTheme();
   const insets = useSafeAreaInsets();
   const win = useWindowDimensions();
 
@@ -131,25 +133,36 @@ function MusicBall() {
    * once, a name that does not exist there, so every tap called
    * `undefined()` and took the app down.
    */
-  const setBalled = ball?.setBalled;
-  const { open: openTarget } = useOpenTarget();
-  const recall = useCallback(() => {
-    setBalled?.(false);
-    // THE MUSIC PAGE, not merely the tab it is on. The Media tab remembers
-    // whichever of Boards, Music or Files you were last looking at — so
-    // once the ball started appearing for music begun anywhere, tapping it
-    // could land you on Files with the player nowhere in sight. This is
-    // the same door the shared-track notices use.
-    openTarget?.({ kind: 'musicPlayer' });
-    navigateToTab(BALL_HOME_TAB);
-  }, [setBalled, openTarget]);
+  const openPlayer = useOpenPlayer();
 
-  // Turned off in Settings → Music, the player never leaves the tab. The
-  // card refuses the bubble stop too (see NowPlayingCard), so this is a
-  // second lock rather than the only one — a ball left floating by a stale
-  // `balled` would be unreachable from a Settings screen that has just
-  // taken away the thing that brings it back.
-  if (!musicBubble) return null;
+  /**
+   * HOLDING IT PAUSES. A tap keeps its one meaning; this is the short way for
+   * somebody who only wants it quiet (Mark, 2026-12-31: "how and where to pause
+   * with the ball"). Same rule as every play key: a track that stopped by itself
+   * has to be prepared again.
+   */
+  const pauseOrPlay = useCallback(() => {
+    if (interrupted && resumeInterrupted) resumeInterrupted();
+    else togglePlayback?.();
+  }, [interrupted, resumeInterrupted, togglePlayback]);
+
+  const isBall = musicMini === 'ball';
+  const [hinting, closeHint] = useBallHint(
+    isBall && !!activeTrack && isPlaying && (!!ball?.balled || !ball?.barRect),
+  );
+  // Whatever the ball is asked to do, the lesson has been learned.
+  const recall = useCallback(() => {
+    if (hinting) closeHint();
+    openPlayer();
+  }, [hinting, closeHint, openPlayer]);
+  const onHold = useCallback(() => {
+    if (hinting) closeHint();
+    pauseOrPlay();
+  }, [hinting, closeHint, pauseOrPlay]);
+
+  // One of three things the player can be when it is closed (utils/musicMini);
+  // the default is the bar at the top (components/MusicTopBar).
+  if (!isBall) return null;
   /**
    * ── IF ANYTHING IS PLAYING, THERE IS A BALL ──────────────────────────
    *
@@ -184,6 +197,9 @@ function MusicBall() {
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill} testID="music-ball-host">
+      {hinting && showing && (
+        <BallHint onClose={closeHint} bottom={dockOccupied(insets.bottom) + BALL_SIZE + BALL_MARGIN * 3} />
+      )}
       <FloatingBubble
         interactive={showing}
         visible
@@ -199,6 +215,9 @@ function MusicBall() {
         morph={ball.barRect ? ball.morph : null}
         from={ball.barRect}
         onPress={recall}
+        onHold={onHold}
+        awakeWhile={hinting}
+        label={`${isPlaying ? 'Playing' : 'Paused'}: ${playingTitle(activeTrack, ball?.nowPlaying?.title)}. Opens the player`}
         style={styles.ball}
         testID="music-ball"
       >

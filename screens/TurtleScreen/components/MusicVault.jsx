@@ -31,6 +31,7 @@ import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard, { BUBBLE_MARGIN, BUBBLE_SIZE, restingBandOf } from './NowPlayingCard';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import { useMusicBall } from '../../../context/MusicBallContext';
+import { leavesMusic } from '../../../utils/musicMini';
 
 /**
  * The focus chat head's own ground — a near-black that the accent can be
@@ -78,6 +79,7 @@ import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
 import { trackCoverUri } from './trackCover';
+import PlaylistSleeve, { playlistCovers } from './PlaylistSleeve';
 import TrackSleeve from './TrackSleeve';
 // Telling a shared PLAYLIST from a shared photo board: both arrive from
 // `/api/shared-albums`, which has no idea music exists. The predicate and the
@@ -417,7 +419,7 @@ export default function MusicVault({
    */
   onSharedPlaylists,
 }) {
-  const { theme, isDark, soundwave, grain, musicBubble } = useTheme();
+  const { theme, isDark, soundwave, grain, musicMini } = useTheme();
   // Where this page leaves what only it knows, for the root-level panel
   // and ball to read. Null outside the provider — which is how this page's
   // own tests mount without one.
@@ -733,7 +735,7 @@ export default function MusicVault({
 
   // Kept current for the blur teardown above.
   nowTrackRef.current = nowTrack;
-  musicBubbleRef.current = musicBubble;
+  musicBubbleRef.current = leavesMusic(musicMini);
 
   const publishNowPlaying = musicSeam?.publishNowPlaying;
   const setOptionsHandler = musicSeam?.setOptionsHandler;
@@ -2912,11 +2914,24 @@ export default function MusicVault({
     voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
     sortAZ, visibleTracks.length, onHeadRowsLayout]);
 
+  /** A playlist's picture, from the covers of the songs on it. */
+  const sleeveOf = useCallback((rows, size = 44) => (
+    <PlaylistSleeve
+      covers={playlistCovers(rows, mediaBase)}
+      size={size}
+      radius={size < 40 ? 8 : 10}
+      glyph={size < 40 ? 18 : 22}
+      tint={trackStyles.artTint.backgroundColor}
+      ink={glyphInk.onTile}
+    />
+  ), [mediaBase, trackStyles, glyphInk]);
+
   const renderPlaylistRow = useCallback(({ item }) => {
     // Through the same accessor the page below uses, so a playlist's count and
     // its contents can't disagree — Transcribed is partly derived from the
     // local jobs list rather than wholly from tags.
-    const count = tracksInPlaylist(item).length;
+    const rows = tracksInPlaylist(item);
+    const count = rows.length;
     // Keyed lowercase, which is how the server keys its own answer (a board
     // name is matched COLLATE NOCASE everywhere).
     const people = playlistAccess[String(item).toLowerCase()] || [];
@@ -2932,9 +2947,7 @@ export default function MusicVault({
         onPress={() => { tapHaptic(); setOpenPlaylist(item); }}
         style={styles.row}
       >
-        <View style={[styles.art, trackStyles.artTint]}>
-          <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
-        </View>
+        {sleeveOf(rows)}
         <View style={trackStyles.body}>
           <Text style={trackStyles.titleIdle} numberOfLines={1}>{item}</Text>
           <Text style={trackStyles.source} numberOfLines={1}>
@@ -2960,7 +2973,7 @@ export default function MusicVault({
         <Icon name="chevron-right" size={22} color={c.textTertiary} />
       </TouchableOpacity>
     );
-  }, [c, trackStyles, tracksInPlaylist, playlistAccess]);
+  }, [c, trackStyles, tracksInPlaylist, playlistAccess, sleeveOf]);
 
   /**
    * One playlist of recordings. Its own row rather than reusing the music
@@ -2969,7 +2982,8 @@ export default function MusicVault({
    * inside Voice recordings and not in the music playlists.
    */
   const renderRecordingPlaylistRow = useCallback(({ item }) => {
-    const count = recordingsInPlaylist(item).length;
+    const rows = recordingsInPlaylist(item);
+    const count = rows.length;
     return (
       <TouchableOpacity
         {...TAP_ONLY}
@@ -2979,9 +2993,7 @@ export default function MusicVault({
         onPress={() => { tapHaptic(); setOpenRecordingPlaylist(item); }}
         style={styles.row}
       >
-        <View style={[styles.art, trackStyles.artTint]}>
-          <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
-        </View>
+        {sleeveOf(rows)}
         <View style={trackStyles.body}>
           <Text style={trackStyles.titleIdle} numberOfLines={1}>{item}</Text>
           <Text style={trackStyles.source} numberOfLines={1}>{recordingCountLabel(count)}</Text>
@@ -2989,7 +3001,7 @@ export default function MusicVault({
         <Icon name="chevron-right" size={22} color={c.textTertiary} />
       </TouchableOpacity>
     );
-  }, [c, trackStyles, recordingsInPlaylist]);
+  }, [c, trackStyles, recordingsInPlaylist, sleeveOf]);
 
   /** The Recordings / Playlists switch at the top of the folder. */
   const renderRecordingsTabs = useCallback(() => (
@@ -3081,6 +3093,7 @@ export default function MusicVault({
           track={sheetTrack}
           title={sheetTrack ? titleOf(sheetTrack) : ''}
           subtitle={sheetTrack ? (sourceOf(sheetTrack) || 'Audio') : ''}
+          cover={sheetTrack ? trackCoverUri(sheetTrack, mediaBase) : null}
           isActive={!!sheetTrack && String(sheetTrack.id) === String(activeTrack?.mediaId)}
           isPlaying={isPlaying}
           // A recording is offered the playlists that exist INSIDE its folder,
@@ -3953,9 +3966,7 @@ export default function MusicVault({
                     onPress={() => { tapHaptic(); openShared(album); }}
                     style={styles.row}
                   >
-                    <View style={[styles.art, trackStyles.artTint]}>
-                      <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
-                    </View>
+                    {sleeveOf(album.tracks)}
                     <View style={trackStyles.body}>
                       <Text style={trackStyles.titleIdle} numberOfLines={1}>{album.album}</Text>
                       <Text style={trackStyles.source} numberOfLines={1}>
@@ -4015,6 +4026,7 @@ export default function MusicVault({
                 >
                   <Icon name="chevron-left" size={28} color={c.textPrimary} />
                 </TouchableOpacity>
+                {!!openPlaylist && <View style={styles.pageSleeve}>{sleeveOf(openPlaylistTracks, 36)}</View>}
                 <Text style={[styles.pageTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {openPlaylist || ''}
                 </Text>
@@ -4062,6 +4074,9 @@ export default function MusicVault({
                 >
                   <Icon name="chevron-left" size={28} color={c.textPrimary} />
                 </TouchableOpacity>
+                {!!openSharedPlaylist && (
+                  <View style={styles.pageSleeve}>{sleeveOf(openSharedPlaylist.tracks, 36)}</View>
+                )}
                 <Text style={[styles.pageTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {openSharedPlaylist?.album || ''}
                 </Text>
@@ -4109,6 +4124,7 @@ export default function MusicVault({
             visible={!!playlistSheet}
             name={playlistSheet}
             trackCount={playlistSheet ? tracksInPlaylist(playlistSheet).length : 0}
+            sleeve={playlistSheet ? sleeveOf(tracksInPlaylist(playlistSheet)) : null}
             guestCount={playlistSheet ? guestIdsFor(guests, playlistSheet).length : 0}
             api={api}
             baseUrl={getBaseUrl?.()}
@@ -4374,6 +4390,7 @@ const styles = StyleSheet.create({
   pageHeader: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingBottom: 10 },
   pageBackBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   pageTitle: { flex: 1, fontSize: 22, fontWeight: '600' },
+  pageSleeve: { marginRight: 6 },
   // The filter's gutter: the list's own horizontal rhythm, with air under it
   // so the first row is not crowded against the field.
   playlistFilter: { paddingHorizontal: 16, paddingBottom: 10 },

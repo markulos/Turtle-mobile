@@ -34,6 +34,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 // sheets. Owns nothing about the data — see PhotoViewer/PhotoViewer.jsx.
 import PhotoViewer from './PhotoViewer';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useScreenInsets } from '../../../utils/focusChromeShare';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
@@ -169,6 +170,7 @@ import GridJumpPill from './PhotoGrid/GridJumpPill';
 import { rowCount, photoIndicesOfRows } from '../../../utils/gridRows';
 import AuthContext from '../../../context/AuthContext';
 import { firstPaintKey, packFirstPaint, readFirstPaint, writeFirstPaint } from '../../../utils/vaultFirstPaint';
+import { boardPageKey, keepBoardPage, readBoardPage } from '../../../utils/boardPages';
 
 
 // ── Streaming media upload ───────────────────────────────────────────────────
@@ -184,6 +186,8 @@ import { firstPaintKey, packFirstPaint, readFirstPaint, writeFirstPaint } from '
 // "Jump to latest" pill: how long after scrolling STOPS before it fades away on
 // its own (a motionless grid sheds the pill). Kept short — a "very brief" idle.
 const GRID_JUMP_IDLE_MS = 1500;
+/** How long the tick stands on a person's row before the sheet closes. */
+const SENT_TICK_MS = 650;
 
 // Constants for hitSlop to prevent re-renders
 const HIT_SLOP_10 = { top: 10, bottom: 10, left: 10, right: 10 };
@@ -364,6 +368,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const { theme, warnLargeFiles } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const insets = useSafeAreaInsets();
+  // The viewer and the editor are a window of their own, with no bars at the top.
+  const screenInsets = useScreenInsets();
   // Where the Library's header ends and its pages may begin. A sum, not a
   // measurement: measured, it was wrong for the first frame and cost a render
   // of this whole screen to put right.
@@ -2668,10 +2674,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (albumEffectFirstRun.current) { albumEffectFirstRun.current = false; return; }
     // 1. Orphan any in-flight fetches from the previous album context
     galleryEpochRef.current += 1;
-    // 2. Immediately trigger the premium loading skeleton
-    setLoading(true);
+    // 2. What this board showed last time, if it was open since the app
+    //    started (utils/boardPages); the skeleton otherwise.
+    const kept = readBoardPage(boardPageKey({
+      origin: getBaseUrl(), identity: authIdentity, kind, signature: filterSignature, board: selectedAlbum,
+    }));
+    setLoading(!kept);
     // 3. Clear the old grid
-    setUploadItems([]);
+    setUploadItems(kept ? kept.items : []);
+    if (kept) {
+      setUploadsTotal({ of: boardKeyRef.current, count: kept.total });
+      setUploadOffset(LIMIT);
+      // No second page before the first has been asked for again.
+      setHasMoreUploads(false);
+    }
 
     // 4. Fetch the new album and drop the loading flag when done
     fetchUploads(true).finally(() => {
@@ -2790,6 +2806,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             firstPaintRef.current.itemsSig = filterSignature;
             saveFirstPaintSoon();
           }
+          keepBoardPage(boardPageKey({
+            origin: getBaseUrl(), identity: authIdentity, kind, signature: filterSignature, board: selectedAlbum,
+          }), {
+            items: response.items,
+            total: response.pagination?.total || response.total,
+            hasMore: response.pagination?.hasMore,
+          });
         } else {
           // Pagination - merge and strictly deduplicate by ID to prevent jumping
           setUploadItems(prev => {
@@ -4060,7 +4083,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
    */
   const albumNamesForPicker = useMemo(() => (globalAlbums || [])
     .filter((name) => typeof name === 'string' && name.trim())
-    .map((name) => ({ name, count: Number(albumCounts?.[name]) || 0 })), [albumCounts, globalAlbums]);
+    .map((name) => ({
+      name,
+      count: Number(albumCounts?.[name]) || 0,
+      cover: albumCovers?.[name]?.[0] ? getFullUrl(albumCovers[name][0]) : null,
+    })), [albumCounts, albumCovers, globalAlbums, getFullUrl]);
 
   /**
    * ── New album, from the albums page ───────────────────────────────────
@@ -4234,6 +4261,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // Which ids the sheet is holding (null = shut), and who it is mid-send to.
   const [sendInTurtleIds, setSendInTurtleIds] = useState(null);
   const [sendingTo, setSendingTo] = useState(null);
+  // Who has just been sent to: their row wears the tick until the sheet shuts.
+  const [sentTo, setSentTo] = useState(null);
+  const sentTimer = useRef(null);
+  useEffect(() => () => clearTimeout(sentTimer.current), []);
   const pondPeople = usePondPeople();
   const myUserId = useMyUserId();
   // Everyone but me. `useMyUserId` is null until /me answers, and that is "do
@@ -4274,9 +4305,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
         });
       }
       notifyHaptic('success');
-      setSendInTurtleIds(null);
-      // The job is done, so the selection that fed it goes too.
-      leaveSelectMode();
+      setSentTo(person.userId);
+      sentTimer.current = setTimeout(() => {
+        setSentTo(null);
+        setSendInTurtleIds(null);
+        // The job is done, so the selection that fed it goes too.
+        leaveSelectMode();
+      }, SENT_TICK_MS);
     } catch (e) {
       notifyHaptic('error');
       Alert.alert(
@@ -4307,7 +4342,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       people={sendablePeople}
       count={(sendInTurtleIds || []).length}
       busyFor={sendingTo}
-      onClose={() => { if (!sendingTo) setSendInTurtleIds(null); }}
+      sentTo={sentTo}
+      onClose={() => { if (!sendingTo && !sentTo) setSendInTurtleIds(null); }}
       onSend={sendInTurtle}
       bottomInset={Math.max(tabBarH, insets.bottom)}
       theme={theme}
@@ -5136,15 +5172,15 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // race for bandwidth. They mark ready as they land, which is what makes
     // swiping onto them show HD instantly — the iOS behaviour — instead of
     // paying a dwell + fetch after arrival.
-    const neighbors = [
-      viewerItems[idx - 1],
-      viewerItems[idx + 1],
-    ].filter(Boolean);
+    // Then the ones after those, for a quick run of swipes. To the DISK, like
+    // the rest of this: nothing is decoded or held in memory for them.
     const NEIGHBOR_PREFETCH_DELAY_MS = 250;
-    const handle = setTimeout(() => {
-      neighbors.forEach(ensureViewerHd); // skeleton/video filtering lives inside
-    }, NEIGHBOR_PREFETCH_DELAY_MS);
-    return () => clearTimeout(handle);
+    const FURTHER_PREFETCH_DELAY_MS = 900;
+    const warm = (...at) => () => at.map((d) => viewerItems[idx + d]).filter(Boolean)
+      .forEach(ensureViewerHd); // skeleton/video filtering lives inside
+    const near = setTimeout(warm(1, -1), NEIGHBOR_PREFETCH_DELAY_MS);
+    const further = setTimeout(warm(2, -2), FURTHER_PREFETCH_DELAY_MS);
+    return () => { clearTimeout(near); clearTimeout(further); };
     // Key on selectedMedia?.id (not the full object) so tag/favorite
     // mutations that spread `setSelectedMedia(prev => ({...prev,tags}))`
     // don't re-fire the prefetch unnecessarily — they change the
@@ -5525,7 +5561,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           onClosed={handleViewerClosed}
           measureCell={measureCell}
           theme={theme}
-          insets={insets}
+          insets={screenInsets}
           bottomInset={tabBarH + 20}
         >
           {/* MediaGallery-owned overlays that must live INSIDE the viewer's
@@ -5682,7 +5718,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             api={api}
             getFullUrl={getFullUrl}
             colors={theme.colors}
-            insets={insets}
+            insets={screenInsets}
             bottomInset={tabBarH}
             onClose={closeImageEditor}
             onSaved={(fields) => patchMediaLocally(editorItem?.id, fields)}

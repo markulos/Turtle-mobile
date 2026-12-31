@@ -1,11 +1,15 @@
-import React from 'react';
-import { View, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, View, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import AppTextInput from './AppTextInput';
 import { BlurView } from 'expo-blur';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { blurProps, frostOverlayColor, frostBorderColor } from '../utils/frostedChat';
 import { inkOn } from '../utils/accentColor';
 import { tapHaptic, impactHaptic } from '../utils/haptics';
+import { useFlyOff } from '../utils/sentMotion';
+
+/** A send that is over sooner than this never shows a spinner. */
+const SPINNER_AFTER = 400;
 
 /**
  * The user's highlight colour, which every key in this bar wears.
@@ -77,6 +81,17 @@ export default function ChatComposer({
     : (!!value && value.trim().length > 0 && !disabled);
   const styles = makeStyles(theme);
 
+  // The arrow flies off as the message leaves. The spinner waits its turn: most
+  // sends are over before it would have appeared, and one that flashes up over
+  // the arrow is all anybody would see.
+  const [arrow, flyOff] = useFlyOff();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!sending) { setSlow(false); return undefined; }
+    const timer = setTimeout(() => setSlow(true), SPINNER_AFTER);
+    return () => clearTimeout(timer);
+  }, [sending]);
+
   const body = (
     <>
       {topSlot ? <View style={styles.topZone}>{topSlot}</View> : null}
@@ -114,19 +129,21 @@ export default function ChatComposer({
         <TouchableOpacity
           style={[styles.sendCircle, armed && styles.sendCircleArmed]}
           onPressIn={() => armed && impactHaptic('medium')}
-          onPress={() => { if (armed && !sending) onSend(); }}
+          onPress={() => { if (armed && !sending) { flyOff(); onSend(); } }}
           disabled={!armed || sending}
           accessibilityRole="button"
           accessibilityLabel="Send"
         >
-          {sending ? (
+          {sending && slow ? (
             <ActivityIndicator size="small" color={armed ? inkOn(accentOf(theme)) : c.textMuted} />
           ) : (
-            <Icon
-              name="arrow-up"
-              size={17}
-              color={armed ? inkOn(accentOf(theme)) : c.textMuted}
-            />
+            <Animated.View style={arrow}>
+              <Icon
+                name="arrow-up"
+                size={17}
+                color={armed ? inkOn(accentOf(theme)) : c.textMuted}
+              />
+            </Animated.View>
           )}
         </TouchableOpacity>
       </View>
@@ -211,6 +228,8 @@ const makeStyles = (theme) => StyleSheet.create({
     paddingBottom: 12,
   },
   sendCircle: {
+    // The arrow leaves through the edge of the key.
+    overflow: 'hidden',
     width: 34,
     height: 34,
     borderRadius: 17,

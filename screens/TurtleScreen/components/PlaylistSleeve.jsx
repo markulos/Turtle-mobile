@@ -1,0 +1,68 @@
+/**
+ * PlaylistSleeve: a playlist's picture, made of the covers of its songs.
+ *
+ * Mark, 2026-12-31: "add the thumbnails for each playlist thumbnail... also
+ * where a thumbnail can be let there be a thumbnail."
+ *
+ * One cover fills the tile; four different ones share it. Two or three do not:
+ * a 2 x 2 with a hole in it reads as a picture that failed to load. With none,
+ * the glyph the row always had (trackCover says why an address is no proof of a
+ * picture).
+ */
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { trackCoverUri } from './trackCover';
+
+/** The covers to draw: none, one, or four, no two the same picture. */
+export function playlistCovers(rows, base) {
+  const seen = new Set();
+  const out = [];
+  for (const row of rows || []) {
+    const uri = trackCoverUri(row, base);
+    // Every song of a CD has a file of its own for the same sleeve, so the
+    // address does not say whether two covers are one. The blurhash does.
+    const same = row.artworkUrl || row.blurhash;
+    if (!uri || seen.has(same)) continue;
+    seen.add(same);
+    out.push(uri);
+    if (out.length === 4) return out;
+  }
+  return out.slice(0, 1);
+}
+
+const PlaylistSleeve = React.memo(({ covers, size = 44, radius = 10, tint, ink, glyph = 22 }) => {
+  const box = { width: size, height: size, borderRadius: radius };
+  if (!covers || !covers.length) {
+    return (
+      <View style={[styles.box, box, { backgroundColor: tint }]}>
+        <Icon name="playlist-music" size={glyph} color={ink} />
+      </View>
+    );
+  }
+  const part = covers.length === 4 ? size / 2 : size;
+  return (
+    <View style={[styles.box, styles.wrap, box]} testID="playlist-sleeve">
+      {covers.map((uri) => (
+        <Image
+          key={uri}
+          source={{ uri }}
+          style={{ width: part, height: part }}
+          contentFit="cover"
+          transition={140}
+        />
+      ))}
+    </View>
+  );
+}, (a, b) => (
+  a.size === b.size && a.tint === b.tint && a.ink === b.ink && a.radius === b.radius
+  && a.glyph === b.glyph && (a.covers || []).join() === (b.covers || []).join()
+));
+PlaylistSleeve.displayName = 'PlaylistSleeve';
+export default PlaylistSleeve;
+
+const styles = StyleSheet.create({
+  box: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-start' },
+});

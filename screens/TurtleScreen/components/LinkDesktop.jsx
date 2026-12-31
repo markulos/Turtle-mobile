@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, ActivityIndicator, Alert } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useScreenInsets } from '../../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 // expo-camera is a NATIVE module: it only works in a dev client built AFTER it
 // was added. We DYNAMICALLY import it inside the probe (not at module top) so
@@ -18,7 +18,7 @@ import { inkOn } from '../../../utils/accentColor';
 export default function LinkDesktop({ visible, onClose }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
   const { getBaseUrl } = useServer();
 
   // null = checking, true = native camera present, false = needs an app update.

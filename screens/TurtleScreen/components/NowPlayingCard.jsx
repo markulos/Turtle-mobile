@@ -1271,6 +1271,8 @@ export default function NowPlayingCard({
    * heard of the setting behaves the way the app does.
    */
   bubbleEnabled = true,
+  /** What it becomes when it is closed (utils/musicMini): names the close key. */
+  closesTo = 'ball',
   /**
    * Told the screen x of a press that landed on the dock, just before the
    * bar balls itself out of the way, so the ball can appear there.
@@ -2908,13 +2910,13 @@ export default function NowPlayingCard({
               >
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Shrink the player to a ball"
+                  accessibilityLabel={closesTo === 'bar' ? 'Move the player to the top of the screen' : 'Shrink the player to a ball'}
                   hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   onPress={toBall}
                   style={({ pressed }) => [{ opacity: pressed ? 0.5 : 1 }]}
                   testID="now-playing-to-ball"
                 >
-                  <Icon name="circle-outline" size={19} color={INK.quiet} />
+                  <Icon name={closesTo === 'bar' ? 'dock-top' : 'circle-outline'} size={19} color={INK.quiet} />
                 </Pressable>
               </Reanimated.View>
             </View>

@@ -30,7 +30,7 @@ jest.mock('../../services/navigationRef', () => ({
 // mock returned the palette, which is the same confusion the component
 // itself had (it passed the context straight to `panelFrostDim`). A mock
 // that agrees with the bug is how both of them shipped.
-const mockTheme = { musicBubble: true, grain: 1, theme: { mode: 'dark', colors: { accent: '#b8b400' } } };
+const mockTheme = { musicMini: 'ball', grain: 1, theme: { mode: 'dark', colors: { accent: '#b8b400' } } };
 jest.mock('../../context/ThemeContext', () => ({ useTheme: () => mockTheme }));
 const mockOpenTarget = jest.fn();
 jest.mock('../../context/OpenTargetContext', () => ({
@@ -78,7 +78,20 @@ import { dockOccupied } from '../tabBarLayout';
 import { MusicBallProvider, useMusicBall } from '../../context/MusicBallContext';
 import { navigateToTab } from '../../services/navigationRef';
 
+let mockHint = false;
+const mockCloseHint = jest.fn();
+jest.mock('../BallHint', () => {
+  const ReactLib = require('react');
+  const { View: V } = require('react-native');
+  return {
+    __esModule: true,
+    default: () => ReactLib.createElement(V, { testID: 'ball-hint' }),
+    useBallHint: () => [mockHint, mockCloseHint],
+  };
+});
+
 const mockPlayer = {
+  togglePlayback: jest.fn(),
   activeTrack: { id: 'one', filename: 'Help_I_m_Alive.mp3' },
   isPlaying: true,
   preparing: false,
@@ -109,7 +122,10 @@ beforeEach(() => {
   navigateToTab.mockClear();
   mockOpenTarget.mockClear();
   mockPlayer.activeTrack = { id: 'one', filename: 'Help_I_m_Alive.mp3' };
-  mockTheme.musicBubble = true;
+  mockTheme.musicMini = 'ball';
+  mockHint = false;
+  mockCloseHint.mockClear();
+  mockPlayer.togglePlayback.mockClear();
 });
 
 describe('when it is there at all', () => {
@@ -387,31 +403,26 @@ describe('a hitbox only exists while its furniture does', () => {
  * and simply the controls for music is just in music but by default have
  * the bubble active."
  */
-describe('Settings → Music → Floating player', () => {
-  test('ON BY DEFAULT, and a phone that never answered still gets one', () => {
-    // Read off the source rather than the module: importing ThemeContext
-    // for real pulls AsyncStorage, which has no native module here. What
-    // matters is the two halves of "default on" — the initial state, and
-    // a stored value treated as ON unless it is explicitly the string
-    // 'false'. Get the second wrong and every existing phone loses the
-    // ball on first launch, which no render test would notice.
+describe('Settings → Music → When the player is closed', () => {
+  // The default is the bar at the top since 2026-12-31 (utils/musicMini has the
+  // rule for phones that answered the old switch). The ball is a choice.
+  test('it is the BAR by default, read and stored under its own key', () => {
     const src = require('fs').readFileSync(
       require('path').join(__dirname, '..', '..', 'context', 'ThemeContext.js'), 'utf8',
     );
-    expect(src).toMatch(/useState\(true\);\s*$/m);
-    expect(src).toContain("setMusicBubbleState(savedBubble !== 'false')");
-    expect(src).toMatch(/musicBubble: true,/);
+    expect(src).toContain('useState(DEFAULT_MUSIC_MINI)');
+    expect(src).toContain('readMusicMini(savedMini, oldSwitch)');
   });
 
-  test('turned OFF, there is no ball however balled we are', async () => {
-    mockTheme.musicBubble = false;
+  test.each(['bar', 'off'])('set to %s, there is no ball however balled we are', async (mini) => {
+    mockTheme.musicMini = mini;
     const view = await mount();
     await act(async () => { ctl.setBalled(true); });
     expect(view.queryByTestId('music-ball')).toBeNull();
   });
 
-  test('…and turning it back on brings it back', async () => {
-    mockTheme.musicBubble = true;
+  test('…and choosing the ball brings it back', async () => {
+    mockTheme.musicMini = 'ball';
     const view = await mount();
     await act(async () => { ctl.setBalled(true); });
     await waitFor(() => expect(view.getByTestId('music-ball')).toBeTruthy());
@@ -492,5 +503,47 @@ describe('mounting in time to morph', () => {
     const style = view.getByTestId('music-ball').props.jestAnimatedStyle?.value;
     expect(style.width).toBe(62);
     expect(style.borderRadius).toBe(31);
+  });
+});
+
+/**
+ * ── HOLDING IT PAUSES ────────────────────────────────────────────────────
+ *
+ * Mark, 2026-12-31: "have a small simple overlay showing user how and where to
+ * pause with the ball". There was no way to pause with it, only to open the
+ * player and pause there. A tap keeps its one meaning.
+ */
+describe('pausing from the ball', () => {
+  const holdIt = () => act(async () => {
+    fireGestureHandler(getByGestureTestId('music-ball-hold'), [{ x: 10, y: 10 }]);
+  });
+
+  test('a hold pauses, and goes nowhere', async () => {
+    await mount();
+    await holdIt();
+    expect(mockPlayer.togglePlayback).toHaveBeenCalledTimes(1);
+    expect(navigateToTab).not.toHaveBeenCalled();
+  });
+
+  test('a tap still opens the player, and pauses nothing', async () => {
+    await mount();
+    await act(async () => { fireGestureHandler(getByGestureTestId('music-ball-tap'), [{}]); });
+    expect(navigateToTab).toHaveBeenCalledWith(BALL_HOME_TAB);
+    expect(mockPlayer.togglePlayback).not.toHaveBeenCalled();
+  });
+
+  test('a screen reader has both, by name', async () => {
+    const view = await mount();
+    const ball = view.getByTestId('music-ball');
+    expect(ball.props.accessibilityLabel).toMatch(/Opens the player/);
+    expect(ball.props.accessibilityActions.map((a) => a.name)).toEqual(['activate', 'longpress']);
+  });
+
+  test('the first time, the lesson is drawn under the ball; using the ball ends it', async () => {
+    mockHint = true;
+    const view = await mount();
+    expect(view.getByTestId('ball-hint')).toBeTruthy();
+    await holdIt();
+    expect(mockCloseHint).toHaveBeenCalledTimes(1);
   });
 });

@@ -75,7 +75,7 @@ jest.mock('../../context/ThemeContext', () => ({
     theme: { mode: 'light', colors: { accent: '#b8b400' } },
     soundwave: false,
     grain: 1,
-    musicBubble: true,
+    musicMini: 'bar',
   }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
