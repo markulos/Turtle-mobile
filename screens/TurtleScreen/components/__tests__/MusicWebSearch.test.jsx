@@ -7,7 +7,7 @@
  * text input's focus.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Keyboard } from 'react-native';
 import { fireEvent, render as rtlRender, waitFor } from '@testing-library/react-native';
 import MusicVault from '../MusicVault';
 import NowPlayingBar from '../../../../components/NowPlayingBar';
@@ -261,6 +261,102 @@ describe('searching the web', () => {
     await fireEvent.press(view.getByTestId('music-search-scope-library'));
     expect(view.getByText('Nightcall in my library')).toBeTruthy();
     expect(view.queryByText('Kavinsky - Nightcall')).toBeNull();
+  });
+});
+
+/**
+ * ENTER, when my own music had nothing.
+ *
+ * Asked for on 2026-12-30: typing a song you do not own leaves you looking at
+ * an empty library with the way out spelled in a toggle. The return key is
+ * what you press at that point, so it is what hands the query over.
+ *
+ * `submitEditing` rather than a real keypress: the field is a plain
+ * TextInput, and that is the event iOS sends it when the key goes down.
+ */
+describe('pressing enter over a library that had nothing', () => {
+  // 'nightcall' matches a track in the mocked library; this one matches none
+  // of it, which is the whole precondition.
+  const MISS = 'blinding lights';
+  let dismiss;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStore.clear();
+    __resetForTests();
+    mockMusicPlayer.activeTrack = null;
+    mockMusicPlayer.loading = false;
+    mockApi.get.mockImplementation(() => Promise.resolve({ success: true, results: [RESULT] }));
+    mockApi.post.mockImplementation(() => Promise.resolve({ success: true, id: 'job_1' }));
+    // Restored in afterEach: a spy left on the Keyboard module is shared by
+    // every later test in the worker.
+    dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  });
+  afterEach(() => { dismiss.mockRestore(); });
+
+  const submit = (view) => fireEvent(view.getByTestId('music-search-input'), 'submitEditing');
+
+  test('moves the scope to the web and asks it', async () => {
+    const view = await render(<MusicVault query={MISS} onQueryChange={jest.fn()} />);
+    expect(view.getByText(/Nothing matches/)).toBeTruthy();
+
+    await submit(view);
+
+    expect(view.getByTestId('music-search-scope-web').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    // …and WITHOUT the 700ms wait. That wait is for a thumb still typing; a
+    // deliberate Enter has already stopped. A pass inside 400ms is the proof.
+    await waitFor(() => expect(webSearches()).toHaveLength(1), { timeout: 400, interval: 20 });
+    expect(mockApi.get).toHaveBeenCalledWith(
+      expect.stringContaining('/music/web/search?q=blinding%20lights'),
+      expect.anything(),
+    );
+  });
+
+  test('puts the keyboard away, and keeps the results it just asked for', async () => {
+    const view = await render(<MusicVault query={MISS} onQueryChange={jest.fn()} />);
+    await submit(view);
+    expect(dismiss).toHaveBeenCalled();
+    // Search mode SURVIVES the keyboard going: focus is only half of it, so
+    // the results keep the half screen the keyboard was covering.
+    await waitFor(() => expect(view.getByText('Kavinsky - Nightcall')).toBeTruthy(), AFTER_DEBOUNCE);
+    expect(view.getByTestId('music-search-scope')).toBeTruthy();
+  });
+
+  test('leaves my own matches alone when there ARE some', async () => {
+    const view = await render(<MusicVault query="nightcall" onQueryChange={jest.fn()} />);
+    await submit(view);
+    // The keyboard still goes — Enter means "done typing" either way — but the
+    // rows you asked for are not thrown away for a web search you did not.
+    expect(dismiss).toHaveBeenCalled();
+    expect(view.getByTestId('music-search-scope-library').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    expect(view.getByText('Nightcall in my library')).toBeTruthy();
+    await waitFor(() => expect(webSearches()).toHaveLength(0), AFTER_DEBOUNCE);
+  });
+
+  test('a query too short to search with stays home', async () => {
+    const view = await render(<MusicVault query="n" onQueryChange={jest.fn()} />);
+    await submit(view);
+    // "Keep typing…" over a hidden library is a worse place to be stranded
+    // than the library itself.
+    expect(view.getByTestId('music-search-scope-library').props.accessibilityState)
+      .toMatchObject({ selected: true });
+    await waitFor(() => expect(webSearches()).toHaveLength(0), AFTER_DEBOUNCE);
+  });
+
+  test('does not jump while the library is still arriving', async () => {
+    // Empty because nothing has loaded yet, not because I do not own it.
+    mockMusicPlayer.loading = true;
+    try {
+      const view = await render(<MusicVault query={MISS} onQueryChange={jest.fn()} />);
+      await submit(view);
+      expect(view.getByTestId('music-search-scope-library').props.accessibilityState)
+        .toMatchObject({ selected: true });
+      await waitFor(() => expect(webSearches()).toHaveLength(0), AFTER_DEBOUNCE);
+    } finally {
+      mockMusicPlayer.loading = false;
+    }
   });
 });
 

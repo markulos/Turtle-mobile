@@ -2195,6 +2195,9 @@ export default function MusicVault({
    * cancelling is bounded there rather than guessed at here.
    */
   const webRunRef = useRef(0);
+  // Set by onSearchSubmit below, read and cleared by the effect: this one
+  // search is not debounced. See there.
+  const webAsapRef = useRef(false);
   // `displayQuery`, NOT `query`: cancelling empties the live query on the
   // first frame while the page is still gliding down (see useVaultSearch), and
   // keying off that would clear the results out from under an animation this
@@ -2209,6 +2212,11 @@ export default function MusicVault({
     }
     const run = ++webRunRef.current;
     setWeb((prev) => ({ ...prev, loading: true, error: null }));
+    // The wait is for a thumb that is still typing. A submit has already
+    // waited for that thumb to stop, so it skips it — 700ms of nothing after
+    // a deliberate Enter reads as the key not having worked.
+    const wait = webAsapRef.current ? 0 : WEB_DEBOUNCE_MS;
+    webAsapRef.current = false;
     const timer = setTimeout(async () => {
       try {
         const { results } = await searchWebMusic(api, typed);
@@ -2229,9 +2237,44 @@ export default function MusicVault({
           searched: typed,
         });
       }
-    }, WEB_DEBOUNCE_MS);
+    }, wait);
     return () => clearTimeout(timer);
   }, [api, searching, webScope, typed]);
+
+  /**
+   * ── ENTER: when my music does not have it, the web is asked ──────────────
+   *
+   * Mark, 2026-12-30: "if the music is not in the music automatically have it
+   * search on web tab on press of enter and close keyboard".
+   *
+   * Both halves of this field were already here; what was missing was the
+   * handover between them. Typing the name of a song you do not own filters
+   * your library down to nothing, and the only thing telling you what to do
+   * next is a word in a toggle you have to notice. Enter is the key you press
+   * when what is on screen is not the answer you wanted, so it is the key that
+   * moves the scope.
+   *
+   * It only ever moves TOWARDS the web, and only from a query the web can
+   * actually be asked:
+   *   • matches on screen — Enter keeps them. Flipping scope over rows you
+   *     just asked for throws away the thing you were looking at;
+   *   • already on the web — there is nowhere further to go;
+   *   • still loading the library — an empty match set means nothing yet, and
+   *     flipping on it would hide a library that was about to arrive;
+   *   • too short to search with — `webSearchStatus` would only answer "Keep
+   *     typing…", which is a worse place to be stranded than your own library.
+   *
+   * The keyboard goes down either way, which is the other half of the ask. It
+   * costs nothing: focus is only HALF of search mode (see useVaultSearch), so
+   * the results stay up and gain the half screen the keyboard was covering.
+   */
+  const onSearchSubmit = useCallback(() => {
+    Keyboard.dismiss();
+    if (webScope || loading) return;
+    if (!shouldSearchWeb(typed) || displayTracks.length) return;
+    webAsapRef.current = true;
+    setScope(WEB_SCOPE);
+  }, [webScope, loading, typed, displayTracks.length]);
 
   /**
    * ── Warming the rows you are looking at ──────────────────────────────────
@@ -3238,6 +3281,9 @@ export default function MusicVault({
           // and refresh was a developer's button on a list that already
           // reloads itself when you come back to it.
           onChangeText={onQueryChange}
+          // Enter hands a query my music could not answer to the web, and puts
+          // the keyboard away either way — see onSearchSubmit.
+          onSubmitEditing={onSearchSubmit}
           testIDPrefix="music-search"
         />
         {/* The dissolve under the dock. Rows do not stop at the dock's edge,
