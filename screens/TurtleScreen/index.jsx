@@ -5,7 +5,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  Animated,
   Platform,
   Pressable,
   Keyboard,
@@ -74,6 +73,9 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { sendOrQueue } from '../../services/offlineQueue';
 import VaultOverlay from './components/VaultOverlay';
 import FocusLogMessage from './components/FocusLogMessage';
+import ChatJumpKey from './components/ChatJumpKey';
+import { createLiveValue } from '../../utils/liveValue';
+import { chatRowShape } from '../../utils/chatRowShape';
 import PomodoroSettings from './components/PomodoroSettings';
 import MediaGallery from './components/MediaGallery';
 import MediaLightbox from '../../components/MediaLightbox';
@@ -452,7 +454,8 @@ export default function TurtleScreen() {
   // "Scroll to latest" pill for the chat. The list is inverted, so offset 0 is
   // the newest message (visual bottom); we show the pill once the user has
   // scrolled a screenful up into history.
-  const [showChatJump, setShowChatJump] = useState(false);
+  // A live value, not state: ChatJumpKey is its one reader.
+  const [chatJumpWanted] = useState(() => createLiveValue(false));
 
   // The chat list's data. Filtered live while the user is typing a `/search`
   // command, otherwise the full message set. Memoized so we don't rebuild the
@@ -517,7 +520,7 @@ export default function TurtleScreen() {
     // arrive (otherwise the downward auto-scroll would re-trigger "show").
     if (chatJumpingRef.current) {
       if (distanceFromBottom < 80) chatJumpingRef.current = false;
-      setShowChatJump((prev) => (prev === false ? prev : false));
+      chatJumpWanted.set(false);
       return;
     }
 
@@ -527,26 +530,14 @@ export default function TurtleScreen() {
     else if (delta > 1) want = true;     // scrolling down toward latest → show
     else if (delta < -1) want = false;   // scrolling up into history → hide
     else return;                         // negligible movement → leave as-is
-    setShowChatJump((prev) => (prev === want ? prev : want));
-  }, []);
-
-  // Smoothly fade the pill in/out instead of popping it. Stays mounted (with
-  // taps disabled) while it fades to 0 so "no scroll → no button" reads as a
-  // gentle fade-out, like a native messenger.
-  const chatJumpAnim = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    Animated.timing(chatJumpAnim, {
-      toValue: showChatJump ? 1 : 0,
-      duration: showChatJump ? 200 : 160,
-      useNativeDriver: true,
-    }).start();
-  }, [showChatJump, chatJumpAnim]);
+    chatJumpWanted.set(want);
+  }, [chatJumpWanted]);
 
   const scrollChatToLatest = useCallback(() => {
     chatJumpingRef.current = true; // suppress re-show during the downward animation
     try { scrollViewRef.current?.scrollToEnd?.({ animated: true }); } catch (e) { /* mid-layout */ }
-    setShowChatJump(false);
-  }, []);
+    chatJumpWanted.set(false);
+  }, [chatJumpWanted]);
   // Commands pushed from the global CommandConsole (long-press the Turtle tab).
   const { pending: pendingCommand, clear: clearPendingCommand } = useCommandBus();
   // Image queued for the NEXT Claude message (sent into the session as a
@@ -3331,6 +3322,10 @@ export default function TurtleScreen() {
         scrollEventThrottle={16}
         data={chronologicalMessages}
         keyExtractor={(item) => item.id}
+        // A row is only ever reused for a message of the same shape. In one
+        // pool, a reply's Markdown was torn down to show a prompt and built
+        // again for the next reply, all the way up the history.
+        getItemType={chatRowShape}
         // Older history lives at the TOP now, so load more when the user nears
         // the start of the list (MVCP holds their scroll position when it lands).
         onStartReached={() => {
@@ -3372,39 +3367,12 @@ export default function TurtleScreen() {
       {/* Scroll-to-latest pill — floats just above the composer dock, bottom
           right, only once scrolled a long way up into history. Fades in/out with
           scroll (no scroll → fades away). Tapping animates back to the newest. */}
-      <Animated.View
-        pointerEvents={showChatJump ? 'auto' : 'none'}
-        style={{
-          position: 'absolute',
-          bottom: dockHeight + 12,
-          right: 16,
-          opacity: chatJumpAnim,
-          transform: [{ scale: chatJumpAnim.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] }) }],
-          zIndex: 40,
-        }}
-      >
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={scrollChatToLatest}
-          style={{
-            width: 40,
-            height: 40,
-            borderRadius: 20,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: theme.colors.surfaceElevated,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-            shadowColor: '#000',
-            shadowOpacity: 0.25,
-            shadowRadius: 6,
-            shadowOffset: { width: 0, height: 2 },
-            elevation: 6,
-          }}
-        >
-          <Icon name="chevron-double-down" size={22} color={theme.colors.textPrimary} />
-        </TouchableOpacity>
-      </Animated.View>
+      <ChatJumpKey
+        wanted={chatJumpWanted}
+        bottom={dockHeight + 12}
+        theme={theme}
+        onPress={scrollChatToLatest}
+      />
 
       {/* THE SESSION'S SCRIM, under everything below the chat header —
           composer and dock included. Rendered HERE, immediately before the
