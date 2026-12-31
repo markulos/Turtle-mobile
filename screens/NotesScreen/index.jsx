@@ -1379,6 +1379,9 @@ export default function NotesScreen() {
         removeClippedSubviews
         // Five screens either side. The default is ten, about 200 notes.
         windowSize={seenPages.current.has(filterKey) ? 11 : 1}
+        // Ten at a time (the default) is one frame of 20 ms, four times a
+        // second in a fast fling: 77 of the 83 long frames here (2026-12-31).
+        maxToRenderPerBatch={3}
         // The thumbnail batch lands AFTER the rows are mounted, and `data` does
         // not change when it does — without this the pictures would wait for
         // some unrelated re-render to appear.

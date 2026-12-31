@@ -326,10 +326,11 @@ const ROW_PAD_H = 16;
 const LIST_INITIAL = 14;
 /**
  * Cells mounted per batch while scrolling. The default 10 is tuned for cheap
- * rows; these carry an image, so a smaller batch keeps any single JS frame
- * shorter — the thing that actually shows up as a dropped frame.
+ * rows; these carry an image, and a batch is put on screen in one frame, so a
+ * big one is a dropped frame. Notes and Boards take 3; these rows are half as
+ * tall, so a fling needs twice as many.
  */
-const LIST_BATCH = 6;
+const LIST_BATCH = 4;
 
 const clearedWebSearch = (prev) => (
   prev.results.length || prev.loading || prev.error || prev.searched ? NO_WEB_SEARCH : prev

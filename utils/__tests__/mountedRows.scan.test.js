@@ -36,6 +36,16 @@ test.each([
   expect(fs.readFileSync(file, 'utf8')).toContain(how);
 });
 
+// Rows built together go on screen in one frame. React Native's own ten are two
+// frames' worth on these pages, several times in every fast fling.
+test.each([
+  ['screens/NotesScreen/index.jsx', /maxToRenderPerBatch=\{([1-4])\}/],
+  ['screens/TurtleScreen/components/MusicVault.jsx', /const LIST_BATCH = ([1-4]);/],
+  ['screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', /const BUILD_ROWS = ([1-4]);/],
+])('%s builds a few rows at a time', (file, few) => {
+  expect(fs.readFileSync(file, 'utf8')).toMatch(few);
+});
+
 test.each(KEEPS_ALL)('%s skips the rows that are off screen', (file, mark) => {
   const src = fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
   const at = src.indexOf(mark);
