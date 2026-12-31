@@ -352,7 +352,7 @@ describe('PhotoVaultBoardsPage', () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
       await fireEvent(view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
-      await waitFor(() => expect(ref.current.props.windowSize).toBeGreaterThan(5));
+      await waitFor(() => expect(ref.current.props.windowSize).toBe(41), { timeout: 8000 });
       const { getItemLayout, windowSize, contentContainerStyle } = ref.current.props;
       const above = 300 + StyleSheet.flatten(contentContainerStyle).paddingTop;
       const slot = StyleSheet.flatten(view.getByTestId('board-slot').props.style);
@@ -394,11 +394,19 @@ describe('PhotoVaultBoardsPage', () => {
         await wait(2000);
         expect(list().windowSize).toBe(5);
 
+        // At rest it grows by small steps, never the lot at once.
         await act(async () => list().onMomentumScrollEnd());
         await wait(300);
-        // Everything, and in one go.
-        expect(list().windowSize).toBeGreaterThan(30);
-        expect(list().maxToRenderPerBatch).toBeGreaterThan(300);
+        expect(list().windowSize).toBe(6);
+        expect(list().maxToRenderPerBatch).toBeLessThanOrEqual(5);
+
+        // A finger stops it where it is, and the next rest carries on.
+        await act(async () => list().onScrollBeginDrag());
+        await wait(2000);
+        expect(list().windowSize).toBe(6);
+        await act(async () => list().onScrollEndDrag());
+        for (let i = 0; i < 60; i += 1) await wait(100);
+        expect(list().windowSize).toBe(41);
       } finally {
         jest.useRealTimers();
       }

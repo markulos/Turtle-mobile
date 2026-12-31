@@ -94,17 +94,19 @@ const LIST_WINDOW = 41;
 
 /**
  * …but not while it is moving. The page opens with the rows around the screen
- * (OPENING_WINDOW screens, a few rows at a time so each fits in a frame), and
- * builds the rest in ONE go the first time it has been still for REST_MS.
+ * (OPENING_WINDOW screens), and once it has been still for REST_MS the window
+ * grows a step every GROW_EVERY_MS until it holds the library. A finger stops
+ * the growing; the next rest picks it up where it was.
  *
- * One go, because every batch pays for a walk, a diff and a layout of the whole
- * page on top of its rows. Building from the moment the page opened ran a fling
- * in its first seconds at 26 to 42 frames a second in tens, 40 to 51 in threes.
+ * Small steps, because a row costs the main thread about 8 ms to put up.
+ * Measured on an iPhone 13 with 113 boards: all of them in one go froze the
+ * page for 811 ms, and building from the moment it opened ran the first
+ * seconds' flings at 26 to 42 frames a second in tens, 40 to 51 in threes.
  */
 const OPENING_WINDOW = 5;
-const OPENING_ROWS = 3;
+const BUILD_ROWS = 3;
 const REST_MS = 250;
-const ALL_ROWS = 1000;
+const GROW_EVERY_MS = 80;
 
 /** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
 const STRETCH = 10;
@@ -344,18 +346,26 @@ const PhotoVaultBoardsPage = forwardRef(({
   });
   const { searching, displayQuery, displayItems: displayBoards } = search;
 
-  // Whether the rest of the library may be built: see OPENING_WINDOW. Asked
-  // again for each list, since a change of layout or a search mounts a new one.
+  // How many screens of rows are kept: see OPENING_WINDOW. Starts over for
+  // each list, since a change of layout or a search mounts a new one.
   const panels = !searching && columns === 1;
-  const [buildAll, setBuildAll] = useState(false);
-  const restTimer = useRef(null);
-  const moving = useCallback(() => clearTimeout(restTimer.current), []);
+  const [screens, setScreens] = useState(OPENING_WINDOW);
+  const size = useRef(OPENING_WINDOW);
+  const growTimer = useRef(null);
+  const moving = useCallback(() => clearTimeout(growTimer.current), []);
   const resting = useCallback(() => {
-    clearTimeout(restTimer.current);
-    restTimer.current = setTimeout(() => setBuildAll(true), REST_MS);
+    clearTimeout(growTimer.current);
+    const grow = () => {
+      if (size.current >= LIST_WINDOW) return;
+      size.current += 1;
+      setScreens(size.current);
+      growTimer.current = setTimeout(grow, GROW_EVERY_MS);
+    };
+    growTimer.current = setTimeout(grow, REST_MS);
   }, []);
   useEffect(() => {
-    setBuildAll(false);
+    size.current = OPENING_WINDOW;
+    setScreens(OPENING_WINDOW);
     if (panels && hasLoadedAlbums) resting();
     return moving;
   }, [panels, hasLoadedAlbums, moving, resting]);
@@ -828,8 +838,8 @@ const PhotoVaultBoardsPage = forwardRef(({
         viewabilityConfig={VIEWABILITY}
         // Panels only: two-up cards and search rows are other shapes, and far
         // fewer of them are ever mounted.
-        windowSize={panels ? (buildAll ? LIST_WINDOW : OPENING_WINDOW) : undefined}
-        maxToRenderPerBatch={panels ? (buildAll ? ALL_ROWS : OPENING_ROWS) : undefined}
+        windowSize={panels ? screens : undefined}
+        maxToRenderPerBatch={panels ? BUILD_ROWS : undefined}
         onScrollBeginDrag={panels ? moving : undefined}
         onMomentumScrollBegin={panels ? moving : undefined}
         onScrollEndDrag={panels ? resting : undefined}
