@@ -51,6 +51,7 @@ import { nextRepeat, normalizePlayMode } from '../utils/musicPlayMode';
 import { holdAudioSession, restSoon } from '../services/audioSessionKeeper';
 import { mendMusicCard, setCardMender } from '../services/musicCard';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
+import { createLiveValue, useLiveValue } from '../utils/liveValue';
 
 const MusicPlayerContext = createContext(null);
 
@@ -65,6 +66,13 @@ const MusicPlayerContext = createContext(null);
  *
  * So the playhead has a context of its own, and only the things that draw
  * it subscribe: the bar, the ball's wash, and the follow-along line.
+ *
+ * What the context carries is a LIVE VALUE (utils/liveValue) that is always the
+ * same object, not the reading itself. When a context's value changes, React
+ * visits every component below it to find who reads it, and below this one is
+ * the whole app: 25 ms on an iPhone 13 with every tab opened, twice a second,
+ * to move one tinted layer (measured 2026-12-31). Told directly, only the
+ * readers hear it.
  */
 const MusicProgressContext = createContext(null);
 
@@ -109,23 +117,28 @@ const isForeground = (state) => state !== 'background' && state !== 'inactive';
  * playback state, the app coming back, or a seek (through `nudgeRef`, since a
  * seek while paused changes neither of the first two).
  *
- * A component of its own, under the provider, so a reading re-renders this
- * and its subscribers rather than the provider and everything it computes.
+ * A component of its own, under the provider, so what the clock needs to know
+ * is not state of the provider and everything it computes. A reading renders
+ * its readers and nothing else.
  */
 function MusicProgressBridge({
   live, trackKey, stateKey, bufferedAheadRef, nudgeRef, children,
 }) {
-  const [progress, setProgress] = useState(readProgress);
+  const [clock] = useState(() => {
+    const { position, duration } = readProgress();
+    return createLiveValue({ position, duration });
+  });
   const [foreground, setForeground] = useState(() => isForeground(AppState.currentState));
 
   const read = useCallback(() => {
-    const next = readProgress();
-    setProgress((last) => (
-      last.position === next.position
-      && last.duration === next.duration
-      && last.buffered === next.buffered ? last : next
-    ));
-  }, []);
+    const { position, duration, buffered } = readProgress();
+    // `buffered` is an absolute position, so the amount IN HAND is the part of
+    // it ahead of where we are — which is also the right quantity when this is a
+    // stall in the middle of a track rather than a start.
+    bufferedAheadRef.current = Math.max(0, buffered - position);
+    const last = clock.get();
+    if (last.position !== position || last.duration !== duration) clock.set({ position, duration });
+  }, [bufferedAheadRef, clock]);
 
   useEffect(() => {
     nudgeRef.current = read;
@@ -147,17 +160,8 @@ function MusicProgressBridge({
     return () => clearInterval(id);
   }, [foreground, live, trackKey, stateKey, read]);
 
-  // `buffered` is an absolute position, so the amount IN HAND is the part of
-  // it ahead of where we are — which is also the right quantity when this is a
-  // stall in the middle of a track rather than a start.
-  bufferedAheadRef.current = Math.max(0, progress.buffered - progress.position);
-
-  const value = useMemo(
-    () => ({ position: progress.position, duration: progress.duration }),
-    [progress.position, progress.duration],
-  );
   return (
-    <MusicProgressContext.Provider value={value}>{children}</MusicProgressContext.Provider>
+    <MusicProgressContext.Provider value={clock}>{children}</MusicProgressContext.Provider>
   );
 }
 
@@ -816,7 +820,7 @@ export function useMusicPlayer() {
  * never from a screen.
  */
 export function useMusicProgress() {
-  const value = useContext(MusicProgressContext);
-  if (!value) throw new Error('useMusicProgress must be used inside MusicPlayerProvider');
-  return value;
+  const clock = useContext(MusicProgressContext);
+  if (!clock) throw new Error('useMusicProgress must be used inside MusicPlayerProvider');
+  return useLiveValue(clock);
 }

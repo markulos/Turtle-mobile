@@ -49,6 +49,15 @@ test('every loop of steps is one of these', () => {
   expect(found.sort()).toEqual(Object.keys(LOOPS_OF_STEPS).sort());
 });
 
+// A context whose value changes makes React visit every component below it. At
+// the top of the app that is all of them, so what ticks is handed down as a live
+// value, one object for ever.
+test('the song\'s clock does not walk the whole app', () => {
+  const src = fs.readFileSync('context/MusicPlayerContext.jsx', 'utf8');
+  expect(src).toMatch(/<MusicProgressContext\.Provider value=\{clock\}>/);
+  expect(src).toMatch(/const \[clock\] = useState\(/);
+});
+
 test('a list that keeps its place never starts looking past its first row', () => {
   // …unless the first row is always there: see claudeLogRunaway.test.
   const found = ['components', 'screens'].flatMap(files)
