@@ -257,11 +257,31 @@ export const LEGIBLE_MIN = 3;
  * Exhaustive rather than iterative on purpose: it walks the whole lightness
  * scale and takes the best answer, so there is no step size to tune and no
  * way for it to stop early on a colour nobody tried. 101 contrast ratios is
- * nothing, and callers memoise it per theme anyway.
+ * nothing once and a lost frame when every row of a list asks, so the answer is
+ * remembered (`askedOnce`).
  */
 export const GLYPH_MIN = 3;
 
-export function readableOn(color, surface, min = GLYPH_MIN) {
+/**
+ * THE SAME QUESTION, WORKED OUT ONCE. A shade depends on three plain values and
+ * nothing else, so it is remembered here and no caller has to think of it. The
+ * list is emptied when it is full: a colour being dragged in the picker asks
+ * about hundreds nobody will want again.
+ */
+const ASKED_MAX = 200;
+const askedOnce = (work) => {
+  const answers = new Map();
+  return (color, surface, min) => {
+    const question = `${color}|${surface}|${min}`;
+    if (!answers.has(question)) {
+      if (answers.size >= ASKED_MAX) answers.clear();
+      answers.set(question, work(color, surface, min));
+    }
+    return answers.get(question);
+  };
+};
+
+const findReadable = askedOnce((color, surface, min) => {
   const hsl = hexToHsl(color);
   const base = normalizeHex(color);
   if (!hsl || !base) return color;
@@ -290,6 +310,10 @@ export function readableOn(color, surface, min = GLYPH_MIN) {
   // to 3:1 — and returning the most legible thing available beats returning
   // something known to be invisible.
   return closest || best;
+});
+
+export function readableOn(color, surface, min = GLYPH_MIN) {
+  return findReadable(color, surface, min);
 }
 
 /**
@@ -336,7 +360,7 @@ export const INK_SAT_CAP = 55;
  * Returns the colour untouched when it already clears the bar, so a theme
  * nobody has trouble with is not quietly restyled.
  */
-export function neutralInk(color, surface, min = 4.5) {
+const findNeutral = askedOnce((color, surface, min) => {
   const hsl = hexToHsl(color);
   const base = normalizeHex(color);
   const against = normalizeHex(surface);
@@ -365,6 +389,10 @@ export function neutralInk(color, surface, min = 4.5) {
   // Nothing clears it only on a mid-grey surface; the most legible thing
   // available beats something known to be unreadable.
   return closest || best;
+});
+
+export function neutralInk(color, surface, min = 4.5) {
+  return findNeutral(color, surface, min);
 }
 
 export function legibilityNote(color, background) {

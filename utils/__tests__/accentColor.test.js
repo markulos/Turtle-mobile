@@ -26,6 +26,7 @@ import {
   legibilityNote,
   luminance,
   normalizeHex,
+  readableOn,
 } from '../accentColor';
 
 describe('normalizeHex', () => {
@@ -464,5 +465,42 @@ describe('legibilityNote', () => {
 
   test('a non-colour is not a legibility problem', () => {
     expect(legibilityNote('nope', LIGHT_PAGE)).toBeNull();
+  });
+});
+
+// Both searches try 101 shades. A to-do row in Notes asked twice, for every row
+// a fling built, and always about the same accent on the same page: the scroll
+// steps queued up behind it and frames were lost (iPhone 13, 2026-12-31).
+describe('a shade is worked out once', () => {
+  const work = (ask) => {
+    const spy = jest.spyOn(global, 'parseInt');
+    const answer = ask();
+    const n = spy.mock.calls.length;
+    spy.mockRestore();
+    return { answer, n };
+  };
+
+  test.each([['neutralInk', neutralInk], ['readableOn', readableOn]])('%s', (name, ask) => {
+    const first = work(() => ask('#F5E101', '#FBFAF7', 3));
+    const again = work(() => ask('#F5E101', '#FBFAF7', 3));
+    expect(first.n).toBeGreaterThan(100);
+    expect(again.n).toBe(0);
+    expect(again.answer).toBe(first.answer);
+  });
+
+  test('another surface, bar or helper is another question', () => {
+    const asks = [
+      neutralInk('#F5E102', '#FBFAF7', 3), neutralInk('#F5E102', '#FBFAF7', 4.5),
+      neutralInk('#F5E102', '#C9C9C9', 3), readableOn('#F5E102', '#FBFAF7', 3),
+    ];
+    expect(new Set(asks).size).toBe(4);
+  });
+
+  test('a colour dragged through a thousand shades is not kept for ever, and stays right', () => {
+    const before = neutralInk('#F5E103', '#FBFAF7', 3);
+    for (let i = 0; i < 1000; i += 1) neutralInk(`#${(0xF50000 + i).toString(16)}`, '#FBFAF7', 3);
+    const after = work(() => neutralInk('#F5E103', '#FBFAF7', 3));
+    expect(after.answer).toBe(before);
+    expect(after.n).toBeGreaterThan(100);
   });
 });
