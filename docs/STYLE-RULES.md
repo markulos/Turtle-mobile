@@ -534,6 +534,8 @@ draws both and makes the room for both.
   which would open underneath.
 - **A bar says the same on every page.** What only one page knows (the Music page's list) may improve it, never
   decide what is there: the second line and the live keys need an answer without it.
+- **It moves the page in front, and only that one.** All five tabs stay mounted; a page behind keeps the number it had until
+  it is opened (`components/TabInsets`, the navigator's `screenLayout`).
 - **It comes and goes in one move** (260 ms, the page and the bar together) and waits 320 ms after a tab change, so
   opening a tab is never two things at once. What ticks on it (how far the song is) is a native value fed by the clock.
 - The closed player is the bar unless the person chose the ball or nothing in Settings, Music. The ball explains itself once,
@@ -606,6 +608,11 @@ draws both and makes the room for both.
 - Never animate a layout prop (`height`, `width`, `padding`) on the JS thread; use a transform, or
   a Reanimated shared value if the layout genuinely has to move.
 - Sheets enter in 240 ms ease-out-cubic and leave in 200 ms ease-in-quad.
+- **A wash that changes size, or is as tall as the screen, is `components/DownWash`.** The phone's processor paints a
+  `LinearGradient` again, at full size, on every change of its box: 80 ms of every slide of the music bar. DownWash paints
+  a strip 4 points wide once and stretches it. An angled one does what `MoodWash` does.
+- **No border on one or two sides of many small views.** iOS makes a picture for each and draws it again whenever the view
+  is laid out: the month's 42 days were 30 ms. Draw the lines once, over them (`MonthGridLines`).
 
 - **Something sent answers in the place it was sent from**, once, in under half a second (`utils/sentMotion`): the arrow
   flies off the key, the message rises into its place, a heart or a download pops when it turns on, a sheet shows its tick
