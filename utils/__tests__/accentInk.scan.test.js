@@ -127,7 +127,14 @@ describe('the accent as INK', () => {
      * Named rather than pattern-matched, so adding a second exception is a
      * decision somebody has to write down.
      */
-    const ON_A_DARK_SURFACE = new Set(['components/TabBarPill.jsx:spotColor']);
+    const ON_A_DARK_SURFACE = new Set([
+      'components/TabBarPill.jsx:spotColor',
+      // The hatch behind a day of the calendar: a fill, not a word.
+      'screens/TasksScreen/components/CalendarView.jsx:weekSelectBg',
+      // Its use as ink is the next test's: that one can tell a fallback
+      // (`accentInk || MUSIC_TINT`) from the raw thing.
+      'screens/TurtleScreen/components/MusicVault.jsx:MUSIC_TINT',
+    ]);
     const offenders = [];
     for (const file of sources()) {
       const src = fs.readFileSync(file, 'utf8');
@@ -135,7 +142,10 @@ describe('the accent as INK', () => {
         const [, name, value] = m;
         if (/inkOn\(|readableOn\(|neutralInk\(|accentFrostInk\(|accentInk/.test(value)) continue;
         const drawn = new RegExp(
-          `(?<![A-Za-z])color:\\s*${name}\\b|(?<![A-Za-z])color=\\{${name}\\}`,
+          `(?<![A-Za-z])color:\\s*${name}\\b|(?<![A-Za-z])color=\\{${name}\\}`
+          // …or behind a condition: color={chosen ? (tint) : quiet}. The chosen
+          // playlist was yellow on pale grey that way (2026-12-31).
+          + `|(?<![A-Za-z])color(?:=\\{|:\\s*)[^,;}\\n]*[?:]\\s*\\(?${name}\\b(?![\\w.])`,
         );
         if (!drawn.test(src)) continue; // only ever a fill — the bright colour is right
         const rel = path.relative(ROOT, file).split(path.sep).join('/');
@@ -144,6 +154,13 @@ describe('the accent as INK', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  test('nor through the music page\'s own name for it', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'screens/TurtleScreen/components/MusicVault.jsx'), 'utf8');
+    const ink = src.split('\n').filter((l) => /(?<![A-Za-z])color(=\{|:)[^,;]*MUSIC_TINT\(/.test(l) && !/accentInk/.test(l));
+    expect(ink.map((l) => l.trim())).toEqual([]);
+    expect(src).not.toMatch(/\n\s+tint=\{MUSIC_TINT\(c\)\}/);
   });
 
   test('…and the token it reaches for instead is real, and gated on the mode', () => {

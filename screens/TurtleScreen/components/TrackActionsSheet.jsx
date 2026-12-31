@@ -65,6 +65,8 @@ export default function TrackActionsSheet({
   isActive = false,
   isPlaying = false,
   playlists = [],
+  /** (name) => the playlist's covers, drawn small. Without it, a glyph. */
+  sleeveFor,
   currentPlaylists = [],
   /**
    * The playlist this sheet was opened FROM, if any.
@@ -875,10 +877,12 @@ export default function TrackActionsSheet({
                   <ActionRow
                     key={name}
                     testID={`playlist-row-${name}`}
-                    icon={already ? 'check' : 'playlist-music'}
+                    icon="playlist-music"
+                    picture={sleeveFor?.(name)}
+                    chosen={already}
                     label={name}
                     a11yLabel={removable ? `${name}, remove from this playlist` : name}
-                    color={already ? (tint) : c.textPrimary}
+                    color={already ? tintInk : c.textPrimary}
                     style={rowBorder}
                     trail={removable ? 'close' : null}
                     // Still inert when there is nowhere for a removal to go —
@@ -935,6 +939,10 @@ function PersonDisc({ person, size = 24, baseUrl }) {
 
 function ActionRow({
   icon, label, color, onPress, style, disabled, chevron, testID, trail, a11yLabel,
+  /** What stands in the icon's place: a playlist's covers. */
+  picture,
+  /** In a list to pick from: this one is picked. Undefined anywhere else. */
+  chosen,
 }) {
   return (
     <TouchableOpacity
@@ -943,15 +951,17 @@ function ActionRow({
       // A row whose tap does something its LABEL does not say gets to say so
       // here — the playlist rows that remove rather than add.
       accessibilityLabel={a11yLabel || label}
+      accessibilityState={chosen === undefined ? undefined : { selected: chosen }}
       activeOpacity={0.7}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.row, style, disabled && styles.rowDisabled]}
+      style={[styles.row, picture && styles.rowPictured, style, disabled && styles.rowDisabled]}
     >
-      <Icon name={icon} size={20} color={color} />
+      {picture || <Icon name={icon} size={20} color={color} />}
       <Text style={[styles.rowLabel, { color }]} numberOfLines={1}>
         {label}
       </Text>
+      {chosen ? <Icon name="check" size={18} color={color} /> : null}
       {trail ? <Icon name={trail} size={18} color={color} /> : null}
       {chevron ? <Icon name="chevron-right" size={20} color={color} /> : null}
     </TouchableOpacity>
@@ -1006,6 +1016,8 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  // As tall as the rows beside it: the cover is taller than the glyph.
+  rowPictured: { paddingVertical: 8 },
   rowDisabled: { opacity: 0.55 },
   rowLabel: { flex: 1, fontSize: 15, fontWeight: '600' },
   newRow: {

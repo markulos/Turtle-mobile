@@ -2678,7 +2678,7 @@ export default function MusicVault({
       <MusicWebResultRow
         result={item}
         theme={theme}
-        tint={MUSIC_TINT(c)}
+        tint={c.accentInk || MUSIC_TINT(c)}
         playing={active}
         // Only the row that was actually tapped waits — see `preparing` in
         // MusicPlayerContext for what the player is doing while it does, and
@@ -3035,7 +3035,7 @@ export default function MusicVault({
                 "Recordings" next to a page already titled Voice recordings is
                 the same word three times; the number is the part that is
                 actually worth reading. */}
-            <Text style={[styles.tabLabel, { color: on ? MUSIC_TINT(c) : c.textSecondary }]}>
+            <Text style={[styles.tabLabel, { color: on ? c.accentInk || MUSIC_TINT(c) : c.textSecondary }]}>
               {t.label}
             </Text>
           </TouchableOpacity>
@@ -3109,6 +3109,8 @@ export default function MusicVault({
           // tag would send my shared-track filing into their folder's list.
           playlists={!sheetForeign && sheetTrack && isVoiceRecording(sheetTrack)
             ? recordingPlaylists : playlists}
+          sleeveFor={(name) => sleeveOf(name, (!sheetForeign && sheetTrack && isVoiceRecording(sheetTrack)
+            ? recordingIndex : playlistIndex).get(name), 32)}
           // The reserved tag is never a playlist. Left in, it would show as one
           // the recording is "already on" — and the sheet draws those as a tick,
           // one tap from a write that silently moves the recording back into the
@@ -3659,7 +3661,7 @@ export default function MusicVault({
                     <Icon
                       name={active && isPlaying ? 'pause' : 'music-note'}
                       size={20}
-                      color={active ? MUSIC_TINT(c) : c.textSecondary}
+                      color={active ? c.accentInk || MUSIC_TINT(c) : c.textSecondary}
                     />
                   </View>
                   <View style={trackStyles.body}>

@@ -72,6 +72,21 @@ describe('picking a playlist', () => {
     expect(view.queryByTestId('playlist-create')).toBeNull();
   });
 
+  test('each playlist shows its picture, and the ones the song is on are readable', async () => {
+    const { Text, StyleSheet } = require('react-native');
+    const view = await openPicker({
+      colors: { ...colors, accent: '#F7E40A', accentInk: '#6b6300' },
+      currentPlaylists: ['Classics'],
+      onRemoveFromPlaylist: jest.fn(),
+      sleeveFor: (name) => <Text testID={`sleeve-${name}`}>o</Text>,
+    });
+    for (const name of LIBRARY) expect(view.getByTestId(`sleeve-${name}`)).toBeTruthy();
+    expect(StyleSheet.flatten(view.getByText('Classics').props.style).color).toBe('#6b6300');
+    // Said by a tick and out loud, not by the colour alone.
+    expect(view.getByTestId('playlist-row-Classics').props.accessibilityState).toMatchObject({ selected: true });
+    expect(view.getByTestId('playlist-row-Audio').props.accessibilityState).toMatchObject({ selected: false });
+  });
+
   test('typing narrows the list', async () => {
     const view = await openPicker();
     await type(view, 'cla');

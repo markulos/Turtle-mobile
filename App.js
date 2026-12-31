@@ -98,6 +98,7 @@ import { setScope as setPerfScope } from './services/perfTelemetry';
 import DevProfiler from './components/DevProfiler';
 import PomodoroNotifications from './components/PomodoroNotifications';
 import FocusChrome from './components/FocusChrome';
+import { tabInsets } from './components/TabInsets';
 import MessageNotifications from './components/MessageNotifications';
 import DownloadNotifications from './components/DownloadNotifications';
 import AttentionSync from './components/AttentionSync';
@@ -323,6 +324,8 @@ function TabNavigator() {
       // still mounts on first visit, visible and measured. This only stops it
       // being pulled out of the window afterwards.
       detachInactiveScreens={false}
+      // A bar at the top moves the page in front, not the four behind it.
+      screenLayout={tabInsets}
       // THE BUTTON'S PRESS GOES THROUGH THE SAME DOOR AS THE DOCK'S.
       //
       // A touch on the dock is decided by the dock's own gesture now (see
