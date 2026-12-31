@@ -268,6 +268,12 @@ describe('the song stands there too', () => {
     expect(view.queryByTestId('focus-top-bar')).toBeNull();
   });
 
+  // A page that took the new top only once it was opened went blank on the iPhone and stayed so.
+  test('the tabs behind are not held back: nothing stands between the chrome and a page', () => {
+    const app = require('fs').readFileSync('App.js', 'utf8');
+    expect(app).not.toMatch(/screenLayout=/);
+  });
+
   test('a block and a song: room for both, one under the other', async () => {
     mockMusicOn = true;
     mockView = running();

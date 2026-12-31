@@ -534,8 +534,9 @@ draws both and makes the room for both.
   which would open underneath.
 - **A bar says the same on every page.** What only one page knows (the Music page's list) may improve it, never
   decide what is there: the second line and the live keys need an answer without it.
-- **It moves the page in front, and only that one.** All five tabs stay mounted; a page behind keeps the number it had until
-  it is opened (`components/TabInsets`, the navigator's `screenLayout`).
+- **It moves every tab at once,** the ones behind too. Holding it back until a page is opened looks cheaper and is not: the
+  page then updates a second time just after the turn, and on the iPhone it went blank and stayed blank. After any change
+  here run `bar-blank.ps1` on the test phone: it opens every page after a bar came and after it left.
 - **It comes and goes in one move** (260 ms, the page and the bar together) and waits 320 ms after a tab change, so
   opening a tab is never two things at once. What ticks on it (how far the song is) is a native value fed by the clock.
 - The closed player is the bar unless the person chose the ball or nothing in Settings, Music. The ball explains itself once,

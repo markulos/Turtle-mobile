@@ -208,6 +208,12 @@ export default function FocusChrome({ children }) {
   /**
    * The hood, as every page below reads it. The bar's height goes on `top`
    * and nothing else moves — the dock, which reads `bottom`, must not.
+   *
+   * EVERY tab takes it at once, the ones behind too. Holding it back for them
+   * until they were opened saved a few milliseconds of the slide and cost the
+   * page: the Planner and Profile took the new top in a second, heavy update
+   * just after the turn, and stood there blank, deaf to touches, until another
+   * tab was opened (seen every time on the iPhone, 2026-12-31).
    */
   const shifted = useMemo(
     () => (barsH ? { ...insets, top: insets.top + barsH } : insets),
