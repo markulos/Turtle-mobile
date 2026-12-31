@@ -197,6 +197,11 @@ export const REST_SETTLE_MS = 250;
 // A song being loaded says "not playing" for an instant, exactly as a pause does.
 // Only one that lasts this long is a pause.
 export const PAUSE_SETTLE_MS = 200;
+// Taking the session: how often the throwaway player is asked whether it has
+// begun, how many times, and how long each change is given to reach the system.
+export const TAKE_POLL_MS = 25;
+export const TAKE_TRIES = 20;
+export const TAKE_SETTLE_MS = 80;
 
 let first = null;
 let second = null;
@@ -397,6 +402,42 @@ export function restAudioSession(afterFree) {
     old.forEach(free);
     try { afterFree?.(); } catch { /* no card to put back */ }
   }, REST_SETTLE_MS);
+}
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/**
+ * Make the session the music's BEFORE the music starts. Never throws.
+ *
+ * iOS gives the card to an app at the instant it STARTS playing with a session
+ * nobody else may mix with, and does not look again until its next start. Any
+ * video player alive, and the keepers' own building, leaves the session mixable;
+ * the keepers only mend that once they play, which is after the music has begun.
+ * So the first song after opening the app had no card (phone log, 2026-12-30:
+ * "[Mixable] starting playing", then nothing).
+ *
+ * One silent player plays for a moment, which is what makes the session ours,
+ * and is FREED, which leaves it ours (see "A PAUSE RESTS") and leaves nobody
+ * playing, so that the music's own start is the one that counts. The pair is
+ * built first: building it later would undo this.
+ */
+export async function takeAudioSession() {
+  if (holding || !ensurePlayers()) return;
+  let p = null;
+  try {
+    p = build();
+    p.play();
+    for (let i = 0; i < TAKE_TRIES && !p.playing; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await wait(TAKE_POLL_MS);
+    }
+    await wait(TAKE_SETTLE_MS);
+  } catch {
+    // The music starts without it, as it always could.
+  }
+  if (!p) return;
+  free(p);
+  await wait(TAKE_SETTLE_MS);
 }
 
 /** Rest, unless the music is back within `PAUSE_SETTLE_MS`. Returns the way to call it off. */

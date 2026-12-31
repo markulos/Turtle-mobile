@@ -55,6 +55,8 @@ jest.mock('@rntp/player', () => {
  * so a test can change the platform after the module is mocked.
  */
 let mockPlatformOS = 'android';
+let mockTake = async () => {};
+jest.mock('../audioSessionKeeper', () => ({ takeAudioSession: () => mockTake() }));
 jest.mock('react-native', () => ({
   Platform: { get OS() { return mockPlatformOS; } },
 }));
@@ -484,6 +486,32 @@ describe('a song change never empties the player (iOS)', () => {
       musicPlayerService.playQueue(B, 0), musicPlayerService.playQueue(A, 2),
     ]);
     expect(TrackPlayer.removeMediaItems.mock.calls).toEqual([[2, 5], [3, 5]]);
+  });
+
+  test('the music waits until the audio session is ours', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    let ours;
+    mockTake = () => new Promise((resolve) => { ours = resolve; });
+    const playing = musicPlayerService.playQueue(A, 0);
+    await new Promise(setImmediate);
+    expect(TrackPlayer.play).not.toHaveBeenCalled();
+    ours();
+    await playing;
+    expect(TrackPlayer.play).toHaveBeenCalledTimes(1);
+    mockTake = async () => {};
+  });
+
+  test('a pause pressed during that wait wins', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    let ours;
+    mockTake = () => new Promise((resolve) => { ours = resolve; });
+    const playing = musicPlayerService.playQueue(A, 0);
+    await new Promise(setImmediate);
+    await musicPlayerService.pause();
+    ours();
+    await playing;
+    expect(TrackPlayer.play).not.toHaveBeenCalled();
+    mockTake = async () => {};
   });
 
   test('after a clear there is nothing to swap', async () => {

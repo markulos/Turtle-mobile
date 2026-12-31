@@ -301,6 +301,47 @@ describe('the two drift, and the gap is mended', () => {
  * it mixable, which costs the card. FREEING one does not recompute. Hence: an
  * idle pair is built while the old one still plays, then the old one is freed.
  */
+describe('taking the session before the music starts', () => {
+  test('a third player plays, is freed and never paused; the pair is built first and stays idle', async () => {
+    const { takeAudioSession, TAKE_POLL_MS, TAKE_SETTLE_MS } = load();
+    let done = false;
+    const taking = takeAudioSession().then(() => { done = true; });
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    const [a, b, extra] = made;
+    expect(extra.play).toHaveBeenCalledTimes(1);
+    expect(extra.muted).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(TAKE_POLL_MS * 3);
+    expect(extra.release).not.toHaveBeenCalled();   // not begun: not taken yet
+    extra.playing = true;
+    await jest.advanceTimersByTimeAsync(TAKE_POLL_MS + TAKE_SETTLE_MS);
+    expect(extra.release).toHaveBeenCalledTimes(1);
+    expect(extra.pause).not.toHaveBeenCalled();
+    expect(done).toBe(false);                       // and gone before the music starts
+    await jest.advanceTimersByTimeAsync(TAKE_SETTLE_MS);
+    await taking;
+    [a, b].forEach((p) => expect(p.play).not.toHaveBeenCalled());
+  });
+
+  test('already held: there is nothing to take, and no waiting', async () => {
+    const { holdAudioSession, takeAudioSession } = load();
+    holdAudioSession(true);
+    await takeAudioSession();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  test('a player that never begins or throws does not keep the music waiting for ever', async () => {
+    const { takeAudioSession, TAKE_POLL_MS, TAKE_TRIES, TAKE_SETTLE_MS } = load();
+    const slow = takeAudioSession();
+    await jest.advanceTimersByTimeAsync(TAKE_POLL_MS * TAKE_TRIES + TAKE_SETTLE_MS * 2);
+    await slow;
+    expect(made[2].release).toHaveBeenCalledTimes(1);
+
+    mockCreate.mockImplementationOnce(() => { throw new Error('no player'); });
+    await expect(takeAudioSession()).resolves.toBeUndefined();
+  });
+});
+
 describe('a pause rests', () => {
   test('nothing of ours is left playing: the old pair is freed, never paused', () => {
     const { holdAudioSession, restAudioSession, isHoldingAudioSession, REST_SETTLE_MS } = load();

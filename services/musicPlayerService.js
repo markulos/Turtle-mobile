@@ -2,6 +2,7 @@ import TrackPlayer, { Event, PlaybackState, PlayerCommand, RepeatMode } from '@r
 import { Platform } from 'react-native';
 import { createMusicPlayerController } from './musicPlayerController';
 import { createAutoResume } from './musicAutoResume';
+import { takeAudioSession } from './audioSessionKeeper';
 import { REPEAT_ALL, REPEAT_OFF, REPEAT_ONE } from '../utils/musicPlayMode';
 
 /**
@@ -207,6 +208,13 @@ const resumePlayback = () => {
   return TrackPlayer.play();
 };
 
+/**
+ * The last thing asked of the player. Starting waits a moment for the audio
+ * session (takeAudioSession), and whoever pauses, clears or picks another song in
+ * that moment must not have the first one start over them.
+ */
+let asked = 0;
+
 const nativeAdapter = {
   async setup() {
     if (!nativePlayerReady) {
@@ -242,6 +250,7 @@ const nativeAdapter = {
   // that matters: a rung still pending would otherwise start the music again
   // seconds after somebody silenced it.
   setQueue: (items, startIndex) => {
+    asked += 1;
     musicAutoResume.cancel();
     queueIsFresh = true;
     return Promise.resolve(giveQueue(items, startIndex));
@@ -250,8 +259,14 @@ const nativeAdapter = {
   // without touching playback — see the controller's renameInQueue.
   updateMetadata: (index, metadata) =>
     Promise.resolve(TrackPlayer.updateMetadata(index, metadata)),
-  play: () => Promise.resolve(resumePlayback()),
+  play: async () => {
+    asked += 1;
+    const mine = asked;
+    if (Platform.OS === 'ios') await takeAudioSession();
+    return mine === asked ? resumePlayback() : undefined;
+  },
   pause: () => {
+    asked += 1;
     musicAutoResume.cancel();
     return Promise.resolve(TrackPlayer.pause());
   },
@@ -263,6 +278,7 @@ const nativeAdapter = {
     return Promise.resolve(TrackPlayer.seekTo(seconds));
   },
   clear: () => {
+    asked += 1;
     musicAutoResume.cancel();
     loaded = 0;
     return Promise.resolve(TrackPlayer.clear());
