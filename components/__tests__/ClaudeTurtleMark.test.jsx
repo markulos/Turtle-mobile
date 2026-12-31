@@ -474,7 +474,8 @@ describe('ClaudeTurtleMark', () => {
     // measured from it. The header is ONE row in both states; the controls
     // are in the composer's corner.
     const src = fs.readFileSync(path.resolve(__dirname, '..', '..', 'screens', 'TurtleScreen', 'index.jsx'), 'utf8');
-    const headerJsx = src.slice(src.indexOf('style={[styles.chatHeader,'), src.indexOf('{/* History failed to load'));
+    const headerJsx = src.slice(src.indexOf('styles.chatHeader,\n'), src.indexOf('{/* History failed to load'));
+    expect(headerJsx).toMatch(/headerTopRow/);
     expect(headerJsx).not.toMatch(/<ClaudeSessionControls/);
     // Exactly one cluster of controls on the screen, and it is the compact
     // one inside the composer.
@@ -492,8 +493,9 @@ describe('ClaudeTurtleMark', () => {
     // translated UP with the whole column by the keyboard and then translated
     // back down by an exact negation to appear still. Since 2026-12-10 only
     // the composer moves (see keyboardMotion.scan), so the header is still
-    // because nothing moves it.
-    expect(src).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}\]\}/);
+    // because nothing moves it. Since 2026-12-31 the scroll does, in Notes to
+    // self; with a session open it is held where it is (`held`).
+    expect(src).toMatch(/styles\.chatHeader,\s*\{ paddingTop: insets\.top \+ HEADER_PAD_TOP, transform/);
     // …and the row itself is one height in both: out of a session the
     // search key set it, in one nothing did.
     const row = src.slice(src.indexOf('    headerTopRow: {'), src.indexOf('    claudePeek: {'));

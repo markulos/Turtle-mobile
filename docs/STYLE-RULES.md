@@ -508,6 +508,20 @@ Same place on every page. Under the safe area, in points (`utils/headerType`):
   under the tint; one in normal flow has no fill, so it takes the page's own colour.
 - **Its loading template** (`components/TabSkeleton`) uses the same heights.
 
+**It goes up with the page.** Scrolled into, a page's header goes up one point for one point until only the strip under the
+clock is left; scrolled back, it comes down at the same rate, from anywhere in the page. Library, Notes, the Planner,
+Messages, a friend's chat and Notes to self do it, and a new page with a tall header does too:
+
+- `useSlidingHeader` (`utils/slidingHeader`) and `<SlidingHeader>`; never the sums again. The header lies over the list,
+  the list starts `slide.height` down by its own padding, and nothing is laid out while it moves.
+- The list is linked on the native thread (`slide.list(i)` as its ref). A position worked out in `onScroll` arrives late
+  and later still while a row is being built, and the header then tears away from the list.
+- It is never hidden at the top of a page, on a page too short to scroll, or on a page just turned to.
+- **The calendar keeps its header.** It is a page of one screen with a sheet of its own, and the day under the finger
+  must not move. So does a chat with a running Claude session.
+- A header that starts lower than the clock says so with its height: loading, empty and error views start
+  `slide.height` down like the list does.
+
 A page WITHOUT tabs (a board opened, a settings page) is a pushed page: a 44 pt row with back, the name and its keys.
 
 - The numbers live on the OVERVIEW page (`TasksScreen/components/OverviewPage`, an in-tree EdgeSwipePage
@@ -520,12 +534,24 @@ A page WITHOUT tabs (a board opened, a settings page) is a pushed page: a 44 pt 
 
 ## 4c. The bars over every page: a focus block, and the song
 
-Two things follow a person around the app, and each is one row at the very top: the focus block (40,
-`components/FocusTopBar`) and, under it, the song (44, `components/MusicTopBar`). `components/FocusChrome`
-draws both and makes the room for both.
+Two things follow a person around the app: the focus block (40, `components/FocusTopBar`), at the very top, and the song.
+The song stands **over the dock** (54 and a gap of 6, `components/MusicDockBar`) unless the person chose the top in Settings,
+Music, where it is 44 under the focus block (`components/MusicTopBar`). `components/FocusChrome` makes the room for all of
+them, and `utils/musicBarUp` alone says whether the song's bar is there.
 
 - **A page never makes room for a bar itself.** FocusChrome adds their height to `useSafeAreaInsets().top`, which is
   the number every page already starts from. A page that hangs from that number is right with no bar, one or two.
+- **At the bottom a page asks `useDockInset()`** (`utils/focusChromeShare`) and never `insets.bottom` when it clears the dock:
+  it has the music bar in it when there is one. Every list's last row, every composer, every + key and every sheet that is
+  not a Modal. `utils/__tests__/dockRoom.scan.test.js` finds the one that does not.
+- **The bar over the dock gets small, the room stays.** Scrolled into, it becomes a pill of 24 with the song's name; the first
+  move back, another tab, another page or the end of the page brings it out. A list says so with `noteBarScroll`
+  (`utils/dockBar`); a list that says nothing keeps the bar out, which is right for a chat. The room is not given back and
+  taken again: that would move the page under the finger.
+- **The bar at the top goes up with the header in front** (`utils/frontHeader`), as far as itself and no further. A page that
+  says nothing keeps it out.
+- **Touching what is playing opens the player here,** over the page that is open, and closing it leaves you there. Only the
+  bar at the top and the ball go to Library first, because there the closed player is a strip on the Music page.
 - **A page that kept air at the top gives it to the bar.** Profile has 44 points above its card because it has no title. With
   a bar there that air is the bar: `Math.max(screenInsets.top + 44, insets.top)`, and the card does not move.
 - **A window of its own that draws no bars** (photo viewer, editor, terminal, a full-screen Modal) reads the phone's
@@ -539,7 +565,7 @@ draws both and makes the room for both.
   here run `bar-blank.ps1` on the test phone: it opens every page after a bar came and after it left.
 - **It comes and goes in one move** (260 ms, the page and the bar together) and waits 320 ms after a tab change, so
   opening a tab is never two things at once. What ticks on it (how far the song is) is a native value fed by the clock.
-- The closed player is the bar unless the person chose the ball or nothing in Settings, Music. The ball explains itself once,
+- The closed player is the bar over the dock unless the person chose the top, the ball or nothing in Settings, Music. The ball explains itself once,
   the first time it is seen, on a card with three lines and one key (`components/BallHint`). A gesture nobody can see
   needs that: hold to pause has no key of its own.
 
