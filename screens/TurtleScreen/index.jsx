@@ -275,6 +275,7 @@ export default function TurtleScreen() {
   // generated name here agree with the Profile card rather than showing the
   // assigned animal next to a chosen one.
   const myAnimal = useMyAvatarAnimal();
+  const { token, authIdentity } = useAuth();
   const selfName = selfProfile?.displayName?.trim()
     || generatedName(authIdentity || 'anon', myAnimal);
   const selfAvatarUrl = selfProfile?.avatarUrl
@@ -282,7 +283,6 @@ export default function TurtleScreen() {
       ? `${getBaseUrl().replace(/\/api$/, '')}${selfProfile.avatarUrl}`
       : selfProfile.avatarUrl)
     : null;
-  const { token, authIdentity } = useAuth();
   const navigation = useNavigation();
   /**
    * THE COMPOSER WEARS THE NAV BAR, IN LIGHT MODE.

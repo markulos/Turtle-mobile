@@ -616,10 +616,6 @@ export default function TasksScreen() {
   // the day panel and the tab bar — everything else in the app. Holding the id
   // (not the task) keeps the sheet on the live row as edits land.
   const [inspector, setInspector] = useState(null); // { id, date }
-  const inspectorTask = useMemo(
-    () => (inspector ? (tasks || []).find((t) => t && t.id === inspector.id) || null : null),
-    [inspector, tasks],
-  );
   const closeInspector = useCallback(() => setInspector(null), []);
   const openBoardManager = useCallback((name = null) => {
     setManageBoard(typeof name === 'string' ? name : null);
@@ -910,6 +906,12 @@ export default function TasksScreen() {
   // memoized TaskItem rows) read the LATEST array, never a stale closure.
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
+  // Here and not beside `inspector`: up there `tasks` does not exist yet, and
+  // the card never opened (usedBeforeDeclared.scan).
+  const inspectorTask = useMemo(
+    () => (inspector ? (tasks || []).find((t) => t && t.id === inspector.id) || null : null),
+    [inspector, tasks],
+  );
 
   // Distinct task owners present on the shared calendar, derived from the task
   // DTOs (each carries userId + ownerName). Drives the "whose tasks" filter

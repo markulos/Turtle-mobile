@@ -4086,8 +4086,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     .map((name) => ({
       name,
       count: Number(albumCounts?.[name]) || 0,
-      cover: albumCovers?.[name]?.[0] ? getFullUrl(albumCovers[name][0]) : null,
-    })), [albumCounts, albumCovers, globalAlbums, getFullUrl]);
+      cover: albumCovers?.[name]?.[0] || null,
+    })), [albumCounts, albumCovers, globalAlbums]);
 
   /**
    * ── New album, from the albums page ───────────────────────────────────
@@ -7064,6 +7064,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       <AlbumPickerSheet
         visible={!!albumPickerFor}
         albums={albumNamesForPicker}
+        resolveCoverUrl={getFullUrl}
         count={(albumPickerFor || []).length}
         inAlbums={commonAlbums(albumPickerFor || [], tagsOf)}
         busy={albumPickerBusy}

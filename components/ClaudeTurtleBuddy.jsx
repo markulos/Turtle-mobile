@@ -258,6 +258,7 @@ export default function ClaudeTurtleBuddy({
   testID = 'claude-turtle-buddy',
 }) {
   // Sulking beats everything: he is not up, so there is nothing to be up as.
+  const [sulking, setSulking] = useState(false);
   const shown = up && !sulking;
   /**
    * …AND NEITHER IS HE THINKING WHEN HE IS NOT UP.
@@ -305,7 +306,6 @@ export default function ClaudeTurtleBuddy({
   useScreenFocusRef({ onFocus: () => setAway(false), onBlur: () => setAway(true) });
   // Poked once too often. Local, because it is his business and not the
   // screen's — the header keeps its ridge and its title while he is gone.
-  const [sulking, setSulking] = useState(false);
   const pokeRun = useRef({ count: 0, lastAt: 0 });
   const poke = useRef(new Animated.Value(0)).current;   // 0 → 1 → 0, a push down
   const pokeAnim = useRef(null);

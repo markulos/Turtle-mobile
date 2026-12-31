@@ -53,7 +53,8 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
  * simply does not pass one, and no key appears.
  *
  * @param albums     [{ name, count, cover }] — what exists already; `cover` is
- *                   an address to draw, or null for the glyph.
+ *                   its first picture's path, or null for the glyph.
+ * @param resolveCoverUrl turns that path into an address, as on the Boards page.
  * @param count      how many photos are being filed, for the title.
  * @param inAlbums   names the photos are ALREADY in, shown ticked.
  * @param onEditTags hand the same items to the full tag editor (optional).
@@ -62,7 +63,7 @@ import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
  */
 export default function AlbumPickerSheet({
   visible, albums = [], count = 0, inAlbums = [], busy = false,
-  onPick, onClose, onEditTags, bottomInset = 0, theme,
+  onPick, onClose, onEditTags, resolveCoverUrl, bottomInset = 0, theme,
 }) {
   const c = theme.colors;
   const insets = useSafeAreaInsets();
@@ -232,7 +233,7 @@ export default function AlbumPickerSheet({
               >
                 <View style={[styles.art, { backgroundColor: c.surface, borderColor: c.border }]}>
                   {item.cover ? (
-                    <Image source={{ uri: item.cover }} style={styles.artImage} contentFit="cover" transition={120} recyclingKey={item.name} />
+                    <Image source={{ uri: resolveCoverUrl ? resolveCoverUrl(item.cover) : item.cover }} style={styles.artImage} contentFit="cover" transition={120} recyclingKey={item.name} />
                   ) : (
                     <Icon name="image-multiple-outline" size={18} color={c.textSecondary} />
                   )}
