@@ -110,7 +110,13 @@ const LIST_WINDOW = 41;
  * Agenda lost 5.4 frames a second to rows nobody could see (2026-12-31).
  */
 const OPENING_WINDOW = 5;
-const BUILD_ROWS = 3;
+/**
+ * Two, because a row is about 5 ms and the frame it lands in has a scroll to
+ * draw as well: in threes most of those frames were 18 to 25 ms (2026-12-31).
+ * Asked for every frame instead of every 50 ms, so the list fills no slower.
+ */
+const BUILD_ROWS = 2;
+const BUILD_EVERY_MS = 16;
 const REST_MS = 250;
 const GROW_EVERY_MS = 80;
 
@@ -867,6 +873,7 @@ const PhotoVaultBoardsPage = forwardRef(({
         // fewer of them are ever mounted.
         windowSize={panels ? screens : undefined}
         maxToRenderPerBatch={panels ? BUILD_ROWS : undefined}
+        updateCellsBatchingPeriod={BUILD_EVERY_MS}
         onScrollBeginDrag={panels ? moving : undefined}
         onMomentumScrollBegin={panels ? moving : undefined}
         onScrollEndDrag={panels ? resting : undefined}
