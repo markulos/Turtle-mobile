@@ -1,0 +1,30 @@
+import fs from 'fs';
+
+/**
+ * A PAGE THAT KEEPS ALL ITS ROWS MOUNTED MUST LET iOS SKIP THE HIDDEN ONES.
+ *
+ * On every update, anywhere in the app, React Native walks every view under
+ * every mounted scroll view: the four tabs and all their pages, not the one on
+ * screen. The Inbox page held two thirds of the Planner's views and no list on
+ * any tab could keep 60 frames a second because of it (rig, 2026-12-30: 37
+ * frames lost a second there, 15 on the Agenda). `removeClippedSubviews` on
+ * the scroller turns a hidden row into one rectangle test.
+ */
+const KEEPS_ALL = [
+  ['screens/TasksScreen/components/OverviewPage.jsx', 'testID="overview-scroll"'],
+  ['screens/TasksScreen/components/FocusPage.jsx', 'testID="focus-page"'],
+  ['screens/NotesScreen/index.jsx', 'ListEmptyComponent={empty}'],
+  ['screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', 'windowSize={panels'],
+  ['screens/TurtleScreen/components/MusicVault.jsx', 'removeClippedSubviews'],
+  ['screens/TasksScreen/components/CalendarView.jsx', 'windowSize={13}'],
+];
+
+test.each(KEEPS_ALL)('%s skips the rows that are off screen', (file, mark) => {
+  const src = fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
+  const at = src.indexOf(mark);
+  expect(at).toBeGreaterThan(-1);
+  // The opening tag the mark is in.
+  const from = Math.max(src.lastIndexOf('<ScrollView', at), src.lastIndexOf('List', at - 40), 0);
+  const tag = src.slice(Math.min(from, at), at + 1400);
+  expect(tag).toMatch(/\bremoveClippedSubviews\b(?!=\{false\})/);
+});

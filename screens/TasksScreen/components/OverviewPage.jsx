@@ -1307,6 +1307,11 @@ function OverviewPage({
           // put the keyboard away rather than fight the scroll.
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
+          // Every board is a tile here and all of them stay mounted. iOS walks
+          // each one on every update anywhere in the app, whichever tab is
+          // open: on a phone with 100 boards that was 8 ms of every frame, on
+          // Notes and Library too. With this a tile off screen is one test.
+          removeClippedSubviews
           testID="overview-scroll"
         >
           {typeof header === 'function' ? header({ overviewKey }) : header}

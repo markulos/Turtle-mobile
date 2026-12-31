@@ -938,6 +938,8 @@ function FocusPage({
       style={styles.page}
       contentContainerStyle={[styles.body, { paddingBottom: 32 + bottomInset }]}
       showsVerticalScrollIndicator={false}
+      // All of it stays mounted, three screens of it: see OverviewPage.
+      removeClippedSubviews
       testID="focus-page"
     >
       {/* The countdown, the bar, and the one control that matters. */}
