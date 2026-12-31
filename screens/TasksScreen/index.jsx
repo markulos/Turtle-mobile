@@ -171,6 +171,7 @@ import {
 } from './components/TimelineTaskRow';
 import { clockLabel } from './components/ScheduleCard';
 import { createLiveValue } from '../../utils/liveValue';
+import { useSharedPulse } from './utils/sharedPulse';
 import { indexAtContentY, dayKeyAt, pointerParts, activeRowIdAt, markContentY, virtualLeadFor, nearestCardCenter, magnetPull } from './utils/timelinePointer';
 import { VIEW_PAGES, DEFAULT_VIEW, VIEW_SEGMENTS, viewIndex, viewAtOffset } from './utils/viewPages';
 import { buildTaskIndex } from './utils/taskSearch';
@@ -311,45 +312,6 @@ function PastSkeleton({ theme, rows = 4 }) {
   );
 }
 
-// ONE shared pulse for every placeholder cell. The list's render window can
-// hold 100+ mounted placeholders at once — a per-cell Animated.loop multiplied
-// that into a hundred concurrent animations; a single native-driver loop that
-// every cell's opacity consumes costs the same as one, and the synchronized
-// pulse reads better anyway.
-//
-// Counted, and stopped with the last placeholder. It used to be "lazily
-// started, never stopped", on the reasoning that one idle native animation is
-// free — but a LOOP of a SEQUENCE is not a native loop: React Native restarts
-// it from JS at the end of every pass, so this woke the JS thread every 620 ms
-// for the rest of the session, on every tab, after the first placeholder was
-// ever drawn. Same shape as TaskCardSkeleton's pulse.
-const sharedPulse = new Animated.Value(0.45);
-let sharedPulseLoop = null;
-let sharedPulseUsers = 0;
-function useSharedPulse() {
-  useEffect(() => {
-    sharedPulseUsers += 1;
-    if (!sharedPulseLoop) {
-      sharedPulseLoop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(sharedPulse, { toValue: 1, duration: 620, useNativeDriver: true }),
-          Animated.timing(sharedPulse, { toValue: 0.45, duration: 620, useNativeDriver: true }),
-        ]),
-      );
-      sharedPulseLoop.start();
-    }
-    return () => {
-      sharedPulseUsers = Math.max(0, sharedPulseUsers - 1);
-      if (sharedPulseUsers === 0 && sharedPulseLoop) {
-        sharedPulseLoop.stop();
-        sharedPulseLoop = null;
-        sharedPulse.setValue(0.45);
-      }
-    };
-  }, []);
-  return sharedPulse;
-}
-
 // One PAST-zone placeholder row, PIXEL-IDENTICAL in footprint to a `uniform`
 // TimelineTaskRow (same paddingHorizontal 14 / 40px rail / 12px card gap /
 // UNIFORM_CARD_H card / 12px row gap = UNIFORM_ROW_H total). The zone's whole
@@ -357,8 +319,8 @@ function useSharedPulse() {
 // change, so the geometry here must mirror TimelineTaskRow's exactly — change
 // one only in lockstep with the other. Soft pulse on the card reads as
 // "loading"; module-level so it isn't rebuilt each render.
-function PastPlaceholderRow({ theme }) {
-  const pulse = useSharedPulse();
+function PastPlaceholderRow({ theme, rowKey }) {
+  const pulse = useSharedPulse(rowKey);
   const block = theme.colors.border;
   // A slot whose row hasn't loaded has no board yet either — the PLAIN card,
   // so the swap to a real row changes tone only when that row turns out to
@@ -3810,7 +3772,7 @@ export default function TasksScreen() {
 
               // ── Past zone: unloaded slot with the identical footprint ────
               if (item.__placeholder) {
-                return <PastPlaceholderRow theme={theme} isFirst={isFirstRow} isLast={isLastRow} />;
+                return <PastPlaceholderRow theme={theme} rowKey={item.id} isFirst={isFirstRow} isLast={isLastRow} />;
               }
 
               // ── Rows. Past = `uniform` (fixed footprint, swaps invisible);

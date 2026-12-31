@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Animated } from 'react-native';
 import { UNIFORM_CARD_H } from './TimelineTaskRow';
+import { useSharedPulse } from '../utils/sharedPulse';
 
 // ── Lazy-load task-card skeleton ──────────────────────────────
 //
@@ -9,39 +10,6 @@ import { UNIFORM_CARD_H } from './TimelineTaskRow';
 // pulsing card with when / title / subtitle bars, locked to UNIFORM_CARD_H so it
 // stands in for a TimelineTaskRow with minimal reflow when the real row fills.
 // Used by the calendar day pane to lazily fill its long To-Do / Pending lists.
-
-// ONE shared native-driver pulse for every mounted skeleton. The first skeleton
-// starts it from an effect; the last cleanup stops it, so rendering stays pure
-// and no animation survives after the loading frontier unmounts.
-const sharedPulse = new Animated.Value(0.45);
-let sharedLoop = null;
-let pulseUsers = 0;
-
-function useSharedPulse() {
-  React.useEffect(() => {
-    pulseUsers += 1;
-    if (!sharedLoop) {
-      sharedLoop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(sharedPulse, { toValue: 1, duration: 620, useNativeDriver: true }),
-          Animated.timing(sharedPulse, { toValue: 0.45, duration: 620, useNativeDriver: true }),
-        ]),
-      );
-      sharedLoop.start();
-    }
-
-    return () => {
-      pulseUsers = Math.max(0, pulseUsers - 1);
-      if (pulseUsers === 0 && sharedLoop) {
-        sharedLoop.stop();
-        sharedLoop = null;
-        sharedPulse.setValue(0.45);
-      }
-    };
-  }, []);
-
-  return sharedPulse;
-}
 
 export function TaskCardSkeleton({ theme }) {
   const pulse = useSharedPulse();
