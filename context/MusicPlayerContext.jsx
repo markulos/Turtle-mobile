@@ -42,13 +42,14 @@ import { useServer } from './ServerContext';
 import { buildMusicQueue } from '../services/musicTrackMapper';
 import { partitionVoiceRecordings } from '../utils/voiceRecordings';
 import {
-  musicAutoResume, musicPlayerService, onPlaybackInterrupted,
+  musicAutoResume, musicPlayerService, onPlaybackInterrupted, republishCard,
 } from '../services/musicPlayerService';
 import { musicOfflineStore } from '../services/musicOfflineStore';
 import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
 import { readPlayMode, writePlayMode } from '../services/musicPlayModeStore';
 import { nextRepeat, normalizePlayMode } from '../utils/musicPlayMode';
-import { holdAudioSession, lingerAudioSession } from '../services/audioSessionKeeper';
+import { holdAudioSession, restAudioSession } from '../services/audioSessionKeeper';
+import { mendMusicCard, setCardMender } from '../services/musicCard';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
 const MusicPlayerContext = createContext(null);
@@ -233,15 +234,18 @@ export function MusicPlayerProvider({ children }) {
    * services/audioSessionKeeper.
    */
   const holdsSession = !!activeTrack && (isPlaying || preparing);
-  // Paused with a track still loaded: the keeper lingers, so the paused card
-  // stays on the lock screen. No track at all: it lets go at once.
+  // Paused with a track still loaded: the keepers stop but the session stays the
+  // music's, so the card stays and says paused. No track at all: it lets go.
   const hasTrack = !!activeTrack;
   useEffect(() => {
     if (holdsSession) holdAudioSession(true);
-    else if (hasTrack) lingerAudioSession();
+    else if (hasTrack) restAudioSession(mendMusicCard);
     else holdAudioSession(false);
   }, [holdsSession, hasTrack]);
-  useEffect(() => () => { holdAudioSession(false); }, []);
+  useEffect(() => {
+    setCardMender(republishCard);
+    return () => { holdAudioSession(false); setCardMender(null); };
+  }, []);
 
   /**
    * …and how far along that wait is, 0-99.

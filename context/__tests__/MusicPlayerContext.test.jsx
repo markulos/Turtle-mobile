@@ -106,6 +106,7 @@ jest.mock('../../services/musicPlayModeStore', () => ({
 }));
 
 jest.mock('../../services/musicPlayerService', () => ({
+  republishCard: jest.fn(),
   musicPlayerService: {
     ensureReady: jest.fn().mockResolvedValue(undefined),
     playQueue: jest.fn().mockResolvedValue(undefined),

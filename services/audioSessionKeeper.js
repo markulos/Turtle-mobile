@@ -37,7 +37,7 @@
  * REMOVES `.mixWithOthers` instead of inserting it, whatever the grid or the
  * viewer is doing.
  *
- * The keepers play SILENCE (assets/keeper-silence.wav, two seconds of zeros),
+ * The keepers play SILENCE (assets/keeper-silence.wav, ten seconds of zeros),
  * have no view, and keep going in the background, which is where the lock
  * screen is.
  *
@@ -110,7 +110,7 @@
  *      file does not count as playing at all (a 254 bit/s AAC stream; why
  *      iOS will not run it was not chased).
  *
-   4. Two muted players on the chime, half a lap apart: "Not Playing" again.
+ *   4. Two muted players on the chime, half a lap apart: "Not Playing" again.
  *      No gaps left, so no card left. See "NOT MUTED" above.
  *
  * There are still TWO keepers on the same file, started
@@ -124,51 +124,37 @@
  * closed up. Moving it is a seek, which is itself an instant of not playing,
  * so it is only done while the first is safely inside its lap.
  *
- * --- A pause is not the end ---------------------------------------------------
+ * --- A PAUSE RESTS: nothing of ours may play (2026-12-30) --------------------
  *
- * Letting go the instant the music pauses hands the session straight back to
- * the video players, and the paused card goes with it. So a pause LINGERS:
- * the keeper holds for a while longer (`lingerAudioSession`) and lets go only
- * if the music has not come back. Music that stops for good (no track) lets
- * go at once.
+ * Mark, of Control Center: "on click for pause the glyph changes back to play
+ * on its own after a few seconds".
  *
- * --- …BUT IT HOLDS QUIETLY, OR THE CARD LIES ---------------------------------
+ * Until then a pause kept both keepers playing for ten minutes, first out loud
+ * (2026-12-16) and then muted (2026-12-25, after the same complaint about the
+ * lock screen), so that no video could take the session and the paused card
+ * with it. The phone's own log says what that cost: the session is held as
+ * PLAYING for as long as any player in the app plays, muted or not, and every
+ * lap end tells the system "playing" once more. Two keepers half a lap apart
+ * is one of those every five seconds, over a card that had just said paused.
  *
- * Mark, 2026-12-25, of the lock-screen widget with the music paused at 0:00:
- * "the play and pause icons are flipped in function, pressing pause plays the
- * track".
+ * So a pause leaves nothing playing. HOW is the delicate part, because the
+ * obvious way loses the card:
  *
- * The glyph was not flipped; it was the TRUTH ABOUT THE WRONG PLAYER. Read
- * the screenshot: the elapsed time sat frozen at 0:00. iOS extrapolates that
- * clock from the published rate ([[now-playing-card-counts-on-its-own]]), so
- * a frozen clock proves @rntp had correctly published rate 0 — the glyph was
- * never coming from the rate at all.
+ *   PAUSING a keeper makes expo-video recompute the session. The second of the
+ *   two leaves nobody playing, the session goes mixable, and iOS drops the app
+ *   from Now Playing ("because of new interruption style", in its words).
+ *   FREEING a keeper stops it without a recompute (`VideoPlayer.deinit`), so
+ *   the session stays the music's. It does empty the card (services/musicCard),
+ *   which is why `afterFree` is called to put it back.
+ *   BUILDING a keeper recomputes too. A pair built when the music comes back
+ *   would go up with the music already playing and no keeper beside it, mixable
+ *   for an instant, and an app that lost its place then is not given it back
+ *   until its next start. So the replacements are built at the pause, while the
+ *   old pair is still playing, and simply played when they are wanted.
  *
- * It comes from whether iOS believes the APP is outputting audio, and the
- * section above is the whole reason it believes that: an UNMUTED keeper
- * playing silence is a player that really outputs audio, which is exactly
- * what we want it to say while the music plays. Linger it past the pause and
- * it keeps saying it — so the system draws "this app is playing", i.e. a
- * PAUSE glyph, over a paused track.
- *
- * The press was always right, which is why only the icon looked wrong:
- * @rntp's togglePlayPause handler reads the player's real state at press
- * time (ios/TrackPlayer.swift) and finds `.paused`, so it plays.
- *
- * So the linger now holds QUIETLY: the keepers keep playing, keep their
- * `doNotMix`, and are MUTED. That split is exactly what expo-video's
- * recompute is built on (ios/VideoManager.swift `setAudioSession`) —
- * `findAudioMixingMode` and the `setActive(true)` both key off `isPlaying`
- * alone, so `doNotMixOverride` still removes `.mixWithOthers` and still
- * keeps the session up, while `isOutputtingAudio` (`isPlaying && !isMuted`)
- * goes false and the app stops claiming to play. The card keeps its session;
- * it stops claiming to be playing.
- *
- * This is NOT a contradiction of "NOT MUTED" below, and the distinction is
- * the whole fix: muted is wrong while the music PLAYS (the system then names
- * nobody and there is no card at all) and right while it is PAUSED (there is
- * no card to win, only a glyph to tell the truth). `quiet` is which of the
- * two we are in.
+ * The price: a video that plays while the music is paused may take the paused
+ * card, as it could before the first of those fixes. The music starting again
+ * brings it back.
  *
  * It must NOT set `showNowPlayingNotification`: assigning that property, even
  * to false, makes expo-video's NowPlayingManager clear the system's Now
@@ -205,21 +191,18 @@ export const START_POLL_MS = 150;
 // player that never reports a position is a player this cannot help; setting
 // the offset blind is what the old wall clock did, and is no worse.
 export const START_TRIES = 20;
-// How long a paused track keeps the session before the keeper lets go.
-export const LINGER_MS = 10 * 60 * 1000;
+// Between building the idle pair and freeing the playing one at a pause: the
+// recomputes the building asked for must have run while somebody still played.
+export const REST_SETTLE_MS = 250;
 
 let first = null;
 let second = null;
 let broken = false;
 let holding = false;
-// Holding for a PAUSED track: still playing, still doNotMix, but muted, so
-// the app stops telling iOS it is outputting audio. See "HOLDS QUIETLY".
-let quiet = false;
 // Has the second keeper been started half a lap behind the first?
 let staggered = false;
 let staggerTimer = null;
 let gapTimer = null;
-let lingerTimer = null;
 
 const clearTimer = (t) => { if (t != null) clearTimeout(t); return null; };
 
@@ -238,25 +221,6 @@ function build() {
   p.audioMixingMode = 'doNotMix';
   p.staysActiveInBackground = true;
   return p;
-}
-
-/**
- * Put the keepers' mute where `quiet` says it should be.
- *
- * Called from `start()` as well as from the linger, and that half is the
- * load-bearing one: it is what UN-mutes a pair the linger quieted when the
- * music comes back. Leave it out and a track resumed inside the ten minutes
- * plays behind a muted keeper, which is the original 2026-12-16 bug — iOS
- * names nobody and there is no card at all.
- */
-function applyQuiet() {
-  if (!first || !second) return;
-  try {
-    first.muted = quiet;
-    second.muted = quiet;
-  } catch {
-    drop();
-  }
 }
 
 function ensurePlayers() {
@@ -371,7 +335,6 @@ function start() {
     drop();
     return;
   }
-  applyQuiet();
   if (!staggered) beginStagger();
   if (gapTimer == null) watchGap();
 }
@@ -400,34 +363,37 @@ function stop() {
  */
 export function holdAudioSession(on) {
   const want = !!on;
-  lingerTimer = clearTimer(lingerTimer);
   if (!want && !holding) return;
   holding = want;
-  // Music again: hold OUT LOUD. This is also how a linger is un-quieted —
-  // the same call that cancels its timer, so the two can never disagree.
-  if (want) {
-    quiet = false;
-    start();
-  } else {
-    stop();
+  if (want) start();
+  else stop();
+}
+
+/** Free a player, or at least stop it. */
+function free(p) {
+  try {
+    p.release();
+  } catch {
+    try { p.pause(); } catch { /* already gone */ }
   }
 }
 
 /**
- * The music paused with a track still loaded: keep holding for `ms`, then let
- * go. Asking again while already lingering does not restart the clock, and a
- * hold in between cancels it.
+ * The music paused with a track still loaded: stop, and keep the session. See
+ * "A PAUSE RESTS" for why this frees instead of pausing, and why the next pair
+ * is built first. `afterFree` puts the card back.
  */
-export function lingerAudioSession(ms = LINGER_MS) {
-  if (!holding || lingerTimer != null) return;
-  // Go quiet FIRST, before the ten minutes start: the wrong glyph is wrong
-  // from the instant the music stops, not ten minutes later.
-  quiet = true;
-  applyQuiet();
-  lingerTimer = setTimeout(() => {
-    lingerTimer = null;
-    holdAudioSession(false);
-  }, ms);
+export function restAudioSession(afterFree) {
+  if (!holding) return;
+  holding = false;
+  const old = [first, second].filter(Boolean);
+  drop();
+  if (!old.length) return;
+  ensurePlayers();
+  setTimeout(() => {
+    old.forEach(free);
+    try { afterFree?.(); } catch { /* no card to put back */ }
+  }, REST_SETTLE_MS);
 }
 
 /** Whether the keeper is currently asked to hold. For tests and diagnostics. */
@@ -435,9 +401,7 @@ export const isHoldingAudioSession = () => holding;
 
 /** Test seam: forget the players and the flags. */
 export function _resetAudioSessionKeeper() {
-  lingerTimer = clearTimer(lingerTimer);
   drop();
   broken = false;
   holding = false;
-  quiet = false;
 }

@@ -35,7 +35,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useAppVideoPlayer } from '../../../../utils/useAppVideoPlayer';
 
 import { useMusicPlayer } from '../../../../context/MusicPlayerContext';
 import { useOfflineMedia } from '../../../../context/OfflineMediaContext';
@@ -216,7 +217,7 @@ PhotoBody.displayName = 'PhotoBody';
  */
 const MotionBody = React.memo(({ item, getFullUrl, width, height }) => {
   const source = getFullUrl(item.motionUrl);
-  const player = useVideoPlayer(source, (p) => {
+  const player = useAppVideoPlayer(source, (p) => {
     p.loop = false;
     p.muted = true;
     p.audioMixingMode = 'mixWithOthers';
@@ -248,7 +249,7 @@ const VideoBody = React.memo(({ item, isActive, getFullUrl, onVideoControls, onV
   // while fullscreen — that is what lets the video turn landscape inside an
   // app whose every other screen is portrait.
   const viewRef = useRef(null);
-  const player = useVideoPlayer(sourceUrl, (p) => {
+  const player = useAppVideoPlayer(sourceUrl, (p) => {
     // No loop: a video plays to its end and PAUSES there, like Photos; play
     // from the end starts it over (see togglePlay).
     p.loop = false;

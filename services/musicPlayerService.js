@@ -259,6 +259,22 @@ const nativeAdapter = {
 export const musicPlayerService = createMusicPlayerController(nativeAdapter);
 
 /**
+ * Say the lock-screen card again, exactly as it was. For when somebody else
+ * emptied it (services/musicCard). An update that names no field changes none,
+ * and the player re-reads its own position and rate while it is at it, so the
+ * sound is not touched and the glyph is the truth.
+ */
+export function republishCard() {
+  if (Platform.OS !== 'ios') return;
+  try {
+    const index = TrackPlayer.getActiveMediaItemIndex();
+    if (index != null) TrackPlayer.updateMetadata(index, {});
+  } catch {
+    // A player that is not up yet has no card.
+  }
+}
+
+/**
  * A queue that played out, put back to the start of its last track.
  *
  * Belt and braces for the `ended` half of the press above, and the half that

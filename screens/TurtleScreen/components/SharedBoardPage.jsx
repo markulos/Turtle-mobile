@@ -33,7 +33,8 @@ import {
   ActivityIndicator, Alert, Dimensions, FlatList, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useAppVideoPlayer } from '../../../utils/useAppVideoPlayer';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import EdgeSwipePage from './EdgeSwipePage';
 import TrackSleeve from './TrackSleeve';
@@ -104,7 +105,7 @@ function SharedVideo({ item, getFullUrl, style }) {
     () => (token ? { uri, headers: { Authorization: `Bearer ${token}` } } : { uri }),
     [uri, token],
   );
-  const player = useVideoPlayer(source, (p) => {
+  const player = useAppVideoPlayer(source, (p) => {
     p.loop = false;
     p.muted = true;
     p.audioMixingMode = 'mixWithOthers';

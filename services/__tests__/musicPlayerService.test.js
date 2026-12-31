@@ -399,3 +399,39 @@ test('the pond owns the name — the stream may not overwrite it', async () => {
   const [config] = TrackPlayer.setupPlayer.mock.calls[0];
   expect(config.autoUpdateMetadataFromStream).toBe(false);
 });
+
+describe('republishCard', () => {
+  const load = (os = 'ios') => {
+    mockPlatformOS = os;
+    const { TrackPlayer: player } = loadService();
+    return { republishCard: require('../musicPlayerService').republishCard, player };
+  };
+
+  test('says the same card again: nothing about it changes, and the sound is not touched', () => {
+    const { republishCard, player } = load();
+    player.getActiveMediaItemIndex = jest.fn(() => 3);
+    player.updateMetadata = jest.fn();
+    republishCard();
+    expect(player.updateMetadata).toHaveBeenCalledWith(3, {});
+    expect(player.seekTo).not.toHaveBeenCalled();
+    expect(player.play).not.toHaveBeenCalled();
+  });
+
+  test('no track, or a player that is not up yet: nothing, and nothing thrown', () => {
+    const { republishCard, player } = load();
+    player.updateMetadata = jest.fn();
+    player.getActiveMediaItemIndex = jest.fn(() => null);
+    republishCard();
+    player.getActiveMediaItemIndex = jest.fn(() => { throw new Error('not set up'); });
+    expect(() => republishCard()).not.toThrow();
+    expect(player.updateMetadata).not.toHaveBeenCalled();
+  });
+
+  test('iOS only: Android has no such card to lose', () => {
+    const { republishCard, player } = load('android');
+    player.getActiveMediaItemIndex = jest.fn(() => 0);
+    player.updateMetadata = jest.fn();
+    republishCard();
+    expect(player.updateMetadata).not.toHaveBeenCalled();
+  });
+});

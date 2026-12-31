@@ -5,7 +5,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useAppVideoPlayer } from '../utils/useAppVideoPlayer';
 import { useHideDock } from '../context/ChromeContext';
 import useDragToDismiss from '../utils/useDragToDismiss';
 
@@ -39,7 +40,7 @@ function LightboxVideo({ uri, headers }) {
     () => (uri ? { uri, ...(headers ? { headers } : null) } : null),
     [uri, headers],
   );
-  const player = useVideoPlayer(source, (p) => { p.loop = false; p.play(); });
+  const player = useAppVideoPlayer(source, (p) => { p.loop = false; p.play(); });
   return <VideoView player={player} style={styles.media} contentFit="contain" nativeControls />;
 }
 

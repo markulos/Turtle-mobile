@@ -12,7 +12,8 @@
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { View, Text, Pressable, Animated, StyleSheet, Dimensions } from 'react-native';
 import { Image } from 'expo-image';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useAppVideoPlayer } from '../../../../utils/useAppVideoPlayer';
 import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { rotatedUrl } from '../../../../utils/mediaRotation';
@@ -113,7 +114,7 @@ export const GridVideoPreview = ({ uri }) => {
   // aesthetic) so first-frame readiness never shows as a hard cut. Native
   // driver → free; only ever one of these is mounted at a time.
   const fade = useRef(new Animated.Value(0)).current;
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useAppVideoPlayer(uri, (p) => {
     try {
       p.loop = true;
       p.muted = true;

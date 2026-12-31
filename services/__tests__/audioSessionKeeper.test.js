@@ -11,6 +11,7 @@ const mockCreate = jest.fn(() => {
   const p = {
     play: jest.fn(),
     pause: jest.fn(),
+    release: jest.fn(),
     currentTime: 0,
     assigned: [],
   };
@@ -289,92 +290,116 @@ describe('the two drift, and the gap is mended', () => {
   });
 });
 
-describe('a pause lingers', () => {
-  test('lingering keeps holding, then lets go', () => {
-    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
+/**
+ * Mark, 2026-12-30: "on click for pause the glyph changes back to play on its
+ * own after a few seconds". The keepers used to play on (muted) for ten minutes
+ * after a pause. The phone's log: iOS held Turtle as PLAYING the whole time, and
+ * heard "playing" again every five seconds, at each keeper's lap end.
+ *
+ * So nothing of ours may be playing once the music is paused. But PAUSING a
+ * keeper makes expo-video recompute the session, find nobody playing, and make
+ * it mixable, which costs the card. FREEING one does not recompute. Hence: an
+ * idle pair is built while the old one still plays, then the old one is freed.
+ */
+describe('a pause rests', () => {
+  test('nothing of ours is left playing: the old pair is freed, never paused', () => {
+    const { holdAudioSession, restAudioSession, isHoldingAudioSession, REST_SETTLE_MS } = load();
     holdAudioSession(true);
-    lingerAudioSession();
-    jest.advanceTimersByTime(LINGER_MS - 1);
-    expect(isHoldingAudioSession()).toBe(true);
-    expect(made[0].pause).not.toHaveBeenCalled();
-    jest.advanceTimersByTime(1);
+    restAudioSession();
     expect(isHoldingAudioSession()).toBe(false);
-    expect(made[0].pause).toHaveBeenCalledTimes(1);
-    expect(made[1].pause).toHaveBeenCalledTimes(1);
-  });
-
-  test('the music coming back cancels the linger', () => {
-    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
-    holdAudioSession(true);
-    lingerAudioSession();
-    holdAudioSession(true);
-    jest.advanceTimersByTime(LINGER_MS * 2);
-    expect(isHoldingAudioSession()).toBe(true);
-    expect(made[0].pause).not.toHaveBeenCalled();
-  });
-
-  /**
-   * Mark, 2026-12-25: the lock-screen glyph said PAUSE over a track paused at
-   * 0:00, and pressing it played. The press read the player's real state and
-   * was right; the glyph read whether the APP was outputting audio, and an
-   * unmuted keeper lingering past the pause was still saying yes.
-   *
-   * So the linger goes quiet. The keepers keep PLAYING — that is what holds
-   * `doNotMix` and the session (expo-video keys both off `isPlaying` alone) —
-   * and only their mute changes.
-   */
-  test('a lingering keeper goes MUTED, and keeps playing so the session holds', () => {
-    const { holdAudioSession, lingerAudioSession } = load();
-    holdAudioSession(true);
-    made.forEach((p) => expect(p.muted).toBe(false));
-    lingerAudioSession();
-    made.forEach((p) => {
-      expect(p.muted).toBe(true);
-      // Muted, never paused: a paused keeper hands the session straight back.
+    jest.advanceTimersByTime(REST_SETTLE_MS);
+    [made[0], made[1]].forEach((p) => {
+      expect(p.release).toHaveBeenCalledTimes(1);
       expect(p.pause).not.toHaveBeenCalled();
+    });
+    // And the pair that replaced them is idle.
+    [made[2], made[3]].forEach((p) => expect(p.play).not.toHaveBeenCalled());
+  });
+
+  test('the new pair is built WHILE the old one still plays, and the old one is not muted', () => {
+    const { holdAudioSession, restAudioSession, REST_SETTLE_MS } = load();
+    holdAudioSession(true);
+    restAudioSession();
+    // Building recomputes the session, so somebody doNotMix must be playing.
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+    jest.advanceTimersByTime(REST_SETTLE_MS - 1);
+    [made[0], made[1]].forEach((p) => {
+      expect(p.release).not.toHaveBeenCalled();
+      expect(p.muted).toBe(false);
+    });
+  });
+
+  test('no timer is left behind: a paused app is one iOS may put to sleep', () => {
+    const { holdAudioSession, restAudioSession } = load();
+    holdAudioSession(true);
+    restAudioSession();
+    jest.advanceTimersByTime(60 * 60 * 1000);
+    expect(jest.getTimerCount()).toBe(0);
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+  });
+
+  test('freeing a video player wipes the card, so it is put back AFTER the freeing', () => {
+    const { holdAudioSession, restAudioSession } = load();
+    const order = [];
+    holdAudioSession(true);
+    made[0].release.mockImplementation(() => order.push('free'));
+    made[1].release.mockImplementation(() => order.push('free'));
+    restAudioSession(() => order.push('mend'));
+    jest.runOnlyPendingTimers();
+    jest.runOnlyPendingTimers();
+    expect(order).toEqual(['free', 'free', 'mend']);
+  });
+
+  test('the music coming back plays the pair that is already there', () => {
+    const { holdAudioSession, restAudioSession, REST_SETTLE_MS } = load();
+    holdAudioSession(true);
+    restAudioSession();
+    jest.advanceTimersByTime(REST_SETTLE_MS * 4);
+    holdAudioSession(true);
+    // Building one now would recompute the session with the music playing and
+    // no keeper up: mixable for an instant, which is what loses the card.
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+    [made[2], made[3]].forEach((p) => {
+      expect(p.play).toHaveBeenCalledTimes(1);
+      expect(p.muted).toBe(false);
       expect(p.audioMixingMode).toBe('doNotMix');
     });
   });
 
-  test('the music coming back un-quiets them in the same call that cancels the linger', () => {
-    const { holdAudioSession, lingerAudioSession } = load();
+  test('back before the old pair was freed: the new one takes over, the old one still goes', () => {
+    const { holdAudioSession, restAudioSession, isHoldingAudioSession, REST_SETTLE_MS } = load();
     holdAudioSession(true);
-    lingerAudioSession();
-    expect(made[0].muted).toBe(true);
+    restAudioSession();
+    jest.advanceTimersByTime(REST_SETTLE_MS / 2);
     holdAudioSession(true);
-    made.forEach((p) => expect(p.muted).toBe(false));
+    expect(isHoldingAudioSession()).toBe(true);
+    expect(made[2].play).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(REST_SETTLE_MS);
+    expect(made[0].release).toHaveBeenCalledTimes(1);
+    expect(made[2].release).not.toHaveBeenCalled();
+    expect(made[2].pause).not.toHaveBeenCalled();
   });
 
-  /**
-   * The other direction, and it is the one that matters: a rebuild only ever
-   * happens on a hold, so a pair replaced after the system took the old one
-   * back must come back LOUD even if the pair it replaces had gone quiet.
-   * A silent keeper under playing music is the original 2026-12-16 bug.
-   */
-  test('a pair rebuilt after a quiet spell comes back loud', () => {
-    const { holdAudioSession, lingerAudioSession } = load();
-    holdAudioSession(true);
-    lingerAudioSession();
-    expect(made[0].muted).toBe(true);
-    // The system takes them back: the next play throws and the pair is dropped.
-    made[0].play.mockImplementationOnce(() => { throw new Error('taken back'); });
-    holdAudioSession(true);
-    holdAudioSession(true);
-    expect(mockCreate).toHaveBeenCalledTimes(4);
-    made.slice(2).forEach((p) => expect(p.muted).toBe(false));
-  });
-
-  test('lingering again does not restart the clock; lingering unheld does nothing', () => {
-    const { holdAudioSession, lingerAudioSession, isHoldingAudioSession, LINGER_MS } = load();
-    lingerAudioSession();
-    jest.advanceTimersByTime(LINGER_MS);
+  test('resting twice frees once; resting unheld does nothing', () => {
+    const { holdAudioSession, restAudioSession } = load();
+    restAudioSession();
     expect(mockCreate).not.toHaveBeenCalled();
     holdAudioSession(true);
-    lingerAudioSession();
-    jest.advanceTimersByTime(LINGER_MS - 10);
-    lingerAudioSession();
-    jest.advanceTimersByTime(10);
-    expect(isHoldingAudioSession()).toBe(false);
+    restAudioSession();
+    restAudioSession();
+    jest.runOnlyPendingTimers();
+    expect(mockCreate).toHaveBeenCalledTimes(4);
+    expect(made[0].release).toHaveBeenCalledTimes(1);
+  });
+
+  test('a player that cannot be freed is paused instead, and nothing throws', () => {
+    const { holdAudioSession, restAudioSession, REST_SETTLE_MS } = load();
+    holdAudioSession(true);
+    made[0].release.mockImplementation(() => { throw new Error('gone'); });
+    restAudioSession(() => { throw new Error('no card'); });
+    expect(() => jest.advanceTimersByTime(REST_SETTLE_MS * 4)).not.toThrow();
+    expect(made[0].pause).toHaveBeenCalledTimes(1);
+    expect(made[1].release).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -59,7 +59,8 @@ import { Image as ExpoImage } from 'expo-image';
 // expo-video powers WhatsApp-style inline playback for shared DIRECT video links
 // (.mp4/.mov/.webm). Embed-only sources (YouTube/Vimeo/TikTok) can't be streamed
 // straight, so those open in their native app on tap instead.
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { VideoView } from 'expo-video';
+import { useAppVideoPlayer } from '../../utils/useAppVideoPlayer';
 // Reanimated drives the composer's keyboard-synced lift the SAME way the Turtle
 // Claude session dock does (useAnimatedKeyboard → a compositor-only translateY
 // worklet). This is why the composer is an in-tree overlay and NOT a <Modal>:
@@ -2705,7 +2706,7 @@ function InlineVideo({ uri, style }) {
   // A dedicated component so useVideoPlayer only ever instantiates a decoder for
   // a card the user actually pressed play on (mounted on demand), never for the
   // whole list. Native controls give scrub / pause / fullscreen for free.
-  const player = useVideoPlayer(uri, (p) => {
+  const player = useAppVideoPlayer(uri, (p) => {
     try { p.loop = false; p.play(); } catch (_) { /* player may not be ready */ }
   });
   return (
