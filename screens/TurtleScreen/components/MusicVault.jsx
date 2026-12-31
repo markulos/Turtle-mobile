@@ -10,7 +10,6 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
-import { useSharedValue } from 'react-native-reanimated';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useTheme } from '../../../context/ThemeContext';
 import { useDownloads } from '../../../context/DownloadsContext';
@@ -31,7 +30,7 @@ import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard, { BUBBLE_MARGIN, BUBBLE_SIZE, restingBandOf } from './NowPlayingCard';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import { useMusicBall } from '../../../context/MusicBallContext';
-import { andBarScroll, noteBarScroll } from '../../../utils/dockBar';
+import { noteBarScroll } from '../../../utils/dockBar';
 import { hasStrip, leavesMusic } from '../../../utils/musicMini';
 
 /**
@@ -40,10 +39,12 @@ import { hasStrip, leavesMusic } from '../../../utils/musicMini';
  */
 const FOCUS_BUBBLE_FOCUS = '#2A2320';
 const FOCUS_BUBBLE_BREAK = '#1F3A2E';
-import { AppPortal } from '../../../components/ScreenPortal';
+import { AppPortal, ScreenPortal, useScreenPortal } from '../../../components/ScreenPortal';
 import { tempoOf } from '../../../services/trackTempo';
 import EdgeSwipePage from './EdgeSwipePage';
-import TimelineScrubber, { INDEX_BAR_REACH, INDEX_HANDLE_REACH } from './TimelineScrubber';
+import { INDEX_BAR_REACH } from './TimelineScrubber';
+import MusicSongsPage from './MusicSongsPage';
+import { readSongsAZ, writeSongsAZ } from '../../../services/musicSortStore';
 import TranscriptionPanel from '../../../components/TranscriptionPanel';
 import FaceStack from '../../../components/FaceStack';
 import FollowAlongTranscript from '../../../components/FollowAlongTranscript';
@@ -80,7 +81,8 @@ import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
 import { trackCoverUri } from './trackCover';
-import PlaylistSleeve, { coversOfLists, playlistCovers } from './PlaylistSleeve';
+import AlbumPlaceholder from './AlbumPlaceholder';
+import PlaylistSleeve, { coversOfLists, playlistCovers, recordKey } from './PlaylistSleeve';
 import TrackSleeve from './TrackSleeve';
 // Telling a shared PLAYLIST from a shared photo board: both arrive from
 // `/api/shared-albums`, which has no idea music exists. The predicate and the
@@ -301,30 +303,15 @@ const MORE_BTN_W = 24;
  */
 const DUR_LANE = Math.max(0, (INDEX_BAR_REACH + 4) - (ROW_EDGE_PAD + MORE_BTN_W + ROW_GAP));
 /**
- * ── THE SORT LINE KEEPS THE RAIL'S LANE TOO ──────────────────────────────
- *
- * The duration is not the only thing that sits under the rail: "277 tracks
- * · Recent" is the last line of the list's header, directly above the
- * first track, which is exactly where the rail now begins. Unlike the
- * duration — pushed in by DUR_LANE for the same reason — the sort key was
- * laid straight through it.
- *
- * The larger of the two dresses' reaches, because this line is shown in
- * both and the bar changes under it when you press the very control being
- * kept clear. It lands just inboard of where the durations end, so the
- * sort key reads as the head of that column rather than as something
- * pushed off the edge.
- *
- * The search dock does NOT take this lane. It sits above where the line
- * starts, so nothing of the rail is drawn across it, and Mark wants that
- * field edge to edge.
- */
-const RAIL_LANE = Math.max(16, Math.max(INDEX_BAR_REACH, INDEX_HANDLE_REACH) + 4);
-/**
  * The gutter every row in this file keeps, named because the rail clearance
  * is now expressed as "the gutter plus the strip" and the two have to agree.
  */
 const ROW_PAD_H = 16;
+/** How many of the newest songs the landing page shows, and the gap between two. */
+const RECENT_SHOWN = 12;
+const RECENT_GAP = 14;
+/** A line of the landing list: two songs, or one result of a search. */
+const landingKey = (t) => (Array.isArray(t) ? `recent-${t[0].id}` : String(t.id ?? t.videoId));
 /** A screenful and a bit, so the first paint is one batch rather than two. */
 const LIST_INITIAL = 14;
 /**
@@ -370,6 +357,26 @@ const fmtTime = (sec) => {
  */
 const byTitleNatural = (a, b) => String(titleOf(a) || '')
   .localeCompare(String(titleOf(b) || ''), undefined, { numeric: true, sensitivity: 'base' });
+
+/**
+ * A page pushed over the Music tab, in the screen's own tree.
+ *
+ * These were native Modals, which cover the navbar and the song over it, so
+ * opening a playlist took away what was playing. Apple Music and Spotify keep
+ * both on every page of the library. The page is drawn by the gallery's portal
+ * host, because only something at the foot of that screen can cover its title
+ * and tabs (components/ScreenPortal); where there is no host, in place.
+ *
+ * Nothing is mounted for a page nobody has opened.
+ */
+function MusicPage({ id, visible, children, ...page }) {
+  const portal = useScreenPortal();
+  const opened = useRef(false);
+  if (visible) opened.current = true;
+  if (!opened.current) return null;
+  const drawn = <EdgeSwipePage overlay visible={visible} {...page}>{children}</EdgeSwipePage>;
+  return portal ? <ScreenPortal id={`music-${id}`}>{drawn}</ScreenPortal> : drawn;
+}
 
 export default function MusicVault({
   onClose, topInset = 0, bottomInset = 0, chromePx, chromeScrollAnim,
@@ -435,6 +442,7 @@ export default function MusicVault({
   seamRef.current = musicSeam;
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  const { width: pageW } = useWindowDimensions();
   const {
     tracks,
     // Audio filed OUT of the library: it is not in `tracks`, so it is not in
@@ -462,6 +470,10 @@ export default function MusicVault({
     playMedia,
     playRows,
     renameInQueue,
+    // How the queue goes, for the skip keys and the Songs page's two keys.
+    shuffle = false,
+    repeat = 'off',
+    toggleShuffle,
     togglePlayback,
     previous,
     next,
@@ -480,29 +492,9 @@ export default function MusicVault({
   // server value, so there's no flash); only a failed write clears one.
   const [renamedNames, setRenamedNames] = useState(() => new Map());
   /**
-   * A–Z OR NEWEST FIRST, and why the library now has the choice.
-   *
-   * Mark, 2026-12-17, asked for the music rail to be "the alphabet in thin
-   * white letters in a black backdrop index bar". An alphabet printed down
-   * the side of a list is an INDEX: 'M' means "M is here". The library
-   * arrived in the pond's order — newest upload first — and on that list the
-   * letters are not anywhere, they are everywhere: 300 tracks make 170 runs
-   * of a shared initial, so a letter column over it would be decoration that
-   * lies when you drag it.
-   *
-   * So the index came with a sort — but it no longer DICTATES one. Mark,
-   * 2026-12-18: "let most recent be the default." It is the order the server
-   * hands the library over in (`order=desc&sortBy=upload`), it is the order
-   * the Files tab and the photo grid are both already in, and it is what you
-   * want from a library you are adding to. A–Z is one tap away and says so
-   * on the row above the list.
-   *
-   * What made A–Z the default before was that the rail only had an index in
-   * that order and fell back to a different-looking one otherwise. It does
-   * not any more: the bar is the bar in both, and what changes is only what
-   * is printed on it. See musicScrubData.
+   * THE LIBRARY, NEWEST FIRST: the order the pond hands it over in, and the
+   * order the Files tab and the photo grid are both in.
    */
-  const [sortAZ, setSortAZ] = useState(false);
   const visibleTracks = useMemo(() => {
     let list = removedIds.size ? tracks.filter((t) => !removedIds.has(String(t.id))) : tracks;
     if (renamedNames.size) {
@@ -511,12 +503,33 @@ export default function MusicVault({
         return next && next !== t.originalName ? { ...t, originalName: next } : t;
       });
     }
-    // A COPY before sorting: `tracks` is the player context's own array and
-    // sorting in place would reorder the queue under everything else reading
-    // it. byTitleNatural is the app's existing title order, so the library
-    // and a playlist page agree about what A–Z means.
-    return sortAZ ? [...list].sort(byTitleNatural) : list;
-  }, [tracks, removedIds, renamedNames, sortAZ]);
+    return list;
+  }, [tracks, removedIds, renamedNames]);
+  /**
+   * THE SONGS PAGE'S ORDER. Newest first until somebody says otherwise (Mark,
+   * 2026-12-18: "let most recent be the default"), and what they said is kept
+   * on the phone (musicSortStore). A press beats the read that is still coming.
+   */
+  const [sortAZ, setSortAZ] = useState(false);
+  const orderTouched = useRef(false);
+  useEffect(() => {
+    let alive = true;
+    readSongsAZ().then((az) => { if (alive && az && !orderTouched.current) setSortAZ(true); });
+    return () => { alive = false; };
+  }, []);
+  const toggleOrder = useCallback(() => {
+    orderTouched.current = true;
+    writeSongsAZ(!sortAZ);
+    setSortAZ(!sortAZ);
+  }, [sortAZ]);
+  // A COPY before sorting: sorting in place would reorder the queue under
+  // everything else reading it. byTitleNatural is the order a playlist is in,
+  // so the two pages agree about what A–Z means.
+  const songs = useMemo(
+    () => (sortAZ ? [...visibleTracks].sort(byTitleNatural) : visibleTracks),
+    [visibleTracks, sortAZ],
+  );
+  const [songsOpen, setSongsOpen] = useState(false);
 
   // Renames that are still sitting in the offline outbox are re-applied here on
   // mount — that's what makes an offline edit survive an app restart: the queue
@@ -578,11 +591,22 @@ export default function MusicVault({
    */
   const previewing = !!previewRow && String(previewRow.id) === String(activeTrack?.mediaId);
   const nowTrack = current >= 0 ? visibleTracks[current] : (previewing ? previewRow : null);
-  // Skip walks the QUEUE, and a preview's queue is one track long. Derived
-  // rather than read off `current` directly: at -1 (nothing of mine playing)
-  // "next" would otherwise test as enabled and skip into silence.
-  const canPrev = ready && current > 0;
-  const canNext = ready && current >= 0 && current < visibleTracks.length - 1;
+  /**
+   * SKIP WALKS THE QUEUE, so the keys ask the queue: the rows that were handed
+   * over when something was last played from this page, or the library when it
+   * was the library. Read off the library alone, Next went dead on its oldest
+   * song while a playlist or an A–Z queue still had more to play. A queue that
+   * goes round (shuffle, repeat all) has no end to be at.
+   */
+  const [playedRows, setPlayedRows] = useState(null);
+  const inPlayed = playedRows
+    ? playedRows.findIndex((t) => String(t.id) === String(activeTrack?.mediaId))
+    : -1;
+  const queueLen = inPlayed >= 0 ? playedRows.length : visibleTracks.length;
+  const queueAt = inPlayed >= 0 ? inPlayed : current;
+  const goesRound = shuffle || repeat === 'all';
+  const canPrev = ready && queueAt >= 0 && (goesRound || queueAt > 0);
+  const canNext = ready && queueAt >= 0 && (goesRound || queueAt < queueLen - 1);
   // The same sentence the tapped ROW shows — built in one place, so one wait
   // cannot read as two different numbers on the same screen.
   const waitingLabel = preparingLabel(preparingPct, { stalled: preparingStalled });
@@ -876,20 +900,7 @@ export default function MusicVault({
     ? restingBandOf(Math.max(insets.bottom, bottomInset))
     : 0;
 
-  // ── A–Z scrub rail ─────────────────────────────────────────────────────────
-  // The rail used to belong to the Boards page only, so swiping to Music left
-  // you with no way to move through a few hundred tracks except flicking. Music
-  // now carries its own, driven by this list's own scroll.
-  const listRef = useRef(null);
-  const musicContentH = useRef(0);
-  const musicLayoutH = useRef(0);
-  const musicScrollY = useSharedValue(0);
   // ── The vault header goes up with the page ────────────────────────────────
-  // A SECOND scroll value, RN Animated rather than Reanimated: musicScrollY
-  // above drives the scrubber, but the header node it would have to share is
-  // RN Animated's and the two libraries cannot drive one node. So the native
-  // event feeds this one and keeps `handleMusicScroll` as its JS listener —
-  // one scroll, two readers, neither reaching across libraries.
   const [dockH, setDockH] = useState(0);
   const chromeShift = useMemo(() => (chromePx && dockH > 0
     ? { transform: [{ translateY: chromePx.interpolate({ inputRange: [0, dockH], outputRange: [0, -dockH], extrapolate: 'clamp' }) }] }
@@ -897,172 +908,15 @@ export default function MusicVault({
   // The dock's measured height, reserved by every list as top padding so the
   // dock can float over them and leave without the rows jumping up.
   const listTopPad = dockH || (topInset + PICKER_GAP);
-  /**
-   * ── WHERE THE TRACKS ACTUALLY START ───────────────────────────────────
-   *
-   * Mark, 2026-12-26: "let the gradient and index scroll bar line be
-   * underneath transcript to start from there."
-   *
-   * The dock is not the only thing above the first track: Voice
-   * recordings, On this device, Playlists, Shared with you, Transcribe and
-   * the sort line are all in the list's HEADER, and the rail's cover only
-   * knew about the dock — so the line began beside Voice recordings and
-   * ran down a stack of destinations it does not index. Measured rather
-   * than counted, because four of those six rows are conditional.
-   *
-   * ±1 guard, as with dockH: this is set from inside the header's own
-   * layout, so an unguarded write is a render per measurement pass.
-   */
-  const [headRowsH, setHeadRowsH] = useState(0);
-  const onHeadRowsLayout = useCallback((e) => {
-    const h = Math.round(e.nativeEvent.layout.height);
-    if (h > 0) setHeadRowsH((prev) => (Math.abs(prev - h) >= 1 ? h : prev));
-  }, []);
-  // The first track's upper edge, at rest. Where BOTH dresses of the rail
-  // begin — see headStart, and TimelineScrubber for the two ways they get
-  // there from the one band they share.
-  const trackTopPx = listTopPad + headRowsH;
-  /**
-   * …AND THE NODE THAT CARRIES IT OFF. The header rows scroll 1:1 with
-   * the content, so the head rides the list's OWN scroll — not
-   * `chromePx`, which stops at the chrome's travel and would leave the
-   * rail's top parked on rows that had already gone. Clamped at zero on
-   * the left so a rubber-band overscroll cannot drive the head PAST the
-   * first track and the rail overshoot downward.
-   */
-  const headRide = useMemo(() => (chromeScrollAnim
-    ? chromeScrollAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp' })
-    : null), [chromeScrollAnim]);
-  const musicMaxScroll = useSharedValue(1);
-
-  // Group the list into runs of the same initial. `starts` follows the list's
-  // REAL order either way, so the bubble names the right letter at any sort.
-  //
-  // `yearMarks` — the letters PRINTED down the rail — are emitted only when
-  // the list is sorted A–Z, and that condition is the whole honesty of the
-  // index bar. On the newest-first order the same letters recur all the way
-  // down (170 runs over 300 tracks), so a fixed column of them would point
-  // at places those tracks are not. Unsorted, the rail falls back to the
-  // hairline it has always been: a clean track whose bubble names the letter
-  // you are over, which is true in any order.
-  const musicScrubData = useMemo(() => {
-    const total = visibleTracks.length;
-    if (total < 2) return { starts: [], labels: [], countLabels: [], total: 0, yearMarks: [] };
-    /**
-     * NEWEST-FIRST: the groups are MONTHS and nothing is printed.
-     *
-     * The rail is the same bar in both orders — one object, one motion, one
-     * readout — and the only thing that changes is whether it carries a
-     * column. Here it cannot: the letters are everywhere, and a month is a
-     * word, not a glyph a 21pt bar can print. So the bar runs bare, the mark
-     * rides the scroll, and the readout names the month you are over, which
-     * is the thing that is true in this order.
-     *
-     * `uploadDate` is on every row because these ARE gallery rows — the
-     * library is one `/media/gallery?kind=audio&order=desc&sortBy=upload`
-     * call (MusicPlayerContext.refreshLibrary), so the date the list is
-     * ordered by is already in hand and nothing has to be fetched for this.
-     */
-    if (!sortAZ) {
-      const starts = []; const labels = []; const counts = [];
-      let lastKey = null;
-      for (let i = 0; i < total; i++) {
-        const raw = visibleTracks[i] && visibleTracks[i].uploadDate;
-        const d = raw ? new Date(raw) : null;
-        const ok = d && !Number.isNaN(d.getTime());
-        const key = ok ? `${d.getFullYear()}-${d.getMonth()}` : '';
-        if (key !== lastKey) {
-          lastKey = key;
-          starts.push(i);
-          labels.push(ok ? d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : '');
-          counts.push(0);
-        }
-        counts[counts.length - 1] += 1;
-      }
-      return {
-        starts,
-        labels,
-        countLabels: counts.map((n) => `${n} track${n === 1 ? '' : 's'}`),
-        total,
-        yearMarks: [],
-      };
-    }
-    const letterOf = (row) => {
-      const ch = String(titleOf(row) || '').trim().charAt(0).toUpperCase();
-      return ch >= 'A' && ch <= 'Z' ? ch : '#';
-    };
-    const starts = []; const labels = []; const counts = []; const marks = [];
-    let last = null;
-    for (let i = 0; i < total; i++) {
-      const L = letterOf(visibleTracks[i]);
-      if (L !== last) {
-        last = L;
-        starts.push(i);
-        labels.push(L);
-        counts.push(0);
-        // Real letters only. The '#' group (numbers, punctuation, anything
-        // that is not A–Z) still drives the bubble, but printing it on the
-        // bar would put a glyph that is not a letter at the top of an
-        // alphabet. VISUAL fraction, top-down: this list is not inverted.
-        if (L >= 'A' && L <= 'Z') marks.push({ year: L, frac: i / Math.max(1, total - 1) });
-      }
-      counts[counts.length - 1] += 1;
-    }
-    return {
-      starts,
-      labels,
-      countLabels: counts.map((n) => `${n} track${n === 1 ? '' : 's'}`),
-      total,
-      yearMarks: marks,
-    };
-  }, [visibleTracks, sortAZ]);
-
-  // A rail over a handful of tracks is noise — same threshold the Boards rail
-  // uses — and only on the page you are looking at; see `pageActive`.
-  const musicScrubEnabled = pageActive && visibleTracks.length >= 20;
   // Once looked at, the rows stay: coming back must not rebuild them.
   const seen = useRef(pageActive);
   if (pageActive) seen.current = true;
 
-
-
-  const handleMusicScroll = useCallback((e) => {
-    const ne = e && e.nativeEvent;
-    if (!ne) return;
-    if (ne.contentSize?.height) musicContentH.current = ne.contentSize.height;
-    if (ne.layoutMeasurement?.height) musicLayoutH.current = ne.layoutMeasurement.height;
-    musicScrollY.value = (ne.contentOffset && ne.contentOffset.y) || 0;
-    // ONE write per frame, not two. Each `sv.value =` from the JS thread is
-    // its own job posted to the UI thread, and this one almost never changes
-    // — the content and viewport heights only move on a relayout. Reading
-    // `.value` from JS is a local read and costs nothing, so the guard is
-    // free and halves the per-frame traffic.
-    const nextMax = Math.max(1, musicContentH.current - musicLayoutH.current);
-    if (musicMaxScroll.value !== nextMax) musicMaxScroll.value = nextMax;
-  }, [musicScrollY, musicMaxScroll]);
-
-  /**
-   * The library list's scroll: drives the header natively AND keeps feeding the
-   * scrubber through the JS listener. `chromeScroll` is the same event for the
-   * other three lists, which have no scrubber to feed — attaching the listener
-   * there would push the WRONG list's offsets into the scrubber's shared value.
-   */
-  const chromeScrollMain = useMemo(() => (chromeScrollAnim
-    ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true, listener: andBarScroll(handleMusicScroll) })
-    : andBarScroll(handleMusicScroll)), [chromeScrollAnim, handleMusicScroll]);
+  // The landing list's scroll: it carries the vault header up with it, and
+  // tells the music bar over the dock which way the page is going.
   const chromeScroll = useMemo(() => (chromeScrollAnim
     ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true, listener: noteBarScroll })
     : noteBarScroll), [chromeScrollAnim]);
-
-  // Plain top-down list, so the drag fraction maps straight to a scroll offset.
-  const handleMusicScrubJump = useCallback((dataFrac) => {
-    const f = Math.min(1, Math.max(0, dataFrac));
-    const offset = f * Math.max(1, musicContentH.current - musicLayoutH.current);
-    musicScrollY.value = offset;
-    try {
-      listRef.current?.scrollToOffset?.({ offset, animated: false });
-    } catch (err) { /* mid-layout — the next jump lands */ }
-  }, [musicScrollY]);
 
   /**
    * DECLARED ABOVE `playlists` AND `tracksInPlaylist`, WHICH BOTH READ IT.
@@ -1599,6 +1453,17 @@ export default function MusicVault({
     onPlaylistOpened?.();
   }, [openPlaylistName, playlists, onPlaylistOpened]);
 
+  // Another tab of the Library was asked for (a board opened from a message, a
+  // photo from search): the pages lie over all of it, so they go.
+  useEffect(() => {
+    if (pageActive) return;
+    setSongsOpen(false);
+    setSharedOpen(false);
+    setDownloadsOpen(false);
+    setRecordingsOpen(false);
+    closePlaylists();
+  }, [pageActive, closePlaylists]);
+
   // ── The transcription page ─────────────────────────────────────────────────
   // The panel (source picker + WhisperX options + the job list) lives behind
   // its own row in the library, pushed like Playlists is. `autoSendTrack` is
@@ -1607,12 +1472,7 @@ export default function MusicVault({
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [autoSendTrack, setAutoSendTrack] = useState(null);
   const openTranscribe = useCallback((track = null) => {
-    // The ⋯ menu is reachable from INSIDE a playlist, and an EdgeSwipePage is
-    // a Modal: iOS silently never presents a second sibling Modal over an open
-    // one, so the playlist pages stand down before this one comes up. (The
-    // page underneath is the library, which is where Back should land anyway.)
-    setOpenPlaylist(null);
-    setPlaylistsOpen(false);
+    // Over whatever page the ⋯ was pressed on, which is where Back returns.
     setAutoSendTrack(track);
     setTranscribeOpen(true);
   }, []);
@@ -1636,11 +1496,26 @@ export default function MusicVault({
     // from my library exactly as before.
     (item, queue) => {
       if (item?.id == null) return;
+      setPlayedRows(queue || null);
       if (queue) playRows(queue, String(item.id));
       else playMedia(String(item.id));
     },
     [playMedia, playRows]
   );
+
+  // The Songs page: its rows and its two keys. The queue is the list as it is
+  // on screen, so Next goes to the row underneath in either order.
+  const songsQueue = sortAZ ? songs : undefined;
+  const playSongs = useCallback(() => {
+    if (!songs.length) return;
+    if (shuffle) toggleShuffle?.();
+    playTrack(songs[0], songsQueue);
+  }, [songs, songsQueue, shuffle, toggleShuffle, playTrack]);
+  const shuffleSongs = useCallback(() => {
+    if (!songs.length) return;
+    if (!shuffle) toggleShuffle?.();
+    playTrack(songs[Math.floor(Math.random() * songs.length)], songsQueue);
+  }, [songs, songsQueue, shuffle, toggleShuffle, playTrack]);
 
   /**
    * Hand a shared track back. The recipient's half of DELETE /track-access/:id
@@ -1680,9 +1555,15 @@ export default function MusicVault({
     const item = sheetTrack;
     closeSheet();
     if (!item || !ready) return;
-    if (String(item.id) === String(activeTrack?.mediaId)) togglePlayback();
-    else playMedia(String(item.id));
-  }, [sheetTrack, ready, activeTrack, togglePlayback, playMedia, closeSheet]);
+    if (String(item.id) === String(activeTrack?.mediaId)) { togglePlayback(); return; }
+    // The player's own library holds my music only. Asked for a recording or a
+    // song somebody gave me it refuses, so those bring the list they are in.
+    const has = (rows) => rows.some((t) => String(t.id) === String(item.id));
+    const queue = has(visibleTracks) ? undefined
+      : has(voiceRecordings) ? voiceRecordings
+        : has(pondTracks) ? pondTracks : [item];
+    playTrack(item, queue);
+  }, [sheetTrack, ready, activeTrack, togglePlayback, playTrack, visibleTracks, voiceRecordings, pondTracks, closeSheet]);
 
   // Pull the audio file into the cache and hand it to the OS share sheet, then
   // drop the copy — same shape as the photo vault's share, so repeated shares
@@ -2072,24 +1953,6 @@ export default function MusicVault({
       // where there is something to show is what made the durations ragged:
       // a row with a tick pushed its duration 28pt left of the rows without.
       offlineBtn: { width: 28, alignItems: 'center', justifyContent: 'center' },
-
-      // ── The order of the library, said once above the first track ─────
-      // A caption line, not a card: it reports (the count) and offers one
-      // switch. Aligned to the same 16pt gutter the rows keep, so the count
-      // starts on the column the track titles do.
-      sortRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingLeft: 16,
-        // Not 16: the rail's head cover ends on this row. See RAIL_LANE.
-        paddingRight: RAIL_LANE,
-        paddingTop: 14,
-        paddingBottom: 8,
-      },
-      sortCount: { fontSize: 11.5, fontWeight: '600', letterSpacing: 0.4, color: c.textTertiary },
-      sortKey: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-      sortKeyText: { fontSize: 12, fontWeight: '600', color: c.textSecondary },
 
       // ── Downloading, as the row filling up ────────────────────────────
       // The bar is the row's own background rather than a widget on it: the
@@ -2566,8 +2429,10 @@ export default function MusicVault({
       </TouchableOpacity>
     );
   }, [c, trackStyles, activeTrack, isPlaying, playTrack, ready, transcribedIds, trackAccess, theme, getBaseUrl, mediaBase, offline, toggleOffline, isConnected, reserveOfflineSlot]);
-
-
+  const renderSong = useCallback(
+    ({ item }) => renderTrack({ item, queue: songsQueue }),
+    [renderTrack, songsQueue],
+  );
 
   /**
    * One search result, in the vault's shared row.
@@ -2709,7 +2574,7 @@ export default function MusicVault({
    * much as how you leave it — and both get a status line in the same place,
    * so switching does not move the first row.
    */
-  const searchHeader = useCallback(() => (
+  const searchHeader = useMemo(() => (
     <View style={styles.searchHeader}>
       <View style={styles.scopeToggle}>
         <SearchScopeToggle
@@ -2735,76 +2600,52 @@ export default function MusicVault({
     </View>
   ), [scope, theme, c, webScope, web, displayQuery, displayTracks.length]);
 
-  // The library's two destination rows, pinned above the tracks: Playlists and
-  // Transcribe. Not tracks — same row metrics so they read as part of the
-  // list, with a chevron marking each as a push rather than a play.
+  /**
+   * ── THE MUSIC TAB IS A PAGE OF PLACES ────────────────────────────────────
+   *
+   * Asked for 2026-12-31: "make a dashboard for the music tab, that lets you
+   * choose between all music and playlists". Songs first, then the ways the
+   * same music is grouped, then what is kept apart from it; the newest songs
+   * under them. Same row metrics throughout, with a chevron on each because
+   * each is a page and none of them plays.
+   */
   const playlistsArt = useMemo(() => coversOfLists([...playlistIndex.values()], mediaBase), [playlistIndex, mediaBase]);
   const sharedArt = useMemo(() => playlistCovers(pondTracks, mediaBase), [pondTracks, mediaBase]);
-  const headerRows = useCallback(() => (
-    // A View rather than a fragment, for one reason: it is what the index
-    // rail measures to know where the first track begins. See trackTopPx.
-    <View testID="music-header-rows" onLayout={onHeadRowsLayout}>
-      {/* ── Voice recordings ───────────────────────────────────────────────
-          A FOLDER, not a playlist: what is in here is not in the library
-          above it and not in the queue press-play builds, which is the whole
-          point — your own voice should not turn up between two songs. The
-          only way to it is this row.
-
-          Always shown, even empty, unlike "Shared with you": this one is a
-          destination you file things INTO, so it has to be visible before it
-          has anything in it, and its subtitle says how to put something
-          there. */}
+  const songsArt = useMemo(() => playlistCovers(visibleTracks, mediaBase), [visibleTracks, mediaBase]);
+  // The newest songs, two to a line of the list.
+  const recentPairs = useMemo(() => {
+    const rows = visibleTracks.slice(0, RECENT_SHOWN);
+    const pairs = [];
+    for (let i = 0; i < rows.length; i += 2) pairs.push(rows.slice(i, i + 2));
+    return pairs;
+  }, [visibleTracks]);
+  const recentSize = Math.floor((pageW - ROW_PAD_H * 2 - RECENT_GAP) / 2);
+  const headerRows = useMemo(() => (
+    <View testID="music-header-rows">
       <TouchableOpacity
         {...TAP_ONLY}
-        testID="music-voice-recordings-row"
+        testID="music-songs-row"
         activeOpacity={0.7}
         accessibilityRole="button"
-        accessibilityLabel={`${VOICE_RECORDINGS_LABEL}, ${voiceRecordings.length}`}
-        onPress={() => { tapHaptic(); setRecordingsOpen(true); }}
+        accessibilityLabel={`Songs, ${visibleTracks.length}`}
+        onPress={() => { tapHaptic(); setSongsOpen(true); }}
         style={styles.row}
       >
-        <View style={[styles.art, trackStyles.artTint]}>
-          <Icon name="microphone" size={22} color={glyphInk.onTile} />
-        </View>
+        {songsArt.length ? <PlaylistSleeve name="Songs" covers={songsArt} /> : (
+          <View style={[styles.art, trackStyles.artTint]}>
+            <Icon name="music-note" size={22} color={glyphInk.onTile} />
+          </View>
+        )}
         <View style={trackStyles.body}>
-          <Text style={trackStyles.titleIdle} numberOfLines={1}>{VOICE_RECORDINGS_LABEL}</Text>
+          <Text style={trackStyles.titleIdle} numberOfLines={1}>Songs</Text>
           <Text style={trackStyles.source} numberOfLines={1}>
-            {voiceRecordings.length === 0
-              ? 'Empty — move one here from its ⋯ menu'
-              : `${recordingCountLabel(voiceRecordings.length)} · kept out of your music`}
+            {visibleTracks.length === 0 && loading
+              ? 'Loading your music'
+              : `${visibleTracks.length} song${visibleTracks.length === 1 ? '' : 's'}`}
           </Text>
         </View>
         <Icon name="chevron-right" size={22} color={c.textTertiary} />
       </TouchableOpacity>
-
-      {/* ── On this device ────────────────────────────────────────────────
-          A destination like the two around it, and absent until something is
-          kept — an empty "On this device" is a promise of a feature rather
-          than a place to go, the same reasoning as "Shared with you" below.
-          The subtitle carries the size, because the only question anyone asks
-          of downloads is how much room they are taking. */}
-      {offline.downloaded.size > 0 ? (
-        <TouchableOpacity
-          {...TAP_ONLY}
-          testID="music-downloads-row"
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={`On this device, ${offline.downloaded.size}`}
-          onPress={() => { tapHaptic(); setDownloadsOpen(true); }}
-          style={styles.row}
-        >
-          <View style={[styles.art, trackStyles.artTint]}>
-            <Icon name="cloud-check-outline" size={22} color={glyphInk.onTile} />
-          </View>
-          <View style={trackStyles.body}>
-            <Text style={trackStyles.titleIdle} numberOfLines={1}>On this device</Text>
-            <Text style={trackStyles.source} numberOfLines={1}>
-              {`${offline.downloaded.size} track${offline.downloaded.size === 1 ? '' : 's'} · ${formatBytes(offline.totalBytes)} · plays with no pond`}
-            </Text>
-          </View>
-          <Icon name="chevron-right" size={22} color={c.textTertiary} />
-        </TouchableOpacity>
-      ) : null}
 
       <TouchableOpacity
         {...TAP_ONLY}
@@ -2859,6 +2700,68 @@ export default function MusicVault({
         </TouchableOpacity>
       ) : null}
 
+      {/* ── On this device ────────────────────────────────────────────────
+          A destination like the two around it, and absent until something is
+          kept — an empty "On this device" is a promise of a feature rather
+          than a place to go, the same reasoning as "Shared with you" below.
+          The subtitle carries the size, because the only question anyone asks
+          of downloads is how much room they are taking. */}
+      {offline.downloaded.size > 0 ? (
+        <TouchableOpacity
+          {...TAP_ONLY}
+          testID="music-downloads-row"
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`On this device, ${offline.downloaded.size}`}
+          onPress={() => { tapHaptic(); setDownloadsOpen(true); }}
+          style={styles.row}
+        >
+          <View style={[styles.art, trackStyles.artTint]}>
+            <Icon name="cloud-check-outline" size={22} color={glyphInk.onTile} />
+          </View>
+          <View style={trackStyles.body}>
+            <Text style={trackStyles.titleIdle} numberOfLines={1}>On this device</Text>
+            <Text style={trackStyles.source} numberOfLines={1}>
+              {`${offline.downloaded.size} track${offline.downloaded.size === 1 ? '' : 's'} · ${formatBytes(offline.totalBytes)} · plays with no pond`}
+            </Text>
+          </View>
+          <Icon name="chevron-right" size={22} color={c.textTertiary} />
+        </TouchableOpacity>
+      ) : null}
+
+      {/* ── Voice recordings ───────────────────────────────────────────────
+          A FOLDER, not a playlist: what is in here is not in the library
+          above it and not in the queue press-play builds, which is the whole
+          point — your own voice should not turn up between two songs. The
+          only way to it is this row.
+
+          Always shown, even empty, unlike "Shared with you": this one is a
+          destination you file things INTO, so it has to be visible before it
+          has anything in it, and its subtitle says how to put something
+          there. */}
+      <TouchableOpacity
+        {...TAP_ONLY}
+        testID="music-voice-recordings-row"
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`${VOICE_RECORDINGS_LABEL}, ${voiceRecordings.length}`}
+        onPress={() => { tapHaptic(); setRecordingsOpen(true); }}
+        style={styles.row}
+      >
+        <View style={[styles.art, trackStyles.artTint]}>
+          <Icon name="microphone" size={22} color={glyphInk.onTile} />
+        </View>
+        <View style={trackStyles.body}>
+          <Text style={trackStyles.titleIdle} numberOfLines={1}>{VOICE_RECORDINGS_LABEL}</Text>
+          <Text style={trackStyles.source} numberOfLines={1}>
+            {voiceRecordings.length === 0
+              ? 'Empty — move one here from its ⋯ menu'
+              : `${recordingCountLabel(voiceRecordings.length)} · kept out of your music`}
+          </Text>
+        </View>
+        <Icon name="chevron-right" size={22} color={c.textTertiary} />
+      </TouchableOpacity>
+
       {/* Transcribe — the same panel Settings has, in the tab where the audio
           actually is. Its subtitle is the one thing worth saying about the
           jobs from out here: whether anything is running. */}
@@ -2890,39 +2793,63 @@ export default function MusicVault({
         <Icon name="chevron-right" size={22} color={c.textTertiary} />
       </TouchableOpacity>
 
-      {/* ── HOW THE LIBRARY IS ORDERED ──────────────────────────────────────
-          The last thing before the first track, because it is about the
-          tracks and nothing above it. A–Z is the default: it is the order the
-          index bar down the right indexes, and without it those letters point
-          nowhere (see musicScrubData). This is the visible half of that — the
-          rail changed the order, so something on screen has to say so and let
-          you put it back. */}
-      <View style={trackStyles.sortRow}>
-        <Text style={trackStyles.sortCount} numberOfLines={1}>
-          {`${visibleTracks.length} track${visibleTracks.length === 1 ? '' : 's'}`}
+      {recentPairs.length ? (
+        <Text style={[styles.sectionLabel, styles.recentLabel, { color: c.textTertiary }]} accessibilityRole="header">
+          Recently added
         </Text>
-        <TouchableOpacity
-          {...TAP_ONLY}
-          testID="music-sort-toggle"
-          accessibilityRole="button"
-          accessibilityState={{ selected: sortAZ }}
-          accessibilityLabel={sortAZ ? 'Sorted A to Z. Switch to newest first' : 'Sorted newest first. Switch to A to Z'}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          onPress={() => { tapHaptic(); setSortAZ((prev) => !prev); }}
-          style={trackStyles.sortKey}
-        >
-          <Icon
-            name={sortAZ ? 'sort-alphabetical-ascending' : 'clock-outline'}
-            size={14}
-            color={c.textSecondary}
-          />
-          <Text style={trackStyles.sortKeyText}>{sortAZ ? 'A–Z' : 'Recent'}</Text>
-        </TouchableOpacity>
-      </View>
+      ) : null}
     </View>
-  ), [c, trackStyles, playlists.length, playlistsArt, sharedArt, openTranscribe, transcribeSubtitle, pondTracks.length,
-    voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
-    sortAZ, visibleTracks.length, onHeadRowsLayout]);
+  ), [c, trackStyles, glyphInk, playlists.length, playlistsArt, sharedArt, songsArt, openTranscribe, transcribeSubtitle, pondTracks.length,
+    voiceRecordings.length, offline.downloaded.size, offline.totalBytes, visibleTracks.length, loading, recentPairs.length]);
+
+  /**
+   * One line of "Recently added": two sleeves side by side. The newest songs
+   * are what somebody comes to this page for right after adding them, so they
+   * play from here; everything else about a song is on the Songs page, one
+   * press up (a long press opens its options here too).
+   */
+  const renderRecentPair = useCallback(({ item: pair }) => (
+    <View style={styles.recentPair}>
+      {pair.map((track) => {
+        const active = String(track.id) === String(activeTrack?.mediaId);
+        const cover = trackCoverUri(track, mediaBase, { large: true });
+        return (
+          <TouchableOpacity
+            key={String(track.id)}
+            {...TAP_ONLY}
+            testID={`music-recent-${track.id}`}
+            activeOpacity={0.7}
+            disabled={!ready}
+            accessibilityRole="button"
+            accessibilityLabel={`Play ${titleOf(track)}`}
+            accessibilityState={{ selected: active }}
+            accessibilityHint="Long press for options"
+            onPress={() => playTrack(track)}
+            onLongPress={() => { tapHaptic(); setSheetId(String(track.id)); }}
+            style={{ width: recentSize }}
+          >
+            <View style={[styles.recentArt, trackStyles.artTint, { width: recentSize, height: recentSize }]}>
+              {cover ? null : <AlbumPlaceholder size={recentSize} trackKey={recordKey(titleOf(track))} />}
+              {cover || active ? (
+                <TrackSleeve
+                  cover={cover}
+                  active={active}
+                  isPlaying={isPlaying}
+                  size={34}
+                  activeInk={glyphInk.onTile}
+                  idleInk={c.textSecondary}
+                />
+              ) : null}
+            </View>
+            <Text style={[trackStyles.titleIdle, styles.recentTitle, active && { color: glyphInk.onPage }]} numberOfLines={1}>
+              {titleOf(track)}
+            </Text>
+            <Text style={trackStyles.source} numberOfLines={1}>{sourceOf(track) || 'Audio'}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  ), [activeTrack, mediaBase, ready, playTrack, isPlaying, recentSize, trackStyles, glyphInk, c]);
 
   /** A playlist's picture, from the covers of the songs on it. */
   const sleeveOf = useCallback((name, rows, size = 44) => (
@@ -3071,7 +2998,8 @@ export default function MusicVault({
     : recordingsOpen ? 'recordings'
       : downloadsOpen ? 'downloads'
         : sharedOpen ? 'shared'
-          : 'root';
+          : songsOpen ? 'songs'
+            : 'root';
 
   /**
    * The per-track options card, as a card that rises from the bottom edge.
@@ -3363,51 +3291,19 @@ export default function MusicVault({
         </View>
       ) : null}
 
-      {loading && visibleTracks.length === 0 ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={c.textSecondary} />
-        </View>
-      ) : visibleTracks.length === 0 && !searching ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>
-          <Icon name="music-off" size={40} color={c.textTertiary} />
-          <Text style={{ color: c.textSecondary, marginTop: 12, textAlign: 'center' }}>
-            No music yet. Share a track (SoundCloud etc.) to the Download board and it lands here.
-          </Text>
-        </View>
-      ) : (
         <Animated.FlatList {...SCROLL_INDICATOR}
-          /**
-           * ONE SCROLL BAR, NOT TWO. Mark, 2026-12-17: "consolidate the
-           * scroll bar to match its theme."
-           *
-           * iOS draws its own grey indicator one point off the right edge —
-           * directly under the index bar, which is itself a scrollbar with
-           * the letters on it. Two bars in the same 22 points, one of them
-           * un-themeable. While the index bar is up this list keeps the one
-           * you can read; with it down (newest-first) the system bar is the
-           * only indicator the hairline rail has, so it stays.
-           *
-           * `showsVerticalScrollIndicator={false}` is the documented
-           * exception in utils/scrollIndicator — spreading SCROLL_INDICATOR
-           * above and then turning the bar off is the combination the scan
-           * expects, not a contradiction.
-           */
-          showsVerticalScrollIndicator={!musicScrubEnabled}
-          // Named so a test can drive a real scroll at it — the rail's
-          // band grows off this list's offsets and nothing else.
           testID="music-library-list"
-          ref={listRef}
-          // Searching swaps BOTH the data and the row — the library's cards for
+          // Searching swaps BOTH the data and the row — the newest songs for
           // the vault's result rows. `displayItems` rather than the matches
           // directly: during a cancel it is the frozen copy, so the rows do not
           // change under a page that is still gliding back down.
-          // Three cases now, not two: the library browsing, the library
-          // searched, and the web searched. The web's rows are not media rows
-          // and have no `id`, so the key comes off the video.
-          data={searching ? (webScope ? web.results : displayTracks) : visibleTracks}
-          keyExtractor={(t) => String(t.id ?? t.videoId)}
-          renderItem={searching ? (webScope ? renderWebRow : renderSearchRow) : renderTrack}
-          onScroll={chromeScrollMain}
+          // Three cases: the landing page, the library searched, and the web
+          // searched. The web's rows are not media rows and have no `id`, so
+          // the key comes off the video.
+          data={searching ? (webScope ? web.results : displayTracks) : recentPairs}
+          keyExtractor={landingKey}
+          renderItem={searching ? (webScope ? renderWebRow : renderSearchRow) : renderRecentPair}
+          onScroll={chromeScroll}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -3439,7 +3335,16 @@ export default function MusicVault({
               <Text style={[styles.resultCount, { color: c.textTertiary }]}>
                 Nothing matches “{displayQuery.trim()}”.
               </Text>
-            ) : null
+            ) : searching ? null : loading ? (
+              <ActivityIndicator color={c.textSecondary} style={styles.landingWait} />
+            ) : (
+              <View style={styles.landingEmpty}>
+                <Icon name="music-off" size={40} color={c.textTertiary} />
+                <Text style={{ color: c.textSecondary, marginTop: 12, textAlign: 'center' }}>
+                  No music yet. Share a track (SoundCloud etc.) to the Download board and it lands here.
+                </Text>
+              </View>
+            )
           }
           extraData={`${current}:${isPlaying}:${ready}:${playlists.length}:${searching}:${scope}:${offlineSignature}`}
           // The transport bar, the dock, AND the lift — see libraryPadBottom.
@@ -3447,18 +3352,11 @@ export default function MusicVault({
           // under it — the pushed pages (playlists, voice recordings, shared)
           // each carry their own back header and no dock, so reserving it
           // there was a screen of nothing under their titles.
-          // NOTHING stands off the rail here any more. It used to need a
-          // right inset so a row's ⋯ was not under the index's touch strip;
-          // the bar has moved inboard instead (TimelineScrubber's
-          // INDEX_RIGHT) and its strip grows inward from there, so the edge
-          // is the rows' and each row keeps its own ROW_EDGE_PAD.
           contentContainerStyle={{
             paddingTop: listTopPad,
             paddingBottom: libraryPadBottom,
           }}
-          ItemSeparatorComponent={TrackSeparator}
-          // See LIST_WINDOW: the library is the only list here long enough for
-          // the defaults to matter, and it is the one Mark is scrolling.
+          ItemSeparatorComponent={searching ? TrackSeparator : null}
           windowSize={seen.current ? LIST_WINDOW : LIST_WINDOW_UNSEEN}
           // The window's other half: iOS walks every mounted row of every list
           // on each commit, and a row that is off screen is now one rectangle
@@ -3466,161 +3364,52 @@ export default function MusicVault({
           removeClippedSubviews
           initialNumToRender={LIST_INITIAL}
           maxToRenderPerBatch={LIST_BATCH}
-          // NO `getItemLayout`, and that is a decision rather than an
-          // oversight. The rows ARE a fixed 64pt, so it is tempting — it
-          // would drop the per-cell measurement entirely. But VirtualizedList
-          // reads those offsets against the whole content, and this list's
-          // header is a variable number of destination rows (Voice
-          // recordings, Playlists, Shared with you, Transcribe, Downloads —
-          // each conditional) over a `paddingTop` that tracks the floating
-          // dock's measured height. An offset table that disagrees with the
-          // real layout does not degrade, it puts the scroll position and the
-          // index rail in the wrong place. Measure the header first if this
-          // is ever worth revisiting.
         />
-      )}
     </Animated.View>
 
       {/* The transport is no longer a strip of its own. It is the bottom
           band of NowPlayingCard, mounted at the root below: one card that
           drags between the strip and the full panel on one value. */}
 
-      {/* A–Z scrub rail for the track list — the Music page's own, so the rail
-          no longer vanishes when you swipe over from Boards.
-
-          ── THE LINE RUNS THE WHOLE LIST; THE LETTERED PANEL DOES NOT ────
-          It ran the whole edge for a day (2026-12-25) and Mark sent it
-          back the same day: "dont make the scroll edge bar be full height."
-          What was wrong with it was a 21pt BLACK SLAB down the page, and
-          the fix then was to bound both dresses — which left the thing the
-          old note here predicted: a dead strip at the top of the rail with
-          tracks beside it that the rail did not reach, growing to the full
-          height of the header as it slid away.
-
-          Mark, 2026-12-26: "the track index rail line should start at the
-          top of the first track upper edge and on scroll down should be
-          visible full height to top edge of screen as a fixed rail along
-          tracks but gradient tapper off behind the dock navbar overlay."
-
-          The two dresses answered that differently for a day — the line
-          running the whole edge, the panel staying in its clear band —
-          and 2026-12-27 ends the split: "match the height extents and
-          gradients of the recents rail to the alphabetical rail." One
-          band now, the panel's, with the line's own head riding inside
-          it. See the props below.
-
-          Mark, later the same day: "let the gradient and index scroll bar
-          line be underneath transcript to start from there." The first
-          track, then — not the first ROW. Voice recordings, Playlists,
-          Shared with you and Transcribe are destinations in the list's
-          header, and a track index that starts beside them claims to
-          index them. So the line begins at trackTopPx.
-
-          And it BEGINS there rather than being hidden to there. This was
-          a cover for a day — a band of page colour over the rail's head —
-          and a cover is a thing painted over whatever is behind it, which
-          up here is the rows and the search field. See the block by
-          HEAD_FADE for what replaced it. */}
-      {musicScrubEnabled && (
-        <TimelineScrubber
-          scrollY={musicScrollY}
-          maxScroll={musicMaxScroll}
-          data={musicScrubData}
-          onJump={handleMusicScrubJump}
-          inverted={false}
-          /**
-           * ── ONE BAND, BOTH ORDERS ────────────────────────────────────
-           *
-           * Mark, 2026-12-27: "match the height extents and gradients of
-           * the recents rail to the alphabetical rail."
-           *
-           * They were two different rails wearing the same name. The
-           * lettered panel sat in a clear band — 8pt under the vault
-           * header, stopping above the now-playing bar, hard rounded caps
-           * at both ends. The line ran from the SAFE AREA (107pt higher,
-           * under the status bar) down past its own travel to the foot of
-           * the screen, tapering out behind the dock. Switching the sort
-           * changed the length of the scrollbar, which is not something a
-           * sort is allowed to do.
-           *
-           * So the band is one band, and the taper under the dock is one
-           * taper — it was the line's alone for a day, which is half of
-           * what made the two different lengths.
-           *
-           * …AND BOTH BEGIN ON THE FIRST TRACK. Mark, 2026-12-27: "let
-           * the alphabetical scroll index rail start from underneath
-           * transcript similar to the recent rail bar scroll bar", then
-           * "stretch out as needed to fill full height on scroll up".
-           *
-           * So the band is the WHOLE of it, in both orders, and where
-           * each dress actually starts drawing inside it is headStart's
-           * job — a transform for the line, a stepped layout for the
-           * panel, because an alphabet cannot be cut without being laid
-           * out again. See TimelineScrubber.
-           */
-          topInset={topInset + 8}
-          bottomInset={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          /**
-           * …AND IT IS DRAWN PAST THAT, TO THE FOOT OF THE SCREEN.
-           *
-           * Mark, 2026-12-27: "on scroll down let the index scroll rail
-           * stretch out in the height direction all the way down to the
-           * bottom." Started at the first track and stopped above the
-           * dock, the rail had become a short bar floating in the middle
-           * of the right-hand edge.
-           *
-           * The same number as the bound above, which is what makes it
-           * exact: everything that MARKS a position — the travel, the
-           * letters, the grab — still stops where it stopped, and the bar
-           * alone carries on under the dock and ramps out there. A line
-           * that ends in mid-air reads as a line that was cut; one that
-           * fades under the dock reads as a line the dock sits on.
-           *
-           * Both dresses, unlike the day this first shipped: see the
-           * taper's own note in TimelineScrubber for why the lettered
-           * slab is allowed one now.
-           */
-          bottomTail={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
-          // Where the rail begins INSIDE that band, and the node that
-          // walks it up. BOTH dresses now — the scrubber picks the means
-          // from which one it is wearing.
-          //
-          // The FIRST TRACK, not the foot of the dock — the destination
-          // rows (Voice recordings … Transcribe) are above the tracks and
-          // are not what this rail indexes. See trackTopPx, and headRide
-          // for why it rides the list's own scroll rather than the
-          // chrome's node.
-          //
-          // NOT while searching: the whole page is lifted by `lift` then,
-          // on the search's own value rather than on the scroll, so an
-          // edge riding either would sit on rows that have already gone.
-          // `offset` may be null — only the LINE rides it. The panel's head
-          // is stepped off the scrollY the rail already has.
-          headStart={!searching && dockH > 0 && headRowsH > 0
-            ? { y: trackTopPx, offset: headRide }
-            : null}
-          accent={MUSIC_TINT(c)}
+      {/* Every song, and the index beside them. See MusicSongsPage. */}
+      <MusicPage id="songs" visible={songsOpen} onClose={() => setSongsOpen(false)}>
+        <MusicSongsPage
+          rows={songs}
+          az={sortAZ}
+          onToggleOrder={toggleOrder}
+          renderRow={renderSong}
+          extraData={`${current}:${isPlaying}:${ready}:${offlineSignature}`}
+          onRowsVisible={onRowsVisible}
+          viewabilityConfig={VISIBLE_ROWS}
+          separator={TrackSeparator}
+          onBack={() => setSongsOpen(false)}
+          onPlay={playSongs}
+          onShuffle={shuffleSongs}
+          ready={ready}
+          colors={c}
           dark={theme.mode === 'dark'}
-          // The black bar in BOTH orders — one scroller, so switching the
-          // sort changes what is printed on it and nothing else. The letters
-          // still only appear while the list is in the order they claim;
-          // that is `yearMarks`, not this. See musicScrubData.
-          indexBar
-          // …and in the other order the readout is a month, which is a word.
-          dateReadout={!sortAZ}
+          tint={MUSIC_TINT(c)}
+          topInset={insets.top}
+          foot={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
+          padBottom={listPadBottom}
+          active={pageActive}
+          windowSize={LIST_WINDOW}
+          initialNumToRender={LIST_INITIAL}
+          maxToRenderPerBatch={LIST_BATCH}
         />
-      )}
+        {!nowPlayingOpen && sheetLayer === 'songs' && actionsSheet}
+      </MusicPage>
 
       {/* Tracks other people gave me, pushed over the library like Playlists.
           Read-only: a track share is 'view', so the row plays and that is all
           — no rename, no playlist filing, no delete. Leave is the recipient's
           half of the same revoke the owner has. */}
-      <EdgeSwipePage visible={sharedOpen} onClose={() => setSharedOpen(false)}>
+      <MusicPage id="shared" visible={sharedOpen} onClose={() => setSharedOpen(false)}>
         <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 6 }}>
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back to music"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); setSharedOpen(false); }}
               style={styles.pageBackBtn}
@@ -3633,7 +3422,7 @@ export default function MusicVault({
           </View>
 
           <Animated.FlatList {...SCROLL_INDICATOR}
-            onScroll={chromeScroll}
+            onScroll={noteBarScroll}
             scrollEventThrottle={16}
             data={pondTracks}
             keyExtractor={(t) => String(t.shareId)}
@@ -3701,9 +3490,9 @@ export default function MusicVault({
             }}
           />
         </View>
-      {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
+      {/* The ⋯ card, drawn INSIDE this page so it is over it. */}
       {!nowPlayingOpen && sheetLayer === 'shared' && actionsSheet}
-      </EdgeSwipePage>
+      </MusicPage>
 
       {/* ── Voice recordings, pushed over the library ───────────────────────
           The folder's own page, and the ONLY way to these tracks: they are not
@@ -3716,12 +3505,12 @@ export default function MusicVault({
       {/* Everything kept on the phone. A page rather than a filter on the
           library, matching Voice recordings and Playlists — and it is the one
           list that still reads correctly with no pond at all. */}
-      <EdgeSwipePage visible={downloadsOpen} onClose={() => setDownloadsOpen(false)}>
+      <MusicPage id="downloads" visible={downloadsOpen} onClose={() => setDownloadsOpen(false)}>
         <View style={{ flex: 1, backgroundColor: c.background, paddingTop: insets.top + 6 }}>
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back to music"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); setDownloadsOpen(false); }}
               style={styles.pageBackBtn}
@@ -3758,7 +3547,7 @@ export default function MusicVault({
             ) : null}
           </View>
           <Animated.FlatList {...SCROLL_INDICATOR}
-            onScroll={chromeScroll}
+            onScroll={noteBarScroll}
             scrollEventThrottle={16}
             testID="music-downloads-list"
             data={downloadedTracks}
@@ -3782,15 +3571,16 @@ export default function MusicVault({
             )}
           />
         </View>
-      {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
+      {/* The ⋯ card, drawn INSIDE this page so it is over it. */}
       {!nowPlayingOpen && sheetLayer === 'downloads' && actionsSheet}
-      </EdgeSwipePage>
+      </MusicPage>
 
       {/* Voice recordings. Two views of ONE folder, switched by the tabs
           under the title: the flat list of everything filed here, and the
           same recordings grouped by their other tags. A playlist opens as a
           level-2 overlay, exactly as a music playlist does. */}
-      <EdgeSwipePage
+      <MusicPage
+        id="recordings"
         visible={recordingsOpen}
         onClose={() => setRecordingsOpen(false)}
         // While a playlist is open on top, the parent's back-swipe must not
@@ -3801,7 +3591,7 @@ export default function MusicVault({
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back to music"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); setRecordingsOpen(false); }}
               style={styles.pageBackBtn}
@@ -3820,7 +3610,7 @@ export default function MusicVault({
 
           {recordingsTab === 'playlists' ? (
             <Animated.FlatList {...SCROLL_INDICATOR}
-              onScroll={chromeScroll}
+              onScroll={noteBarScroll}
               scrollEventThrottle={16}
               testID="voice-recording-playlists-list"
               data={recordingPlaylists}
@@ -3842,7 +3632,7 @@ export default function MusicVault({
             />
           ) : (
             <Animated.FlatList {...SCROLL_INDICATOR}
-              onScroll={chromeScroll}
+              onScroll={noteBarScroll}
               scrollEventThrottle={16}
               testID="voice-recordings-list"
               data={voiceRecordings}
@@ -3888,7 +3678,7 @@ export default function MusicVault({
                 </Text>
               </View>
               <Animated.FlatList {...SCROLL_INDICATOR}
-                onScroll={chromeScroll}
+                onScroll={noteBarScroll}
                 scrollEventThrottle={16}
                 testID="voice-recording-playlist-tracks"
                 data={openRecordingPlaylistRows}
@@ -3907,15 +3697,16 @@ export default function MusicVault({
             </View>
           </EdgeSwipePage>
         </View>
-      {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
+      {/* The ⋯ card, drawn INSIDE this page so it is over it. */}
       {!nowPlayingOpen && sheetLayer === 'recordings' && actionsSheet}
-      </EdgeSwipePage>
+      </MusicPage>
 
       {/* Playlists, pushed over the library. Level 1 lists the playlists; level
           2 lists one playlist's tracks. A left-edge swipe backs out — from a
           playlist to the playlist list, and from there to all songs — matching
           every other pushed page in the app. */}
-      <EdgeSwipePage
+      <MusicPage
+        id="playlists"
         visible={playlistsOpen}
         onClose={closePlaylists}
         // While a playlist is open on top, the parent's back-swipe must not fire
@@ -3928,7 +3719,7 @@ export default function MusicVault({
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back to music"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); closePlaylists(); }}
               style={styles.pageBackBtn}
@@ -3954,7 +3745,7 @@ export default function MusicVault({
           </View>
 
           <Animated.FlatList {...SCROLL_INDICATOR}
-            onScroll={chromeScroll}
+            onScroll={noteBarScroll}
             scrollEventThrottle={16}
             data={shownPlaylists}
             keyExtractor={(name) => name}
@@ -4046,7 +3837,7 @@ export default function MusicVault({
                 </Text>
               </View>
               <Animated.FlatList {...SCROLL_INDICATOR}
-            onScroll={chromeScroll}
+            onScroll={noteBarScroll}
             scrollEventThrottle={16}
                 data={openPlaylistTracks}
                 keyExtractor={(t) => String(t.id)}
@@ -4107,7 +3898,7 @@ export default function MusicVault({
                 </TouchableOpacity>
               </View>
               <Animated.FlatList {...SCROLL_INDICATOR}
-                onScroll={chromeScroll}
+                onScroll={noteBarScroll}
                 scrollEventThrottle={16}
                 data={sharedPlaylistTracks}
                 keyExtractor={(t) => String(t.id)}
@@ -4147,9 +3938,9 @@ export default function MusicVault({
             onClose={() => setPlaylistSheet(null)}
             onChanged={refreshPlaylistAccess}
           />
-      {/* The ⋯ card, drawn INSIDE this page because the page is a Modal. */}
+      {/* The ⋯ card, drawn INSIDE this page so it is over it. */}
       {!nowPlayingOpen && sheetLayer === 'playlists' && actionsSheet}
-      </EdgeSwipePage>
+      </MusicPage>
 
       {/* ── Transcribe, pushed over the library ─────────────────────────────
           The Settings card, verbatim, in the tab where the audio is: source
@@ -4161,7 +3952,7 @@ export default function MusicVault({
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); closeTranscribe(); }}
               style={styles.pageBackBtn}
@@ -4193,7 +3984,7 @@ export default function MusicVault({
           <View style={styles.pageHeader}>
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Back to all songs"
+              accessibilityLabel="Back"
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
               onPress={() => { tapHaptic(); setFollowOpen(false); }}
               style={styles.pageBackBtn}
@@ -4412,6 +4203,12 @@ const styles = StyleSheet.create({
   // The two groups on the Playlists page: the ones somebody gave me, and mine.
   // Aligned with a row's text, not with its glyph, so it reads as a heading
   // over the column rather than as another row.
+  recentLabel: { paddingTop: 22, paddingBottom: 10 },
+  recentPair: { flexDirection: 'row', gap: RECENT_GAP, paddingHorizontal: ROW_PAD_H, paddingBottom: 18 },
+  recentArt: { borderRadius: 10, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  recentTitle: { marginTop: 8 },
+  landingWait: { paddingTop: 48 },
+  landingEmpty: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 56 },
   sectionLabel: {
     fontSize: 11.5, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase',
     paddingHorizontal: 16, paddingTop: 14, paddingBottom: 6,

@@ -99,14 +99,17 @@ describe('what it is not allowed to do', () => {
 describe('the card paints over the header', () => {
   test('the gallery hosts a portal, and the host is LAST', () => {
     expect(GALLERY).toContain('<ScreenPortalProvider>');
-    const host = GALLERY.indexOf('<ScreenPortalHost />');
+    const HOST = '<ScreenPortalHost style={styles.portalHost} />';
+    const host = GALLERY.indexOf(HOST);
     expect(host).toBeGreaterThan(0);
     // Nothing of the screen's OWN may be rendered after it: paint order in
     // RN is tree order, so a later sibling would be over the portal and the
     // card would be back under something again.
-    const after = GALLERY.slice(host + '<ScreenPortalHost />'.length,
+    const after = GALLERY.slice(host + HOST.length,
       GALLERY.indexOf('</ScreenPortalProvider>'));
     expect(after).not.toMatch(/<[A-Z]/);
+    // …and over the header and the notch shield, whose zIndex beats the order.
+    expect(GALLERY).toMatch(/portalHost: \{ zIndex: 40 \}/);
   });
 
   /**

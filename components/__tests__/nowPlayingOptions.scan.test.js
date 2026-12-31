@@ -132,7 +132,7 @@ describe('the menu appears OVER the player', () => {
    */
   test('…and steps out of the page while it does', () => {
     const inPage = VAULT_CODE.match(/\{!nowPlayingOpen && sheetLayer === '\w+' && actionsSheet\}/g);
-    expect(inPage).toHaveLength(5);
+    expect(inPage).toHaveLength(6);
     expect(VAULT_CODE).not.toMatch(/\{sheetLayer === '\w+' && actionsSheet\}/);
   });
 });

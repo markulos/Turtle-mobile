@@ -7082,8 +7082,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
         bottomInset={Math.max(tabBarH, insets.bottom)}
         theme={theme}
       />
-      {/* LAST, because "over everything" is the whole point. */}
-      <ScreenPortalHost />
+      {/* LAST, because "over everything" is the whole point, and over the
+          header and the notch shield (20 and 30), which being last does not do. */}
+      <ScreenPortalHost style={styles.portalHost} />
     </View>
     </ScreenPortalProvider>
     </DevProfiler>
@@ -7092,6 +7093,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
 const createStyles = (theme) =>
   StyleSheet.create({
+    portalHost: { zIndex: 40 },
     // ── Share quality chooser + "gathering full-res" overlay ──
     shareSheetBackdrop: {
       flex: 1,

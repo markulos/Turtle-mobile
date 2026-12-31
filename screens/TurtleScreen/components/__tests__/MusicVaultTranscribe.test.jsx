@@ -197,6 +197,7 @@ describe('the Media tab is a door to transcription', () => {
 
   test('a track\'s ⋯ menu can send that track', async () => {
     const view = await render(<MusicVault />);
+    await fireEvent.press(view.getByTestId('music-songs-row'));
     await fireEvent.press(view.getByLabelText('Options for Sermon'));
     expect(view.getByLabelText('Transcribe…')).toBeTruthy();
   });
@@ -204,6 +205,7 @@ describe('the Media tab is a door to transcription', () => {
   test('and says so rather than offering a second job while one runs', async () => {
     seedRecordings([{ ...DONE_ROW, mediaId: 'one', status: 'transcribing' }]);
     const view = await render(<MusicVault />);
+    await fireEvent.press(view.getByTestId('music-songs-row'));
     await fireEvent.press(view.getByLabelText('Options for Sermon'));
     expect(view.getByLabelText('Transcribing…')).toBeTruthy();
   });
@@ -211,6 +213,7 @@ describe('the Media tab is a door to transcription', () => {
   test('a track that already has one offers to do it again', async () => {
     seedRecordings([{ ...DONE_ROW, mediaId: 'one' }]);
     const view = await render(<MusicVault />);
+    await fireEvent.press(view.getByTestId('music-songs-row'));
     await fireEvent.press(view.getByLabelText('Options for Sermon'));
     expect(view.getByLabelText('Transcribe again…')).toBeTruthy();
   });

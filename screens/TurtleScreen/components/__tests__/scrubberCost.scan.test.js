@@ -31,6 +31,9 @@ const path = require('path');
 const DIR = path.resolve(__dirname, '..');
 const SCRUB = fs.readFileSync(path.join(DIR, 'TimelineScrubber.jsx'), 'utf8');
 const MUSIC = fs.readFileSync(path.join(DIR, 'MusicVault.jsx'), 'utf8');
+// Every song and the index beside them have been a page of their own since
+// 2026-12-31; MusicVault is the page of places in front of it.
+const SONGS = fs.readFileSync(path.join(DIR, 'MusicSongsPage.jsx'), 'utf8');
 const GALLERY = fs.readFileSync(path.join(DIR, 'MediaGallery.jsx'), 'utf8');
 
 /**
@@ -213,11 +216,13 @@ describe('what gets rebuilt on a RENDER', () => {
  * so a 300-track library was mounted almost in its entirety.
  */
 describe('how much of the music library stays mounted', () => {
-  const lib = MUSIC.slice(MUSIC.indexOf('data={searching ? (webScope ? web.results : displayTracks) : visibleTracks}'));
-  const libProps = lib.slice(0, lib.indexOf('</Animated.View>'));
+  const lib = MUSIC.slice(MUSIC.indexOf('<MusicSongsPage'));
+  const libProps = lib.slice(0, lib.indexOf('/>\n'));
 
   test('the library list bounds its window and its batches', () => {
-    expect(libProps).toMatch(/windowSize=\{seen\.current \? LIST_WINDOW : LIST_WINDOW_UNSEEN\}/);
+    expect(libProps).toMatch(/windowSize=\{LIST_WINDOW\}/);
+    // …and the page in front of it keeps one screen until it is looked at.
+    expect(MUSIC).toMatch(/windowSize=\{seen\.current \? LIST_WINDOW : LIST_WINDOW_UNSEEN\}/);
     expect(libProps).toMatch(/initialNumToRender=\{LIST_INITIAL\}/);
     expect(libProps).toMatch(/maxToRenderPerBatch=\{LIST_BATCH\}/);
     // Smaller than the defaults it is overriding, or it is not an override.
@@ -233,8 +238,9 @@ describe('how much of the music library stays mounted', () => {
    * this, a row that is off screen is one rectangle test instead.
    */
   test('the library list’s off-screen rows are not walked', () => {
-    const at = MUSIC.indexOf('testID="music-library-list"');
-    expect(MUSIC.slice(at, MUSIC.indexOf('/>', MUSIC.indexOf('windowSize={seen.current ? LIST_WINDOW', at)))).toMatch(/^\s*removeClippedSubviews$/m);
+    const at = SONGS.indexOf('testID="music-songs-list"');
+    expect(at).toBeGreaterThan(0);
+    expect(SONGS.slice(at, SONGS.indexOf('ListEmptyComponent', at))).toMatch(/^\s*removeClippedSubviews$/m);
   });
 
   test('…nor are the Notes pages’, which stay mounted behind every other tab', () => {
@@ -250,7 +256,9 @@ describe('how much of the music library stays mounted', () => {
     // render, and React cannot reconcile two types — it unmounts the whole
     // subtree and mounts a new one. Nine lists on this page were doing it.
     expect(MUSIC_CODE).not.toMatch(/ItemSeparatorComponent=\{\(\) =>/);
-    expect((MUSIC.match(/ItemSeparatorComponent=\{TrackSeparator\}/g) || []).length).toBe(9);
+    expect((MUSIC.match(/ItemSeparatorComponent=\{(searching \? )?TrackSeparator/g) || []).length).toBe(9);
+    expect(SONGS).toMatch(/ItemSeparatorComponent=\{separator\}/);
+    expect(MUSIC).toMatch(/separator=\{TrackSeparator\}/);
     expect(MUSIC).toMatch(/^const TrackSeparator = \(\) => <View style=\{styles\.trackSep\} \/>;$/m);
   });
 
@@ -272,7 +280,10 @@ describe('what the three feeders send it per frame', () => {
     new RegExp(`if \\(${sv}\\.value !== ${next}\\) ${sv}\\.value = ${next};`).test(src);
 
   test('the music list guards its maxScroll write', () => {
-    expect(guarded(MUSIC, 'musicMaxScroll')).toBe(true);
+    expect(guarded(SONGS, 'maxScroll', 'next')).toBe(true);
+    // …and never from the scroll: every row has one height, so the length of
+    // the list changes with the list and with nothing else.
+    expect(SONGS).toMatch(/listener: andBarScroll\(\(e\) => \{ scrollY\.value = e\.nativeEvent\.contentOffset\.y \|\| 0; \}\)/);
   });
 
   test('the photos grid guards its maxScroll write', () => {
@@ -300,12 +311,13 @@ describe('what the three feeders send it per frame', () => {
     // scroll frame. The photos grid's handler DOES call setShowGridJump, but
     // only on its throttled every-4th-frame tail — which is why the tail
     // exists. The music one must stay clean.
-    expect(handlerBody(MUSIC, 'handleMusicScroll')).not.toMatch(/\bset[A-Z]\w*\(/);
+    const at = SONGS.indexOf('const onScroll = useMemo(');
+    expect(at).toBeGreaterThan(-1);
+    expect(SONGS.slice(at, SONGS.indexOf('), [', at))).not.toMatch(/\bset[A-Z]\w*\(/);
   });
 
   test('…and no scroll handler writes it unguarded', () => {
     for (const [label, body, sv] of [
-      ['music', handlerBody(MUSIC, 'handleMusicScroll'), 'musicMaxScroll'],
       ['grid', handlerBody(GALLERY, 'handleGridScroll'), 'maxScrollSv'],
       ['albums', handlerBody(GALLERY, 'handleAlbumsScroll'), 'albumsMaxScrollSv'],
     ]) {
@@ -439,68 +451,31 @@ describe('the handle’s grab zone', () => {
     expect(MUSIC).toMatch(/paddingRight: ROW_EDGE_PAD,/);
   });
 
-  test('ONE band in both orders, with the line’s own head inside it', () => {
+  test('ONE length, in both orders and at every point of the scroll', () => {
     /**
-     * Two dresses, one scrollbar, and for a day they were different
-     * lengths — switching the sort changed how far the rail ran, which
-     * is not something a sort is allowed to do.
-     *
-     * The slab ran the whole edge first and Mark sent it back (2026-12-25):
-     * "dont make the scroll edge bar be full height." Then of the line,
-     * 2026-12-26: "should start at the top of the first track upper edge
-     * and on scroll down should be visible full height to top edge of
-     * screen." Then, 2026-12-27: "match the height extents and gradients
-     * of the recents rail to the alphabetical rail." All three are pinned
-     * here together, because reading any one alone is how this gets undone
-     * in the next pass. What survives all three: ONE band, the lettered
-     * panel's, and inside it a line whose HEAD begins at the first track.
-     *
-     * And "the first track" is not "the first row": 2026-12-26, "let the
-     * gradient and index scroll bar line be underneath transcript to start
-     * from there". The destination rows live in the list's HEADER, so the
-     * head is the dock's room PLUS that header, measured.
+     * The bar shared a scroller with the Music tab's destinations and began at
+     * the first track, so it grew as they went and shrank as they came back.
+     * Asked for 2026-12-31: "not have index height expand and contract issues
+     * with animating, it would just be full height". The songs have a page of
+     * their own now, and the bar one box: the foot of the title to the dock.
      */
-    const call = MUSIC.slice(MUSIC.indexOf('<TimelineScrubber'));
+    const call = SONGS.slice(SONGS.indexOf('<TimelineScrubber'));
     const props = call.slice(0, call.indexOf('/>'));
-    /**
-     * BOTH DRESSES START ON THE FIRST TRACK, by two different means, and
-     * the means is the only thing the sort still decides. "Let the
-     * alphabetical scroll index rail start from underneath transcript
-     * similar to the recent rail bar scroll bar" (2026-12-27): the panel
-     * takes that line as a BOUND, because its letters are laid out from
-     * the band's height and cannot be cut per frame, so IT shortens the
-     * band itself in steps (HEAD_LAYOUT_STEP) while the line is cut by a
-     * transform. Neither bound names the sort: one band, one headStart,
-     * and the scrubber picks the means from the dress it is wearing.
-     */
-    expect(props).toMatch(/topInset=\{topInset \+ 8\}/);
-    expect(props).not.toMatch(/topInset=\{sortAZ/);
-    expect(props).toMatch(/headStart=\{!searching && dockH > 0 && headRowsH > 0/);
-    expect(props).not.toMatch(/headStart=\{!sortAZ/);
-    expect(props).toMatch(/bottomInset=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
-    // NOT 0: the travel's first points would sit behind the notch shield,
-    // so the dot would be invisible for the top of the list.
-    expect(props).not.toMatch(/topInset=\{0\}/);
-    // …and the SAME number again as the tail, in both orders: everything
-    // that marks a position stops at the bound above, and the bar alone
-    // carries on under the dock. Mark, 2026-12-27: "on scroll down let
-    // the index scroll rail stretch out in the height direction all the
-    // way down to the bottom."
-    expect(props).toMatch(/bottomTail=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
-    expect(props).not.toMatch(/bottomTail=\{sortAZ/);
-    // The head BEGINS at the first track and climbs from there, riding the
-    // list's own scroll so the edge stays on the row it belongs to. (The
-    // guard itself is two assertions up — `headRide` is no longer in it,
-    // because the panel's head does not ride a node at all.)
-    expect(props).toMatch(/\{ y: trackTopPx, offset: headRide \}/);
-    // trackTopPx is the dock's reserved room PLUS the measured header, not
-    // a count of rows — four of those six rows are conditional.
-    expect(MUSIC).toMatch(/const trackTopPx = listTopPad \+ headRowsH;/);
-    expect(MUSIC).toMatch(/const \[headRowsH, setHeadRowsH\] = useState\(0\);/);
-    expect(MUSIC).toMatch(/<View testID="music-header-rows" onLayout=\{onHeadRowsLayout\}>/);
-    // …and the ride is clamped at zero, or a rubber-band overscroll drives
-    // the head PAST the first track and the line overshoots downward.
-    expect(MUSIC).toMatch(/chromeScrollAnim\.interpolate\(\{ inputRange: \[0, 1\], outputRange: \[0, 1\], extrapolateLeft: 'clamp' \}\)/);
+    // `y` AT the top inset is what makes it one length: nothing is held back.
+    // `offset` is still handed over, because the mark rides it natively.
+    expect(props).toMatch(/topInset=\{RAIL_TOP\}/);
+    expect(props).toMatch(/headStart=\{\{ y: RAIL_TOP, offset: ride \}\}/);
+    // Everything that marks a position stops at the dock, and the bar alone
+    // carries on under it and fades: the same number twice.
+    expect(props).toMatch(/bottomInset=\{foot\}/);
+    expect(props).toMatch(/bottomTail=\{foot\}/);
+    expect(MUSIC).toMatch(/foot=\{\(nowBarH \|\| Math\.max\(insets\.bottom, bottomInset\)\) \+ 12\}/);
+    // The order changes what is printed on it and nothing else.
+    expect(props).not.toMatch(/(topInset|bottomInset|bottomTail|headStart)=\{!?az/);
+    // A list that knows its own length: measured rows would move the bar.
+    expect(SONGS).toMatch(/getItemLayout=\{itemLayout\}/);
+    // …and the page in front of it draws no index at all.
+    expect(MUSIC).not.toMatch(/<TimelineScrubber/);
   });
 
   test('…and the head is a TRANSFORM, so nothing is painted over the page', () => {
@@ -546,15 +521,9 @@ describe('the handle’s grab zone', () => {
     // …and the dot does not sit above the line it is supposed to be on.
     expect(SCRUB).toMatch(/const headDot = headUp \?/);
     expect(SCRUB).toMatch(/<RNAnimated\.View pointerEvents="none" style=\{\[StyleSheet\.absoluteFill, headDot\]\}>/);
-    // The sort line still keeps the rail's lane — the LINE crosses it, the
-    // way the bar crossed the durations before DUR_LANE pushed them in.
-    expect(SCRUB).toMatch(/export const INDEX_HANDLE_REACH = HANDLE_LANE \+ HANDLE_RAIL_W;/);
-    expect(MUSIC).toMatch(/const RAIL_LANE = Math\.max\(16, Math\.max\(INDEX_BAR_REACH, INDEX_HANDLE_REACH\) \+ 4\);/);
-    expect(MUSIC).toMatch(/sortRow: \{[^}]*paddingRight: RAIL_LANE/);
-    // …and the DOCK does not. Mark: "make the search bar be full width".
+    // The search dock runs edge to edge. Mark: "make the search bar be full width".
     // Nothing of the rail is drawn across it, so there is nothing to dodge.
     expect(MUSIC).toMatch(/styles\.dockFloat, \{[^}]*paddingHorizontal: 16/);
-    expect(MUSIC).not.toMatch(/styles\.dockFloat, \{[^}]*RAIL_LANE/);
   });
 
   test('…and the tail is DRAWN rail that is never TRAVELLED', () => {
@@ -1196,9 +1165,9 @@ describe('the index bar sizes and spaces itself', () => {
   test('every LIST index in the vault is the same bar', () => {
     // Music: the bar in both orders, and the letters gated on the order
     // rather than the dress.
-    expect(MUSIC).toMatch(/indexBar\s*\n\s*\/\/ …and in the other order the readout is a month/);
-    expect(MUSIC_CODE).not.toMatch(/indexBar=\{sortAZ\}/);
-    expect(MUSIC).toMatch(/dateReadout=\{!sortAZ\}/);
+    expect(SONGS).toMatch(/^\s*indexBar$/m);
+    expect(codeOnly(SONGS)).not.toMatch(/indexBar=\{az\}/);
+    expect(SONGS).toMatch(/dateReadout=\{!az\}/);
     // Boards A–Z: the same bar. Its data already carried letter marks.
     const boards = GALLERY.slice(GALLERY.indexOf('data={albumsScrubData}'));
     expect(boards.slice(0, boards.indexOf('/>'))).toMatch(/indexBar/);
@@ -1241,7 +1210,8 @@ describe('the index bar sizes and spaces itself', () => {
    * prevent from the other direction.
    */
   test('the music rail exists only on the music page', () => {
-    expect(MUSIC).toMatch(/const musicScrubEnabled = pageActive && visibleTracks\.length >= 20;/);
+    expect(SONGS).toMatch(/const indexed = active && rows\.length >= INDEX_FROM;/);
+    expect(MUSIC).toMatch(/active=\{pageActive\}/);
     expect(GALLERY).toMatch(/pageActive=\{pagerTab === 'music'\}/);
     // Defaulted true, so a host that does not pass it keeps the rail rather
     // than silently losing it.

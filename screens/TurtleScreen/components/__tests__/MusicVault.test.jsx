@@ -28,6 +28,15 @@ const render = (ui, opts) => rtlRender(
   </MusicBallProvider>,
   opts,
 );
+/**
+ * The page behind "Songs": every song, its ⋯ and the index. The tab itself is
+ * a page of places with the newest songs under them (2026-12-31).
+ */
+const openSongs = async (view) => {
+  await fireEvent.press(view.getByTestId('music-songs-row'));
+  await waitFor(() => expect(view.getByTestId('music-songs-page')).toBeTruthy());
+  return view;
+};
 import { __resetForTests, getPending } from '../../../../services/offlineQueue';
 
 // The outbox persists to AsyncStorage; keep it in memory for the test run.
@@ -448,6 +457,7 @@ describe('MusicVault', () => {
 
     test('a track in the music can be moved into the folder', async () => {
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       await fireEvent.press(view.getByLabelText('Options for First'));
       await fireEvent.press(view.getByTestId('track-toggle-recording'));
       // The same single tag write a playlist add is — the tags endpoint
@@ -470,6 +480,8 @@ describe('MusicVault', () => {
   test('opens the per-track options card from the row button', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
 
+    await openSongs(view);
+
     expect(view.queryByTestId('track-actions-card')).toBeNull();
     await fireEvent.press(view.getByLabelText('Options for First'));
 
@@ -482,6 +494,7 @@ describe('MusicVault', () => {
 
   test('rename patches originalName, keeps the extension, and updates the row now', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     await fireEvent.press(view.getByLabelText('Rename track…'));
 
@@ -496,7 +509,8 @@ describe('MusicVault', () => {
     // display, so dropping it here would corrupt names like "Take.Five".
     expect(mockApi.patch).toHaveBeenCalledWith('/media/one', { originalName: 'Night Drive.mp3' });
     // Optimistic: the new name is on screen before the PATCH resolves.
-    expect(view.getByText('Night Drive')).toBeTruthy();
+    // On the row, and on its picture on the page of places behind it.
+    expect(view.getAllByText('Night Drive')).toHaveLength(2);
     expect(view.queryByText('First')).toBeNull();
   });
 
@@ -505,6 +519,7 @@ describe('MusicVault', () => {
     mockApi.patch.mockImplementation(() => Promise.reject(new Error('Network request failed')));
 
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     await fireEvent.press(view.getByLabelText('Rename track…'));
     await fireEvent.changeText(view.getByTestId('rename-track-input'), 'Night Drive');
@@ -518,13 +533,15 @@ describe('MusicVault', () => {
       key: 'media:one:originalName',
     });
     // The edit stands — no revert, no error alert. It sends on reconnect.
-    expect(view.getByText('Night Drive')).toBeTruthy();
+    // On the row, and on its picture on the page of places behind it.
+    expect(view.getAllByText('Night Drive')).toHaveLength(2);
     expect(alert).not.toHaveBeenCalled();
     alert.mockRestore();
   });
 
   test('rename to the same name is a no-op write', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     await fireEvent.press(view.getByLabelText('Rename track…'));
 
@@ -538,12 +555,14 @@ describe('MusicVault', () => {
 
   test('the options button does not start playback', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     expect(mockPlayMedia).not.toHaveBeenCalled();
   });
 
   test('playlist page offers the audio library tags and adds via the tags endpoint', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for Second'));
     await fireEvent.press(view.getByLabelText('Add to playlist'));
 
@@ -593,6 +612,7 @@ describe('MusicVault', () => {
 
   test('adding to a playlist keeps the tags the track already had', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     await fireEvent.press(view.getByLabelText('Add to playlist'));
     await fireEvent.press(view.getByLabelText('Focus'));
@@ -773,6 +793,7 @@ describe('the row that is playing', () => {
 
   test('every row carries a backdrop, and only the playing one is opaque', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     // One per row rather than one that appears: a backdrop that MOUNTED on
     // selection could only cut, which is the thing the fade exists to avoid.
     expect(backdrops(view).length).toBeGreaterThan(1);
@@ -784,6 +805,7 @@ describe('the row that is playing', () => {
 
   test('it is DARK, and its small text is legible on it', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     const lit = backdrops(view)
       .map((n) => StyleSheet.flatten(n.props.style))
       .find((s) => {
@@ -864,6 +886,7 @@ describe('removing a track from a playlist', () => {
 
   test('the library’s own ⋯ offers no such row — there is no playlist to name', async () => {
     const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
     await fireEvent.press(view.getByLabelText('Options for First'));
     expect(view.queryByTestId('track-remove-from-playlist')).toBeNull();
     // The picker is still the way, and it is two taps from here.
@@ -1337,7 +1360,7 @@ describe('the playlists page has a filter', () => {
     });
     expect(view.queryByText('Chill')).toBeNull();
 
-    await fireEvent.press(view.getByLabelText('Back to all songs'));
+    await fireEvent.press(view.getByLabelText('Back to music'));
     await fireEvent.press(view.getByLabelText(`Playlists, 2`));
     expect(view.getByText('Chill')).toBeTruthy();
     expect(view.getByTestId('playlist-filter-input').props.value).toBe('');
@@ -1697,6 +1720,7 @@ describe('a track the library does not contain', () => {
 
     test('is drawn when there is one, and resolved against the media base', async () => {
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       const art = view.getByTestId('music-cover-one');
       // expo-image normalises `source` to a LIST of sources.
       const uri = [].concat(art.props.source)[0].uri;
@@ -1709,12 +1733,14 @@ describe('a track the library does not contain', () => {
 
     test('A THUMBNAIL URL IS NOT A COVER — no blurhash, no picture', async () => {
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       expect(view.queryByTestId('music-cover-two')).toBeNull();
     });
 
     test('the playing row keeps its pause button ON TOP of the sleeve', async () => {
       mockMusicPlayer.activeTrack = { mediaId: 'one', title: 'First', artist: 'Turtle Music' };
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       // Both: the cover is still the cover, and the only control that stops
       // playback has not been painted over by it.
       expect(view.getByTestId('music-cover-one')).toBeTruthy();
@@ -1737,6 +1763,7 @@ describe('a track the library does not contain', () => {
 
     test('is not drawn over a handful of rows', async () => {
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       expect(view.queryByTestId('timeline-scrubber')).toBeNull();
     });
 
@@ -1745,6 +1772,7 @@ describe('a track the library does not contain', () => {
         id: `t${i}`, filename: `Track ${i}.mp3`, rawUrl: `/media/t${i}.mp3`,
       }));
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       expect(view.getByTestId('timeline-scrubber')).toBeTruthy();
     });
 
@@ -1766,6 +1794,7 @@ describe('a track the library does not contain', () => {
     test('arrives newest-first, with the bar and no letters on it', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       // Mark, 2026-12-18: "let most recent be the default." It is the order
       // the server hands the library over in, and the order the rest of the
       // vault is already in.
@@ -1779,6 +1808,7 @@ describe('a track the library does not contain', () => {
     test('switching to A–Z prints the letters, and sorts the list to match', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       await fireEvent.press(view.getByTestId('music-sort-toggle'));
       await waitFor(() => expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy());
       // One mark per LETTER, not per track and not per run of a title.
@@ -1787,59 +1817,57 @@ describe('a track the library does not contain', () => {
     });
 
     /**
-     * …AND IT STARTS WHERE THE LINE DOES. Mark, 2026-12-27: "let the
-     * alphabetical scroll index rail start from underneath transcript
-     * similar to the recent rail bar scroll bar."
+     * ONE LENGTH, WHATEVER THE LIST IS DOING.
      *
-     * The panel cannot be cut by a transform the way the line is — its
-     * letters are laid out from the band's height — so it takes the same
-     * starting line as a BOUND. Which makes this measurable: the strip's
-     * own top is the first track's upper edge.
+     * Asked for 2026-12-31: "the index scroll bar for the music doesn't have a
+     * proper height ... not have index height expand and contract issues with
+     * animating, it would just be full height." The bar shared its scroller
+     * with the tab's destinations and began at the first track, wherever that
+     * was by then: 352 points shorter at rest than after a scroll.
      */
-    test('…and the lettered panel begins on the first track, not under the header', async () => {
+    test.each([['newest first', false], ['A to Z', true]])('the bar is one length from the first song to the last, %s', async (_, az) => {
       mockMusicPlayer.tracks = LETTERED();
-      const view = await render(<MusicVault onClose={jest.fn()} topInset={160} />);
-      await fireEvent.press(view.getByTestId('music-sort-toggle'));
-      await waitFor(() => expect(view.getByLabelText(/Sorted A to Z/)).toBeTruthy());
-      const topOf = () => Object.assign(
-        {}, ...[].concat(view.getByTestId('timeline-scrubber').props.style || []).flat(),
-      ).top;
-      // Unmeasured, it keeps the old bound — 8pt under the vault header.
-      expect(topOf()).toBe(168);
+      const view = await render(<MusicVault onClose={jest.fn()} topInset={160} bottomInset={96} />);
+      await openSongs(view);
+      if (az) await fireEvent.press(view.getByTestId('music-sort-toggle'));
+      const box = () => {
+        const flat = StyleSheet.flatten(view.getByTestId('timeline-scrubber').props.style);
+        return [flat.top, flat.bottom];
+      };
+      const list = view.getByTestId('music-songs-list');
       await act(async () => {
-        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 220 } } });
-        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
+        fireEvent(view.getByTestId('timeline-scrubber'), 'layout', { nativeEvent: { layout: { height: 700 } } });
+        fireEvent(list, 'layout', { nativeEvent: { layout: { height: 700, width: 390 } } });
+        fireEvent(list, 'contentSizeChange', 390, 1700);
       });
-      // …and with both halves in, the dock's room plus the header above
-      // the first track — the same 520 the line is drawn from.
-      expect(topOf()).toBe(520);
-      /**
-       * …AND IT GROWS BACK AS THE HEADER GOES. Mark, 2026-12-27:
-       * "stretch out as needed to fill full height on scroll up."
-       *
-       * In STEPS, because this one is a layout and not a transform: the
-       * letters are placed by the band's height, so the band has to be
-       * laid out again for them to move with it. Rounded UP, so the band
-       * is never shorter than the bar drawn in it.
-       */
-      const scrollTo = async (y) => act(async () => {
-        fireEvent.scroll(view.getByTestId('music-library-list'), {
-          nativeEvent: {
-            contentOffset: { y },
-            contentSize: { height: 4000, width: 402 },
-            layoutMeasurement: { height: 800, width: 402 },
-          },
+      const atRest = box();
+      // From the foot of the title to the foot of the screen.
+      expect(atRest).toEqual([4, 0]);
+      for (const y of [40, 200, 600, 1000]) {
+        await act(async () => {
+          fireEvent.scroll(list, { nativeEvent: {
+            contentOffset: { y }, contentSize: { height: 1700, width: 390 }, layoutMeasurement: { height: 700, width: 390 },
+          } });
         });
-      });
-      // 352 of room (520 − 168), hidden in 24pt steps: 100 scrolled leaves
-      // 252, which rounds up to the 264 step.
-      await scrollTo(100);
-      expect(topOf()).toBe(168 + 264);
-      await scrollTo(300);
-      expect(topOf()).toBe(168 + 72);
-      // …and past the header it is the full band, to the point.
-      await scrollTo(900);
-      expect(topOf()).toBe(168);
+        expect(box()).toEqual(atRest);
+      }
+      // …and its head is not walked up and down by the scroll any more.
+      for (const head of view.getAllByTestId('scrubber-rail-head')) {
+        expect(StyleSheet.flatten(head.props.style).transform).toBeUndefined();
+      }
+    });
+
+    test('the list knows where every song is before it has drawn it', async () => {
+      mockMusicPlayer.tracks = LETTERED();
+      const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
+      const { songRowHeight } = require('../MusicSongsPage');
+      const row = songRowHeight(1);
+      expect(row).toBe(64);
+      // Larger text makes a taller row, and the list is told so.
+      expect(songRowHeight(1.6)).toBeGreaterThan(row);
+      expect(view.getByTestId('music-songs-list').props.getItemLayout(null, 10))
+        .toEqual({ index: 10, length: row, offset: 10 * (row + StyleSheet.hairlineWidth) });
     });
 
     /**
@@ -1861,6 +1889,7 @@ describe('a track the library does not contain', () => {
     test('the rail mounts a real grab target, not just a lens', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} />);
+      await openSongs(view);
       const grab = view.getByTestId('scrubber-grab');
       expect(grab).toBeTruthy();
       // It is the slider, and it spans the rail rather than the handle.
@@ -1884,68 +1913,135 @@ describe('a track the library does not contain', () => {
       expect(flat.width).toBeGreaterThanOrEqual(28);
     });
 
-    /**
-     * WHERE THE LINE BEGINS, MEASURED — not scanned.
-     *
-     * Mark, 2026-12-26: "let the gradient and index scroll bar line be
-     * underneath transcript to start from there." The destination rows
-     * (Voice recordings … Transcribe) are the list's HEADER, so the thing
-     * that decides this is two layout passes multiplied out, and a source
-     * scan can only pin that the right names were used. This pins the
-     * number: the line's top edge lands on the first track's upper edge.
-     */
-    test('the line begins at the first TRACK, not at the first row', async () => {
-      mockMusicPlayer.tracks = LETTERED();
-      const { Animated } = require('react-native');
-      const scroll = new Animated.Value(0);
-      const view = await render(
-        <MusicVault onClose={jest.fn()} chromeScrollAnim={scroll} chromePx={scroll} />,
-      );
-      // The head is nothing until both halves have measured themselves.
-      await act(async () => {
-        fireEvent(view.getByTestId('music-chrome-dock'), 'layout', { nativeEvent: { layout: { height: 120 } } });
-        fireEvent(view.getByTestId('music-header-rows'), 'layout', { nativeEvent: { layout: { height: 300 } } });
-        fireEvent(view.getByTestId('timeline-scrubber'), 'layout', { nativeEvent: { layout: { height: 700 } } });
-      });
-      /**
-       * The drawn line is SHORTENED, not covered. Mark, 2026-12-26: "let
-       * the gradient overlay exist underneath transcript, recent and the
-       * various button overlays, and the search input." A cover cannot be
-       * underneath anything here — the strip is mounted after the list —
-       * so there is no cover and nothing of the page is painted over.
-       */
-      expect(view.queryByTestId('scrubber-head-cover')).toBeNull();
-      const flat = (node) => Object.assign({}, ...[].concat(node.props.style || []).flat());
-      const ramps = view.getAllByTestId('scrubber-rail-head');
-      // One ramp per drawn lane: the hairline at the bezel, and the track
-      // the handle rides. Both start at the same row or the two disagree.
-      expect(ramps).toHaveLength(2);
-      // The dock's reserved room PLUS the header above the first track —
-      // 120 alone was the bug, the line starting beside Voice recordings.
-      // Read off the ramp's resting offset, which IS the line's top edge.
-      const ramp = flat(ramps[0]);
-      const offsetAt = (style) => {
-        const t = (style.transform || []).find((x) => 'translateY' in x);
-        return t && t.translateY && typeof t.translateY.__getValue === 'function'
-          ? t.translateY.__getValue()
-          : t && t.translateY;
-      };
-      // 420 less the band's own top (topInset + 8, and topInset is 0 in
-      // this harness): the head is measured from where the RAIL starts,
-      // not from the screen's edge.
-      //
-      // Only the RESTING offset is measurable from here: the node is
-      // native-driven, so the host's style keeps the value it mounted with
-      // and `scroll.setValue` moves nothing a JS test can read. What that
-      // offset becomes under scroll is pinned in scrubberCost.scan instead
-      // — the interpolation that maps the scroll onto it, by name.
-      expect(offsetAt(ramp)).toBe(412);
-    });
-
     test('no rail while another vault page is the one on screen', async () => {
       mockMusicPlayer.tracks = LETTERED();
       const view = await render(<MusicVault onClose={jest.fn()} pageActive={false} />);
       expect(view.queryByTestId('timeline-scrubber')).toBeNull();
+      // Nor on the page of places, which has nothing to index.
+      const here = await render(<MusicVault onClose={jest.fn()} />);
+      expect(here.queryByTestId('timeline-scrubber')).toBeNull();
     });
+  });
+});
+
+/**
+ * ── THE MUSIC TAB, AS A PAGE OF PLACES ───────────────────────────────────
+ *
+ * Asked for 2026-12-31: "make a dashboard for the music tab, that lets you
+ * choose between all music and playlists to have the page be all the songs".
+ */
+describe('the page of places', () => {
+  const ORIGINAL_TRACKS = mockMusicPlayer.tracks;
+  beforeEach(() => { jest.clearAllMocks(); mockStore.clear(); mockMusicPlayer.ready = true; });
+  afterEach(() => {
+    mockMusicPlayer.tracks = ORIGINAL_TRACKS;
+    mockMusicPlayer.shuffle = false;
+    mockMusicPlayer.repeat = 'off';
+  });
+  const library = (n) => Array.from({ length: n }, (_, i) => ({
+    id: `t${i}`, filename: `${String.fromCharCode(90 - (i % 26))} song ${i}.mp3`, rawUrl: `/media/t${i}.mp3`,
+  }));
+
+  test('Songs is first, then the ways the same music is grouped', async () => {
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    const names = view.getAllByRole('button').map((n) => n.props.accessibilityLabel)
+      .filter((l) => /^(Songs|Playlists|Voice recordings|Transcribe)/.test(l || ''));
+    expect(names).toEqual(['Songs, 3', 'Playlists, 2', 'Voice recordings, 1', 'Transcribe audio']);
+  });
+
+  test('the newest twelve are under it, and play from there', async () => {
+    mockMusicPlayer.tracks = library(40);
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    expect(view.getByText('Recently added')).toBeTruthy();
+    expect(view.getAllByTestId(/^music-recent-/).length).toBeLessThanOrEqual(12);
+    await fireEvent.press(view.getByLabelText('Play Z song 0'));
+    expect(mockPlayMedia).toHaveBeenCalledWith('t0');
+  });
+
+  test('an empty library still has its places', async () => {
+    mockMusicPlayer.tracks = [];
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    expect(view.getByText(/No music yet/)).toBeTruthy();
+    expect(view.getByLabelText('Voice recordings, 1')).toBeTruthy();
+    expect(view.queryByText('Recently added')).toBeNull();
+  });
+
+  test('back from Songs is the page of places', async () => {
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
+    await fireEvent.press(view.getByLabelText('Back to music'));
+    await waitFor(() => expect(view.queryByTestId('music-songs-page')).toBeNull());
+    expect(view.getByTestId('music-songs-row')).toBeTruthy();
+  });
+
+  test('the order is remembered on the phone', async () => {
+    mockMusicPlayer.tracks = library(5);
+    const first = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(first);
+    await fireEvent.press(first.getByTestId('music-sort-toggle'));
+    await waitFor(() => expect([...mockStore.values()]).toContain('1'));
+    await first.unmount();
+    const again = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(again);
+    await waitFor(() => expect(again.getByLabelText(/Sorted A to Z/)).toBeTruthy());
+  });
+
+  test('A to Z, the queue is the list on screen, so Next is the row underneath', async () => {
+    mockMusicPlayer.tracks = library(5);
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
+    await fireEvent.press(view.getByTestId('music-sort-toggle'));
+    await fireEvent.press(view.getByTestId('music-songs-play'));
+    const [rows, id] = mockPlayRows.mock.calls[0];
+    expect(rows.map((t) => t.id)).toEqual(['t4', 't3', 't2', 't1', 't0']);
+    expect(id).toBe('t4');
+  });
+
+  test('Play goes from the top and in order; Shuffle turns shuffle on', async () => {
+    const toggle = jest.fn();
+    mockMusicPlayer.toggleShuffle = toggle;
+    mockMusicPlayer.shuffle = true;
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    await openSongs(view);
+    await fireEvent.press(view.getByTestId('music-songs-play'));
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledWith('one');
+    // Already on: a press must not turn it off.
+    await fireEvent.press(view.getByTestId('music-songs-shuffle'));
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(mockPlayMedia).toHaveBeenCalledTimes(2);
+    delete mockMusicPlayer.toggleShuffle;
+  });
+
+  test('Next is alive on the last song while the queue goes round', async () => {
+    mockMusicPlayer.activeTrack = { mediaId: 'three', title: 'Third', artist: 'Turtle Music' };
+    mockMusicPlayer.repeat = 'all';
+    const view = await render(<MusicVault onClose={jest.fn()} />);
+    expect(view.getByLabelText('Next track').props.accessibilityState?.disabled).toBeFalsy();
+  });
+
+  test('its pages go when another tab of the Library comes to the front', async () => {
+    const view = await render(<MusicVault pageActive />);
+    await openSongs(view);
+    await view.rerender(<MusicBallProvider><MusicVault pageActive={false} /></MusicBallProvider>);
+    await waitFor(() => expect(view.queryByTestId('music-songs-page')).toBeNull());
+  });
+
+  test('its pages are drawn by the gallery, over its title, with the navbar left alone', async () => {
+    const { ScreenPortalHost, ScreenPortalProvider } = require('../../../../components/ScreenPortal');
+    const { View } = require('react-native');
+    const view = await render(
+      <ScreenPortalProvider>
+        <View testID="in-the-pager"><MusicVault /></View>
+        <View testID="over-the-page"><ScreenPortalHost /></View>
+      </ScreenPortalProvider>,
+    );
+    await openSongs(view);
+    const { within } = require('@testing-library/react-native');
+    expect(within(view.getByTestId('over-the-page')).getByTestId('music-songs-page')).toBeTruthy();
+    expect(within(view.getByTestId('in-the-pager')).queryByTestId('music-songs-page')).toBeNull();
+    // The ⋯ of a row on it opens over it, in the same place.
+    await fireEvent.press(view.getByLabelText('Options for First'));
+    expect(within(view.getByTestId('over-the-page')).getByText('Add to playlist')).toBeTruthy();
   });
 });
