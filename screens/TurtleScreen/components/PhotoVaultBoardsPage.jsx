@@ -93,14 +93,18 @@ const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
 const LIST_WINDOW = 41;
 
 /**
- * Rows built at a time while the page fills in, and how long between.
+ * …but not while it is moving. The page opens with the rows around the screen
+ * (OPENING_WINDOW screens, a few rows at a time so each fits in a frame), and
+ * builds the rest in ONE go the first time it has been still for REST_MS.
  *
- * A row costs the main thread about 2ms, so the default ten at a time is a
- * frame and a half: a fling in the page's first seconds ran at 26 to 42 frames
- * a second. Three fit inside a frame, with room for the scroll.
+ * One go, because every batch pays for a walk, a diff and a layout of the whole
+ * page on top of its rows. Building from the moment the page opened ran a fling
+ * in its first seconds at 26 to 42 frames a second in tens, 40 to 51 in threes.
  */
-const BUILD_ROWS = 3;
-const BUILD_EVERY_MS = 16;
+const OPENING_WINDOW = 5;
+const OPENING_ROWS = 3;
+const REST_MS = 250;
+const ALL_ROWS = 1000;
 
 /** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
 const STRETCH = 10;
@@ -339,6 +343,22 @@ const PhotoVaultBoardsPage = forwardRef(({
     lift,
   });
   const { searching, displayQuery, displayItems: displayBoards } = search;
+
+  // Whether the rest of the library may be built: see OPENING_WINDOW. Asked
+  // again for each list, since a change of layout or a search mounts a new one.
+  const panels = !searching && columns === 1;
+  const [buildAll, setBuildAll] = useState(false);
+  const restTimer = useRef(null);
+  const moving = useCallback(() => clearTimeout(restTimer.current), []);
+  const resting = useCallback(() => {
+    clearTimeout(restTimer.current);
+    restTimer.current = setTimeout(() => setBuildAll(true), REST_MS);
+  }, []);
+  useEffect(() => {
+    setBuildAll(false);
+    if (panels && hasLoadedAlbums) resting();
+    return moving;
+  }, [panels, hasLoadedAlbums, moving, resting]);
 
   /**
    * Opening a result ends the typing, so the keyboard goes — the board you were
@@ -808,16 +828,19 @@ const PhotoVaultBoardsPage = forwardRef(({
         viewabilityConfig={VIEWABILITY}
         // Panels only: two-up cards and search rows are other shapes, and far
         // fewer of them are ever mounted.
-        windowSize={!searching && columns === 1 ? LIST_WINDOW : undefined}
-        maxToRenderPerBatch={!searching && columns === 1 ? BUILD_ROWS : undefined}
-        updateCellsBatchingPeriod={!searching && columns === 1 ? BUILD_EVERY_MS : undefined}
+        windowSize={panels ? (buildAll ? LIST_WINDOW : OPENING_WINDOW) : undefined}
+        maxToRenderPerBatch={panels ? (buildAll ? ALL_ROWS : OPENING_ROWS) : undefined}
+        onScrollBeginDrag={panels ? moving : undefined}
+        onMomentumScrollBegin={panels ? moving : undefined}
+        onScrollEndDrag={panels ? resting : undefined}
+        onMomentumScrollEnd={panels ? resting : undefined}
         // The third part of keeping every row mounted. On each commit and each
         // step of a scroll React Native walks every view in the list; told
         // this, it takes a row that is off screen out of the page and does not
         // look inside it. 60% of the main thread in a fling without it.
         // Never flips on a mounted list: `key` changes with the layout.
-        removeClippedSubviews={!searching && columns === 1}
-        getItemLayout={!searching && columns === 1 ? panelLayout : undefined}
+        removeClippedSubviews={panels}
+        getItemLayout={panels ? panelLayout : undefined}
         // The chrome rides an Animated.event on this prop. Left at the default
         // iOS coalesces scroll events down to a trickle, and one-for-one
         // tracking of a signal that only arrives now and then is a header that

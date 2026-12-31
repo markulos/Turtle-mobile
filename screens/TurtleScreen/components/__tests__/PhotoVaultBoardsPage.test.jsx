@@ -352,6 +352,7 @@ describe('PhotoVaultBoardsPage', () => {
       const ref = React.createRef();
       const { view } = await renderPage({ ref });
       await fireEvent(view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
+      await waitFor(() => expect(ref.current.props.windowSize).toBeGreaterThan(5));
       const { getItemLayout, windowSize, contentContainerStyle } = ref.current.props;
       const above = 300 + StyleSheet.flatten(contentContainerStyle).paddingTop;
       const slot = StyleSheet.flatten(view.getByTestId('board-slot').props.style);
@@ -373,6 +374,34 @@ describe('PhotoVaultBoardsPage', () => {
       const found = React.createRef();
       await renderPage({ ref: found, query: 'warm' });
       expect(found.current.props.getItemLayout).toBeUndefined();
+    });
+
+    test('the rest of the library is built when the list is still, never while it moves', async () => {
+      jest.useFakeTimers();
+      try {
+        const ref = React.createRef();
+        await renderPage({ ref });
+        const list = () => ref.current.props;
+        const wait = (ms) => act(async () => { jest.advanceTimersByTime(ms); });
+        expect(list().windowSize).toBe(5);
+
+        // A finger lands before it was still for long enough, then flings.
+        await wait(200);
+        await act(async () => list().onScrollBeginDrag());
+        await wait(2000);
+        await act(async () => list().onScrollEndDrag());
+        await act(async () => list().onMomentumScrollBegin());
+        await wait(2000);
+        expect(list().windowSize).toBe(5);
+
+        await act(async () => list().onMomentumScrollEnd());
+        await wait(300);
+        // Everything, and in one go.
+        expect(list().windowSize).toBeGreaterThan(30);
+        expect(list().maxToRenderPerBatch).toBeGreaterThan(300);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     test('a panel is as tall as its pictures, until big text needs more', () => {
