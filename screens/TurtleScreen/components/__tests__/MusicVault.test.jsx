@@ -109,7 +109,6 @@ jest.mock('../../../../context/ThemeContext', () => ({
   }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
-  SafeAreaInsetsContext: require('react').createContext(null),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -121,6 +120,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
 }));
 jest.mock('@react-navigation/native', () => ({
+  NavigationContext: require('react').createContext(null),
   /**
    * AN EFFECT, not a call during render.
    *

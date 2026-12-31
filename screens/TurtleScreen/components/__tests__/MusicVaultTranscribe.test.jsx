@@ -100,11 +100,11 @@ jest.mock('../../../../context/ThemeContext', () => ({
   }),
 }));
 jest.mock('react-native-safe-area-context', () => ({
-  SafeAreaInsetsContext: require('react').createContext(null),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('@react-navigation/native', () => ({
+  NavigationContext: require('react').createContext(null),
   // An EFFECT, not a call during render — the real hook runs on focus and
   // re-runs only when the callback changes, so `(cb) => cb()` made every
   // render look like a focus and broke the moment anything re-rendered.
