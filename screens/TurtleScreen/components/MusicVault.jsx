@@ -3426,6 +3426,10 @@ export default function MusicVault({
           // See LIST_WINDOW: the library is the only list here long enough for
           // the defaults to matter, and it is the one Mark is scrolling.
           windowSize={LIST_WINDOW}
+          // The window's other half: iOS walks every mounted row of every list
+          // on each commit, and a row that is off screen is now one rectangle
+          // test. The Boards page has had this since 2026-12-30.
+          removeClippedSubviews
           initialNumToRender={LIST_INITIAL}
           maxToRenderPerBatch={LIST_BATCH}
           // NO `getItemLayout`, and that is a decision rather than an

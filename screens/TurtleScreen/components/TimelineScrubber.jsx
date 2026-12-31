@@ -32,7 +32,9 @@
  *   topInset / bottomInset — rail bounds
  *   accent — thumb color;  dark — theme mode for contrast chrome
  */
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import React, {
+  memo, useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 // TextInput is not a field here: the month label is an Animated TextInput
 // driven by the ReText pattern, so the worklet can write it without a React
 // render. It never carries a placeholder.
@@ -60,6 +62,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Defs, LinearGradient as SvgGradient, Path, Stop } from 'react-native-svg';
 // The agenda's swerve, solved once and shared. See the LUMP block below.
 import notchGeometry, { notchAnchor } from '../../../utils/notchProfile';
+import { rideNode } from '../../../utils/railRide';
 import { snapPixel } from '../../../utils/snapPixel';
 
 // Haptics: expo-haptics once the dev app is rebuilt with it; a 4ms vibration
@@ -1356,6 +1359,45 @@ const TimelineScrubber = ({
   const slotFracs = useMemo(() => marks.map((m) => m.frac), [marks]);
 
   /**
+   * ── WHO MOVES THE MARK ───────────────────────────────────────────────
+   *
+   * At rest, the LIST does. The mark follows a scroll, so it moves on every
+   * frame of one, and through Reanimated each of those moves is a commit of
+   * the whole view tree on the main thread: 24 to 30 a second on the Music
+   * list, plus the worklets that work it out, a quarter of a second of every
+   * second of a fling (test phone, 2026-12-30). A native-driver transform on
+   * the list's own offset moves the same view with no commit at all.
+   *
+   * In a hand, Reanimated does, exactly as before: the finger owns the
+   * position then, and the list only follows it. See `held`.
+   *
+   * Only for the plain order. The lettered one runs at a different speed
+   * inside every letter and is smoothed by a spring (see `slotY`), which the
+   * native value cannot do; there, and with no offset to ride, the mark is
+   * Reanimated's all the time.
+   */
+  const rideOffset = (indexBar && !hasSlots && !inverted && headStart?.offset) || null;
+  const rides = !!rideOffset;
+  // The list's travel as a native node, so a list that grows while its rows
+  // are measured moves the mark without this component rendering.
+  const maxNode = useRef(null);
+  if (!maxNode.current) maxNode.current = new RNAnimated.Value(1);
+  const setRideMax = useCallback((max) => {
+    maxNode.current.setValue(Math.max(1, Number(max) || 1));
+  }, []);
+  useAnimatedReaction(
+    () => maxScroll.value,
+    (max, prev) => { if (max !== prev) runOnJS(setRideMax)(max); },
+    [setRideMax],
+  );
+  const ride = useMemo(() => {
+    if (!rideOffset) return null;
+    return {
+      transform: [{ translateY: rideNode(rideOffset, maxNode.current, slotTop, slotRun) }],
+    };
+  }, [rideOffset, slotTop, slotRun]);
+
+  /**
    * The slot geometry reaches the gesture through a SHARED VALUE, not through
    * its dependency array, and that is deliberate.
    *
@@ -1953,7 +1995,31 @@ const TimelineScrubber = ({
    * exponential follower driven from the reaction — stops updating the
    * moment the scroll stops and therefore parks off-target.
    */
-  const slotY = useDerivedValue(() => withSpring(slotPos.value, SLOT_SPRING));
+  // The hand's from the moment it lands until the release has settled: the
+  // list has arrived where the finger left it and the grip has shrunk back to
+  // the dot, so the two marks are the same picture when they change places.
+  const held = useDerivedValue(() => (
+    !rides
+    || dragging.value === 1
+    || settling.value > 0.5
+    || handleScale.value > HANDLE_REST_S + 0.01
+  ));
+  const slotY = useDerivedValue(() => (
+    held.value ? withSpring(slotPos.value, SLOT_SPRING) : slotPos.value
+  ));
+  // The one position the three marks below read. Still while the list has the
+  // mark, so not one of them runs on a scroll frame then.
+  const markY = useDerivedValue(() => (
+    held.value ? snapPixel(slotTop + slotY.value * slotStep, PIXELS) : 0
+  ));
+  // A value waiting under `withDelay` is written on every frame it waits.
+  const flash = useDerivedValue(() => Math.round(markFlash.value * 50) / 50);
+  const restStyle = useAnimatedStyle(() => ({ opacity: held.value ? 0 : 1 }));
+  /** The month a scroll crosses, said by the mark the list is moving. */
+  const restCalloutStyle = useAnimatedStyle(() => ({
+    opacity: held.value ? 0 : flash.value,
+    transform: [{ translateX: (1 - flash.value) * CALLOUT_TRAVEL }],
+  }));
 
   // The same slot the lens lands on, which is the whole point: a readout
   // anchored to the letter cannot drift from the letter. Written out in both
@@ -1965,7 +2031,7 @@ const TimelineScrubber = ({
       // The profile is centred in its own box, so the box is centred on the
       // slot — that is what puts the tip exactly beside the letter. The
       // CONTINUOUS slot, so it travels while you scroll through one letter.
-      { translateY: slotTop + slotY.value * slotStep - LUMP.span / 2 },
+      { translateY: markY.value - LUMP.span / 2 },
       { translateX: notchAnchor(LUMP.edgeX, LUMP.svgW, lumpGrow.value) },
       { scaleX: lumpGrow.value },
     ],
@@ -1992,12 +2058,12 @@ const TimelineScrubber = ({
     // finger down — so a max is the whole arbitration.
     const out = Math.max(
       Math.max(0, Math.min(1, lumpOpen.value / (LUMP_OPEN_S - 1))),
-      markFlash.value,
+      flash.value,
     );
     return {
-      opacity: out,
+      opacity: held.value ? out : 0,
       transform: [
-        { translateY: slotTop + slotY.value * slotStep - CALLOUT_H / 2 },
+        { translateY: markY.value - CALLOUT_H / 2 },
         { translateX: (1 - out) * CALLOUT_TRAVEL },
       ],
     };
@@ -2042,8 +2108,9 @@ const TimelineScrubber = ({
    * Centred on its own height, which is the only thing that differs.
    */
   const handleStyle = useAnimatedStyle(() => ({
+    opacity: held.value ? 1 : 0,
     transform: [
-      { translateY: slotTop + slotY.value * slotStep - HANDLE_D / 2 },
+      { translateY: markY.value - HANDLE_D / 2 },
       // scaleY, not scale: the width is the TRACK's and must not move with
       // the grip. A drag makes the thumb longer, not fatter.
       { scaleY: handleScale.value },
@@ -2065,6 +2132,7 @@ const TimelineScrubber = ({
   }));
 
   const labelProps = useAnimatedProps(() => ({ text: labelText.value }));
+  const restLabelProps = useAnimatedProps(() => ({ text: labelText.value }));
   const countProps = useAnimatedProps(() => ({ text: countText.value }));
 
   // A glyph's box or a word's. Declared, never measured — see CALLOUT_W_DATE.
@@ -2320,6 +2388,28 @@ const TimelineScrubber = ({
               underlineColorAndroid="transparent"
             />
           </Reanimated.View>
+          {/* The same reading while the list is moving the mark. */}
+          {ride ? (
+            <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, ride]}>
+              <Reanimated.View
+                pointerEvents="none"
+                style={[
+                  styles.callout,
+                  styles.restCallout,
+                  { right: CALLOUT_LINE_RIGHT, width: readoutW },
+                  restCalloutStyle,
+                ]}
+              >
+                <AnimatedTextInput
+                  editable={false}
+                  defaultValue=""
+                  animatedProps={restLabelProps}
+                  style={[styles.calloutLetter, { width: readoutW, fontSize: readoutFont }]}
+                  underlineColorAndroid="transparent"
+                />
+              </Reanimated.View>
+            </RNAnimated.View>
+          ) : null}
         </>
       ) : null}
 
@@ -2468,6 +2558,14 @@ const TimelineScrubber = ({
               pointerEvents="none"
               style={[styles.handle, { right: HANDLE_LANE, backgroundColor: handleInk }, handleStyle]}
             />
+            {/* The dot at rest, moved by the list itself. See rideOffset. */}
+            {ride ? (
+              <Reanimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, restStyle]}>
+                <RNAnimated.View pointerEvents="none" style={[StyleSheet.absoluteFill, ride]}>
+                  <View style={[styles.handle, styles.restHandle, { right: HANDLE_LANE, backgroundColor: handleInk }]} />
+                </RNAnimated.View>
+              </Reanimated.View>
+            ) : null}
             </RNAnimated.View>
           ) : null}
         </>
@@ -2716,6 +2814,10 @@ const styles = StyleSheet.create({
     // Capsule ends, so it is the same shape at every length.
     borderRadius: HANDLE_W / 2,
   },
+  // Centred on the ridden point by layout, so the native transform is the
+  // position and nothing else.
+  restHandle: { top: -HANDLE_D / 2, transform: [{ scaleY: HANDLE_REST_S }] },
+  restCallout: { top: -CALLOUT_H / 2 },
   tickRow: {
     position: 'absolute',
     right: 0,

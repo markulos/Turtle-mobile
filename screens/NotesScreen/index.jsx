@@ -1425,6 +1425,9 @@ export default function NotesScreen() {
         // whichever page you're scrolling extends it for all three.
         onEndReached={loadMoreNotes}
         onEndReachedThreshold={0.6}
+        // iOS walks every mounted row of every list on each commit, whichever
+        // tab is showing. A row off screen is one rectangle test with this.
+        removeClippedSubviews
         // The thumbnail batch lands AFTER the rows are mounted, and `data` does
         // not change when it does — without this the pictures would wait for
         // some unrelated re-render to appear.

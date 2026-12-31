@@ -92,6 +92,48 @@ describe('the rail’s per-frame worklets', () => {
     expect(SCRUB_CODE).toMatch(/const bubbleY = useDerivedValue\([\s\S]{0,320}snapPixel\(/);
   });
 
+  /**
+   * THE INDEX RAIL, WHILE NOBODY HOLDS IT.
+   *
+   * Measured on the test phone, Music list, 2026-12-30: 24 to 30 commits a
+   * second came from this rail (105 ms of the main thread) and about 145 ms
+   * more went to running and applying its styles. Its dot really does move on
+   * every frame of a scroll, so rounding cannot help it: it rides the LIST'S
+   * native scroll value, which moves a view without a commit. Reanimated owns
+   * the mark only while a hand does.
+   */
+  test('THE INDEX RAIL’S MARK RIDES THE NATIVE SCROLL UNTIL IT IS HELD', () => {
+    // The native position: the list's own offset over its own travel.
+    expect(SCRUB_CODE).toMatch(/translateY: rideNode\(rideOffset, maxNode\.current, slotTop, slotRun\)/);
+    expect(SCRUB_CODE).toMatch(/const rideOffset = \(indexBar && !hasSlots && !inverted && headStart\?\.offset\) \|\| null;/);
+    expect(SCRUB_CODE).toMatch(/const held = useDerivedValue\(/);
+    // The one position the three held styles read, and it stands still at rest.
+    expect(SCRUB_CODE).toMatch(/const markY = useDerivedValue\(\(\) => \(\s*held\.value \? snapPixel\(slotTop \+ slotY\.value \* slotStep, PIXELS\) : 0/);
+    ['lumpStyle', 'calloutStyle', 'handleStyle'].forEach((name) => {
+      const body = codeOnly(styleBody(name));
+      expect(body).toMatch(/markY\.value/);
+      expect(body).not.toMatch(/\b(slotY|slotPos|visible|frac|scrollY|awake|markFlash)\.value/);
+    });
+    // …and no spring is built for a mark nobody is holding.
+    expect(SCRUB_CODE).toMatch(/const slotY = useDerivedValue\(\(\) => \(\s*held\.value \? withSpring\(slotPos\.value, SLOT_SPRING\) : slotPos\.value/);
+  });
+
+  test('…and is the hand’s until the release has settled, so the swap is never seen', () => {
+    const body = SCRUB_CODE.slice(SCRUB_CODE.indexOf('const held = useDerivedValue('));
+    const first = body.slice(0, body.indexOf(');'));
+    expect(first).toMatch(/dragging\.value === 1/);
+    expect(first).toMatch(/settling\.value > 0\.5/);
+    expect(first).toMatch(/handleScale\.value > HANDLE_REST_S/);
+    // Without a native value to ride (lettered order, a search, a caller that
+    // passes none) the mark is always the hand's, exactly as it was.
+    expect(first).toMatch(/!rides/);
+  });
+
+  test('a waiting flash is not a commit per frame', () => {
+    expect(SCRUB_CODE).toMatch(/const flash = useDerivedValue\(\(\) => Math\.round\(markFlash\.value \* 50\) \/ 50\)/);
+    expect(codeOnly(styleBody('restCalloutStyle'))).not.toMatch(/markFlash\.value/);
+  });
+
   test('countStyle MAY keep its timings — it only moves when dragging does', () => {
     // Not an oversight: this one reads `dragging` and nothing else, so it is
     // evaluated twice a drag rather than per frame. The rule above is about
@@ -183,6 +225,24 @@ describe('how much of the music library stays mounted', () => {
     expect(Number(/const LIST_BATCH = (\d+)/.exec(MUSIC)[1])).toBeLessThan(10);
     // …but not so tight that a fling outruns it and trades jitter for blanks.
     expect(Number(/const LIST_WINDOW = (\d+)/.exec(MUSIC)[1])).toBeGreaterThanOrEqual(9);
+  });
+
+  /**
+   * On every commit iOS walks each view under each scroll view. This list
+   * keeps about eleven screens of rows mounted, twelve views a row; told
+   * this, a row that is off screen is one rectangle test instead.
+   */
+  test('the library list’s off-screen rows are not walked', () => {
+    const at = MUSIC.indexOf('testID="music-library-list"');
+    expect(MUSIC.slice(at, MUSIC.indexOf('/>', MUSIC.indexOf('windowSize={LIST_WINDOW}', at)))).toMatch(/^\s*removeClippedSubviews$/m);
+  });
+
+  test('…nor are the Notes pages’, which stay mounted behind every other tab', () => {
+    // Opening Notes once doubled the walk on the Music page (1.8 to 3.6 ms a
+    // commit, test phone 2026-12-30): a tab nobody is looking at is still in it.
+    const notes = codeOnly(fs.readFileSync(path.resolve(DIR, '../../NotesScreen/index.jsx'), 'utf8').replace(/\r\n/g, '\n'));
+    const list = notes.slice(notes.indexOf('onEndReached={loadMoreNotes}') - 1200, notes.indexOf('extraData={noteThumbs}'));
+    expect(list).toMatch(/^\s*removeClippedSubviews$/m);
   });
 
   test('NO LIST BUILDS ITS SEPARATOR INLINE', () => {
@@ -604,7 +664,7 @@ describe('the index bar sizes and spaces itself', () => {
    * shared expression is what is pinned.
    */
   test('the lump reads off the same slot the lens sits on', () => {
-    const anchored = SCRUB.match(/translateY: slotTop \+ slotY\.value \* slotStep/g) || [];
+    const anchored = SCRUB.match(/translateY: markY\.value/g) || [];
     // The lens, the lump, and the lump's reading — all three.
     expect(anchored.length).toBeGreaterThanOrEqual(3);
     // And the fraction-driven bubble is the HAIRLINE rail's only, never the
@@ -1164,7 +1224,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB).toMatch(/const slotStep = hasSlots \? Math\.max\(1, slotRun \/ \(slotCount - 1\)\) : slotRun;/);
     // Still exactly one anchor expression, read by the lens, the swerve and
     // the readout.
-    const anchored = SCRUB.match(/translateY: slotTop \+ slotY\.value \* slotStep/g) || [];
+    const anchored = SCRUB.match(/translateY: markY\.value/g) || [];
     expect(anchored.length).toBeGreaterThanOrEqual(3);
     // And the drag maps to the HANDLE's travel, not the photo thumb's, or
     // the mark outruns the finger.
@@ -1292,7 +1352,7 @@ describe('the index bar sizes and spaces itself', () => {
     expect(SCRUB.slice(handleAt - 200, handleAt)).toMatch(/pointerEvents="none"/);
     // …and it rides the same point the notch does, so the two move as one.
     expect(SCRUB).toMatch(
-      /transform: \[\s*\n\s*\{ translateY: slotTop \+ slotY\.value \* slotStep - HANDLE_D \/ 2 \},/,
+      /transform: \[\s*\n\s*\{ translateY: markY\.value - HANDLE_D \/ 2 \},/,
     );
   });
 
