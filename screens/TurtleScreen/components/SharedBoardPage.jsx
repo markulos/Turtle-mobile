@@ -53,6 +53,7 @@ import { decodeBoards } from '../../../utils/canvasDoc';
 import { mediaUrlFor } from '../../../utils/canvasView';
 import { tapHaptic, notifyHaptic } from '../../../utils/haptics';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { useUsagePage } from '../../../services/usageReport';
 import { boardKey, itemsPath, leavePath, peopleLine, skippedLine } from '../../../utils/sharedBoards';
 
 const COLUMNS = 3;
@@ -269,6 +270,7 @@ export default function SharedBoardPage({
   /** (name) => void: who is on a photo board of mine. */
   onManagePeople,
 }) {
+  useUsagePage(visible ? 'shared' : null, 'Photos');
   const [type, setType] = useState('media');
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);

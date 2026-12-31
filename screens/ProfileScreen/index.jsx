@@ -37,6 +37,7 @@ import FriendChatPage from './components/FriendChatPage';
 // Every conversation you have, in one list — the door that was missing. The
 // pond has answered `GET /messages` the whole time; nothing called it.
 import MessagesPage from './components/MessagesPage';
+import { useUsagePage } from '../../services/usageReport';
 import NotificationsPage from './components/NotificationsPage';
 import DirectMessageIcon from '../../components/DirectMessageIcon';
 import { badgeText, threadRows, unreadCount, unreadLabel } from '../../utils/messageThreads';
@@ -215,6 +216,11 @@ export default function ProfileScreen() {
   const [pendingFriends, setPendingFriends] = useState([]);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [convosOpen, setConvosOpen] = useState(false);
+  // Pages over Profile that are features of their own, for the pond's usage counts.
+  useUsagePage(messagesOpen || chatFriend ? 'messages' : null, 'Profile');
+  useUsagePage(vaultOpen ? 'vault' : null, 'Profile');
+  useUsagePage(convosOpen ? 'chat' : null, 'Profile');
+  useUsagePage(notificationsOpen ? 'notifications' : null, 'Profile');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [turtle3dOpen, setTurtle3dOpen] = useState(false);

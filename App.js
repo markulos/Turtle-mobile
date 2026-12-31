@@ -101,6 +101,8 @@ import FocusChrome from './components/FocusChrome';
 import MessageNotifications from './components/MessageNotifications';
 import DownloadNotifications from './components/DownloadNotifications';
 import AttentionSync from './components/AttentionSync';
+import UsageSync from './components/UsageSync';
+import { usageReport } from './services/usageReport';
 import DeviceCalendarSync from './components/DeviceCalendarSync';
 import LaunchUpdateCheck from './components/LaunchUpdateCheck';
 import { attentionSummary, hasAttention, useAttention } from './utils/attention';
@@ -822,6 +824,7 @@ function AppContent() {
         // freeze anywhere else filed as a bare "app" with nothing to go on.
         onReady={() => {
           gestureProbe.setScope('Tasks');
+          usageReport.tab('Tasks');
           // A tap that launched the app from cold was handled before this
           // existed, and parked the tab it wanted. This is where it lands.
           flushPendingNavigation();
@@ -833,6 +836,7 @@ function AppContent() {
           // …and the same to the telemetry that actually ships. A js_stall
           // with no screen on it is a number you can only watch.
           setPerfScope(route?.name || null);
+          usageReport.tab(route?.name);
         }}
       >
         {/* Times every commit under the navigator, so a stall on any screen
@@ -1006,6 +1010,7 @@ export default function App() {
                             counted from here because the Profile tab is lazy and cannot
                             know what is waiting on it until it has been opened. */}
                         <ErrorBoundary label="attention sync" fallback={null}><AttentionSync /></ErrorBoundary>
+                        <ErrorBoundary label="usage" fallback={null}><UsageSync /></ErrorBoundary>
                         <ErrorBoundary label="device calendar sync" fallback={null}><DeviceCalendarSync /></ErrorBoundary>
                         {/* A newer app update is fetched quietly after launch, and once
                             it is on the phone this offers it: one button, which

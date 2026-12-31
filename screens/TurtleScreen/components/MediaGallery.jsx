@@ -143,6 +143,7 @@ import AlbumActionsSheet from './AlbumActionsSheet';
 import ImageEditor from './ImageEditor';
 import ShareInsightsPage from './ShareInsightsPage';
 import SharedBoardPage from './SharedBoardPage';
+import { useUsagePage } from '../../../services/usageReport';
 import {
   buildPhotoVaultBoards, keepSameBoards,
   formatBoardMetadata,
@@ -411,6 +412,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // video preview, scroll bookkeeping, viewability. Deriving it keeps every one
   // of those correct now that the grid is a pushed page instead of a tab.
   const activeTab = photosOpen ? 'uploads' : pagerTab;
+  // For the pond's usage counts: the parts of the Library that are features of their own.
+  useUsagePage(canvasesOpen ? 'canvas' : ['music', 'files'].includes(activeTab) ? activeTab : null, 'Photos');
   // "Jump to newest" pill — shown once the uploads grid is scrolled a screenful
   // away from the newest item (offset 0 = newest, since the grid is scaleY(-1)).
   // A LIVE VALUE, not state of this component (utils/liveValue): it flips as

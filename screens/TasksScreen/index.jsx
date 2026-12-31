@@ -200,6 +200,7 @@ import TaskInspectorSheet from './components/TaskInspectorSheet';
 import SchedulePickerSheet from './components/SchedulePickerSheet';
 import OverviewPage from './components/OverviewPage';
 import FocusPage from './components/FocusPage';
+import { useUsagePage } from '../../services/usageReport';
 import { mergeFocusLog } from './utils/focusStats';
 // So a block started from the Focus tab still pings THIS device when it ends.
 import { getExpoPushTokenSafe } from '../../services/vaultPush';
@@ -730,6 +731,7 @@ export default function TasksScreen() {
   // from the loaded tasks — no extra fetch needed.
   const [selectedOwners, setSelectedOwners] = useState([]);
   const [viewMode, setViewMode] = useState(DEFAULT_VIEW); // see VIEW_PAGES
+  useUsagePage(viewMode === 'focus' ? 'pomodoro' : null, 'Tasks');
   // Read by the pager's one-shot seed, which runs in an onLayout callback that
   // must not be rebuilt every time the mode changes.
   const viewModeRef = useRef(viewMode);

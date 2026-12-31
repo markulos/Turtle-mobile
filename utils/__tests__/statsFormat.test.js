@@ -38,6 +38,12 @@ describe('formatBytes', () => {
     expect(formatBytes(1024 * 1024 * 2.5)).toBe('2.5 MB');
   });
 
+  it('keeps the zeros that are part of the number', () => {
+    expect(formatBytes(600 * 1024 ** 3)).toBe('600 GB');
+    expect(formatBytes(100 * 1024 ** 2)).toBe('100 MB');
+    expect(formatBytes(10 * 1024 ** 3)).toBe('10 GB');
+  });
+
   it('treats junk as nothing rather than printing NaN', () => {
     expect(formatBytes(null)).toBe('0 B');
     expect(formatBytes(undefined)).toBe('0 B');
