@@ -316,6 +316,11 @@ repo skill (loaded before any UI work) and by review.
   Use it on anything inside a scrolling or paging surface. NOT on stationary controls — a composer's
   send key, a dialog button — where the press cannot be the start of a scroll and the delay only adds
   lag. Pinned by `utils/__tests__/pressBehavior.test.jsx`.
+  **On by default everywhere since 2026-12-30.** `utils/tapRule`, installed first thing in `App.js`,
+  puts 1 and 3 on every Pressable, Touchable and pressable Text by patching React Native's own
+  `Pressability`, so a new control needs nothing. To be told about a finger the moment it lands (a
+  drag-select anchor), pass `unstable_pressDelay={0}` / `delayPressIn={0}`. A `Gesture.Tap()` is not
+  covered: give it `.maxDistance(TAP_SLOP)`, which `utils/__tests__/tapRule.test.jsx` checks.
 - **ONE DRAG HAS ONE OWNER — closing a page is never also paging inside it.** Every pushed
   page closes on a rightward drag from the left panel (`EdgeSwipePage`, 40% of the screen).
   That is the same finger movement as swiping a horizontal pager back a page. Where the two

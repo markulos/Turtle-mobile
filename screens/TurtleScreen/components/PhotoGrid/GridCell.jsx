@@ -343,6 +343,9 @@ export const GridItem = React.memo(({ item: slotItem, openViewer, handleDelete, 
           openViewer(item, tap);
         }
       }}
+      // At once, not after the app-wide press delay (utils/tapRule): this is
+      // where a drag-select starts from, and a quick swipe would beat it.
+      unstable_pressDelay={0}
       onPressIn={(e) => onTouchDown?.(gridIndex, e.nativeEvent.pageX, e.nativeEvent.pageY)}
       onLongPress={() => !isSelectMode && handleDelete(item.id)}
     >

@@ -43,6 +43,7 @@ import { sweepTransientCaches } from '../../../utils/cacheManager';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
+import { TAP_SLOP } from '../../../utils/pressBehavior';
 // Dev-only responsiveness watchdog — every call below compiles to an immediate
 // return in a release build (see utils/gestureProbe).
 import gestureProbe from '../../../utils/gestureProbe';
@@ -1465,6 +1466,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // swallow a tap meant for the board underneath it.
     .enabled(showBoardsTop)
     .maxDuration(600)
+    .maxDistance(TAP_SLOP)
     .onBegin(() => pressBoardsTop(true))
     .onFinalize(() => pressBoardsTop(false))
     .onEnd(jumpBoardsToTop), [showBoardsTop, jumpBoardsToTop, pressBoardsTop]);

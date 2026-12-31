@@ -20,6 +20,10 @@ import { markGesture } from './haptics';
  * well outside the element by default, so sliding a finger off a row and
  * releasing still counted as a tap on it.
  *
+ * THE WHOLE APP HAS BOTH HALVES BY DEFAULT since 2026-12-30: `utils/tapRule`
+ * puts the delay and the TAP_SLOP limit on every control at once. What is left
+ * to spread these for is the tight retention below.
+ *
  * Usage — spread onto the touchable, before any prop you want to override:
  *   <TouchableOpacity {...TAP_ONLY} onPress={...} />
  *   <Pressable {...TAP_ONLY_PRESSABLE} onPress={...} />
@@ -31,7 +35,7 @@ import { markGesture } from './haptics';
 
 // Long enough that a scroll has taken the responder, short enough to read as
 // instant. RN's own long-press threshold is 500ms, so this is well clear of it.
-const PRESS_IN_DELAY_MS = 60;
+export const PRESS_IN_DELAY_MS = 60;
 
 // How far outside the element a live press may travel before it cancels. RN's
 // default is generous (~20-30pt); a row-sized target wants it tighter so a

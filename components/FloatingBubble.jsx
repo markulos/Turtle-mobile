@@ -49,6 +49,7 @@ import Reanimated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { impactHaptic, tapHaptic } from '../utils/haptics';
+import { TAP_SLOP } from '../utils/pressBehavior';
 import { BAR_CONTENT_HEIGHT as DOCK_BAR_HEIGHT, CARD_MARGIN_H as DOCK_MARGIN_H } from './tabBarLayout';
 
 /**
@@ -763,6 +764,7 @@ function FloatingBubble({
   const tap = useMemo(() => Gesture.Tap()
     .withTestId(`${testID}-tap`)
     .maxDuration(10000)
+    .maxDistance(TAP_SLOP)
     .onEnd((_e, success) => {
       if (success) runOnJS(fire)();
     }), [fire, testID]);
