@@ -91,7 +91,9 @@ const withAlpha = (color, hexAlpha) => (
 // the insights page — it is the SEARCH ROW's marker, which is a bare dot for
 // exactly this reason.
 //
-// `awake` is the card's: a dot nobody can see does not flash.
+// `awake` is the card's: a dot nobody can see does not flash. `front` is the
+// page's (utils/liveValue): the same, for a page behind another tab. Told to the
+// dot itself, so changing tabs draws no card again.
 //
 // A FLASH, not a breath: fade down fast, hold dark for a beat, come back, then
 // rest lit for longer than it was out. The long lit rest is what keeps a grid
@@ -102,17 +104,30 @@ const FLASH = pathOf([
   [260, 0, Easing.in(Easing.quad)],
   [700, 0],
 ]);
-const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false, awake = true }) {
+const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false, awake = true, front = null }) {
   const tint = theme.colors.accentInfo || theme.colors.primary;
   const flash = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!awake) return undefined;
-    flash.setValue(0);
-    const loop = repeat(flash, FLASH);
-    loop.start();
-    return () => { loop.stop(); flash.setValue(0); };
-  }, [flash, awake]);
+    let loop = null;
+    const rest = () => {
+      if (!loop) return;
+      loop.stop();
+      loop = null;
+      flash.setValue(0);
+    };
+    const look = () => {
+      if (front && !front.get()) { rest(); return; }
+      if (loop) return;
+      flash.setValue(0);
+      loop = repeat(flash, FLASH);
+      loop.start();
+    };
+    look();
+    const off = front?.subscribe(look);
+    return () => { off?.(); rest(); };
+  }, [flash, awake, front]);
 
   return (
     <Pressable
@@ -359,6 +374,7 @@ function PhotoVaultBoardCard({
    * `isAwake` on the page for why that matters.
    */
   awake = true,
+  front = null,
 }) {
   const covers = board.covers || [];
 
@@ -607,6 +623,7 @@ function PhotoVaultBoardCard({
               <SharedBadge
                 compact
                 awake={awake}
+                front={front}
                 theme={theme}
                 boardName={board.name}
                 onPress={() => onPressShared?.(board.name)}
@@ -679,6 +696,7 @@ function PhotoVaultBoardCard({
         {board.isLive ? (
           <SharedBadge
             awake={awake}
+            front={front}
             theme={theme}
             boardName={board.name}
             onPress={() => onPressShared?.(board.name)}

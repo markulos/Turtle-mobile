@@ -3,6 +3,7 @@ import { Animated, StyleSheet } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import PhotoVaultBoardCard, { picturesHeightFor, overlayCogOpacity } from '../PhotoVaultBoardCard';
 import * as nativeLoop from '../../../../utils/nativeLoop';
+import { createLiveValue } from '../../../../utils/liveValue';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -586,6 +587,42 @@ describe('PhotoVaultBoardCard', () => {
       await view.rerender(card(true));
       expect(StyleSheet.flatten(view.getByTestId('board-drift').props.style).transform).toHaveLength(1);
       expect(loop).toHaveBeenCalledTimes(1);
+      loop.mockRestore();
+    });
+
+    test('its shared dot rests while the page is behind another tab, and no card is drawn for it', async () => {
+      const runs = [];
+      const loop = jest.spyOn(nativeLoop, 'repeat').mockImplementation(() => {
+        const run = { start: jest.fn(), stop: jest.fn() };
+        runs.push(run);
+        return run;
+      });
+      const front = createLiveValue(true);
+      const cover = jest.fn((path) => path);
+      const view = await render(
+        <PhotoVaultBoardCard
+          board={{ ...board, isLive: true }}
+          width={170}
+          front={front}
+          theme={theme}
+          resolveCoverUrl={cover}
+          onPress={jest.fn()}
+          onLongPress={jest.fn()}
+        />,
+      );
+      expect(runs).toHaveLength(1);
+      cover.mockClear();
+      front.set(false);
+      expect(runs[0].stop).toHaveBeenCalledTimes(1);
+      front.set(true);
+      expect(runs).toHaveLength(2);
+      expect(runs[1].start).toHaveBeenCalledTimes(1);
+      expect(cover).not.toHaveBeenCalled();
+      await view.unmount();
+      expect(runs[1].stop).toHaveBeenCalled();
+      // Nobody is told once it has gone.
+      front.set(false);
+      expect(runs).toHaveLength(2);
       loop.mockRestore();
     });
 

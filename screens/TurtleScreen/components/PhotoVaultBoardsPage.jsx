@@ -19,6 +19,7 @@ import PhotoVaultBoardCard, { panelHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { useStableHandler } from '../../../utils/useStableHandler';
+import { createLiveValue } from '../../../utils/liveValue';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { insetRule, listGlyphInk } from '../../../utils/surfaceDepth';
@@ -363,10 +364,12 @@ const PhotoVaultBoardsPage = forwardRef(({
   const growTimer = useRef(null);
   const inFront = useRef(pageActive);
   inFront.current = pageActive;
+  // Whether anyone is looking, for what moves on the cards. See SharedBadge.
+  const [front] = useState(() => createLiveValue(pageActive));
   const moving = useCallback(() => clearTimeout(growTimer.current), []);
   const tabInFront = useScreenFocusRef({
-    onFocus: () => { if (panels && hasLoadedAlbums) resting(); },
-    onBlur: moving,
+    onFocus: () => { front.set(inFront.current); if (panels && hasLoadedAlbums) resting(); },
+    onBlur: () => { front.set(false); moving(); },
   });
   const resting = useCallback(() => {
     clearTimeout(growTimer.current);
@@ -387,6 +390,7 @@ const PhotoVaultBoardsPage = forwardRef(({
   }, [panels, hasLoadedAlbums, moving, resting]);
   // Picks up where it was when a board is closed or the pager comes back.
   useEffect(() => {
+    front.set(pageActive && tabInFront.current);
     if (!pageActive) moving();
     else if (panels && hasLoadedAlbums) resting();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -822,7 +826,8 @@ const PhotoVaultBoardsPage = forwardRef(({
             // Only to a row that moves by it: the anchors all change when the
             // header above them grows, and that would redraw every card.
             anchorY={isAwake(index) ? anchorFor(index) : null}
-            awake={columns !== 1 || isAwake(index)}
+            awake={isAwake(index)}
+            front={front}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}

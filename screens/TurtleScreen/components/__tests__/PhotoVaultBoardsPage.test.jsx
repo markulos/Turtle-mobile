@@ -480,6 +480,17 @@ describe('PhotoVaultBoardsPage', () => {
       expect([20, 35, 45, 55].map(awakeAt)).toEqual([true, true, true, true]);
     });
 
+    test('the cards hear when the page leaves the front and when it is back', async () => {
+      const ref = React.createRef();
+      const { props, view } = await renderPage({ ref });
+      const front = ref.current.props.renderItem({ item: boards[0], index: 0 }).props.children.props.front;
+      expect(front.get()).toBe(true);
+      await view.rerender(<PhotoVaultBoardsPage {...props} ref={ref} pageActive={false} />);
+      expect(front.get()).toBe(false);
+      await view.rerender(<PhotoVaultBoardsPage {...props} ref={ref} pageActive={true} />);
+      expect(front.get()).toBe(true);
+    });
+
     test('the last board can scroll clear of the dock', async () => {
       const ref = React.createRef();
       await renderPage({ ref, bottomInset: 111 });
