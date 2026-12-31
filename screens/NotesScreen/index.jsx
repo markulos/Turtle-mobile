@@ -1379,10 +1379,12 @@ export default function NotesScreen() {
         removeClippedSubviews
         // Five screens either side. The default is ten, about 200 notes.
         windowSize={seenPages.current.has(filterKey) ? 11 : 1}
-        // Rows built together land in one frame. Ten (the default) made 77 of
-        // the 83 long frames here, three were still 18 to 21 ms (2026-12-31).
-        // Two, asked for every frame instead of every 50 ms: no slower to fill.
-        maxToRenderPerBatch={2}
+        // Rows built together land in one frame: ten (the default) made 77 of
+        // the 83 long frames here. And a note takes JavaScript about 10 ms, so
+        // two were longer than a frame, and the scroll steps that waited behind
+        // them landed three at once (2026-12-31). One, asked for every frame
+        // instead of every 50 ms; what is on screen is always built at once.
+        maxToRenderPerBatch={1}
         updateCellsBatchingPeriod={16}
         // The thumbnail batch lands AFTER the rows are mounted, and `data` does
         // not change when it does — without this the pictures would wait for
