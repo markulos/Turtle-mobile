@@ -32,12 +32,19 @@ export function playlistCovers(rows, base) {
   return out.slice(0, 1);
 }
 
+/**
+ * What the record takes its colour from: the name read backwards. The colour is
+ * a hash that mixes each letter into all that follow, so names that differ only
+ * at the END ("CD1", "CD2") came out one colour. Backwards, they differ first.
+ */
+export const recordKey = (name) => [...String(name || '')].reverse().join('');
+
 const PlaylistSleeve = React.memo(({ name, covers, size = 44, radius = 10 }) => {
   const box = { width: size, height: size, borderRadius: radius };
   if (!covers || !covers.length) {
     return (
       <View style={[styles.box, styles.bare, box]} testID="playlist-record">
-        <AlbumPlaceholder size={size} trackKey={name || ''} />
+        <AlbumPlaceholder size={size} trackKey={recordKey(name)} />
       </View>
     );
   }

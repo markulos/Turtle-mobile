@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
-import PlaylistSleeve, { playlistCovers } from '../PlaylistSleeve';
+import PlaylistSleeve, { playlistCovers, recordKey } from '../PlaylistSleeve';
 
 jest.mock('../AlbumPlaceholder', () => {
   const { View } = require('react-native');
@@ -40,5 +40,12 @@ test('songs without a cover are passed over; with none at all, its own record', 
   expect(playlistCovers([bare], base)).toEqual([]);
   await render(<PlaylistSleeve name="Hymns" covers={[]} />);
   expect(screen.queryByTestId('playlist-sleeve')).toBeNull();
-  expect(screen.getByTestId('record:Hymns')).toBeTruthy();
+  expect(screen.getByTestId('record:snmyH')).toBeTruthy();
+});
+
+test('the CDs of one box are not all one colour', () => {
+  const { moodOf } = require('../../../../utils/trackMood');
+  const hues = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => moodOf(recordKey(`Pope Shenouda / CD${n}`)).hue);
+  const apart = hues.slice(1).map((h, i) => { const d = Math.abs(h - hues[i]); return Math.min(d, 360 - d); });
+  expect(Math.min(...apart)).toBeGreaterThan(20);
 });

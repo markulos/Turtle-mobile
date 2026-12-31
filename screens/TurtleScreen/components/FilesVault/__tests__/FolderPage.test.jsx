@@ -64,9 +64,9 @@ const listing = {
     // Three thumbnail shapes on purpose: a row with both variants (the peek
     // must prefer the large one), a row with only the small one (older rows,
     // pre-lg), and a row with none at all.
-    { id: 'doc-1', type: 'document', originalName: 'lease.pdf', size: 5, uploadDate: 100, rawUrl: '/r/1', thumbnailUrl: '/t/1', thumbnailLgUrl: '/t/1-lg' },
+    { id: 'doc-1', type: 'document', originalName: 'lease.pdf', size: 5, uploadDate: 100, rawUrl: '/r/1', thumbnailUrl: '/t/1', thumbnailLgUrl: '/t/1-lg', blurhash: 'L5H2EC' },
     { id: 'doc-2', type: 'document', originalName: 'minutes.docx', size: 7, uploadDate: 200, rawUrl: '/r/3' },
-    { id: 'doc-3', type: 'document', originalName: 'old-scan.pdf', size: 9, uploadDate: 150, rawUrl: '/r/4', thumbnailUrl: '/t/4' },
+    { id: 'doc-3', type: 'document', originalName: 'old-scan.pdf', size: 9, uploadDate: 150, rawUrl: '/r/4', thumbnailUrl: '/t/4', blurhash: 'L5H2EC' },
     { id: 'doc-4', type: 'document', originalName: 'archive.doc', size: 4, uploadDate: 120, rawUrl: '/r/5' },
     { id: 'img-1', type: 'image', originalName: 'a.jpg', size: 50, uploadDate: 300, rawUrl: '/r/2', thumbnailUrl: '/t/2' },
   ],
