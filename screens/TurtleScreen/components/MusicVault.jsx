@@ -79,7 +79,7 @@ import { useOfflineMusic } from '../../../utils/useOfflineMusic';
 import { formatBytes } from '../../../services/musicOfflineStore';
 import { rowOfflineAppearance } from './musicRowAppearance';
 import { trackCoverUri } from './trackCover';
-import PlaylistSleeve, { playlistCovers } from './PlaylistSleeve';
+import PlaylistSleeve, { coversOfLists, playlistCovers } from './PlaylistSleeve';
 import TrackSleeve from './TrackSleeve';
 // Telling a shared PLAYLIST from a shared photo board: both arrive from
 // `/api/shared-albums`, which has no idea music exists. The predicate and the
@@ -2734,6 +2734,8 @@ export default function MusicVault({
   // The library's two destination rows, pinned above the tracks: Playlists and
   // Transcribe. Not tracks — same row metrics so they read as part of the
   // list, with a chevron marking each as a push rather than a play.
+  const playlistsArt = useMemo(() => coversOfLists([...playlistIndex.values()], mediaBase), [playlistIndex, mediaBase]);
+  const sharedArt = useMemo(() => playlistCovers(pondTracks, mediaBase), [pondTracks, mediaBase]);
   const headerRows = useCallback(() => (
     // A View rather than a fragment, for one reason: it is what the index
     // rail measures to know where the first track begins. See trackTopPx.
@@ -2808,9 +2810,11 @@ export default function MusicVault({
         onPress={() => { tapHaptic(); setPlaylistsOpen(true); }}
         style={styles.row}
       >
-        <View style={[styles.art, trackStyles.artTint]}>
-          <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
-        </View>
+        {playlistsArt.length ? <PlaylistSleeve name="Playlists" covers={playlistsArt} /> : (
+          <View style={[styles.art, trackStyles.artTint]}>
+            <Icon name="playlist-music" size={22} color={glyphInk.onTile} />
+          </View>
+        )}
         <View style={trackStyles.body}>
           <Text style={trackStyles.titleIdle} numberOfLines={1}>Playlists</Text>
           <Text style={trackStyles.source} numberOfLines={1}>
@@ -2836,9 +2840,11 @@ export default function MusicVault({
           onPress={() => { tapHaptic(); setSharedOpen(true); }}
           style={styles.row}
         >
-          <View style={[styles.art, trackStyles.artTint]}>
-            <Icon name="account-music" size={22} color={glyphInk.onTile} />
-          </View>
+          {sharedArt.length ? <PlaylistSleeve name="Shared with you" covers={sharedArt} /> : (
+            <View style={[styles.art, trackStyles.artTint]}>
+              <Icon name="account-music" size={22} color={glyphInk.onTile} />
+            </View>
+          )}
           <View style={trackStyles.body}>
             <Text style={trackStyles.titleIdle} numberOfLines={1}>Shared with you</Text>
             <Text style={trackStyles.source} numberOfLines={1}>
@@ -2910,7 +2916,7 @@ export default function MusicVault({
         </TouchableOpacity>
       </View>
     </View>
-  ), [c, trackStyles, playlists.length, openTranscribe, transcribeSubtitle, pondTracks.length,
+  ), [c, trackStyles, playlists.length, playlistsArt, sharedArt, openTranscribe, transcribeSubtitle, pondTracks.length,
     voiceRecordings.length, offline.downloaded.size, offline.totalBytes,
     sortAZ, visibleTracks.length, onHeadRowsLayout]);
 

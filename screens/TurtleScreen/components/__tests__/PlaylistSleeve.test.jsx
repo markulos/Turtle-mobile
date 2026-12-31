@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react-native';
-import PlaylistSleeve, { playlistCovers, recordKey } from '../PlaylistSleeve';
+import PlaylistSleeve, { coversOfLists, playlistCovers, recordKey } from '../PlaylistSleeve';
 
 jest.mock('../AlbumPlaceholder', () => {
   const { View } = require('react-native');
@@ -27,6 +27,14 @@ test('four different covers share the tile', async () => {
 
 test('fewer than four: one fills it, never a mosaic with a hole', () => {
   expect(playlistCovers([song(0), song(1), song(2)], base)).toEqual(['https://pond/t/s0.webp']);
+});
+
+test('a row for many playlists shows one cover of each', () => {
+  const bare = { id: 'x', thumbnailUrl: '/t/x.webp', blurhash: null };
+  const lists = [[song(0), song(1)], [bare], [bare, song(2)], [song(0), song(3)], [song(1)], [song(3)]];
+  expect(coversOfLists(lists, base)).toEqual([0, 2, 1, 3].map((n) => `https://pond/t/s${n}.webp`));
+  expect(coversOfLists([[bare]], base)).toEqual([]);
+  expect(coversOfLists([], base)).toEqual([]);
 });
 
 test('a CD, twelve files of one sleeve, is one cover', () => {

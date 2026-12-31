@@ -50,6 +50,14 @@ test('nothing measures the header: its height is a sum', () => {
   expect(src).not.toMatch(/setVaultHeaderH/);
 });
 
+test('the three Library pages start on one line: each adds the gap itself', () => {
+  // Files was handed the gap and added it again, so its search box sat 14 points
+  // under the others' (seen on the phone, 2026-12-31).
+  // (The index rails, which start 8 lower, are not pages.)
+  const src = read(PAGES.Library);
+  expect(src.match(/topInset=\{vaultHeaderH\}/g)).toHaveLength(3);
+});
+
 test('nobody writes a second one', () => {
   // A page's own underlined tabs. The two that are allowed are not page
   // headers: a switch inside a search field and a picture of the dock.

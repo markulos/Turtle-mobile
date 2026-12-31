@@ -191,10 +191,6 @@ const SENT_TICK_MS = 650;
 
 // Constants for hitSlop to prevent re-renders
 const HIT_SLOP_10 = { top: 10, bottom: 10, left: 10, right: 10 };
-// Breathing room between the vault header (title + Boards/Music picker) and the
-// content of whichever page is showing. Both pager pages use it so they start on
-// the same line; PhotoVaultBoardsPage applies the same value internally.
-const VAULT_PICKER_GAP = 14;
 // The vault pager's pages, left → right. Photos is a pushed page, not a tab.
 const VAULT_TABS = ['albums', 'music', 'files'];
 /** The same three, as the header draws them. */
@@ -6147,9 +6143,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               // did not, and a rail mounted over every tab is one mid-swipe
               // frame from being drawn on somebody else's.
               pageActive={pagerTab === 'music'}
-              // NOT + VAULT_PICKER_GAP any more: the page applies the gap
-              // itself now (under its search dock, the same way the Boards
-              // page does), so adding it here too would double it.
+              // The bare header: each of the three pages adds PICKER_GAP
+              // (VaultSearchDock) under it by itself, so they start on one line.
               topInset={vaultHeaderH}
               bottomInset={tabBarH}
               // The bare safe area the page keeps once the vault header has
@@ -6184,7 +6179,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 [{ nativeEvent: { contentOffset: { y: filesScrollAnim } } }],
                 { useNativeDriver: true },
               )}
-              topInset={vaultHeaderH + VAULT_PICKER_GAP}
+              topInset={vaultHeaderH}
               bottomInset={tabBarH}
               // The bare safe area the page keeps once the vault header has
               // slid away; the difference is how far it lifts. Same contract as

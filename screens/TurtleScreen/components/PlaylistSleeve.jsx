@@ -32,6 +32,12 @@ export function playlistCovers(rows, base) {
   return out.slice(0, 1);
 }
 
+/** For a row that stands for many playlists: the first cover of each. */
+export const coversOfLists = (lists, base) => playlistCovers(
+  (lists || []).map((rows) => rows.find((row) => trackCoverUri(row, base))).filter(Boolean),
+  base,
+);
+
 /**
  * What the record takes its colour from: the name read backwards. The colour is
  * a hash that mixes each letter into all that follow, so names that differ only
