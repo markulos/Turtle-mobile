@@ -3413,7 +3413,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const commitAlbumRename = useCallback(async (oldName, newName) => {
     const trimmedName = (newName || '').trim();
     if (oldName === 'All' || oldName === 'Favourites') {
-      Alert.alert('Cannot Rename', 'System albums cannot be renamed.');
+      Alert.alert(oldName, 'Turtle keeps this board, so its name stays.');
       return;
     }
     if (!trimmedName || trimmedName === oldName) return;
@@ -3437,20 +3437,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       // Roll the optimistic edit back — the tag is still the old one.
       setGlobalAlbums(prev => prev.map(a => a === trimmedName ? oldName : a));
       if (selectedAlbum === oldName) setSelectedAlbum(oldName);
-      Alert.alert('Error', 'Failed to rename album');
+      Alert.alert('The board was not renamed', 'It has its old name back. Try again.');
     }
   }, [api, fetchAlbums, refreshLiveAlbums, selectedAlbum, setGlobalAlbums, setSelectedAlbum]);
 
   // Delete album (removes tag from all photos)
   const deleteAlbum = useCallback(async (albumName) => {
     if (albumName === 'All' || albumName === 'Favourites') {
-      Alert.alert('Cannot Delete', 'System albums cannot be deleted.');
+      Alert.alert(albumName, 'Turtle keeps this board, so it cannot be deleted.');
       return;
     }
     
     Alert.alert(
-      'Delete Album',
-      `Delete "${albumName}"?\n\nPhotos will remain in "All" but this album tag will be removed.`,
+      `Delete the board “${albumName}”?`,
+      'What is on it stays in your Library. Only the board goes.',
       [
         { text: 'Cancel', style: 'cancel' },
         { 
@@ -3474,7 +3474,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               }
             } catch (error) {
               console.error('[MediaGallery] Failed to delete album:', error);
-              Alert.alert('Error', 'Failed to delete album');
+              Alert.alert('The board was not deleted', 'It is still here. Try again.');
             }
           }
         }
@@ -3486,7 +3486,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // land here. Opens the themed AlbumActionsSheet rather than an OS alert.
   const showAlbumOptions = useCallback((albumName) => {
     if (albumName === 'All' || albumName === 'Favourites') {
-      Alert.alert(albumName, 'System albums cannot be modified.');
+      Alert.alert(albumName, 'Turtle keeps this board, so it cannot be changed.');
       return;
     }
     setAlbumMenuName(albumName);
@@ -5824,7 +5824,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 disabled={selectedGridItems.size === 0}
                 onPress={openAlbumPickerForSelection}
                 accessibilityRole="button"
-                accessibilityLabel="Add to an album, or edit tags"
+                accessibilityLabel="Add to a board, or edit tags"
                 testID="selection-add-to-album"
               >
                 <Icon name="image-plus" size={20} color={theme.colors.primary} />

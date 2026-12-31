@@ -63,6 +63,17 @@ test('nobody writes a second one', () => {
   ].includes(f))).toEqual([]);
 });
 
+test('a board is called a board, not an album', () => {
+  // The page is Boards, so what it makes and deletes is a board. (A music album
+  // is still an album.) "album" stays in the code: it is the pond's own word.
+  const said = [...sources('screens'), ...sources('components')]
+    .flatMap((f) => read(f).split('\n')
+      .filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l) && !/console\./.test(l))
+      .filter((l) => /\b(New|[Aa]dd to( an)?|[Dd]elete|[Rr]ename|System|No|name an) albums?\b/.test(l))
+      .map((l) => `${f}: ${l.trim().slice(0, 80)}`));
+  expect(said).toEqual([]);
+});
+
 test('the page is called the Library, everywhere a person can read it', () => {
   const said = [...sources('screens'), ...sources('components'), ...sources('context'), 'App.js']
     .flatMap((f) => read(f).split('\n')

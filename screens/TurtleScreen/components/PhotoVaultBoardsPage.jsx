@@ -610,7 +610,7 @@ const PhotoVaultBoardsPage = forwardRef(({
           {...TAP_ONLY}
           activeOpacity={0.7}
           accessibilityRole="button"
-          accessibilityLabel="New album"
+          accessibilityLabel="New board"
           testID="vault-new-album-row"
           onPress={() => { tapHaptic(); onNewAlbum(); }}
           style={styles.canvasRow}
@@ -618,7 +618,7 @@ const PhotoVaultBoardsPage = forwardRef(({
           <Icon name="plus-box-outline" size={20} color={listGlyphInk(theme)} />
           <View style={styles.canvasRowBody}>
             <Text style={[styles.canvasRowTitle, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-              New album
+              New board
             </Text>
             <Text style={[styles.canvasRowMeta, { color: theme.colors.textTertiary }]} numberOfLines={1}>
               Name it, then choose the photos

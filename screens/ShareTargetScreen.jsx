@@ -883,7 +883,7 @@ export default function ShareTargetScreen({ shareIntent, onDismiss }) {
           { borderColor: theme.colors.accentSuccess },
         ]}
         accessibilityRole="button"
-        accessibilityLabel={`Create ${filingAudio ? 'playlist' : makesAlbum ? 'album' : 'board'} ${name} and send here`}
+        accessibilityLabel={`Create ${filingAudio ? 'playlist' : 'board'} ${name} and send here`}
         testID="share-create-board"
       >
         <View style={[styles.boardIcon, { backgroundColor: SHEET.tile }]}>

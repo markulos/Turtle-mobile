@@ -211,7 +211,7 @@ export default function TagsSheet({
 
           {available.length > 0 && (
             <>
-              <Text style={[styles.section, { color: colors.textSecondary }]}>Add to album</Text>
+              <Text style={[styles.section, { color: colors.textSecondary }]}>Add to board</Text>
               <View style={styles.wrap}>
                 {available.map((tag) => chip(tag, { onPress: () => add(tag), ghost: true, icon: 'plus', testID: `tag-suggest-${tag}` }))}
               </View>

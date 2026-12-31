@@ -157,7 +157,7 @@ export default function AlbumPickerSheet({
               the only place allowed to hand a placeholder to a TextInput. */}
           <AppTextInput
             style={[styles.input, { color: c.textPrimary }]}
-            placeholder="Find or name an album"
+            placeholder="Find or name a board"
             placeholderTextColor={c.textMuted}
             value={query}
             onChangeText={setQuery}
@@ -185,7 +185,7 @@ export default function AlbumPickerSheet({
             onPress={() => choose(newName)}
             style={[styles.row, styles.newRow, { borderColor: c.border }]}
             accessibilityRole="button"
-            accessibilityLabel={`New album, ${newName}`}
+            accessibilityLabel={`New board, ${newName}`}
             testID="album-picker-new"
           >
             <View style={[styles.art, { backgroundColor: c.surface, borderColor: c.border }]}>
@@ -193,7 +193,7 @@ export default function AlbumPickerSheet({
             </View>
             <View style={styles.body}>
               <Text style={[styles.name, { color: c.textPrimary }]} numberOfLines={1}>
-                New album “{newName}”
+                New board “{newName}”
               </Text>
               <Text style={[styles.meta, { color: c.textTertiary }]} numberOfLines={1}>
                 {count === 1 ? 'Created with this photo in it' : `Created with these ${count} photos in it`}
@@ -211,8 +211,8 @@ export default function AlbumPickerSheet({
           ListEmptyComponent={(
             <Text style={[styles.empty, { color: c.textTertiary }]}>
               {query.trim()
-                ? 'No album by that name yet — the row above makes one.'
-                : 'No albums yet. Type a name to make the first one.'}
+                ? 'No board by that name yet. The row above makes one.'
+                : 'No boards yet. Type a name to make the first one.'}
             </Text>
           )}
           renderItem={({ item }) => {
