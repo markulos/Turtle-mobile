@@ -142,6 +142,36 @@ const setNativeCommands = (nextEnabled) =>
 let queueIsFresh = false;
 
 /**
+ * How many songs the native player holds, counted here and not asked for: the
+ * getter answers at once while the calls below wait their turn on the main
+ * thread, so a second change right after a first would be told the old number.
+ */
+let loaded = 0;
+
+/**
+ * Hand the player a queue WITHOUT EMPTYING IT FIRST (iOS).
+ *
+ * `setMediaItems` is a clear and an add, and the clear closes the audio session
+ * (ios AudioPlayer.clear, `deactivateAudioSession`). iOS stops the silent keepers
+ * with it (services/audioSessionKeeper), so the session goes mixable, and the
+ * lock-screen card goes to another app while this one plays on. Read in the
+ * phone's log on 2026-12-30, at every other song change.
+ *
+ * So the new queue goes in FRONT, is skipped to, and the old one is dropped from
+ * behind it. In front, so that the index the player reports for the skip is
+ * already the new queue's own.
+ */
+const giveQueue = (items, startIndex) => {
+  const old = loaded;
+  loaded = items.length;
+  if (Platform.OS !== 'ios' || old === 0) return TrackPlayer.setMediaItems(items, startIndex);
+  TrackPlayer.insertMediaItems(0, items);
+  TrackPlayer.skipToIndex(startIndex);
+  TrackPlayer.removeMediaItems(items.length, items.length + old);
+  return undefined;
+};
+
+/**
  * Play from IN the app — getting the player out of a dead state first if it
  * is parked in one.
  *
@@ -214,7 +244,7 @@ const nativeAdapter = {
   setQueue: (items, startIndex) => {
     musicAutoResume.cancel();
     queueIsFresh = true;
-    return Promise.resolve(TrackPlayer.setMediaItems(items, startIndex));
+    return Promise.resolve(giveQueue(items, startIndex));
   },
   // Changes what the lock screen shows for an item already in the queue,
   // without touching playback — see the controller's renameInQueue.
@@ -234,6 +264,7 @@ const nativeAdapter = {
   },
   clear: () => {
     musicAutoResume.cancel();
+    loaded = 0;
     return Promise.resolve(TrackPlayer.clear());
   },
   setNextEnabled: (enabled) => setNativeCommands(enabled),

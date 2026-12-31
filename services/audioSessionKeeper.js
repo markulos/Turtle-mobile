@@ -194,6 +194,9 @@ export const START_TRIES = 20;
 // Between building the idle pair and freeing the playing one at a pause: the
 // recomputes the building asked for must have run while somebody still played.
 export const REST_SETTLE_MS = 250;
+// A song being loaded says "not playing" for an instant, exactly as a pause does.
+// Only one that lasts this long is a pause.
+export const PAUSE_SETTLE_MS = 200;
 
 let first = null;
 let second = null;
@@ -394,6 +397,12 @@ export function restAudioSession(afterFree) {
     old.forEach(free);
     try { afterFree?.(); } catch { /* no card to put back */ }
   }, REST_SETTLE_MS);
+}
+
+/** Rest, unless the music is back within `PAUSE_SETTLE_MS`. Returns the way to call it off. */
+export function restSoon(afterFree) {
+  const timer = setTimeout(() => restAudioSession(afterFree), PAUSE_SETTLE_MS);
+  return () => clearTimeout(timer);
 }
 
 /** Whether the keeper is currently asked to hold. For tests and diagnostics. */

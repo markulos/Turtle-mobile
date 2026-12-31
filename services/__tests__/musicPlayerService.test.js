@@ -3,6 +3,9 @@ jest.mock('@rntp/player', () => {
     setupPlayer: jest.fn().mockResolvedValue(undefined),
     setCommands: jest.fn().mockResolvedValue(undefined),
     setMediaItems: jest.fn().mockResolvedValue(undefined),
+    insertMediaItems: jest.fn(),
+    skipToIndex: jest.fn(),
+    removeMediaItems: jest.fn(),
     play: jest.fn().mockResolvedValue(undefined),
     pause: jest.fn().mockResolvedValue(undefined),
     skipToPrevious: jest.fn().mockResolvedValue(undefined),
@@ -433,5 +436,72 @@ describe('republishCard', () => {
     player.updateMetadata = jest.fn();
     republishCard();
     expect(player.updateMetadata).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The phone's log, 2026-12-30: every other song change handed the lock-screen
+ * card to Apple Music while Turtle went on playing. `setMediaItems` empties the
+ * player first, which closes the audio session.
+ */
+describe('a song change never empties the player (iOS)', () => {
+  beforeEach(() => { mockPlatformOS = 'ios'; });
+  afterEach(() => { mockPlatformOS = 'android'; });
+
+  const A = [{ mediaId: 'a0' }, { mediaId: 'a1' }, { mediaId: 'a2' }];
+  const B = [{ mediaId: 'b0' }, { mediaId: 'b1' }];
+
+  test('the first queue is simply set', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    await musicPlayerService.playQueue(A, 1);
+    expect(TrackPlayer.setMediaItems).toHaveBeenCalledWith(A, 1);
+    expect(TrackPlayer.insertMediaItems).not.toHaveBeenCalled();
+  });
+
+  test('the next goes in front, is skipped to, and the old one is removed, in that order', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    await musicPlayerService.playQueue(A, 1);
+    TrackPlayer.setMediaItems.mockClear();
+    TrackPlayer.play.mockClear();
+    await musicPlayerService.playQueue(B, 1);
+
+    expect(TrackPlayer.setMediaItems).not.toHaveBeenCalled();
+    expect(TrackPlayer.clear).not.toHaveBeenCalled();
+    expect(TrackPlayer.insertMediaItems).toHaveBeenCalledWith(0, B);
+    // In front, so the index the player reports is the new queue's own.
+    expect(TrackPlayer.skipToIndex).toHaveBeenCalledWith(1);
+    expect(TrackPlayer.removeMediaItems).toHaveBeenCalledWith(2, 5);
+    const at = (fn) => fn.mock.invocationCallOrder[0];
+    expect(at(TrackPlayer.insertMediaItems)).toBeLessThan(at(TrackPlayer.skipToIndex));
+    expect(at(TrackPlayer.skipToIndex)).toBeLessThan(at(TrackPlayer.removeMediaItems));
+    expect(at(TrackPlayer.removeMediaItems)).toBeLessThan(at(TrackPlayer.play));
+  });
+
+  test('two quick changes: each removes the queue it replaced', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    await musicPlayerService.playQueue(A, 0);
+    await Promise.all([
+      musicPlayerService.playQueue(B, 0), musicPlayerService.playQueue(A, 2),
+    ]);
+    expect(TrackPlayer.removeMediaItems.mock.calls).toEqual([[2, 5], [3, 5]]);
+  });
+
+  test('after a clear there is nothing to swap', async () => {
+    const { TrackPlayer, musicPlayerService } = loadService();
+    await musicPlayerService.playQueue(A, 0);
+    await musicPlayerService.clear();
+    TrackPlayer.setMediaItems.mockClear();
+    await musicPlayerService.playQueue(B, 0);
+    expect(TrackPlayer.setMediaItems).toHaveBeenCalledWith(B, 0);
+    expect(TrackPlayer.insertMediaItems).not.toHaveBeenCalled();
+  });
+
+  test('Android keeps its own call', async () => {
+    mockPlatformOS = 'android';
+    const { TrackPlayer, musicPlayerService } = loadService();
+    await musicPlayerService.playQueue(A, 0);
+    await musicPlayerService.playQueue(B, 0);
+    expect(TrackPlayer.setMediaItems).toHaveBeenCalledTimes(2);
+    expect(TrackPlayer.insertMediaItems).not.toHaveBeenCalled();
   });
 });

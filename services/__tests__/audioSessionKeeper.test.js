@@ -380,6 +380,28 @@ describe('a pause rests', () => {
     expect(made[2].pause).not.toHaveBeenCalled();
   });
 
+  test('a song being loaded is not a pause: called off in time, nothing is touched', () => {
+    const { holdAudioSession, restSoon, isHoldingAudioSession, PAUSE_SETTLE_MS } = load();
+    holdAudioSession(true);
+    const callOff = restSoon();
+    jest.advanceTimersByTime(PAUSE_SETTLE_MS - 1);
+    callOff();
+    jest.advanceTimersByTime(PAUSE_SETTLE_MS * 4);
+    expect(isHoldingAudioSession()).toBe(true);
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  test('one that lasts is a pause, and puts the card back', () => {
+    const { holdAudioSession, restSoon, isHoldingAudioSession, PAUSE_SETTLE_MS, REST_SETTLE_MS } = load();
+    const mend = jest.fn();
+    holdAudioSession(true);
+    restSoon(mend);
+    jest.advanceTimersByTime(PAUSE_SETTLE_MS + REST_SETTLE_MS);
+    expect(isHoldingAudioSession()).toBe(false);
+    expect(made[0].release).toHaveBeenCalledTimes(1);
+    expect(mend).toHaveBeenCalledTimes(1);
+  });
+
   test('resting twice frees once; resting unheld does nothing', () => {
     const { holdAudioSession, restAudioSession } = load();
     restAudioSession();

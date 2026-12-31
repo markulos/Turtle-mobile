@@ -48,7 +48,7 @@ import { musicOfflineStore } from '../services/musicOfflineStore';
 import { readLastTrack, writeLastTrack } from '../services/lastPlayedTrack';
 import { readPlayMode, writePlayMode } from '../services/musicPlayModeStore';
 import { nextRepeat, normalizePlayMode } from '../utils/musicPlayMode';
-import { holdAudioSession, restAudioSession } from '../services/audioSessionKeeper';
+import { holdAudioSession, restSoon } from '../services/audioSessionKeeper';
 import { mendMusicCard, setCardMender } from '../services/musicCard';
 import { preparingPercent, preparingStalled } from '../services/preparingProgress';
 
@@ -238,9 +238,9 @@ export function MusicPlayerProvider({ children }) {
   // music's, so the card stays and says paused. No track at all: it lets go.
   const hasTrack = !!activeTrack;
   useEffect(() => {
-    if (holdsSession) holdAudioSession(true);
-    else if (hasTrack) restAudioSession(mendMusicCard);
-    else holdAudioSession(false);
+    if (!holdsSession && hasTrack) return restSoon(mendMusicCard);
+    holdAudioSession(holdsSession);
+    return undefined;
   }, [holdsSession, hasTrack]);
   useEffect(() => {
     setCardMender(republishCard);
