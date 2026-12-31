@@ -32,13 +32,13 @@ function JobCard({ job, theme, onRetry, onDismiss }) {
   // counting its PDFs as "2/3 photos" before this.
   const noun = jobKind(kind);
   // Null board = the default "save as-is" share straight into the photo vault.
-  const boardName = isAudioJob ? 'Music Vault' : isFilesJob ? (folderName || 'Files') : (board?.name || 'Photo vault');
+  const boardName = isAudioJob ? 'Music' : isFilesJob ? (folderName || 'Files') : (board?.name || 'Library');
 
   let icon, iconColor, title, subtitle;
   if (status === 'queued') {
     icon = 'check-circle';
     iconColor = theme.colors.accentSuccess;
-    title = message || 'Queued for Music Vault';
+    title = message || 'Queued for Music';
   } else if (status === 'success' || status === 'done') {
     icon = 'check-circle';
     iconColor = theme.colors.accentSuccess;

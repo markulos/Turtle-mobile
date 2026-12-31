@@ -98,7 +98,7 @@ it('renders what came back and accounts for the ids that did not', async () => {
   mockApi.get.mockResolvedValue({ success: true, items: [IMAGE] });
   const view = await draw({ mediaIds: ['11', '99'] });
 
-  await waitFor(() => expect(view.getByText('1 no longer in the vault.')).toBeTruthy());
+  await waitFor(() => expect(view.getByText('1 no longer in the library.')).toBeTruthy());
   expect(view.getByText('2 files')).toBeTruthy();
   expect(view.getByLabelText('Open shot.png')).toBeTruthy();
 });

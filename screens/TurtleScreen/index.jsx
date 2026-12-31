@@ -1443,8 +1443,8 @@ export default function TurtleScreen() {
           { command: '/pomodoro stop', description: 'Stop active timer' },
           { command: '/pomodoro stats', description: 'Show pomodoro stats' },
           { command: '/pomodoro settings', description: 'Adjust timer durations' },
-          { command: '/photos', description: 'Open Photo Vault' },
-          { command: '/photos upload', description: 'Upload photos to vault' },
+          { command: '/photos', description: 'Open the Library' },
+          { command: '/photos upload', description: 'Upload photos to the Library' },
           { command: '/vault', description: 'Open Password Vault' },
         ]);
       }
@@ -2007,7 +2007,7 @@ export default function TurtleScreen() {
       
       setMessages(prev => [{
         id: generateId(),
-        text: '📸 Opening Photo Vault...',
+        text: '📸 Opening the Library...',
         sender: 'system',
         timestamp: new Date().toISOString(),
       }, ...prev]);
@@ -2033,7 +2033,7 @@ export default function TurtleScreen() {
       
       setMessages(prev => [{
         id: generateId(),
-        text: '📸 Opening Photo Vault for upload...',
+        text: '📸 Opening the Library for upload...',
         sender: 'system',
         timestamp: new Date().toISOString(),
       }, ...prev]);
@@ -3355,7 +3355,7 @@ export default function TurtleScreen() {
                 { cmd: '/note', desc: 'Save a quick note' },
                 { cmd: '/pomodoro focus', desc: 'Start a 25m focus timer' },
                 { cmd: '/pomodoro stats', desc: 'See your focus stats' },
-                { cmd: '/photos', desc: 'Open the photo vault' },
+                { cmd: '/photos', desc: 'Open the Library' },
               ].map((h) => (
                 <View style={styles.emptyHintRow} key={h.cmd}>
                   <Text style={styles.commandHint}>{h.cmd}</Text>

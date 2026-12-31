@@ -112,7 +112,7 @@ function DraftThumb({ item, theme, onView, onRemove }) {
         accessibilityRole="button"
         // A photo that failed is DISMISSED; one that landed is taken off the
         // message but stays in the vault. Two different things, said differently.
-        accessibilityLabel={item.error ? 'Dismiss this photo' : 'Take this photo off the message (it stays in the vault)'}
+        accessibilityLabel={item.error ? 'Dismiss this photo' : 'Take this photo off the message (it stays in the library)'}
         testID={`draft-photo-remove-${item.key}`}
         style={styles.remove}
       >

@@ -268,7 +268,7 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
   const revoke = useCallback((person) => {
     Alert.alert(
       `Stop sharing with ${person.name}?`,
-      `“${label}” will disappear from their vault.`,
+      `“${label}” will disappear from their library.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -291,7 +291,7 @@ function PondAccess({ subject, api, theme, styles: s, baseUrl, onChanged }) {
           ? 'The folder appears in their own Files, with the folders inside it. New shares are view only — tap a name to let them add files, take files out, rename folders and make new ones. Nobody you share with can delete the folder or pass it on.'
           : subject.kind === 'track'
             ? 'The track appears in their own library. Nothing to send, nothing to leak — their access is their login.'
-            : `The ${noun} appears in their own vault, with everything on it. New shares are view only — tap a name to let them add photos, videos, notes and canvases of their own. Only you can change or remove what is yours.`}
+            : `The ${noun} appears in their own library, with everything on it. New shares are view only — tap a name to let them add photos, videos, notes and canvases of their own. Only you can change or remove what is yours.`}
       </Text>
 
       {!!error && (

@@ -98,8 +98,9 @@ describe('one separator, app-wide', () => {
     ['screens/TasksScreen/index.jsx', 'the Planner'],
     ['screens/NotesScreen/index.jsx', 'Notes'],
   ])('%s (%s) carries the shared rule and draws no line of its own', (file) => {
-    const src = fs.readFileSync(file, 'utf8');
-    expect(src).toMatch(/insetRule|ridgeRule/);
+    // Drawn for them by the header they share.
+    expect(fs.readFileSync(file, 'utf8')).toMatch(/<ScreenHeader\b/);
+    expect(fs.readFileSync('components/ScreenHeader.jsx', 'utf8')).toMatch(/insetRule\(theme\)/);
     expect(offenders().some((o) => o.startsWith(`${file} →`))).toBe(false);
   });
 

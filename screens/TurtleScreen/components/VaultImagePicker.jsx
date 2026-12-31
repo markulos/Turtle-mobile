@@ -59,7 +59,7 @@ function Cell({ item, thumbUrl, onToggle, order, accent }) {
       onPress={() => { tapHaptic(); onToggle(item); }}
       accessibilityRole="imagebutton"
       accessibilityState={{ selected: picked }}
-      accessibilityLabel={item.filename || 'Vault photo'}
+      accessibilityLabel={item.filename || 'Library photo'}
     >
       <Image
         source={{ uri: thumbUrl }}
@@ -202,7 +202,7 @@ export default function VaultImagePicker({ visible, onClose, onPick, theme, api,
       {empty ? (
         <View style={styles.empty}>
           <Text style={[styles.emptyText, { color: c.textSecondary }]}>
-            {error || 'No photos in your vault yet.'}
+            {error || 'No photos in your library yet.'}
           </Text>
           {error ? (
             <Pressable

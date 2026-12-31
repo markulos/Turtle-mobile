@@ -34,7 +34,7 @@ const COMMANDS = [
   { command: '/pomodoro stats', description: 'Show pomodoro stats' },
   { command: '/note', description: 'Quick-capture a note' },
   { command: '/todo', description: 'Quick-capture a to-do' },
-  { command: '/photos', description: 'Open Photo Vault' },
+  { command: '/photos', description: 'Open the Library' },
   { command: '/vault', description: 'Open Password Vault' },
   { command: '/terminal', description: 'Open a server shell' },
 ];

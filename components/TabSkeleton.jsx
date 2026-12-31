@@ -6,7 +6,9 @@ import Reanimated, {
 } from 'react-native-reanimated';
 
 import { useTheme } from '../context/ThemeContext';
-import { SCREEN_TITLE_ROW_H } from '../utils/headerType';
+import {
+  HEADER_RULE_H, HEADER_TABS_GAP, HEADER_TABS_H, HEADER_TITLE_H, SCREEN_TITLE_ROW_H,
+} from '../utils/headerType';
 import { dockOccupied } from './tabBarLayout';
 
 /**
@@ -34,7 +36,7 @@ import { dockOccupied } from './tabBarLayout';
  * reader's eye. This is the other case: nothing of the page is on screen yet,
  * and the whole page replaces the whole template in one commit. So the numbers
  * that matter here are the ones that would make the page JUMP as a block —
- * the safe-area inset, the header row's height (SCREEN_TITLE_ROW_H, shared with
+ * the safe-area inset, the header's height (utils/headerType, shared with
  * the real headers), the list's 16pt gutter, the photo grid's column count.
  * Below that, these are shapes.
  *
@@ -67,16 +69,23 @@ function Key({ fill }) {
   return <View style={{ width: 36, height: 36, borderRadius: 12, backgroundColor: fill }} />;
 }
 
-/** The band every tab starts with: title on the left, keys on the right. */
-function Header({ fill, top, keys = 2 }) {
+/** The band every tab starts with: title on the left, keys on the right, and
+    under them the tabs where the page has some — ScreenHeader's own heights, so
+    the page does not drop when the real one arrives. */
+function Header({ fill, top, keys = 2, tabs = 0 }) {
   return (
     <View style={{ paddingTop: top }}>
-      <View style={styles.headerRow}>
+      <View style={[styles.headerRow, tabs > 0 && styles.headerRowTabbed]}>
         <Bar w={120} h={16} fill={fill} />
         <View style={styles.spacer} />
         {Array.from({ length: keys }, (_, i) => <Key key={i} fill={fill} />)}
       </View>
-      <View style={[styles.rule, { backgroundColor: fill }]} />
+      {tabs > 0 ? (
+        <View style={styles.tabs}>
+          {Array.from({ length: tabs }, (_, i) => <Bar key={i} w={62} h={10} fill={fill} />)}
+        </View>
+      ) : null}
+      <View style={[styles.rule, tabs > 0 && styles.ruleTabbed, { backgroundColor: fill }]} />
     </View>
   );
 }
@@ -178,6 +187,13 @@ function LockCard({ fill }) {
   );
 }
 
+const HEADERS = {
+  tasks: { keys: 2, tabs: 4 },
+  notes: { keys: 2, tabs: 3 },
+  photos: { keys: 0, tabs: 3 },
+  turtle: { keys: 3 },
+};
+
 function Body({ kind, fill, width }) {
   switch (kind) {
     case 'tasks': return <SectionedRows fill={fill} />;
@@ -227,7 +243,7 @@ function TabSkeleton({ kind, live = true, testID = `tab-skeleton:${kind}` }) {
         // and a tap must not be swallowed by a page that is about to go.
         pointerEvents="none"
       >
-        <Header fill={fill} top={insets.top} keys={kind === 'turtle' ? 3 : 2} />
+        <Header fill={fill} top={insets.top} {...(HEADERS[kind] || { keys: 2 })} />
         <Body kind={kind} fill={fill} width={width} />
       </Reanimated.View>
     </View>
@@ -246,8 +262,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  headerRowTabbed: { height: HEADER_TITLE_H },
+  tabs: {
+    height: HEADER_TABS_H,
+    paddingBottom: HEADER_TABS_GAP,
+    paddingHorizontal: GUTTER,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 30,
+  },
   spacer: { flex: 1 },
   rule: { height: StyleSheet.hairlineWidth, opacity: 0.6 },
+  ruleTabbed: { height: HEADER_RULE_H, opacity: 0.4 },
   list: { paddingHorizontal: GUTTER, paddingTop: 8 },
   // Notes' own row: 14 above and below, a 22pt icon column, a 12pt gap.
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, paddingVertical: 14 },

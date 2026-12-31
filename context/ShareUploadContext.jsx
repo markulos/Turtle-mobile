@@ -64,7 +64,7 @@ const SHARE_DIR = SHARE_UPLOAD_ROOT;
 // How long a success toast lingers before auto-dismissing itself.
 const SUCCESS_TOAST_MS = 3500;
 const AUDIO_BOARD = { kind: 'album', name: 'Audio' };
-const AUDIO_QUEUED_MESSAGE = 'Queued for Music Vault';
+const AUDIO_QUEUED_MESSAGE = 'Queued for Music';
 
 const channelForPlatform = () => (Platform.OS === 'android' ? 'android-share' : 'ios-share');
 
@@ -154,7 +154,7 @@ const acceptedUploadJobId = (result) => {
     }
   }
   if (!body?.success || !body?.queued || !body?.jobId) {
-    throw new Error(body?.error || 'Server did not queue the Music Vault import.');
+    throw new Error(body?.error || 'Server did not queue the music import.');
   }
   return body.jobId;
 };
@@ -380,7 +380,7 @@ export function ShareUploadProvider({ children }) {
         });
         if (!ownsJob(job)) return;
         if (!response?.success || !response?.downloadJobId) {
-          throw new Error(response?.error || 'Server did not queue the Music Vault import.');
+          throw new Error(response?.error || 'Server did not queue the music import.');
         }
         job.backendJobIds = [response.downloadJobId];
         job.status = 'queued';
@@ -454,7 +454,7 @@ export function ShareUploadProvider({ children }) {
       console.error('[ShareUpload] Music Vault import failed:', error);
       job.status = 'error';
       job.message = null;
-      job.error = error.message || 'Music Vault import failed.';
+      job.error = error.message || 'Music import failed.';
       await persistAudioManifest(job);
       publish();
       notifyHaptic('error');

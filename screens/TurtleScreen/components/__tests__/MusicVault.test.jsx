@@ -476,7 +476,7 @@ describe('MusicVault', () => {
     expect(view.getByLabelText('Share')).toBeTruthy();
     expect(view.getByLabelText('Rename track…')).toBeTruthy();
     expect(view.getByLabelText('Add to playlist')).toBeTruthy();
-    expect(view.getByLabelText('Delete from vault')).toBeTruthy();
+    expect(view.getByLabelText('Delete from library')).toBeTruthy();
   });
 
   test('rename patches originalName, keeps the extension, and updates the row now', async () => {
@@ -737,7 +737,7 @@ describe('search reaches the pond', () => {
     expect(view.getByText('Add to playlist')).toBeTruthy();
     expect(view.getByTestId('track-leave-shared')).toBeTruthy();
     expect(view.queryByText('Rename track…')).toBeNull();
-    expect(view.queryByText('Delete from vault')).toBeNull();
+    expect(view.queryByText('Delete from library')).toBeNull();
     expect(view.queryByTestId('track-pond-open')).toBeNull();
     expect(view.queryByTestId('track-offline-toggle')).toBeNull();
   });

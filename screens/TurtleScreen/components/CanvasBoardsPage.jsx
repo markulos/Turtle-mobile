@@ -161,7 +161,7 @@ export default function CanvasBoardsPage({ visible, onClose }) {
         <View style={styles.header}>
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Back to the vault"
+            accessibilityLabel="Back to the library"
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             onPress={() => { tapHaptic(); onClose?.(); }}
             style={styles.backBtn}

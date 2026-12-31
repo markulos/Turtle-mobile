@@ -13,14 +13,14 @@ import path from 'path';
  */
 const SRC = fs.readFileSync(path.join(__dirname, '..', 'index.jsx'), 'utf8');
 
-/** The onPress a given testID's control carries. */
+/** The onPress a given testID's control carries, as handed to ScreenHeader. */
 function onPressFor(testID) {
-  const at = SRC.indexOf(`testID="${testID}"`);
+  const at = SRC.indexOf(`testID: '${testID}'`);
   if (at < 0) return null;
-  // Walk back to the opening tag, then read the block that declares it.
-  const open = SRC.lastIndexOf('<TouchableOpacity', at);
+  // Walk back to the object that declares it.
+  const open = SRC.lastIndexOf('{\n', at);
   const block = SRC.slice(open, at);
-  const m = block.match(/onPress=\{\(\) => ([^}]+)\}/);
+  const m = block.match(/onPress: \(\) => ([^,]+),/);
   return m ? m[1].trim() : null;
 }
 

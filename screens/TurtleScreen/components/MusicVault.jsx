@@ -4,6 +4,7 @@ import {
   Animated, Keyboard, ScrollView, useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SCREEN_TITLE } from '../../../utils/headerType';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -1898,7 +1899,7 @@ export default function MusicVault({
     const id = String(item.id);
     Alert.alert(
       'Delete track',
-      `Remove “${titleOf(item)}” from the vault? This cannot be undone.`,
+      `Remove “${titleOf(item)}” from the library? This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -3305,9 +3306,8 @@ export default function MusicVault({
           <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center' }} accessibilityLabel="Back">
             <Icon name="chevron-left" size={28} color={c.textPrimary} />
           </TouchableOpacity>
-          <Text style={{ fontSize: 22, color: c.textPrimary }}>
-            <Text style={{ fontWeight: '100' }}>Music </Text>
-            <Text style={{ fontWeight: '400' }}>Vault</Text>
+          <Text style={{ ...SCREEN_TITLE, fontWeight: '700', color: c.textPrimary }}>
+            Music
           </Text>
         </View>
       ) : null}

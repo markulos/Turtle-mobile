@@ -130,7 +130,7 @@ export default function ShareMediaChoice({ theme, onPick, onCancel }) {
         theme={theme}
         glyph="audio"
         label="Just the sound"
-        hint="Into the Music Vault"
+        hint="Into your music"
         onPress={() => onPick('audio')}
         testID="share-choose-audio"
       />

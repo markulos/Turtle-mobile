@@ -60,7 +60,7 @@ repo skill (loaded before any UI work) and by review.
   it is a RIDGE and reads as an edge standing proud. One line can only ever be a line drawn ON the
   page; two are a line cut INTO it.
   - WHICH ONE: a groove SEPARATES — two things either side of a score, which is every TAB HEADER
-    (Planner, Media Vault, Chat all carry the same one). A ridge is the TOP EDGE of something — the
+    (Planner, Notes, Library, Chat all carry the same one). A ridge is the TOP EDGE of something — the
     lip a row sits on, like the Inbox's written lines. Used the wrong way round both still draw and
     the page quietly stops making sense.
   - NOT hairlines: at 0.33pt the pair sits a third of a point apart and most renderers resolve them
@@ -474,26 +474,49 @@ repo skill (loaded before any UI work) and by review.
 
 ## 4b. Screen headers
 
-- A screen header is TWO rows of keys and nothing else: row 1 the view toggle and the status keys
-  (To do · Done · All — ONE lit pill that glides between them on the UI thread); row 2 the Boards key and
-  the Overview key. No dropdowns, no stats chips, no filter key, no header + (the day panel and the list's
-  inline field add tasks; the tag / owner filters live on the Overview page). The Boards key is a hairline
-  pill that reads the selected board (dot + name, or "Boards") and lights (text colour as fill) while a
-  board is selected or the rail is open. What the list is scoped to lives in an inset-card RAIL the key
-  toggles (`TasksScreen/components/BoardRail`), HIDDEN by default and closing on a pick: "All" first, one
-  card per board carrying its own progress (done / total, a hairline track, the overdue count), a dashed +
-  key last. The selected card inverts like a lit key; tap scopes, long-press opens the board manager
-  (`BoardManagerSheet`) on that board. The rail REVEALS the way the old board dropdown did: absolute at
-  the top of the content host, the page below slides down by its height on one Reanimated progress
-  (280 / 240 ms, bezier 0.4 0 0.2 1) — never a mount that relayouts the calendar. Any horizontal rail
-  ScrollView sets `flexGrow: 0` — RN's default flexGrow 1 makes it swallow the column.
+**A page with tabs has ONE header, and it is `components/ScreenHeader`.** Planner, Notes and Library use it;
+a new page with tabs uses it too. Never write a second one: there were three copies, each commented as
+matching the others, and they sat 18, 8 and 0 points under the clock with the tabs at three heights.
+`utils/__tests__/screenHeader.scan.test.js` fails when a page goes its own way.
+
+Same place on every page. Under the safe area, in points (`utils/headerType`):
+
+| Part | Height | What it holds |
+|---|---|---|
+| Title row | 52 | name, scope, count on the left; keys on the right; 16 at each side |
+| Tabs | 50 | icon 13 and word 13, from the left edge at 16, 30 apart; the bar under them ends at 40 |
+| Line | 2 | `insetRule`, the one groove, under the title and the tabs together |
+
+- **104 tall, always** (`SCREEN_HEADER_H`). Loading, an error, a search, a filter and dark mode may not change it:
+  the whole page hangs from it. A page that starts under a floating header adds the constant to the safe
+  area. It never measures the header, because a measured height is wrong for the first frame.
+- **The name is one word, in bold, and the same word everywhere**: on the dock, in Settings, in messages. The
+  photos, music and files are the **Library** ("vault" on its own is the password vault). Size and line
+  box are `SCREEN_TITLE`; 20 pt, 700.
+- **What the page is narrowed to stands beside the name, and it is the key that changes it.** At rest it is
+  light type with a dot and a chevron ("• All"). Narrowed, it wears a pill, in the board's own colour when it
+  has one: a page that is hiding things must not look like one that is not. A page with nothing to narrow
+  shows the name alone.
+- **Keys**: search, then filter, 36 pt with 44 to touch and never overlapping. At rest a bare glyph; filled while it is
+  doing something, with the number of filters on it. No other key without a reason written down. Adding
+  things belongs to the page's own + button, not to the header.
+- **Tabs** are an icon AND a word, left-aligned at their own width, never spread in equal parts. The bar and the
+  bold follow the finger through a swipe (transforms and opacity on the native thread). All of them are
+  always there; when they lead nowhere (the page failed to load) they dim and stay. They scroll sideways
+  only when they do not fit. Each has a role, a selected state and one spoken name.
+- **Behind it** is `<HeaderTint />`, gone by the line. A header that floats over scrolling content is opaque
+  under the tint; one in normal flow has no fill, so it takes the page's own colour.
+- **Its loading template** (`components/TabSkeleton`) uses the same heights.
+
+A page WITHOUT tabs (a board opened, a settings page) is a pushed page: a 44 pt row with back, the name and its keys.
+
 - The numbers live on the OVERVIEW page (`TasksScreen/components/OverviewPage`, an in-tree EdgeSwipePage
   overlay over the calendar): four inset stat tiles (To do · Done · Late · Today — icon tile, big bold
   figure, muted caption, exactly the reference tile), then one inset row per board with its progress, then
   tags; a row drills into the board's lists with a Show key that scopes the calendar. Stats come from
   `utils/overviewStats.js` (pure, tested).
-- Header type is two sizes only: small caps 10.5 pt / letter-spacing 0.9 for labels, bold tabular 18 pt
-  for the figure. One accent per card (the board dot). Nothing else is coloured.
+- Figures on the Overview page: small caps 10.5 pt / letter-spacing 0.9 for labels, bold tabular 18 pt for the
+  figure. One accent per card (the board dot).
 
 ## 5. Inputs
 
@@ -586,7 +609,7 @@ stack of rounded, bordered, shadowed panels with gaps between them.
 **Why.** Chrome should be spent on what varies. When every row carries a fill,
 a border, a radius and a shadow, the chrome is the loudest thing on the page
 and the rows stop reading as a set — you see eleven objects instead of one
-list. The Media Vault's Files tab was already right; the Profile page and the
+list. The Library's Files tab was already right; the Profile page and the
 Photos page were not, and were brought over on 2026-11-14.
 
 **The rules:**
@@ -818,7 +841,7 @@ against the composite with `readableOn` instead.
 | a solid accent fill | `inkOn(accent)` | picks black or white |
 
 The middle one deliberately does *not* desaturate: a glyph nudged toward grey
-on a coloured chip looks disabled (§1, and the Media Vault work). Measure
+on a coloured chip looks disabled (§1, and the Library work). Measure
 against the **composited** surface, never the raw accent.
 
 ## Checklist before shipping any UI change

@@ -51,7 +51,7 @@ import { depth, insetRule } from '../../utils/surfaceDepth';
 // with, overlapping behind. Its own file so it can be rendered in a test.
 import NoteByline from './NoteByline';
 import ClaudeWorkChip from './ClaudeWorkChip';
-import { SCREEN_TITLE } from '../../utils/headerType';
+import ScreenHeader, { HeaderTint } from '../../components/ScreenHeader';
 import AppTextInput from '../../components/AppTextInput';
 // expo-image for the link card's remote thumbnail (disk+memory cache + a soft
 // fade-in), aliased so it doesn't clash with the RN <Image> used by NoteRow.
@@ -81,7 +81,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { dockOccupied } from '../../components/tabBarLayout';
 import EdgeSwipePage from '../TurtleScreen/components/EdgeSwipePage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../context/ThemeContext';
 // getApiAuthToken: the vault upload streams natively (expo-file-system's
@@ -1230,63 +1229,8 @@ export default function NotesScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const [pagerBox, setPagerBox] = useState({ width: windowWidth, height: 0 });
   const pagerWidth = pagerBox.width;
-  /**
-   * The tab track's width, measured.
-   *
-   * The pill's slot is a fraction of the track and its travel is in POINTS —
-   * `translateX` takes numbers, so the control cannot express "one third of
-   * myself" the way a width can. Until the layout lands the pill has no
-   * width and does not move, which is correct for a screen nobody has seen.
-   */
-  /**
-   * EACH TAB'S MEASURED BOX.
-   *
-   * Mark, 2026-11-18: these tabs should be "the same style as the tabs in
-   * planner with the underline and same translation and active animation and
-   * style". So this is the planner's control, not a copy of its look: the bar
-   * is sized to the tab it is under, and a tab's width is not computable
-   * (font metrics, the icon and the user's font scale all land in it), so
-   * every tab reports its own.
-   */
-  const [tabLayouts, setTabLayouts] = useState({});
-  const measureTab = useCallback((kind, x, w) => {
-    const nx = Math.round(x);
-    const nw = Math.round(w);
-    if (!nw) return;
-    // Functional update + no-op guard: onLayout fires on every re-measure
-    // (rotation, font scale), and an unconditional setState here would loop.
-    setTabLayouts((prev) => {
-      const cur = prev[kind];
-      if (cur && cur.x === nx && cur.width === nw) return prev;
-      return { ...prev, [kind]: { x: nx, width: nw } };
-    });
-  }, []);
   const filterRef = useRef(filter);
   filterRef.current = filter;
-  /**
-   * THE BAR'S TWO ENDS, both as transforms.
-   *
-   * The native animated module handles transforms and opacity only, so
-   * `width` is out: the bar is 1pt wide and SCALED to the live tab, and the
-   * translate places its left edge. Derived from the segment list rather
-   * than written out per page — a hand-listed range is exactly what breaks,
-   * silently and by parking the bar under the wrong label, the day a tab is
-   * added.
-   */
-  const tabFallback = (i) => ({ x: i * 110, width: 84 });
-  const tabBoxes = NOTE_SEGMENTS.map((seg, i) => tabLayouts[seg.kind] || tabFallback(i));
-  const pageStops = NOTE_SEGMENTS.map((_, i) => i * (pagerWidth || 1));
-  const tabUnderlineX = pagerScrollX.interpolate({
-    inputRange: pageStops,
-    outputRange: tabBoxes.map((b) => b.x),
-    extrapolate: 'clamp',
-  });
-  const tabUnderlineScale = pagerScrollX.interpolate({
-    inputRange: pageStops,
-    outputRange: tabBoxes.map((b) => b.width),
-    extrapolate: 'clamp',
-  });
-
   /** Tap a tab → set the kind AND glide to its page. */
   const goToPage = useCallback((kind) => {
     setFilter(kind);
@@ -1480,13 +1424,6 @@ export default function NotesScreen() {
   };
 
   // ── Header ──────────────────────────────────────────────
-  // Layered subtle gradient under the header — borrows the web app's
-  // "accent glow at the top" idiom and adapts it to mobile (single
-  // linear gradient, small accent alpha, fades to background).
-  const headerGradient = isDark
-    ? ['rgba(74,222,128,0.06)', 'rgba(74,222,128,0.02)', 'transparent']
-    : ['rgba(34,197,94,0.06)', 'rgba(34,197,94,0.02)', 'transparent'];
-
   // Header chrome — one row now: the title, which STATES the active filters,
   // and the two keys that change them. It is rendered ONCE, as a direct child
   // of the screen (not the list's header), so it stays put while the notes
@@ -1498,84 +1435,62 @@ export default function NotesScreen() {
   // invisible as one behind a key. Both filters live in NotesFilterPanel now,
   // the same shape the Planner's do, and the only chips left on the header are
   // the ACTIVE ones (see the active-filters bar below).
+  // The title goes straight to the searchable list of boards and topics; the
+  // filter key does the filters. Two keys, because they answer two questions.
+  //
+  // The count is of what the filters leave, not of everything: it is the only
+  // tally on screen, so it has to be the one that matches the rows below it.
+  const toggleSearch = () => {
+    const next = !searchOpen;
+    setSearchOpen(next);
+    if (!next) setSearch('');
+    else setTimeout(() => searchInputRef.current?.focus?.(), 50);
+  };
   const renderChrome = () => (
-    <View style={styles.chrome}>
-      <View style={styles.header}>
-        {/* The title is also a key, exactly as the Planner's is: it names the
-            scope, so it should be a way to change it. The chevron is the only
-            mark that says so — a disclosure, not a third control competing
-            with the two on the right. */}
-        {/* THE TITLE PICKS THE BOARD; the key on the right does the filters.
-            They both opened the filter panel, so the scope the title names was
-            changed three taps inside a sheet about something else — and the
-            board list, which is the long one, was the part buried. Straight to
-            the searchable list now, the way the Planner's title key goes
-            straight to its boards. */}
-        <TouchableOpacity
-          style={styles.headerTitleKey}
-          onPressIn={() => tapHaptic()}
-          onPress={() => setTopicSearchOpen(true)}
-          activeOpacity={0.7}
-          accessibilityRole="button"
-          accessibilityLabel={`Notes, ${scopeLabel}. Choose a board or topic.`}
-          testID="notes-scope-key"
-        >
-          <Text style={styles.title} numberOfLines={1}>
-            {/* Two weights, the Planner's exactly: the constant half in bold,
-                the half that actually varies in a hairline. What you are
-                filtered TO is the part worth reading. */}
-            <Text style={styles.titleStrong}>Notes </Text>
-            <Text style={styles.titleScope}>{`• ${scopeLabel}`}</Text>
-          </Text>
-          <Icon name="chevron-down" size={17} color={theme.colors.textTertiary} />
-        </TouchableOpacity>
-        {/* The count of what the filters leave, not of everything — with the
-            rails gone this number is the only tally on screen, so it has to be
-            the one that matches the rows below it. */}
-        <Text style={styles.titleCount} testID="notes-scope-count">{scopeCount}</Text>
-        <View style={{ flex: 1 }} />
-        <TouchableOpacity
-          onPressIn={() => tapHaptic()}
-          onPress={() => {
-            const next = !searchOpen;
-            setSearchOpen(next);
-            if (!next) setSearch('');
-            else setTimeout(() => searchInputRef.current?.focus?.(), 50);
-          }}
-          accessibilityLabel="Search notes and to-dos"
-          accessibilityRole="button"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={[styles.headerKey, searchOpen && styles.headerKeyLit]}
-          testID="notes-search-key"
-        >
-          <Icon name="magnify" size={20} color={searchOpen ? theme.colors.background : theme.colors.textSecondary} />
-        </TouchableOpacity>
-        <TouchableOpacity
-          onPressIn={() => tapHaptic()}
-          onPress={() => setFilterOpen(true)}
-          accessibilityLabel={activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters'}
-          accessibilityRole="button"
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          style={[styles.headerKey, activeFilterCount > 0 && styles.headerKeyLit]}
-          testID="notes-filter-key"
-        >
-          <Icon
-            name="filter-variant"
-            size={20}
-            color={activeFilterCount > 0 ? theme.colors.background : theme.colors.textSecondary}
-          />
-          {activeFilterCount > 0 && (
-            <View style={styles.headerFilterBadge}>
-              <Text style={styles.headerFilterBadgeText}>{activeFilterCount}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
-      </View>
-      {/* NO rule here. Mark, 2026-11-18: "put the ridge line underneath the
-          tabs" — and the tabs are part of this header, so the groove belongs
-          under the pair of them rather than between them. Exactly where the
-          planner cuts its own (screens/TasksScreen/index). */}
-    </View>
+    <ScreenHeader
+      title="Notes"
+      scope={{
+        label: scopeLabel,
+        narrowed: topicScoped,
+        onPress: () => setTopicSearchOpen(true),
+        accessibilityLabel: `Notes, ${scopeLabel}. Choose a board or topic.`,
+        testID: 'notes-scope-key',
+      }}
+      count={scopeCount}
+      countTestID="notes-scope-count"
+      keys={[
+        {
+          icon: 'magnify',
+          onPress: toggleSearch,
+          lit: searchOpen,
+          label: 'Search notes and to-dos',
+          testID: 'notes-search-key',
+        },
+        {
+          icon: 'filter-variant',
+          onPress: () => setFilterOpen(true),
+          lit: activeFilterCount > 0,
+          badge: activeFilterCount,
+          label: activeFilterCount ? `Filters, ${activeFilterCount} active` : 'Filters',
+          testID: 'notes-filter-key',
+        },
+      ]}
+      tabs={NOTE_SEGMENTS.map((seg) => ({
+        key: seg.kind,
+        label: seg.label,
+        icon: seg.icon,
+        accessibilityLabel: `${seg.label}${counts[seg.kind] ? `, ${counts[seg.kind]}` : ''}`,
+        testID: `notes-tab-${seg.kind}`,
+      }))}
+      active={filter}
+      onSelectTab={goToPage}
+      scrollX={pagerScrollX}
+      pageWidth={pagerWidth}
+      // With no pages to swipe between, a tab would light nothing. They stay
+      // where they are, dimmed, so the error does not pull the page up.
+      tabsDisabled={!!error}
+      tabsTestID="notes-tabs"
+    />
   );
 
   return (
@@ -1597,13 +1512,9 @@ export default function NotesScreen() {
         { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
       ]}
     >
-      <LinearGradient
-        colors={headerGradient}
-        style={styles.headerGradient}
-        pointerEvents="none"
-      />
+      <HeaderTint />
 
-      {/* Header chrome — FIXED, exactly like the Media Vault: the title and its
+      {/* Header chrome — FIXED: the title and its
           two keys stay put while only the list below translates. It used to
           ride as each page's ListHeaderComponent, so all three copies swiped
           sideways with the pager and scrolled away with the notes. Rendered
@@ -1669,71 +1580,6 @@ export default function NotesScreen() {
           </ScrollView>
         </View>
       )}
-
-      {/* THE TABS — the planner's control, with three segments.
-          Mark, 2026-11-18: "the same style as the tabs in planner with the
-          underline and same translation and active animation and style."
-
-          Both ends of the bar's move are TRANSFORMS, which is what keeps it
-          on the native driver: it is 1pt wide and scaled to the live tab's
-          measured width, with its origin on the left so the translate places
-          its left edge. Square ends, deliberately — scaleX on a rounded bar
-          smears the caps into a lens. */}
-      {!error && (
-        <View style={styles.tabTrack} testID="notes-tabs">
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.tabUnderline,
-              { transform: [{ translateX: tabUnderlineX }, { scaleX: tabUnderlineScale }] },
-            ]}
-          />
-          {NOTE_SEGMENTS.map((seg, i) => {
-            // 1:1 scroll physics: full strength on its own page, nothing on
-            // either neighbour, cross-faded across the swipe between.
-            const inputRange = [(i - 1) * pagerWidth, i * pagerWidth, (i + 1) * pagerWidth];
-            const activeOp = pagerScrollX.interpolate({ inputRange, outputRange: [0, 1, 0], extrapolate: 'clamp' });
-            // 0.6, not 1: an inactive tab is still legible, still the same
-            // ink, just plainly not the one you are on.
-            const inactiveOp = pagerScrollX.interpolate({ inputRange, outputRange: [0.6, 0, 0.6], extrapolate: 'clamp' });
-            return (
-              <TouchableOpacity
-                key={seg.kind}
-                // The TAB is measured, not its label: the bar underlines the
-                // whole thing, icon included.
-                onLayout={(e) => measureTab(seg.kind, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
-                style={[styles.tabSeg, i === NOTE_SEGMENTS.length - 1 && styles.tabSegLast]}
-                onPressIn={() => tapHaptic()}
-                onPress={() => goToPage(seg.kind)}
-                activeOpacity={0.8}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: filter === seg.kind }}
-                accessibilityLabel={`${seg.label}${counts[seg.kind] ? `, ${counts[seg.kind]}` : ''}`}
-                testID={`notes-tab-${seg.kind}`}
-              >
-                {/* Two stacked rows. Cross-fading opacities beats recolouring:
-                    an opacity rides the native driver, a colour does not. The
-                    ACTIVE row is absolute so the pair never affect each
-                    other's layout, and the INACTIVE one — the lighter weight —
-                    is what sizes the tab, so its width does not jump by a
-                    point as the weight cross-fades under it. */}
-                <Animated.View style={[styles.tabSegRow, styles.tabSegRowActive, { opacity: activeOp }]}>
-                  <Icon name={seg.icon} size={13} color={theme.colors.textPrimary} />
-                  <Text style={[styles.tabSegText, styles.tabSegTextActive]} numberOfLines={1}>{seg.label}</Text>
-                </Animated.View>
-                <Animated.View style={[styles.tabSegRow, { opacity: inactiveOp }]}>
-                  <Icon name={seg.icon} size={13} color={theme.colors.textPrimary} />
-                  <Text style={[styles.tabSegText, styles.tabSegTextInactive]} numberOfLines={1}>{seg.label}</Text>
-                </Animated.View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
-      {/* The header's edge: the app's one groove (insetRule), under the title
-          and the tabs together. It is drawn whether or not the tabs are —
-          without it an error state would lose the line that ends the header. */}
-      <View style={styles.headerRule} />
 
       {/* Body — THREE PAGES, swiped between (Mark, 2026-11-18). The chrome
           above is rendered once and stays put; only the lists translate. */}
@@ -3308,7 +3154,7 @@ function ComposerModal({
   const removeAttachment = useCallback((item) => {
     Alert.alert(
       'Remove from note?',
-      `${item?.name || 'This file'} stays in your vault — it just won’t be attached here.`,
+      `${item?.name || 'This file'} stays in your library — it just won’t be attached here.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -4524,137 +4370,6 @@ const createStyles = (theme, isDark) => StyleSheet.create({
   noteSeparator: {
     ...insetRule(theme),
   },
-  headerGradient: {
-    position: 'absolute',
-    top: 0, left: 0, right: 0,
-    height: 200,
-  },
-  // ONE row: the title-as-key, its count, then the search and filter keys hard
-  // right. Centred, not baseline-aligned — the keys are 36pt boxes now, and a
-  // baseline row hangs them off the title's feet.
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    // 16px matches the note rows so the title isn't over-indented.
-    paddingHorizontal: 16,
-    // The keys are 36pt tall and set the row's height; 8 either side is what
-    // keeps the title clear of the rule without the band reading as a gap.
-    paddingTop: 8,
-    paddingBottom: 8,
-    gap: 6,
-  },
-  // The app's one separator, under every screen header (STYLE-RULES §1). Its
-  // own element because it is TWO lines — see `insetRule`.
-  headerRule: insetRule(theme),
-  // ── The tabs ──────────────────────────────────────────────────────────
-  // The planner's control (screens/TasksScreen/index), three segments wide.
-  // Mark, 2026-11-18: the same underline, translation, active animation and
-  // style — so these are its measurements, not a second set that looks near
-  // enough.
-  tabTrack: {
-    paddingHorizontal: 16,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    position: 'relative',
-    // The breath between the underline and the groove below it. The planner
-    // carries the same 10 on its tab scroller; without it the bar and the
-    // rule sit on top of each other and the header reads as one thick line.
-    marginBottom: 10,
-  },
-  tabUnderline: {
-    position: 'absolute',
-    bottom: 0,
-    // ONE POINT wide, scaled to the live tab. Square, and not as a
-    // compromise: scaleX on a rounded bar stretches the caps into a lens.
-    //
-    // left:0, NOT the track's padding: a tab's measured `x` already includes
-    // the container's padding (Yoga gives a child's layout.x from the
-    // parent's border box), so adding it again would park the bar one margin
-    // to the right of the tab it belongs under.
-    left: 0,
-    width: 1,
-    height: 2.5,
-    transformOrigin: 'left',
-    // THE highlight, not the ink: the bar is the one thing here that says
-    // which page you are on, and the accent is what says 'active' everywhere
-    // else in the app.
-    backgroundColor: theme.colors.accent || theme.colors.accentInfo,
-  },
-  // Sized to its own content, with the gap AFTER it. The gap is the only
-  // thing separating two tabs, so it does all the work of telling them apart.
-  tabSeg: { justifyContent: 'center', alignItems: 'center', marginRight: 30, zIndex: 1 },
-  tabSegLast: { marginRight: 0 },
-  tabSegRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    // Tighter than the gap BETWEEN tabs, by a wide margin: an icon and its
-    // word have to read as one thing, or the eye counts six items in the row
-    // instead of three.
-    gap: 4,
-  },
-  tabSegRowActive: { position: 'absolute' },
-  tabSegText: { fontSize: 13, letterSpacing: 0 },
-  tabSegTextActive: { fontWeight: '700', color: theme.colors.textPrimary },
-  // The SAME ink as the active label — the opacity above is what separates
-  // them. A second, dimmer colour under a 60% opacity compounds into a smudge.
-  tabSegTextInactive: { fontWeight: '500', color: theme.colors.textPrimary },
-  // The title AS a key: the label and its disclosure on one line. It SHRINKS
-  // (rather than flexing) so the count stays beside the words instead of being
-  // pushed to the far edge — but a long topic still ellipsizes rather than
-  // shoving a control off the screen (STYLE-RULES §2).
-  headerTitleKey: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  // The app's screen title (utils/headerType) — Notes was the size every other
-  // header has come to match, so it reads from the token rather than being it.
-  // The two WEIGHTS are the Planner's: the constant half strong, the half that
-  // varies (the active filters) hairline-thin.
-  title: {
-    flexShrink: 1,
-    ...SCREEN_TITLE,
-    color: theme.colors.textPrimary,
-  },
-  titleStrong: { fontWeight: '700' },
-  titleScope: { fontWeight: '200', color: theme.colors.textSecondary },
-  titleCount: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: theme.colors.textMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  // The two header keys — search and filter. The Planner's exactly, down to the
-  // lit state: a key that is holding something inverts rather than tinting.
-  headerKey: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerKeyLit: {
-    backgroundColor: theme.colors.textPrimary,
-  },
-  headerFilterBadge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    backgroundColor: theme.colors.accentError,
-    borderRadius: 9,
-    minWidth: 16,
-    height: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 3,
-  },
-  headerFilterBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
   searchBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 8, marginBottom: 2, paddingHorizontal: 12, height: 40, borderRadius: 12, borderWidth: 1 },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 0 },
   // The active filters, and only them. Drawn at all only when one is on, so an
@@ -4692,16 +4407,6 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     paddingVertical: 18,
     alignItems: 'center',
   },
-  // Wraps the header chrome when it rides as the list's ListHeaderComponent.
-  // The list's contentContainer adds 16px horizontal padding to every child
-  // (header included); this negative margin cancels it so the banner / pill /
-  // rail span edge-to-edge and their own paddings position exactly as they did
-  // when the chrome was a fixed overlay.
-  // The negative margin here used to cancel the list's paddingHorizontal:16
-  // back out, because the chrome rode inside the list as its header. It is a
-  // direct child of the screen now, so it must not pull itself off the edges —
-  // its own rows carry their insets.
-  chrome: {},
   center: {
     flex: 1,
     alignItems: 'center',

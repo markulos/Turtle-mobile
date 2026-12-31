@@ -107,9 +107,9 @@ describe('an accent fill carries derived ink', () => {
    * there is no ink to derive.
    */
   const CARRIES_NO_INK = new Set([
-    'screens/TasksScreen/index.jsx',                          // the header's active-page bar
-    'screens/TurtleScreen/components/MediaGallery.jsx',       // the gallery's tab underline
-    'screens/TurtleScreen/components/SearchScopeToggle.jsx',  // the music scope underline, same as those two
+    'components/ScreenHeader.jsx',                            // the bar under the open tab
+    'screens/TasksScreen/index.jsx',                          // a dot beside a section, nothing drawn on it
+    'screens/TurtleScreen/components/SearchScopeToggle.jsx',  // the music scope underline, same as that one
     'screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', // the "live board" dot
     'screens/ProfileScreen/components/MessagesPage.jsx',       // the unread dot on a thread row
     'screens/ProfileScreen/components/NotificationsPage.jsx',  // the unread dot on a notification row

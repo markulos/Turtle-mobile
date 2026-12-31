@@ -735,7 +735,7 @@ describe('ShareUploadProvider audio imports', () => {
 
     expect(mockCopyAsync).toHaveBeenCalledTimes(2);
     expect(mockStreamMultipartUpload).toHaveBeenCalledTimes(1);
-    expect(view.getByText('Sending to Music Vault…')).toBeTruthy();
+    expect(view.getByText('Sending to Music…')).toBeTruthy();
     expect(view.getByText('0/2 files')).toBeTruthy();
     expect(mockStreamMultipartUpload).toHaveBeenNthCalledWith(1, {
       url: 'https://pond.example/api/media/upload',
@@ -956,7 +956,7 @@ describe('ShareUploadProvider audio imports', () => {
         expect.objectContaining({
           status: 'error',
           message: null,
-          error: 'Server did not queue the Music Vault import.',
+          error: 'Server did not queue the music import.',
         })
       )
     );
@@ -966,7 +966,7 @@ describe('ShareUploadProvider audio imports', () => {
     error.mockRestore();
   });
 
-  test('surfaces accepted Audio jobs as Queued for Music Vault', async () => {
+  test('surfaces accepted Audio jobs as Queued for Music', async () => {
     mockStreamMultipartUpload.mockResolvedValueOnce(queuedUpload('upload-job-1'));
     const view = await render(
       <ShareUploadProvider>
@@ -984,8 +984,8 @@ describe('ShareUploadProvider audio imports', () => {
     });
 
     await waitFor(() => expect(latestShareUpload.jobs[0]?.status).toBe('queued'));
-    expect(latestShareUpload.jobs[0]?.message).toBe('Queued for Music Vault');
-    expect(view.getByText('Queued for Music Vault')).toBeTruthy();
+    expect(latestShareUpload.jobs[0]?.message).toBe('Queued for Music');
+    expect(view.getByText('Queued for Music')).toBeTruthy();
     await act(async () => {
       latestShareUpload.dismissJob(id);
     });

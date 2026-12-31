@@ -593,7 +593,7 @@ export default function TrackActionsSheet({
             {onDelete ? (
               <ActionRow
                 icon="trash-can-outline"
-                label="Delete from vault"
+                label="Delete from library"
                 color={c.accentError || '#F87171'}
                 style={rowBorder}
                 onPress={() => {

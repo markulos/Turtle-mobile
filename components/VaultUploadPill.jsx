@@ -99,7 +99,7 @@ export default function VaultUploadPill() {
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={[styles.title, { color: c.textPrimary }]} numberOfLines={1}>
                   {paused
-                    ? 'Vault upload paused'
+                    ? 'Upload paused'
                     : `Uploading ${state.currentIndex} of ${state.total}`}
                 </Text>
                 <Text style={[styles.subtitle, { color: c.textSecondary }]} numberOfLines={1}>

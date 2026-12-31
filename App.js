@@ -125,13 +125,15 @@ import { withTabSkeleton } from './components/withTabSkeleton';
 //   timing   ─ innermost, so it reports from the REAL screen's own commit. A
 //              frame that measured the template appearing would report a tab
 //              as ready while it was still a row of grey bars.
-const guarded = (Screen, name, kind) => withBoundary(
+// `name` is the route and what the telemetry is filed under; `said` is what the
+// error card calls the page, where a person knows it by another word.
+const guarded = (Screen, name, kind, said = name) => withBoundary(
   withTabSkeleton(withTabTiming(Screen, name), kind),
-  name,
+  said,
 );
 const GuardedTasks = guarded(TasksScreen, 'Tasks', 'tasks');
 const GuardedNotes = guarded(NotesScreen, 'Notes', 'notes');
-const GuardedPhotos = guarded(PhotosScreen, 'Photos', 'photos');
+const GuardedPhotos = guarded(PhotosScreen, 'Photos', 'photos', 'Library');
 const GuardedVault = guarded(PasswordsScreen, 'Vault', 'vault');
 const GuardedTurtle = guarded(TurtleScreen, 'Turtle', 'turtle');
 // Profile carries no boundary or timing of its own (it never has); the template
@@ -636,7 +638,7 @@ function TabNavigator() {
         component={GuardedPhotos}
         // tabBarButtonTestID gives the batch-share E2E flow a stable handle on
         // the icon-only Photos tab (.maestro/batch-share.yaml).
-        options={{ title: 'Photos', tabBarButtonTestID: 'tab-photos' }}
+        options={{ title: 'Library', tabBarButtonTestID: 'tab-photos' }}
       />
       {/* Vault tab can be hidden from the navbar via Settings; when hidden,
           the vault is still reachable through the /vault command in chat or

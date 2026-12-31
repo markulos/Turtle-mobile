@@ -26,7 +26,8 @@ import {
   Share as RNShareSheet,
 } from 'react-native';
 import { depth, insetRule } from '../../../utils/surfaceDepth';
-import { SCREEN_TITLE, SCREEN_TITLE_ROW_H } from '../../../utils/headerType';
+import { SCREEN_HEADER_H, SCREEN_TITLE, SCREEN_TITLE_ROW_H } from '../../../utils/headerType';
+import ScreenHeader, { HeaderTint } from '../../../components/ScreenHeader';
 import AppTextInput from '../../../components/AppTextInput';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 // The full-screen viewer: one gesture tree, flat chrome, the tags and details
@@ -40,7 +41,6 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { sweepTransientCaches } from '../../../utils/cacheManager';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { TAP_SLOP } from '../../../utils/pressBehavior';
 // Dev-only responsiveness watchdog — every call below compiles to an immediate
@@ -192,7 +192,12 @@ const HIT_SLOP_10 = { top: 10, bottom: 10, left: 10, right: 10 };
 const VAULT_PICKER_GAP = 14;
 // The vault pager's pages, left → right. Photos is a pushed page, not a tab.
 const VAULT_TABS = ['albums', 'music', 'files'];
-const VAULT_TAB_LABELS = { albums: 'Boards', music: 'Music', files: 'Files' };
+/** The same three, as the header draws them. */
+const LIBRARY_TABS = [
+  { key: 'albums', label: 'Boards', icon: 'view-dashboard-outline', testID: 'library-tab-boards' },
+  { key: 'music', label: 'Music', icon: 'music-note-outline', testID: 'library-tab-music' },
+  { key: 'files', label: 'Files', icon: 'folder-outline', testID: 'library-tab-files' },
+];
 const HIT_SLOP_15 = { top: 15, bottom: 15, left: 15, right: 15 };
 const HIT_SLOP_20 = { top: 20, bottom: 20, left: 20, right: 20 };
 // Biggest video we'll speculatively pull to disk so its share sheet is instant.
@@ -339,7 +344,7 @@ const LocalAssetCell = React.memo(function LocalAssetCell({ item, isSelected, on
  * - autoUpload: boolean - If true, immediately opens image picker on mount (for /photos upload command)
  */
 export default function MediaGallery({ onClose, autoUpload = false, kind = null }) {
-  // Media-kind scope for the Media Vault split. null = all (back-compat with
+  // Media-kind scope for the Library's split. null = all (back-compat with
   // the chat /photos usage). The Photos & Video view passes 'visual' so audio
   // rows never appear in the photo grid.
   // (The old `kindParam` string-concat is gone: every request now goes through
@@ -358,6 +363,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   const { theme, warnLargeFiles } = useTheme();
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const insets = useSafeAreaInsets();
+  // Where the Library's header ends and its pages may begin. A sum, not a
+  // measurement: measured, it was wrong for the first frame and cost a render
+  // of this whole screen to put right.
+  const vaultHeaderH = insets.top + SCREEN_HEADER_H;
   // The audio library and the transport, for the BOARDS page: a board whose
   // every item is audio is a playlist, and it says so and plays from the grid.
   // Read here rather than inside the boards page so that page stays a
@@ -756,7 +765,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // travels, not their sum: they move together, and each clamps to its own.
   const [boardsDockH, setBoardsDockH] = useState(0);
   const chromeTravel = Math.max(
-    Math.max(0, (vaultHeaderH || insets.top + 90) - insets.top),
+    Math.max(0, vaultHeaderH - insets.top),
     boardsDockH,
   );
 
@@ -1523,11 +1532,6 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // the real fn needs getFullUrl (declared much further down this component).
   const sparseThumbsPrefetchedRef = useRef(new Set()); // pageIdx → thumbs warmed
   const prefetchThumbsRef = useRef(null);
-  // Measured height of the floating vault header (insets + title row + any
-  // extra strips). The timeline scrubber anchors BELOW it — measured, not
-  // hardcoded, so search bars / context rows can't overlap the rail.
-  const [vaultHeaderH, setVaultHeaderH] = useState(0);
-
   // ── Self-draining, viewport-prioritized page loader ─────────────────────
   // The old loader fetched inline and `break`-ed when the concurrency cap was
   // full — silently DROPPING regions. After a scrub-jump (which emits no
@@ -3611,7 +3615,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
     const skippedNames = picked.skipped.map((s) => s.fileName).join(', ');
     const hasAudio = picked.skipped.some((s) => s.kind === 'audio');
-    const audioNote = hasAudio ? ' Audio belongs in the Music vault — import it from there.' : '';
+    const audioNote = hasAudio ? ' Audio belongs in Music — import it from there.' : '';
 
     if (picked.status === 'empty') {
       Alert.alert('Nothing to add', `Turtle can’t file ${skippedNames || 'that'} in a folder.${audioNote}`);
@@ -3640,7 +3644,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       folderId,
     });
     if (!started) {
-      Alert.alert('Upload in progress', 'Another vault upload is still running — let it finish (or dismiss it from the pill) first.');
+      Alert.alert('Upload in progress', 'Another upload is still running — let it finish (or dismiss it from the pill) first.');
       return;
     }
 
@@ -3770,7 +3774,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       folderId: uploadFolderIdRef.current,
     });
     if (!started) {
-      Alert.alert('Upload in progress', 'Another vault upload is still running — let it finish (or dismiss it from the pill) first.');
+      Alert.alert('Upload in progress', 'Another upload is still running — let it finish (or dismiss it from the pill) first.');
       return;
     }
 
@@ -4626,7 +4630,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     if (editKind === 'sticker') {
       Alert.alert(
         'Sticker saved',
-        'It\'s in your vault under the "sticker" tag. Save it to Photos to use it as a phone sticker, or send it as a PNG and it keeps its transparent background.',
+        'It\'s in your library under the "sticker" tag. Save it to Photos to use it as a phone sticker, or send it as a PNG and it keeps its transparent background.',
         [
           { text: 'Done', style: 'cancel' },
           { text: 'Save to Photos', onPress: () => saveStickerToPhotos(item) },
@@ -5202,7 +5206,6 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // === NATIVE 1:1 SWIPE PAGINATION & UNDERLINE INDICATOR ===
   // pageScrollX itself is declared up with the chrome, which combines it with
   // the boards scroll on one native node.
-  const tabWidth = (width - 32) / VAULT_TABS.length;
   const pagesScrollRef = useRef(null);
   const TABS = VAULT_TABS;
 
@@ -5344,37 +5347,6 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // is. Declared here rather than beside allPhotosBoard so it sits AFTER
   // openPhotosPage — a const referenced before its declaration would throw.
   const openAllPhotos = useCallback(() => openPhotosPage('All'), [openPhotosPage]);
-
-  // Pinterest-style underline: a bar the width of the ACTIVE label that slides
-  // from title to title. Label widths are measured once by onLayout (text width
-  // depends on font metrics and the user's font scale, so it can't be computed).
-  // Until both are measured, fall back to a proportion of the tab slot so the
-  // bar is never zero-width on first paint.
-  const [tabLabelWidths, setTabLabelWidths] = useState({});
-  const measureTabLabel = useCallback((tab, w) => {
-    const next = Math.round(w);
-    if (!next) return;
-    // Functional update + no-op guard: onLayout fires on every re-measure
-    // (rotation, font scale), and an unconditional setState here would loop.
-    setTabLabelWidths((prev) => (prev[tab] === next ? prev : { ...prev, [tab]: next }));
-  }, []);
-
-  const fallbackLabelWidth = Math.min(tabWidth * 0.45, 72);
-  const labelWidthFor = (tab) => tabLabelWidths[tab] || fallbackLabelWidth;
-
-  // The bar's WIDTH is a plain style, not an animated one: pageScrollX is fed by
-  // an Animated.event with useNativeDriver, and the native animated module only
-  // handles transforms and opacity — interpolating `width` off it throws
-  // "Style property 'width' is not supported by native animated module".
-  // scaleX would be native-safe but scales the 2pt border radius with it, so the
-  // rounded ends would smear into a lens. A single fixed width sized to the
-  // widest label, moved by translateX, keeps both the native driver and the caps.
-  const tabUnderlineWidth = Math.max(...TABS.map(labelWidthFor));
-  const tabUnderlineX = pageScrollX.interpolate({
-    inputRange: TABS.map((_, i) => i * width),
-    outputRange: TABS.map((_, i) => tabWidth * (i + 0.5) - tabUnderlineWidth / 2), // centred under each tab
-    extrapolate: 'clamp',
-  });
 
   // IMPERATIVE TAB PRESS: We tell the ScrollView to move. 
   // Because the underline is bound to pageScrollX, the indicator slides automatically!
@@ -6025,7 +5997,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               query={albumSearchQuery}
               sortMode={boardSortMode}
               theme={theme}
-              topInset={vaultHeaderH || insets.top + 90}
+              topInset={vaultHeaderH}
               bottomInset={tabBarH}
               searchTopInset={insets.top}
               chromePx={vaultChromePx}
@@ -6138,7 +6110,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               // NOT + VAULT_PICKER_GAP any more: the page applies the gap
               // itself now (under its search dock, the same way the Boards
               // page does), so adding it here too would double it.
-              topInset={vaultHeaderH || insets.top + 90}
+              topInset={vaultHeaderH}
               bottomInset={tabBarH}
               // The bare safe area the page keeps once the vault header has
               // slid away; the difference is how far it lifts. Same contract as
@@ -6172,7 +6144,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 [{ nativeEvent: { contentOffset: { y: filesScrollAnim } } }],
                 { useNativeDriver: true },
               )}
-              topInset={(vaultHeaderH || insets.top + 90) + VAULT_PICKER_GAP}
+              topInset={vaultHeaderH + VAULT_PICKER_GAP}
               bottomInset={tabBarH}
               // The bare safe area the page keeps once the vault header has
               // slid away; the difference is how far it lifts. Same contract as
@@ -6214,7 +6186,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             data={albumsScrubData}
             onJump={handleAlbumsScrubJump}
             inverted={false}
-            topInset={(vaultHeaderH || insets.top + 54) + 8}
+            topInset={vaultHeaderH + 8}
             bottomInset={Math.max(insets.bottom + 64, tabBarH + 24)}
             accent={theme.colors.primary}
             dark={theme.mode === 'dark'}
@@ -6681,7 +6653,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               data={scrubberData}
               onJump={handleScrubJump}
               inverted
-              topInset={(vaultHeaderH || insets.top + 54) + 8}
+              topInset={vaultHeaderH + 8}
               // The rail's grab area has to end above the tab bar, or its lowest
               // stretch (newest photos) is untouchable.
               bottomInset={Math.max(insets.bottom + 64, tabBarH + 24)}
@@ -6794,7 +6766,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       )}
 
       {/* Notch Shield */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: theme.colors.background, zIndex: 30 }} />
+      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: theme.colors.background, zIndex: 30, overflow: 'hidden' }}>
+        {/* The header under it carries the same tint, so the strip has to. */}
+        <HeaderTint />
+      </View>
 
       {/* 2. Compact Static Header.
           It SLIDES away while the boards page is being searched rather than
@@ -6806,14 +6781,11 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           composite and nothing else. */}
       <Animated.View
         pointerEvents={vaultHeaderCollapsed ? 'none' : 'auto'}
-        onLayout={(e) => {
-          const h = Math.round(e.nativeEvent.layout.height);
-          if (h > 0 && h !== vaultHeaderH) setVaultHeaderH(h);
-        }}
         style={[
           styles.floatingHeaderContainer,
           {
             paddingTop: insets.top,
+            paddingBottom: 0,
             transform: [{
               // Two reasons the header leaves, on one node: a search taking
               // over (boardSearchAnim), and scrolling down the boards
@@ -6824,20 +6796,20 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               translateY: Animated.add(
                 boardSearchAnim.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [0, -(vaultHeaderH || insets.top + 90)],
+                  outputRange: [0, -vaultHeaderH],
                 }),
                 // Pixels in, pixels out — negated and clamped to this
                 // element's own travel, so the header stops when IT is hidden
                 // even if the dock below it has further to go.
                 vaultChromePx.interpolate({
-                  inputRange: [0, Math.max(1, Math.max(0, (vaultHeaderH || insets.top + 90) - insets.top))],
-                  outputRange: [0, -Math.max(0, (vaultHeaderH || insets.top + 90) - insets.top)],
+                  inputRange: [0, Math.max(1, Math.max(0, vaultHeaderH - insets.top))],
+                  outputRange: [0, -Math.max(0, vaultHeaderH - insets.top)],
                   extrapolate: 'clamp',
                 }),
               ),
             }],
             // Gone before it has finished travelling: a header reading
-            // "Media Vault" sliding up behind the notch shield is motion you
+            // "Library" sliding up behind the notch shield is motion you
             // don't want to watch, you just want the room it was using.
             opacity: boardSearchAnim.interpolate({
               inputRange: [0, 0.55],
@@ -6854,101 +6826,19 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
           }
         ]}
       >
-        {/* The vault's own edge, and the app's one separator (STYLE-RULES §1).
-            An absolute child pinned to this header's foot rather than a border
-            on it: `insetRule` is TWO borders a point apart — a shadow with a
-            highlight under it — and a border pair on the header itself would
-            draw across its top edge too. Same arrangement the chat header uses. */}
-        <View pointerEvents="none" style={[styles.vaultHeaderRule, insetRule(theme)]} />
-        {/* Upload progress bar relocated to the bottom (just above the navbar) —
-            see the root-level bar near the end of this render. */}
-
-        {/* Top Row: the vault title. The board title, its edit menu and the
-            photo actions live on the pushed photos page now, not here. */}
-        <View style={[styles.header, { height: SCREEN_TITLE_ROW_H, paddingHorizontal: 16 }]}>
-          {/* Only when the vault was opened as an overlay (from the Turtle
-              chat), which passes onClose. As a tab there is nothing to go back
-              to, so the title sits flush against the padding instead. */}
-          {onClose ? (
-            <TouchableOpacity
-              onPress={onClose}
-              style={styles.headerBackInline}
-              hitSlop={HIT_SLOP_10}
-              accessibilityRole="button"
-              accessibilityLabel="Close the vault"
-            >
-              <Icon name="arrow-left" size={24} color={theme.colors.textPrimary} />
-            </TouchableOpacity>
-          ) : null}
-          <View style={styles.headerTitleSlot}>
-            <Text style={[styles.headerTitleLarge, { color: theme.colors.textPrimary }]} numberOfLines={1}>
-              <Text style={{ fontWeight: '100' }}>Media </Text>
-              <Text style={{ fontWeight: '400' }}>Vault</Text>
-            </Text>
-          </View>
-        </View>
-
-        {/* Bottom Row: Pinterest-style underline tabs. No track, no pill — just
-            the labels with a short bar that slides from title to title. The bar
-            is sized to the ACTIVE label (measured via onLayout) and interpolated
-            off the same pageScrollX as before, so it still tracks the pager 1:1
-            through a swipe instead of snapping at the end. */}
-        {/* 34 → 42 with the labels at 17: the row's height is as much of the
-            breathing room as the gaps in it, and the Planner's picker is set
-            to the same numbers so the two headers read as one family — see its
-            tabSegText for why the type came back down to 13. */}
-        <View style={{ marginHorizontal: 16, marginBottom: 10, height: 40, flexDirection: 'row', position: 'relative' }}>
-          {/* Animated Underline */}
-          <Animated.View style={{
-            position: 'absolute', bottom: 0, left: 0, height: 3,
-            width: tabUnderlineWidth,
-            // The highlight, not the ink — same as the Planner's bar.
-            backgroundColor: theme.colors.accent || theme.colors.accentInfo,
-            borderRadius: 2,
-            transform: [{ translateX: tabUnderlineX }],
-          }} />
-
-          {TABS.map((tab, index) => {
-            // Calculate exact opacity based on 1:1 scroll physics
-            const inputRange = [(index - 1) * width, index * width, (index + 1) * width];
-            const activeOp = pageScrollX.interpolate({ inputRange, outputRange: [0, 1, 0], extrapolate: 'clamp' });
-            // 0.6 rather than 1 — an inactive tab is the same ink, plainly not the
-            // one you are on. Matches the Planner's picker.
-            const inactiveOp = pageScrollX.interpolate({ inputRange, outputRange: [0.6, 0, 0.6], extrapolate: 'clamp' });
-            
-            const label = VAULT_TAB_LABELS[tab] || tab;
-
-            return (
-              <TouchableOpacity
-                key={tab}
-                style={{ flex: 1, justifyContent: 'center', alignItems: 'center', zIndex: 1 }}
-                onPress={() => handleTabPress(tab)}
-              >
-                {/* Active Bold Text — also the width source for the underline.
-                    Measured on the ACTIVE copy because it's the bolder of the
-                    two, so the bar never ends up narrower than the text it
-                    sits under. */}
-                <Animated.Text
-                  onLayout={(e) => measureTabLabel(tab, e.nativeEvent.layout.width)}
-                  style={{
-                    position: 'absolute', fontSize: 13, letterSpacing: 0, fontWeight: '700',
-                    color: theme.colors.textPrimary, opacity: activeOp,
-                  }}
-                >
-                  {label}
-                </Animated.Text>
-
-                {/* Inactive Regular Text */}
-                <Animated.Text style={{
-                  fontSize: 13, letterSpacing: 0, fontWeight: '500',
-                  color: theme.colors.textPrimary, opacity: inactiveOp
-                }}>
-                  {label}
-                </Animated.Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+        <View pointerEvents="none" style={styles.headerTintClip}><HeaderTint /></View>
+        <ScreenHeader
+          title="Library"
+          // Only when it was opened over the Turtle chat. As a tab there is
+          // nothing to go back to.
+          back={onClose ? { icon: 'arrow-left', onPress: onClose, label: 'Close the library' } : null}
+          tabs={LIBRARY_TABS}
+          active={pagerTab}
+          onSelectTab={handleTabPress}
+          scrollX={pageScrollX}
+          pageWidth={width}
+          tabsTestID="library-tabs"
+        />
       </Animated.View>
 
       {/* Upload progress lives in the app-root VaultUploadPill — shown on every
@@ -7281,8 +7171,8 @@ const createStyles = (theme) =>
       flex: 1,
       backgroundColor: theme.colors.background,
     },
-    // The floating header's own foot, where `insetRule` draws.
-    vaultHeaderRule: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+    // Clipped to the header, which slides: the tint must leave with it.
+    headerTintClip: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
     header: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -204,14 +204,15 @@ describe('STYLE-RULES §9 — the neumorphic surfaces', () => {
   test('the page’s top gutter is the shared number, on BOTH tabs', () => {
     // Mark asked for the margin twice — above the focus timer and above the
     // planner header — which is what made it a constant rather than a number
-    // typed into two stylesheets.
+    // typed into two stylesheets. The planner's header has since taken the
+    // height every page with tabs has (screenHeader.scan.test), so what is left
+    // on this number is the panels below it.
     expect(NEU_PAGE_TOP).toBe(NEU_GAP * 2);
     // Still inside what the shading can live in: the gutter has to be at least
     // the reach, or the first panel's highlight is clipped by the chrome.
     expect(NEU_PAGE_TOP).toBeGreaterThanOrEqual(NEU_OFFSET + NEU_BLUR);
     for (const rel of ['screens/TasksScreen/components/FocusPage.jsx',
-      'screens/TasksScreen/components/OverviewPage.jsx',
-      'screens/TasksScreen/index.jsx']) {
+      'screens/TasksScreen/components/OverviewPage.jsx']) {
       expect(code(rel)).toMatch(/NEU_PAGE_TOP/);
     }
   });

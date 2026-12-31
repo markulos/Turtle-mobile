@@ -43,7 +43,7 @@ export const ASK_TITLE = 'Let Turtle see your photo library?';
  * Said plainly because the honest answer to "why do you want this" is small:
  * the upload itself does not need it, and a No costs exactly these two.
  */
-export const ASK_BODY = 'Only for two things: picking up an upload that was interrupted, and offering to clear the originals off your phone once they are safely in your vault.';
+export const ASK_BODY = 'Only for two things: picking up an upload that was interrupted, and offering to clear the originals off your phone once they are safely in your library.';
 export const ASK_ALLOW = 'Allow access';
 export const ASK_DECLINE = 'Not now';
 export const ASK_NEVER = 'Don’t ask again';

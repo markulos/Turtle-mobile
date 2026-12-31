@@ -126,7 +126,7 @@ const SETTING_TERMS = {
   grain: 'grain texture noise speckle surface finish matte material focus panels neumorphism appearance',
   hideVault: 'hide vault button navbar tab bar navigation photos',
   dockStyle: 'navbar style dock bar bottom appearance backdrop capsule white paper smoked glass dark black hairline border theme look chip underline active tab indicator highlight custom colour color own pick hex background shade',
-  autoUpload: 'auto upload camera roll new photos videos background sync vault automatic icloud',
+  autoUpload: 'auto upload camera roll new photos videos background sync vault library automatic icloud',
   warnLargeFiles: 'warn large file big video size data mobile cellular metered allowance ask before opening confirm megabytes download',
   cache: 'cache size storage space photos clear free disk measure',
   offline: 'offline saved photos kept downloaded plane no signal remove free space',
@@ -707,7 +707,7 @@ export default function SettingsScreen({ active = true }) {
         // Say what actually happened rather than always claiming a wipe.
         const title = s.dryRun
           ? 'Audit only — nothing written'
-          : (s.stopped ? 'Heal stopped' : 'Vault healed');
+          : (s.stopped ? 'Heal stopped' : 'Library healed');
         const tail = s.dryRun
           ? '\n\nThese are the numbers a real run would act on.'
           : (rebuiltSomething
@@ -715,7 +715,7 @@ export default function SettingsScreen({ active = true }) {
               : '\n\nNothing needed rebuilding, so the local cache was left alone.');
         Alert.alert(title, `${lines.join('\n')}${tail}`);
       } else {
-        Alert.alert('Error', res?.error || 'Failed to heal the vault.');
+        Alert.alert('Error', res?.error || 'Failed to heal the library.');
       }
     } catch (error) {
       console.error('[Settings] Heal error:', error);
@@ -753,7 +753,7 @@ export default function SettingsScreen({ active = true }) {
       return;
     }
     Alert.alert(
-      'Heal Media Vault',
+      'Heal Library',
       'Scans the server library and rebuilds missing thumbnails, blurhashes and previews. '
       + 'It runs in the background on the server and never deletes a photo — anything it '
       + "can't reach is reported. Audit only reports the same numbers and writes nothing.",
@@ -1341,8 +1341,8 @@ export default function SettingsScreen({ active = true }) {
                     <Text style={styles.settingLabel}>Auto-upload new photos</Text>
                     <Text style={styles.settingDescription}>
                       {autoUpload.enabled
-                        ? `New camera photos and videos go to your vault on their own — while the app is open and in its background windows.${autoUpload.lastScanAt ? ` Last scan ${new Date(autoUpload.lastScanAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${autoUpload.lastCount ? `, ${autoUpload.lastCount} queued` : ''}.` : ''}`
-                        : 'Photos taken from now on upload to your vault by themselves. Older ones stay a Smart Sync choice.'}
+                        ? `New camera photos and videos go to your library on their own — while the app is open and in its background windows.${autoUpload.lastScanAt ? ` Last scan ${new Date(autoUpload.lastScanAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${autoUpload.lastCount ? `, ${autoUpload.lastCount} queued` : ''}.` : ''}`
+                        : 'Photos taken from now on upload to your library by themselves. Older ones stay a Smart Sync choice.'}
                     </Text>
                   </View>
                   <Switch
@@ -1845,7 +1845,7 @@ export default function SettingsScreen({ active = true }) {
                     onPress={triggerMediaHeal}
                     activeOpacity={0.7}
                     accessibilityRole="button"
-                    accessibilityLabel={isHealing ? 'Stop the media heal' : 'Heal the media vault'}
+                    accessibilityLabel={isHealing ? 'Stop the media heal' : 'Heal the library'}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
                       <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: 'rgba(239, 68, 68, 0.1)', justifyContent: 'center', alignItems: 'center' }}>
@@ -1853,7 +1853,7 @@ export default function SettingsScreen({ active = true }) {
                       </View>
                       <View>
                         <Text style={{ color: theme.colors.textPrimary, fontSize: 16, fontWeight: '600' }}>
-                          Heal Media Vault
+                          Heal Library
                         </Text>
                         <Text style={{ color: theme.colors.textSecondary, fontSize: 13, marginTop: 2 }}>
                           {isHealing

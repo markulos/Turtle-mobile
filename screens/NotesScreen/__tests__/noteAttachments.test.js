@@ -16,7 +16,7 @@ describe('missingLabel', () => {
   });
 
   it('accounts for ids whose media was deleted', () => {
-    expect(missingLabel({ asked: 3, got: 1, failed: false })).toBe('2 no longer in the vault.');
+    expect(missingLabel({ asked: 3, got: 1, failed: false })).toBe('2 no longer in the library.');
   });
 
   it('distinguishes a failed fetch from deleted files', () => {

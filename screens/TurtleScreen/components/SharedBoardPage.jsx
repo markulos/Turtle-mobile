@@ -531,7 +531,7 @@ export default function SharedBoardPage({
       `Leave “${board?.album}”?`,
       canAdd
         ? `You will not see this board any more, and what you added is hidden from the others. It all stays in your own library. ${board?.ownerName || 'The owner'} can always share it again.`
-        : `It will disappear from your vault. ${board?.ownerName || 'The owner'} can always share it again.`,
+        : `It will disappear from your library. ${board?.ownerName || 'The owner'} can always share it again.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

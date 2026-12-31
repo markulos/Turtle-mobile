@@ -56,8 +56,8 @@ describe('VaultImagePicker', () => {
   test('collects a selection and hands it over in tap order', async () => {
     const { props, view } = await renderPicker();
 
-    await waitFor(() => expect(view.getAllByLabelText('Vault photo').length).toBe(2));
-    const cells = view.getAllByLabelText('Vault photo');
+    await waitFor(() => expect(view.getAllByLabelText('Library photo').length).toBe(2));
+    const cells = view.getAllByLabelText('Library photo');
     await fireEvent.press(cells[1]);
     await fireEvent.press(cells[0]);
     expect(props.onPick).not.toHaveBeenCalled();
@@ -74,8 +74,8 @@ describe('VaultImagePicker', () => {
   test('a tap toggles a photo back off', async () => {
     const { props, view } = await renderPicker();
 
-    await waitFor(() => expect(view.getAllByLabelText('Vault photo').length).toBe(2));
-    const cell = view.getAllByLabelText('Vault photo')[0];
+    await waitFor(() => expect(view.getAllByLabelText('Library photo').length).toBe(2));
+    const cell = view.getAllByLabelText('Library photo')[0];
     await fireEvent.press(cell);
     await fireEvent.press(cell);
 
@@ -90,8 +90,8 @@ describe('VaultImagePicker', () => {
   test('stops selecting at the composer’s remaining room', async () => {
     const { props, view } = await renderPicker({ maxSelection: 1 });
 
-    await waitFor(() => expect(view.getAllByLabelText('Vault photo').length).toBe(2));
-    const cells = view.getAllByLabelText('Vault photo');
+    await waitFor(() => expect(view.getAllByLabelText('Library photo').length).toBe(2));
+    const cells = view.getAllByLabelText('Library photo');
     await fireEvent.press(cells[0]);
     await fireEvent.press(cells[1]); // past the cap — ignored, not swapped
 

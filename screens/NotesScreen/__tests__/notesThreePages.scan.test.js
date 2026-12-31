@@ -26,6 +26,8 @@ import fs from 'fs';
  * especially the two places that would silently disagree with it.
  */
 const SRC = fs.readFileSync('screens/NotesScreen/index.jsx', 'utf8');
+/** The header all three tabbed pages share draws the tabs. */
+const HEADER = fs.readFileSync('components/ScreenHeader.jsx', 'utf8');
 const PANEL = fs.readFileSync('screens/NotesScreen/NotesFilterPanel.jsx', 'utf8');
 
 describe('the three pages', () => {
@@ -51,9 +53,9 @@ describe('the three pages', () => {
     expect(SRC).toMatch(/onScroll=\{Animated\.event\(/);
     expect(SRC).toMatch(/contentOffset: \{ x: pagerScrollX \}/);
     expect(SRC).toMatch(/useNativeDriver: true/);
-    expect(SRC).toMatch(/transform: \[\{ translateX: tabUnderlineX \}, \{ scaleX: tabUnderlineScale \}\]/);
+    expect(SRC).toMatch(/scrollX=\{pagerScrollX\}/);
     // Clamped, so an iOS rubber-band past either end leaves it on its track.
-    expect(SRC).toMatch(/extrapolate: 'clamp'/);
+    expect(HEADER).toMatch(/extrapolate: 'clamp'/);
   });
 
   test('BOTH ENDS OF THE BAR ARE TRANSFORMS, which is what keeps it native', () => {
@@ -61,11 +63,11 @@ describe('the three pages', () => {
     // animation. The native animated module handles transforms and opacity
     // only — animating `width` would silently drop the whole control onto
     // the JS thread and it would stutter against the swipe it is tracking.
-    expect(SRC).toMatch(/const tabUnderlineX = pagerScrollX\.interpolate\(/);
-    expect(SRC).toMatch(/const tabUnderlineScale = pagerScrollX\.interpolate\(/);
-    expect(SRC).toMatch(/width: 1,/);
-    expect(SRC).toMatch(/transformOrigin: 'left'/);
-    const bar = SRC.slice(SRC.indexOf('tabUnderline: {'), SRC.indexOf('tabSeg: {'));
+    expect(HEADER).toMatch(/translateX: track\(\(b\) => b\.x\)/);
+    expect(HEADER).toMatch(/scaleX: track\(\(b\) => b\.width\)/);
+    const bar = HEADER.match(/\n {2}bar: \{[^}]*\}/)[0];
+    expect(bar).toMatch(/width: 1,/);
+    expect(bar).toMatch(/transformOrigin: 'left'/);
     expect(bar).not.toMatch(/borderRadius/);
   });
 
@@ -74,11 +76,11 @@ describe('the three pages', () => {
     // font scale all land in it. Each tab reports its own, and the ranges are
     // derived from the segment list — a hand-listed one is what parks the bar
     // under the wrong label the day a tab is added.
-    expect(SRC).toMatch(/onLayout=\{\(e\) => measureTab\(seg\.kind, e\.nativeEvent\.layout\.x, e\.nativeEvent\.layout\.width\)\}/);
-    expect(SRC).toMatch(/const tabBoxes = NOTE_SEGMENTS\.map\(/);
-    expect(SRC).toMatch(/const pageStops = NOTE_SEGMENTS\.map\(/);
+    expect(HEADER).toMatch(/onLayout=\{\(e\) => measure\(tab\.key, e\.nativeEvent\.layout\.x, e\.nativeEvent\.layout\.width\)\}/);
+    expect(HEADER).toMatch(/const stops = tabs\.map\(/);
+    expect(SRC).toMatch(/tabs=\{NOTE_SEGMENTS\.map\(/);
     // …and a no-op guard, or onLayout re-measuring loops.
-    expect(SRC).toMatch(/if \(cur && cur\.x === nx && cur\.width === nw\) return prev;/);
+    expect(HEADER).toMatch(/if \(cur && cur\.x === nx && cur\.width === nw\) return prev;/);
   });
 
   test('the ACTIVE label cross-fades, and does not move the tab', () => {
@@ -86,13 +88,12 @@ describe('the three pages', () => {
     // not. The active row is absolute so the pair never affect each other's
     // layout — and so the tab's width does not jump by a point as the weight
     // changes under it.
-    expect(SRC).toMatch(/const activeOp = pagerScrollX\.interpolate\(\{ inputRange, outputRange: \[0, 1, 0\]/);
-    expect(SRC).toMatch(/const inactiveOp = pagerScrollX\.interpolate\(\{ inputRange, outputRange: \[0\.6, 0, 0\.6\]/);
-    expect(SRC).toMatch(/tabSegRowActive: \{ position: 'absolute' \}/);
+    expect(HEADER).toMatch(/fade\(\[0, 1, 0\]\)/);
+    expect(HEADER).toMatch(/fade\(\[0\.6, 0, 0\.6\]\)/);
+    expect(HEADER).toMatch(/tabRowOn: \{ position: 'absolute'/);
     // The same ink in both: a dimmer colour under a 60% opacity compounds
     // into a smudge.
-    expect(SRC).toMatch(/tabSegTextActive: \{ fontWeight: '700', color: theme\.colors\.textPrimary \}/);
-    expect(SRC).toMatch(/tabSegTextInactive: \{ fontWeight: '500', color: theme\.colors\.textPrimary \}/);
+    expect(HEADER.match(/<Text style=\{\[styles\.tabText[^\]]*, ink\]\}/g)).toHaveLength(2);
   });
 
   test('a tap glides, and a settle adopts — without the two fighting', () => {
@@ -167,20 +168,18 @@ describe('still true', () => {
     // are part of the header, so the app's one rule (insetRule) closes the
     // title and the tabs together — where the planner cuts its own — rather
     // than running between them and boxing the tab row into a strip.
-    expect(SRC.match(/<View style=\{styles\.headerRule\} \/>/g) || []).toHaveLength(1);
-    const after = SRC.slice(SRC.indexOf('testID="notes-tabs"'));
-    expect(after.indexOf('styles.headerRule')).toBeGreaterThan(-1);
-    expect(after.indexOf('styles.headerRule')).toBeLessThan(after.indexOf('testID="notes-pager"'));
-    // Drawn whether or not the tabs are: an error state must not lose the
-    // line that ends the header.
-    const rule = SRC.slice(SRC.indexOf("The header's edge"), SRC.indexOf("Body — THREE PAGES"));
-    expect(rule).not.toMatch(/\{!error &&/);
+    const drawn = HEADER.slice(HEADER.indexOf('export default function ScreenHeader'));
+    expect(drawn.match(/insetRule\(theme\)/g)).toHaveLength(1);
+    expect(drawn.indexOf('insetRule(theme)')).toBeGreaterThan(drawn.indexOf('<HeaderTabs'));
+    // An error dims the tabs. It does not take them away, which pulled the
+    // whole page up by their height.
+    expect(SRC).toMatch(/tabsDisabled=\{!!error\}/);
   });
 
   test('nothing is filtered silently', () => {
     expect(SRC).toMatch(/const scopeLabel =/);
-    expect(SRC).toMatch(/testID="notes-filter-key"/);
-    expect(SRC).toMatch(/testID="notes-search-key"/);
+    expect(SRC).toMatch(/testID: 'notes-filter-key'/);
+    expect(SRC).toMatch(/testID: 'notes-search-key'/);
     expect(SRC).toMatch(/<ActiveFilterChip/);
     expect(SRC).toMatch(/testID="notes-clear-topic"/);
   });

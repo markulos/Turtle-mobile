@@ -92,7 +92,7 @@ export default function DownloadsPill() {
                   <Text numberOfLines={1} style={[styles.rowTitle, { color: c.textPrimary }]}>{label}</Text>
                   <Text numberOfLines={1} style={[styles.rowSub, { color: j.status === 'error' ? (c.accentError || c.textSecondary) : c.textSecondary }]}>
                     {j.status === 'downloading' ? `${pct}%`
-                      : j.status === 'ingesting' ? 'Adding to vault…'
+                      : j.status === 'ingesting' ? 'Adding to library…'
                         : j.status === 'queued' ? 'Queued'
                           : j.status === 'paused' ? 'Paused'
                             : j.status === 'error' ? (j.error || 'Failed') : j.status}

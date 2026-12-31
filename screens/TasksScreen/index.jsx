@@ -16,11 +16,11 @@ import {
   PixelRatio,
   AppState,
 } from 'react-native';
-import { depth, insetRule } from '../../utils/surfaceDepth';
-import { NEU_GAP, NEU_PAGE_TOP } from '../../utils/neumorph';
+import { depth } from '../../utils/surfaceDepth';
+import { NEU_GAP } from '../../utils/neumorph';
 import { panelBottomInset } from '../../components/tabBarLayout';
 import { PAGE_WASH_COLORS, PAGE_WASH_LOCATIONS, PAGE_WASH_START, PAGE_WASH_END, pageColor } from '../../utils/pageWash';
-import { SCREEN_TITLE, SCREEN_TITLE_ROW_H } from '../../utils/headerType';
+import ScreenHeader, { HeaderTint } from '../../components/ScreenHeader';
 import AppTextInput from '../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
@@ -227,7 +227,14 @@ const AGENDA_TOP_PAD = 12;
 
 // The header's side margin. The vault's, and the title row and the tab track
 // share it so the title's first letter and the first tab's slot line up.
-const HEADER_PAD_X = 16;
+/** The four views, as the header's tabs. */
+const PLANNER_TABS = VIEW_SEGMENTS.map((seg) => ({
+  key: seg.mode,
+  label: seg.label,
+  icon: seg.icon,
+  accessibilityLabel: `${seg.label} view`,
+  testID: `view-tab-${seg.mode}`,
+}));
 
 // ── The agenda's magnet ─────────────────────────────────────────────────────
 // The MARK never moves — it is the one fixed thing on the screen and the whole
@@ -3035,57 +3042,7 @@ export default function TasksScreen() {
 
   const styles = createStyles(theme);
 
-  // ── The media vault's tab picker ────────────────────────────────────
-  // No track, no pill — the labels with a short bar that slides from one to
-  // the next, 1:1 with the pager's scroll (MediaGallery's picker, to the
-  // point). Both the bar and each segment's two ink layers read the same
-  // pagerScrollX on the native thread, so the whole thing tracks the finger
-  // through a swipe rather than snapping at the end of one.
   const pagerWidth = pagerSize.width || windowWidth;
-  // Tabs are sized to their own CONTENT and laid left to right, Pinterest's
-  // board headers rather than a segmented control: equal thirds forced every
-  // label into the same slot whatever its length, which is what kept the type
-  // small. Content-width lets them breathe, and the row scrolls when they run
-  // past the edge — which four tabs at this size do.
-  //
-  // So the bar has to move AND resize: each tab's own x and width, measured
-  // (font metrics, the icon and the user's font scale are not computable).
-  const [tabLayouts, setTabLayouts] = useState({});
-  const measureTab = useCallback((mode, x, w) => {
-    const nx = Math.round(x);
-    const nw = Math.round(w);
-    if (!nw) return;
-    // Functional update + no-op guard: onLayout fires on every re-measure
-    // (rotation, font scale), and an unconditional setState here would loop.
-    setTabLayouts((prev) => {
-      const cur = prev[mode];
-      if (cur && cur.x === nx && cur.width === nw) return prev;
-      return { ...prev, [mode]: { x: nx, width: nw } };
-    });
-  }, []);
-  // Before the first layout: something plausible, so the bar is never a
-  // zero-width speck parked at the origin on the opening frame.
-  const tabFallback = (i) => ({ x: i * 96, width: 80 });
-  const tabBoxes = VIEW_SEGMENTS.map((s, i) => tabLayouts[s.mode] || tabFallback(i));
-  // Derived from the segment list rather than written out per page — a
-  // hand-listed range is exactly what breaks, silently and by parking the bar
-  // under the wrong label, the day a tab is added.
-  const pageStops = VIEW_SEGMENTS.map((_, i) => i * pagerWidth);
-  // BOTH ends animate, and both are transforms: the native animated module
-  // handles transforms and opacity only, so `width` is out — the bar is 1pt
-  // wide and scaled, with its origin on the left so the translate places its
-  // left edge. Square ends, deliberately: scaleX on a rounded bar smears the
-  // caps into a lens, and Pinterest's rule is square anyway.
-  const tabUnderlineX = pagerScrollX.interpolate({
-    inputRange: pageStops,
-    outputRange: tabBoxes.map((b) => b.x),
-    extrapolate: 'clamp',
-  });
-  const tabUnderlineScale = pagerScrollX.interpolate({
-    inputRange: pageStops,
-    outputRange: tabBoxes.map((b) => b.width),
-    extrapolate: 'clamp',
-  });
   /**
    * How far the day planner's card is from home.
    *
@@ -3111,17 +3068,6 @@ export default function TasksScreen() {
       extrapolate: 'clamp',
     });
   }, [pagerScrollX, pagerSize.width]);
-  // Keep the live tab on screen once the row is wider than the header. Only
-  // when it actually overflows, and never animated on the first settle.
-  const tabScrollRef = useRef(null);
-  useEffect(() => {
-    const box = tabLayouts[viewMode];
-    if (!box) return;
-    const visible = pagerWidth - HEADER_PAD_X * 2;
-    const right = box.x + box.width;
-    if (right <= visible) { tabScrollRef.current?.scrollTo({ x: 0, animated: true }); return; }
-    tabScrollRef.current?.scrollTo({ x: Math.max(0, right - visible + 24), animated: true });
-  }, [viewMode, tabLayouts, pagerWidth]);
 
   // ── What the header's two keys work on ────────────────────────────────────
   //
@@ -3338,6 +3284,7 @@ export default function TasksScreen() {
         style={styles.backgroundGradient}
         pointerEvents="none"
       />
+    <HeaderTint />
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* No notch strip and no screen-level StatusBar here any more. Both
           existed for one case — the planner covering the whole screen, safe
@@ -3346,195 +3293,39 @@ export default function TasksScreen() {
           planner stops below it, so the safe area is only ever the page's own
           colour and App.js's StatusBar is already right. */}
 
-      {/* Header — the media vault's, to the point: a large two-weight title,
-          then a picker that is just labels with a bar sliding under them. No
-          track, no pill, and a hairline at the foot with a breath of room
-          above it, so the chrome ends on a line rather than trailing off.
-
-          ── It stands down for the raised day planner ───────────────────────
-          Everywhere else it stays up: it is the way between the four views.
-          But the planner is a PULL-UP that is meant to become the day, and
-          with this chrome in the layout it could only ever reach a hundred
-          points short of the top — the one thing it was asked to stop doing.
-          So while the planner is raised the header leaves the layout and the
-          pager grows into the space, which is what carries the sheet to the
-          top of the screen. The safe area is the root's padding, so "the top"
-          is still under the notch, never through it.
-
-          Nothing is stranded by it: the pager is locked while the planner is
-          up anyway (scrollEnabled below), the sheet's own header is how you
-          put it down, and the chrome comes back the moment it is docked.
-
-          `dayPlannerOpen` flips at the START of a raise and at the END of a
-          dock — see CalendarView's snapSheet for why that asymmetry is the
-          whole trick. */}
-      <View style={styles.headerChrome}>
-        <View style={styles.headerTitleRow}>
-          {/* THE TITLE IS THE BOARD PICKER. The scope it names is the one thing
-              on this header that can be changed, and it was only changeable from
-              a section inside a panel inside another tab — so the label said
-              which board you were on and offered no way to be on another. A
-              title that states a scope should be the way to pick it. */}
-          <TouchableOpacity
-            style={styles.headerTitleKey}
-            onPressIn={() => tapHaptic()}
-            onPress={() => { setBoardQuery(''); setBoardPickerOpen(true); }}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityLabel={`Planner, ${plannerScopeLabel}. Choose a board.`}
-            testID="planner-scope-key"
-          >
-            {/* Two weights, the vault's exactly: the constant half hairline,
-                the half that actually varies in a regular weight. What the
-                board IS is the part worth reading — and it is also the only
-                part that is a CHOICE, which is why the backdrop stops here
-                and the word "Planner" stays bare type. A pill around the whole
-                title made the screen's name look pressable too. */}
-            <Text style={[styles.headerTitleWord, styles.headerTitleThin]} numberOfLines={1}>
-              Planner
-            </Text>
-            <View
-              style={[
-                styles.headerScopePill,
-                // Tinted with the board's own colour, so the control that
-                // changes the scope is wearing the scope. The EDGE is what
-                // makes it read as a control rather than a highlight: a fill
-                // this faint is a wash at a glance, and a hairline around it
-                // is the house's way of saying a thing has a boundary you can
-                // press (the same one the chips and the search field take).
-                plannerScopeInk
-                  ? { backgroundColor: `${plannerScopeInk}1A`, borderColor: `${plannerScopeInk}66` }
-                  : styles.headerScopePillPlain,
-              ]}
-            >
-              <Text
-                style={[styles.headerTitleScope, styles.headerTitleStrong, plannerScopeInk && { color: plannerScopeInk }]}
-                numberOfLines={1}
-              >
-                {plannerScopeLabel}
-              </Text>
-              {/* The mark that says this opens something — INSIDE the pill,
-                  because the pill is the control and a disclosure floating
-                  outside the shape it discloses belongs to nothing. Muted, and
-                  tinted with the board when there is one: it is part of the
-                  same object as the name beside it. */}
-              <Icon
-                name="chevron-down"
-                size={16}
-                color={plannerScopeInk || theme.colors.textTertiary}
-              />
-            </View>
-          </TouchableOpacity>
-          {/* What used to be the title's own flex:1. The title hugs its pill
-              now, so something else has to hold the keys against the right
-              edge — and it must be a spacer rather than the title growing,
-              or the pill stretches into a bar. */}
-          <View style={styles.headerTitleSpacer} />
-          {/* The two keys, on the TITLE row so they clear the tab picker and
-              stay put across all four tabs. The title shrinks to them rather
-              than under them — a long board name must never push a control off
-              the edge (STYLE-RULES §2). */}
-          <TouchableOpacity
-            style={styles.headerKey}
-            onPressIn={() => tapHaptic()}
-            onPress={openSearch}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel="Search the Planner"
-            testID="planner-search-key"
-          >
-            <Icon name="magnify" size={20} color={theme.colors.textSecondary} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.headerKey, (filterScoped || hasActiveFilters) && styles.headerKeyLit]}
-            onPressIn={() => tapHaptic()}
-            onPress={() => setFilterOpen(true)}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel={
-              hasActiveFilters
-                ? `Filters, ${selectedTags.length + selectedOwners.length} active`
-                : 'Filters'
-            }
-            testID="planner-filter-key"
-          >
-            <Icon
-              name="filter-variant"
-              size={20}
-              color={(filterScoped || hasActiveFilters) ? theme.colors.background : theme.colors.textSecondary}
-            />
-            {hasActiveFilters && (
-              <View style={styles.headerFilterBadge}>
-                <Text style={styles.headerFilterBadgeText}>{selectedTags.length + selectedOwners.length}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
-
-        <ScrollView
-          ref={tabScrollRef}
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.tabScroll}
-          contentContainerStyle={styles.tabTrack}
-          keyboardShouldPersistTaps="handled"
-        >
-          {/* The bar. 1pt wide and SCALED to the live tab's measured width,
-              with its origin on the left so the translate places its left
-              edge — both ends of the move are transforms, which is what keeps
-              it on the native driver. See tabUnderlineScale. */}
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.tabUnderline,
-              { transform: [{ translateX: tabUnderlineX }, { scaleX: tabUnderlineScale }] },
-            ]}
-          />
-          {VIEW_SEGMENTS.map((seg, i) => {
-            // 1:1 scroll physics: full strength on its own page, nothing on
-            // either neighbour, cross-faded across the swipe between.
-            const inputRange = [(i - 1) * pagerWidth, i * pagerWidth, (i + 1) * pagerWidth];
-            const activeOp = pagerScrollX.interpolate({ inputRange, outputRange: [0, 1, 0], extrapolate: 'clamp' });
-            // 0.6, not 1: an inactive tab is still legible, still the same ink, just
-            // plainly not the one you are on. The pair still cross-fades through a
-            // swipe, so the weight change rides along with the opacity.
-            const inactiveOp = pagerScrollX.interpolate({ inputRange, outputRange: [0.6, 0, 0.6], extrapolate: 'clamp' });
-            return (
-              <TouchableOpacity
-                key={seg.mode}
-                // The TAB is measured, not its label: the bar underlines the
-                // whole thing, icon included, and the row's own x is what the
-                // translate needs.
-                onLayout={(e) => measureTab(seg.mode, e.nativeEvent.layout.x, e.nativeEvent.layout.width)}
-                style={[styles.tabSeg, i === VIEW_SEGMENTS.length - 1 && styles.tabSegLast]}
-                onPressIn={() => tapHaptic()}
-                onPress={() => goToView(seg.mode)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityState={{ selected: viewMode === seg.mode }}
-                accessibilityLabel={`${seg.label} view`}
-                testID={`view-tab-${seg.mode}`}
-              >
-                {/* Two stacked rows. Cross-fading opacities beats recolouring:
-                    an opacity rides the native driver, a colour does not. The
-                    ACTIVE row is absolute so the pair never affect each other's
-                    layout, and the INACTIVE one (the lighter weight) is what
-                    sizes the tab — so the tab's width does not jump by a point
-                    as the weight cross-fades under it. */}
-                <Animated.View style={[styles.tabSegRow, styles.tabSegRowActive, { opacity: activeOp }]}>
-                  <Icon name={seg.icon} size={13} color={theme.colors.textPrimary} />
-                  <Text style={[styles.tabSegText, styles.tabSegTextActive]} numberOfLines={1}>{seg.label}</Text>
-                </Animated.View>
-                <Animated.View style={[styles.tabSegRow, { opacity: inactiveOp }]}>
-                  <Icon name={seg.icon} size={13} color={theme.colors.textPrimary} />
-                  <Text style={[styles.tabSegText, styles.tabSegTextInactive]} numberOfLines={1}>{seg.label}</Text>
-                </Animated.View>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
-      <View style={styles.headerRule} />
+      {/* The header stays up under everything: the raised day planner is
+          portalled over it (CalendarView), so nothing here is gated on it.
+          The title is the board picker — the scope it names is the one thing on
+          this row that can be changed. */}
+      <ScreenHeader
+        title="Planner"
+        scope={{
+          label: plannerScopeLabel,
+          narrowed: selectedProject !== 'All',
+          ink: plannerScopeInk,
+          onPress: () => { setBoardQuery(''); setBoardPickerOpen(true); },
+          accessibilityLabel: `Planner, ${plannerScopeLabel}. Choose a board.`,
+          testID: 'planner-scope-key',
+        }}
+        keys={[
+          { icon: 'magnify', onPress: openSearch, label: 'Search the Planner', testID: 'planner-search-key' },
+          {
+            icon: 'filter-variant',
+            onPress: () => setFilterOpen(true),
+            lit: filterScoped || hasActiveFilters,
+            badge: selectedTags.length + selectedOwners.length,
+            label: hasActiveFilters
+              ? `Filters, ${selectedTags.length + selectedOwners.length} active`
+              : 'Filters',
+            testID: 'planner-filter-key',
+          },
+        ]}
+        tabs={PLANNER_TABS}
+        active={viewMode}
+        onSelectTab={goToView}
+        scrollX={pagerScrollX}
+        pageWidth={pagerWidth}
+      />
 
       {/* Project-picker overlay host. The picker (rendered at the bottom of
           this host) is an absolute overlay pinned just below the header.
@@ -4960,173 +4751,6 @@ const createStyles = (theme) => StyleSheet.create({
     paddingHorizontal: 40,
   },
   
-  // The key row: view pill · status keys · filter · +. No bottom rule —
-  // the board rail under it is the header's second line.
-  // ── The header, the media vault's ─────────────────────────────────────────
-  // Title row, then the picker, then a hairline. Every number here is the
-  // vault's (MediaGallery's header): a 44pt title row on HEADER_PAD_X, a 34pt
-  // track with 8 under it, a 3pt bar with 2pt caps, and 15pt labels at 700 /
-  // 500. Copied rather than approximated — two tab bars that are ALMOST the
-  // same is worse than two that are obviously different.
-  // IT CARRIES NO FILL OF ITS OWN. `colors.background` is true black, and the
-  // page is not: the wash over it (backgroundGradient, on screenFrame) lifts it
-  // to a slightly cool off-black. So a header painting the raw token was the one
-  // true-black band on a page that is not true black — which is what read as a
-  // seam where it met the calendar, and again under the clock. Transparent, it
-  // takes the wash with everything else and the whole top is one colour. The
-  // header is in normal flow, not over the pager, so there is nothing it needs
-  // to hide behind an opaque fill.
-  headerChrome: {
-    backgroundColor: 'transparent',
-    // A MARGIN off the notch. The title row started at the safe-area edge
-    // exactly, which on a device with a hood puts the board name hard against
-    // the curve of it — the one place on the page where nothing can sit. The
-    // page's own top gutter (NEU_PAGE_TOP), so the header is held off the top
-    // of the screen by the same amount the first panel is held off the header.
-    paddingTop: NEU_PAGE_TOP,
-  },
-  // The groove under the header. Its own element rather than the chrome's
-  // border, because it is TWO hairlines — see `insetRule`: a shadow line with a
-  // highlight under it, which is what reads as a cut in the page rather than a
-  // line drawn on it.
-  headerRule: insetRule(theme),
-  // A ROW now: the title, then the search and filter keys hard right. They sit
-  // on this line rather than under the tab picker so they are in the same place
-  // on all four tabs, and so the picker keeps its full width to scroll in.
-  headerTitleRow: {
-    height: SCREEN_TITLE_ROW_H,
-    paddingHorizontal: HEADER_PAD_X,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  // The title AS a key: the label and its disclosure on one line, in a pill
-  // that hugs them — see headerTitleSpacer for what holds the two keys out to
-  // the right now that this no longer stretches.
-  headerTitleKey: {
-    // flexShrink, NOT flex: 1. The row has to HUG — grown to fill, it would
-    // stretch across the empty space to the two keys and put the chevron out
-    // by the search key, miles from the name it belongs to. Shrink still lets
-    // a long board name give way rather than pushing a control off the edge
-    // (STYLE-RULES §2).
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  // Both halves take the app's screen title size (utils/headerType), so every
-  // tab's title is the same type and the set reads as one product. The two
-  // WEIGHTS below are this header's own — the constant half hairline, the half
-  // that varies in a regular weight.
-  //
-  // The screen's name. Constant, so it never shrinks: there is nothing to
-  // truncate and it is the shorter half anyway.
-  headerTitleWord: {
-    ...SCREEN_TITLE,
-    color: theme.colors.textPrimary,
-    flexShrink: 0,
-  },
-  // THE BOARD NAME'S BACKDROP — the pill, and the only part of the title that
-  // is a control. Snug: this is still a screen title, and the breath around
-  // the type is most of what keeps it reading as one.
-  headerScopePill: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    // The chevron carries its own optical space, so the right side is tighter
-    // than the left or the pill looks lopsided.
-    gap: 2,
-    paddingLeft: 10,
-    paddingRight: 7,
-    paddingVertical: 3,
-    borderRadius: 11,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
-  // Unscoped there is no hue to borrow, so the pill takes the house control
-  // fill and the house hairline — the same pair the filter chips wear.
-  headerScopePillPlain: {
-    backgroundColor: theme.colors.surfaceElevated,
-    borderColor: theme.colors.border,
-  },
-  // The board name itself. Shrinks inside the pill, so a long one truncates
-  // within its backdrop instead of dragging the backdrop off the screen.
-  headerTitleScope: {
-    ...SCREEN_TITLE,
-    color: theme.colors.textPrimary,
-    flexShrink: 1,
-  },
-  // Holds the two keys against the right edge now that the title hugs. Grows
-  // into whatever is spare and never shrinks — when the row runs out of room
-  // the PILL gives way, which is the behaviour the title already had.
-  headerTitleSpacer: { flexGrow: 1, flexShrink: 0, flexBasis: 0 },
-  headerTitleThin: { fontWeight: '100' },
-  headerTitleStrong: { fontWeight: '400' },
-  // A horizontal ScrollView is flexGrow:1 by default and would swallow the
-  // column's free height; the row is exactly one tab tall.
-  tabScroll: { flexGrow: 0, marginBottom: 10 },
-  tabTrack: {
-    paddingHorizontal: HEADER_PAD_X,
-    height: 40,
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    position: 'relative',
-  },
-  tabUnderline: {
-    position: 'absolute',
-    bottom: 0,
-    // ONE POINT wide, scaled to the live tab. Square, and that is not a
-    // compromise: scaleX on a rounded bar stretches the caps into a lens, and
-    // the rule this is copied from is square anyway.
-    //
-    // left:0, NOT the track's padding: a tab's measured `x` already includes
-    // the container's padding (Yoga gives a child's layout.x from the parent's
-    // border box), so adding it here again would park the bar one margin to
-    // the right of the tab it belongs under.
-    left: 0,
-    width: 1,
-    // Scaled down with the type it underlines: 3pt under a 13pt label is a
-    // rule with a label on it rather than a label with a rule under it.
-    height: 2.5,
-    transformOrigin: 'left',
-    // THE highlight, not the ink: the bar is the one thing on the header that
-    // says which page you are on, and the accent is what says 'active'
-    // everywhere else in the app.
-    backgroundColor: theme.colors.accent || theme.colors.accentInfo,
-  },
-  // Sized to its own content, with the gap AFTER it — Pinterest's board
-  // headers, not equal thirds. The gap is the ONLY thing separating two tabs,
-  // so it does all the work of telling them apart: at 24 with four tabs the
-  // row read as one long string of words, and widening it buys more legibility
-  // than any amount of extra type size would.
-  tabSeg: { justifyContent: 'center', alignItems: 'center', marginRight: 30, zIndex: 1 },
-  tabSegLast: { marginRight: 0 },
-  // Icon and word on one line. The ACTIVE row is absolute so it can sit over
-  // the inactive one without either affecting the other's layout — and so its
-  // onLayout reports the row's CONTENT width, which is what the bar is sized
-  // to.
-  tabSegRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    // Tighter than the gap BETWEEN tabs, and by a wide margin: an icon and its
-    // word have to read as one thing, or the eye counts eight items in the row
-    // instead of four. This is the whole reason the between-gap can do its job.
-    gap: 4,
-  },
-  tabSegRowActive: { position: 'absolute' },
-  // 17 → 13. The reference board headers carry a WORD each; these carry a word
-  // AND an icon, and four of them — so the same size that reads as display
-  // type there read as a crowded banner here. The room comes from the gaps
-  // now, which is the cheaper place to buy it.
-  //
-  // No negative tracking with it: −0.2 was tuned at 17 and at 13 it closes up
-  // letters that need the air.
-  tabSegText: { fontSize: 13, letterSpacing: 0 },
-  tabSegTextActive: { fontWeight: '700', color: theme.colors.textPrimary },
-  // The SAME ink as the active label — the opacity above is what separates
-  // them. A second, dimmer colour on top of a 60% opacity compounds into
-  // something closer to 40%, which is where a label stops being legible and
-  // starts being a smudge you have to lean in at.
-  tabSegTextInactive: { fontWeight: '500', color: theme.colors.textPrimary },
   // ── The Boards page's own chrome ──────────────────────────────────────────
   // Its key row: the scope's name, then search and filter. Deliberately NOT a
   // second header bar — the segmented control above is the header, so this is
@@ -5140,19 +4764,6 @@ const createStyles = (theme) => StyleSheet.create({
   inboxCaptureRow: {
     gap: NEU_GAP,
     paddingBottom: 12,
-  },
-  // The header's two keys. Bare glyphs at rest — the title line is not a
-  // toolbar, and two outlined boxes beside a title read as a second header —
-  // and a filled key only when the filter is actually narrowing something.
-  headerKey: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerKeyLit: {
-    backgroundColor: theme.colors.textPrimary,
   },
   headerBoardDot: {
     width: 7,
@@ -5181,27 +4792,6 @@ const createStyles = (theme) => StyleSheet.create({
   headerFilterBtnActive: {
     backgroundColor: theme.colors.surfaceElevated,
   },
-  headerFilterBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -4,
-    backgroundColor: theme.colors.accentError,
-    borderRadius: 9,
-    minWidth: 18,
-    height: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 3,
-  },
-  headerFilterBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  // (The old segmented control — a track, a sliding pill and two 84pt
-  //  segments — is gone. The picker is the vault's now: bare labels with a
-  //  bar under them. See headerChrome / tabTrack above.)
-  
   // View/Edit toggle — now hosted in the All Boards page header (edit mode
   // reveals each project's inline add-task + tag controls).
   // The boards PAGE's header title ("All Boards"), not the Inbox tab's — the

@@ -23,7 +23,7 @@ export function missingLabel({ asked, got, failed }) {
   if (failed) return 'Could not load these right now.';
   const missing = asked - got;
   if (missing <= 0) return null;
-  return `${missing} no longer in the vault.`;
+  return `${missing} no longer in the library.`;
 }
 
 /** "1 file" / "4 files". */

@@ -5,7 +5,7 @@ import { SCREEN_TITLE, SCREEN_TITLE_ROW_H } from '../headerType';
 /**
  * A title is the first thing you read on a screen, so its size is what tells
  * you whether you are still in the same product. Every tab had picked its own —
- * Notes 28, the Planner 20, the Media Vault 22 — and each looked considered
+ * Notes 28, the Planner 20, the Library 22 — and each looked considered
  * alone while the set looked like three apps.
  */
 describe('one screen-title size', () => {
@@ -13,9 +13,8 @@ describe('one screen-title size', () => {
   // named explicitly because "anything ending in title" also catches note
   // titles, card titles and row titles, which are not this rule's business.
   const TITLED = [
-    ['screens/NotesScreen/index.jsx', 'Notes', 'title'],
-    ['screens/TasksScreen/index.jsx', 'the Planner', 'headerTitleLarge'],
-    ['screens/TurtleScreen/components/MediaGallery.jsx', 'the Media Vault', 'headerTitleLarge'],
+    ['components/ScreenHeader.jsx', 'Planner, Notes and Library', 'name'],
+    ['screens/TurtleScreen/components/MediaGallery.jsx', 'a board opened', 'headerTitleLarge'],
   ];
 
   test.each(TITLED)('%s (%s) takes its title size from the token', (file) => {
@@ -48,9 +47,8 @@ describe('one screen-title size', () => {
     // as display type.
     expect(SCREEN_TITLE.fontSize).toBeGreaterThanOrEqual(18);
     expect(SCREEN_TITLE.fontSize).toBeLessThanOrEqual(24);
-    // Weight is deliberately absent: Notes sets one weight, the Planner and the
-    // Vault split theirs across two, and forcing one would flatten a
-    // distinction doing real work.
+    // Weight is deliberately absent: a title has two halves, the page's name
+    // in bold and what it is narrowed to in light.
     expect(SCREEN_TITLE.fontWeight).toBeUndefined();
   });
 

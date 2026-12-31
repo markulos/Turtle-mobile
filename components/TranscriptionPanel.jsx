@@ -714,7 +714,7 @@ export default function TranscriptionPanel({
               <Text style={styles.sectionLabel}>From this pond</Text>
               {pondAudioLoading && <ActivityIndicator size="small" color={c.textSecondary} />}
               {pondAudio?.length === 0 && !pondAudioLoading && (
-                <Text style={styles.dim}>There is no audio in this pond’s vault yet.</Text>
+                <Text style={styles.dim}>There is no audio in this pond’s library yet.</Text>
               )}
               {(pondAudio || []).slice(0, 60).map((item) => (
                 <TouchableOpacity
