@@ -726,6 +726,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // one piece (Facebook's search: the chrome leaves, the field takes its
   // place — nothing teleports).
   const boardSearchAnim = useRef(new Animated.Value(0)).current;
+  // The header and the strip of it under the clock, gone together.
+  const headerThere = useMemo(() => boardSearchAnim.interpolate({
+    inputRange: [0, 0.55], outputRange: [1, 0], extrapolate: 'clamp',
+  }), [boardSearchAnim]);
   useEffect(() => {
     Animated.timing(boardSearchAnim, {
       toValue: vaultHeaderCollapsed ? 1 : 0,
@@ -6802,8 +6806,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
       {/* Notch Shield */}
       <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: theme.colors.background, zIndex: 30, overflow: 'hidden' }}>
-        {/* The header under it carries the same tint, so the strip has to. */}
-        <HeaderTint />
+        {/* The header under it carries the same tint, so the strip has to; and it
+            goes as the header does, or a search leaves it with a hard lower edge. */}
+        <Animated.View style={{ flex: 1, opacity: headerThere }}><HeaderTint /></Animated.View>
       </View>
 
       {/* 2. Compact Static Header.
@@ -6846,11 +6851,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             // Gone before it has finished travelling: a header reading
             // "Library" sliding up behind the notch shield is motion you
             // don't want to watch, you just want the room it was using.
-            opacity: boardSearchAnim.interpolate({
-              inputRange: [0, 0.55],
-              outputRange: [1, 0],
-              extrapolate: 'clamp',
-            }),
+            opacity: headerThere,
             // Solid, not frosted. The header floats over the grid, and a blur
             // here meant photos smeared through the title and tab picker as
             // they scrolled under it — busy behind an area that has to stay

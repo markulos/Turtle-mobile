@@ -54,6 +54,11 @@ test('a month has eleven lines, between the cells and never round the outside', 
   expect(across.map(parseFloat).map(Math.round)).toEqual([14, 29, 43, 57, 71, 86]);
 });
 
+test('the strip under the clock fades with the header it belongs to', () => {
+  const src = fs.readFileSync('screens/TurtleScreen/components/MediaGallery.jsx', 'utf8');
+  expect(src.match(/opacity: headerThere/g)).toHaveLength(2);
+});
+
 test('no cell of the calendar has a border of its own', () => {
   const src = fs.readFileSync('screens/TasksScreen/components/CalendarView.jsx', 'utf8');
   const page = src.slice(src.indexOf('const MonthPage'), src.indexOf('monthPageEqual)'));
