@@ -216,6 +216,13 @@ const AppTextInput = forwardRef(function AppTextInput({
         editable={editable}
         onFocus={handleFocus}
         onBlur={handleBlur}
+        // A field with words in it is held on to only while it is being
+        // written in, where a sideways drag moves the caret or a selection.
+        // Otherwise it is part of the page: pulling the page closed from the
+        // left works across it like anywhere else. React Native's own default
+        // is to refuse always, so a page full of writing (a note, a task)
+        // could only be pulled by the few points beside it.
+        rejectResponderTermination={focused}
         placeholder={placeholder}
         placeholderTextColor="transparent"
         {...rest}

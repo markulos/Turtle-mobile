@@ -46,7 +46,7 @@ const keyOf = (t) => String(t.id);
 function MusicSongsPage({
   rows, az, onToggleOrder, renderRow, extraData, onRowsVisible, viewabilityConfig, separator,
   onBack, onPlay, onShuffle, ready = true,
-  colors: c, dark, tint,
+  colors: c, dark, accent,
   /** Status bar and whatever bars the app has up there. */
   topInset = 0,
   /** What covers the page's foot: the dock and the song on it, or the player's strip. */
@@ -197,7 +197,7 @@ function MusicSongsPage({
             // `y` at the top inset: nothing is held back, so the bar is one
             // length from the first song to the last. `offset` carries the mark.
             headStart={{ y: RAIL_TOP, offset: ride }}
-            accent={tint}
+            accent={accent}
             dark={dark}
             indexBar
             dateReadout={!az}

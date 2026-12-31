@@ -3388,7 +3388,7 @@ export default function MusicVault({
           ready={ready}
           colors={c}
           dark={theme.mode === 'dark'}
-          tint={MUSIC_TINT(c)}
+          accent={MUSIC_TINT(c)}
           topInset={insets.top}
           foot={(nowBarH || Math.max(insets.bottom, bottomInset)) + 12}
           padBottom={listPadBottom}

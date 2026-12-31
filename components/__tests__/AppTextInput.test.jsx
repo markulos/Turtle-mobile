@@ -265,3 +265,18 @@ describe('AppTextInput placeholder placement', () => {
     expect(flat(view.getByTestId('ph')).textAlign).toBe('center');
   });
 });
+
+describe('a page is pulled closed across a field nobody is writing in', () => {
+  const field = (view) => view.getByTestId('field');
+  test('a field with words in it lets the drag go until it is focused', async () => {
+    const view = await render(<AppTextInput testID="field" value="a long note" multiline onChangeText={() => {}} />);
+    // React Native's own name for "a parent that wants this touch may not have it".
+    const held = () => field(view).props.rejectResponderTermination;
+    expect(held()).toBe(false);
+    // Writing in it, a sideways drag moves the caret or a selection.
+    await fireEvent(field(view), 'focus', { nativeEvent: {} });
+    expect(held()).toBe(true);
+    await fireEvent(field(view), 'blur', { nativeEvent: {} });
+    expect(held()).toBe(false);
+  });
+});
