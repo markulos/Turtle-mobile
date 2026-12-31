@@ -200,7 +200,7 @@ describe('the card reckons with the window, the hood and the dock', () => {
   });
 
   test('its foot clears the floating dock, from the helper', () => {
-    expect(CAL).toMatch(/const sheetBottomInset = panelBottomInset\(dockInset, tabBarH > 0\)/);
+    expect(CAL).toMatch(/const sheetBottomInset = panelBottomInset\(tabBarH > 0 \? dockInset : insets\.bottom, tabBarH > 0\)/);
     expect(CAL).toMatch(/paddingBottom: Math\.max\(bottomInset, keyboardHeight \+ 20\)/);
   });
 });
