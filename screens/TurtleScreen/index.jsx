@@ -47,6 +47,7 @@ import { tapHaptic, impactHaptic, notifyHaptic } from '../../utils/haptics';
 import { dockOccupied } from '../../components/tabBarLayout';
 import { useDockInset } from '../../utils/focusChromeShare';
 import { bothRefs, useFrontHeader, useSlidingChatHeader } from '../../utils/slidingHeader';
+import { useRestAtNewest } from '../../utils/restAtNewest';
 import { useMusicBall } from '../../context/MusicBallContext';
 
 /**
@@ -1434,6 +1435,7 @@ export default function TurtleScreen() {
   const inputRef = useRef(null);
   const scrollViewRef = useRef(null);
   const chatListRef = useMemo(() => bothRefs(slide.list, scrollViewRef), [slide.list]);
+  useRestAtNewest(scrollViewRef, messages.length);
 
   // Fetch slash commands on mount
   useEffect(() => {

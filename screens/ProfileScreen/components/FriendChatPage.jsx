@@ -116,6 +116,7 @@ import { FROST_OVERLAP } from '../../../utils/frostedChat';
 import SlidingHeader from '../../../components/SlidingHeader';
 import { bothRefs, useFrontHeader, useSlidingChatHeader } from '../../../utils/slidingHeader';
 import { useDockInset } from '../../../utils/focusChromeShare';
+import { useRestAtNewest } from '../../../utils/restAtNewest';
 import { viewerImageUrl, viewerVideoUrl } from '../../../utils/mediaAttachments';
 import { firstLinkUrl, linkSegments } from '../../../utils/messageLinks';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
@@ -258,6 +259,7 @@ function FriendChatPage({
   );
 
   const thread = useMemo(() => mergeThread(rows, locals), [rows, locals]);
+  useRestAtNewest(listRef, visible ? thread.length : 0, friendId);
 
   // Photos are addressed by id through /api/media/display/:id, so there is
   // nothing to resolve first — see MessagePhotos for why that is also the only

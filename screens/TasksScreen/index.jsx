@@ -4892,8 +4892,8 @@ const createStyles = (theme) => StyleSheet.create({
     paddingLeft: CARD_COL_X - MARGIN_EDGE_X,
     paddingRight: theme.spacing.md,
     paddingVertical: theme.spacing.sm,
-    // Still opaque: it separates the two bands from the rows above it.
-    backgroundColor: theme.colors.background,
+    // No fill: a band in normal flow takes the page's wash with everything
+    // else. Filled, it was a true black bar on a page that is not (pageWash).
   },
   upcomingHeaderText: {
     fontSize: theme.typography.body,
