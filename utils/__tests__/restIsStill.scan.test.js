@@ -64,3 +64,12 @@ test('a list that keeps its place never starts looking past its first row', () =
     .filter((f) => /minIndexForVisible: [1-9]/.test(fs.readFileSync(f, 'utf8')));
   expect(found).toEqual(['screens/TurtleScreen/components/ClaudeConsole.jsx']);
 });
+
+// A value set by hand while a list moves has to belong to iOS. If it does not,
+// React Native updates the whole app for each `setValue`, beside the update the
+// scroll already costs.
+test('the lean of the Agenda cards is moved by iOS, not by an update of the app', () => {
+  const src = fs.readFileSync('screens/TasksScreen/index.jsx', 'utf8');
+  expect(src).toContain('const [cardLean] = useState(() => new Animated.Value(0, { useNativeDriver: true }));');
+  expect(src).toMatch(/cardLean\.setValue\(-pull\)/);
+});

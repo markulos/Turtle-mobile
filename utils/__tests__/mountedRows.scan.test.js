@@ -46,15 +46,6 @@ test.each([
   expect(fs.readFileSync(file, 'utf8')).toMatch(few);
 });
 
-// FlashList holds its rows in a wrapper of its own that never lets them go, so
-// each Agenda row does it. Only there: outside a list nothing would ever put
-// the pieces of the row back on screen.
-test('an Agenda row lets go of its pieces, and the same row elsewhere does not', () => {
-  const src = fs.readFileSync('screens/TasksScreen/components/TimelineTaskRow.jsx', 'utf8');
-  expect(src).toContain('<TimelineTaskRow {...row} active={active} removeClippedSubviews />');
-  expect(src).toContain('active = false, removeClippedSubviews = false }');
-});
-
 test.each(KEEPS_ALL)('%s skips the rows that are off screen', (file, mark) => {
   const src = fs.readFileSync(file, 'utf8').replace(/\/\/.*$/gm, '');
   const at = src.indexOf(mark);

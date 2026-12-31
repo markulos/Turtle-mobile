@@ -2188,7 +2188,12 @@ export default function TasksScreen() {
   // question, and where the answer is marginal there is nothing to correct.
   // (An earlier version did correct for it, one frame late, which was both
   // unnecessary and its own small source of error.)
-  const cardLean = useRef(new Animated.Value(0)).current;
+  //
+  // Handed to iOS from the start (`useNativeDriver`), because it is set by hand on
+  // every step of a scroll. Left to JavaScript, each of those was a second update
+  // of the whole app beside the scroll's own: 85 a second here against 55 on any
+  // other page, and the frames the Agenda lost (rig, 2026-12-31).
+  const [cardLean] = useState(() => new Animated.Value(0, { useNativeDriver: true }));
   // Last value written to it, so a frame that moves the lean by a fraction of
   // a point doesn't pay for a bridge write.
   const cardLeanRef = useRef(0);

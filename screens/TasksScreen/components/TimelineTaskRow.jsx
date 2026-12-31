@@ -884,7 +884,7 @@ export const UNIFORM_ROW_H = UNIFORM_CARD_H + ROW_GAP;
 // states itself a little harder while every other row settles back — see
 // `scrubDim`. Defaults false, so the call sites that don't track a mark are
 // unaffected and never dim.
-export const TimelineTaskRow = ({ item, onPress, onLongPress, onToggleComplete, onPressTime, isFirst, isLast, hideDate, done, doneDate, hideCountdown, railColor, boardColor, uniform, whenLabelFallback = 'No date', trailing, hatchColor, owner, onOwnerPress, active = false, removeClippedSubviews = false }) => {
+export const TimelineTaskRow = ({ item, onPress, onLongPress, onToggleComplete, onPressTime, isFirst, isLast, hideDate, done, doneDate, hideCountdown, railColor, boardColor, uniform, whenLabelFallback = 'No date', trailing, hatchColor, owner, onOwnerPress, active = false }) => {
   const { theme, timeFormat } = useTheme();
   const c = theme.colors || {};
   const use24h = timeFormat === '24h';
@@ -1050,7 +1050,6 @@ export const TimelineTaskRow = ({ item, onPress, onLongPress, onToggleComplete, 
         paddingHorizontal: 14,
         opacity: rowOpacity,
       }}
-      removeClippedSubviews={removeClippedSubviews}
     >
       {/* The ruler's graduation for this row — see RULER_TICK_W. At the row's
           TOP, so it lands level with the head of the card beside it.
@@ -1225,11 +1224,7 @@ export const TimelineTaskRow = ({ item, onPress, onLongPress, onToggleComplete, 
 export const MarkedTaskRow = ({ markedId, ...row }) => {
   const id = row.item?.id;
   const active = useLiveSelector(markedId, (on) => !!on && on === id);
-  // FlashList keeps its rows in a wrapper that never lets them go, so on every
-  // update iOS walked each one, off screen or not: half of every long frame on
-  // the Agenda (rig, 2026-12-31). Here and not in the row itself, because only a
-  // list puts the pieces back on screen, and the row is also used without one.
-  return <TimelineTaskRow {...row} active={active} removeClippedSubviews />;
+  return <TimelineTaskRow {...row} active={active} />;
 };
 
 /** The pointer, reading what it shows the same way: `mark` is four live values. */
