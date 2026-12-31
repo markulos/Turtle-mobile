@@ -31,6 +31,27 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 export const FocusChromeContext = createContext(null);
 
 /**
+ * What the music bars ask of a page (given by components/FocusChrome).
+ *
+ *   rise   how much of the TOP safe area is the music bar. That part goes up
+ *          with the page's header; the rest stays under the clock.
+ *   below  the room the bar over the dock needs, on top of the dock's own.
+ *
+ * Not in the safe area's own `bottom`: a sheet in a window of its own reads
+ * that too, and there is neither a dock nor a bar under it.
+ */
+export const NO_ROOM = { rise: 0, below: 0 };
+export const ChromeRoomContext = createContext(NO_ROOM);
+export const useChromeRoom = () => useContext(ChromeRoomContext);
+
+/**
+ * THE BOTTOM OF A PAGE WITH THE DOCK UNDER IT. Hand this to `dockOccupied` and
+ * `panelBottomInset` instead of the bare safe area: it has the music bar in it
+ * whenever there is one, so nothing pinned to the bottom ends up behind it.
+ */
+export const useDockInset = () => useSafeAreaInsets().bottom + useChromeRoom().below;
+
+/**
  * `{ card, stop, theme, hoodTop, insets, MusicBar }`, or null outside FocusChrome.
  * `insets` are the phone's own; `MusicBar` is the song's bar while it is up.
  */
@@ -52,5 +73,9 @@ export function useScreenInsets() {
 /** The same, for everything inside: what is in here reads the phone's own insets. */
 export function OutsideChrome({ children }) {
   const insets = useScreenInsets();
-  return createElement(SafeAreaInsetsContext.Provider, { value: insets }, children);
+  return createElement(
+    SafeAreaInsetsContext.Provider,
+    { value: insets },
+    createElement(ChromeRoomContext.Provider, { value: NO_ROOM }, children),
+  );
 }

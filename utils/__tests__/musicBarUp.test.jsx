@@ -1,5 +1,5 @@
 /**
- * When the music bar takes 44 points from every page, and when it does not.
+ * When a music bar takes room from every page, and at which end.
  */
 import React from 'react';
 import { Text } from 'react-native';
@@ -12,11 +12,11 @@ jest.mock('../../context/MusicPlayerContext', () => ({ useMusicPlayer: () => moc
 jest.mock('../../context/MusicBallContext', () => ({ useMusicBall: () => mockBall }));
 jest.mock('../../context/ThemeContext', () => ({ useTheme: () => ({ musicMini: mockMini }) }));
 
-import { BAR_WAIT_MS, barUp, useMusicBarShown } from '../musicBarUp';
+import { BAR_WAIT_MS, barUp, useMusicBarPlace } from '../musicBarUp';
 
 const song = { mediaId: '1', title: 'Song' };
-let shown;
-function Probe() { shown = useMusicBarShown(); return <Text>x</Text>; }
+let place;
+function Probe() { place = useMusicBarPlace(); return <Text>x</Text>; }
 
 const settle = () => act(async () => { jest.advanceTimersByTime(BAR_WAIT_MS + 10); });
 
@@ -31,16 +31,16 @@ afterEach(() => jest.useRealTimers());
 
 test('something plays: the bar comes, after the page has had its moment', async () => {
   await render(<Probe />);
-  expect(shown).toBe(false);
+  expect(place).toBe(null);
   await settle();
-  expect(shown).toBe(true);
+  expect(place).toBe('top');
 });
 
 test('the last track, loaded again at launch and silent, is not something playing', async () => {
   mockPlayer = { activeTrack: song, isPlaying: false };
   await render(<Probe />);
   await settle();
-  expect(shown).toBe(false);
+  expect(place).toBe(null);
 });
 
 test('pausing leaves it there: the next thing wanted is play', async () => {
@@ -49,7 +49,7 @@ test('pausing leaves it there: the next thing wanted is play', async () => {
   mockPlayer = { activeTrack: song, isPlaying: false };
   await view.rerender(<Probe />);
   await settle();
-  expect(shown).toBe(true);
+  expect(place).toBe('top');
 });
 
 test('put away by hand it goes at once, and playing again brings it back', async () => {
@@ -58,22 +58,22 @@ test('put away by hand it goes at once, and playing again brings it back', async
   mockPlayer = { activeTrack: song, isPlaying: false };
   await view.rerender(<Probe />);
   await act(async () => { barUp.set(false); });
-  expect(shown).toBe(false);
+  expect(place).toBe(null);
   mockPlayer = { activeTrack: song, isPlaying: true };
   await view.rerender(<Probe />);
   await settle();
-  expect(shown).toBe(true);
+  expect(place).toBe('top');
 });
 
 test('on the Music page the player is on screen already, so no bar until it is closed', async () => {
   mockBall = { balled: false, nowPlaying: { title: 'Song' } };
   const view = await render(<Probe />);
   await settle();
-  expect(shown).toBe(false);
+  expect(place).toBe(null);
   mockBall = { balled: true, nowPlaying: { title: 'Song' } };
   await view.rerender(<Probe />);
   await settle();
-  expect(shown).toBe(true);
+  expect(place).toBe('top');
 });
 
 test('the other two choices never show it', async () => {
@@ -81,7 +81,45 @@ test('the other two choices never show it', async () => {
     mockMini = mini;
     const view = await render(<Probe />);
     await settle();
-    expect(shown).toBe(false);
+    expect(place).toBe(null);
     await view.unmount();
   }
+});
+
+/** Mark, 2026-12-31: the bar over the dock, which is what a phone has by default. */
+describe('over the dock', () => {
+  beforeEach(() => { mockMini = 'dock'; });
+
+  test('it is there at once: the press that starts a song is answered by it', async () => {
+    await render(<Probe />);
+    expect(place).toBe('dock');
+  });
+
+  test('the silent track of a new launch shows nothing on a page that is not Library', async () => {
+    mockPlayer = { activeTrack: song, isPlaying: false };
+    await render(<Probe />);
+    await settle();
+    expect(place).toBe(null);
+  });
+
+  test('…and is the player in Library, where it is taken up again, put away or not', async () => {
+    mockPlayer = { activeTrack: song, isPlaying: false };
+    mockBall = { balled: false, nowPlaying: { title: 'Song' } };
+    const view = await render(<Probe />);
+    expect(place).toBe(null);          // the page arrives first
+    await settle();
+    expect(place).toBe('dock');
+    mockBall = { balled: false, nowPlaying: null };
+    await view.rerender(<Probe />);
+    await settle();
+    expect(place).toBe(null);
+  });
+
+  test('no song, no bar', async () => {
+    mockPlayer = { activeTrack: null, isPlaying: false };
+    mockBall = { balled: false, nowPlaying: { title: null } };
+    await render(<Probe />);
+    await settle();
+    expect(place).toBe(null);
+  });
 });

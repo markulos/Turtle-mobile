@@ -39,7 +39,8 @@ import { boardLabel, isTaskDoneNow, itemTypeOf, localTodayStr } from '../utils/t
 import { overviewStats, NO_BOARD } from '../utils/overviewStats';
 import { INPUT_FIELD } from '../../../utils/inputField';
 import StatsPanel from './StatsPanel';
-import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { SCROLL_INDICATOR, scrollIndicator } from '../../../utils/scrollIndicator';
+import { noteBarScroll } from '../../../utils/dockBar';
 
 const pct = (done, total) => (total > 0 ? Math.round((done / total) * 100) : 0);
 
@@ -1061,6 +1062,10 @@ function OverviewPage({
   // a tile's list and the stats sheet are still pushed pages with a back
   // swipe, they simply push within the tab instead of over the whole screen.
   embedded = false,
+  // Embedded under a header that lies over this page (utils/slidingHeader): the
+  // room to leave for it, and the ref that ties the header to this scroller.
+  topInset = 0,
+  listRef = null,
   // Rendered at the TOP OF THIS PAGE'S SCROLLER, not above it. The Inbox tab's
   // capture field and its list live here: as siblings ABOVE this component they
   // were outside the only scroll view on the page, so they took their height
@@ -1299,9 +1304,15 @@ function OverviewPage({
         />
         )}
         <ScrollView
-          contentContainerStyle={[styles.body, { paddingBottom: 32 + Math.max(insets.bottom, bottomInset) }]}
+          ref={listRef}
+          onScroll={noteBarScroll}
+          scrollEventThrottle={16}
+          contentContainerStyle={[
+            styles.body,
+            { paddingTop: topInset + NEU_PAGE_TOP, paddingBottom: 32 + Math.max(insets.bottom, bottomInset) },
+          ]}
           showsVerticalScrollIndicator
-          {...SCROLL_INDICATOR}
+          {...scrollIndicator({ top: topInset })}
           indicatorStyle={theme.mode === 'dark' ? 'white' : 'black'}
           // The capture field sits in here, so a drag that starts on it has to
           // put the keyboard away rather than fight the scroll.

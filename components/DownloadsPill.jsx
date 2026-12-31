@@ -8,6 +8,8 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockBarRoom } from '../utils/dockBar';
+import { useLiveValue } from '../utils/liveValue';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../context/ThemeContext';
 import { useDownloads } from '../context/DownloadsContext';
@@ -26,6 +28,8 @@ export default function DownloadsPill() {
   const { theme } = useTheme();
   const { jobs, control, remove } = useDownloads();
   const insets = useSafeAreaInsets();
+  // Drawn over the whole app, outside the pages' own room (utils/dockBar).
+  const dockInset = insets.bottom + useLiveValue(dockBarRoom);
   const [expanded, setExpanded] = useState(false);
 
   const c = theme.colors;
@@ -40,7 +44,7 @@ export default function DownloadsPill() {
   const avg = activeJobs.length
     ? Math.round(activeJobs.reduce((a, j) => a + (typeof j.percent === 'number' ? j.percent : 0), 0) / activeJobs.length)
     : 0;
-  const bottom = dockOccupied(insets.bottom) + PILL_GAP + VAULT_PILL_STACK; // above the vault-upload pill
+  const bottom = dockOccupied(dockInset) + PILL_GAP + VAULT_PILL_STACK; // above the vault-upload pill
 
   if (!expanded) {
     // Label priority: active progress → failures → paused.

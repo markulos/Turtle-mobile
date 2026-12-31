@@ -81,6 +81,8 @@ import { activeInk, dockSkin } from './components/dockSkins';
 import { buildNavTheme } from './utils/navTheme';
 import { resolveDockSkin } from './components/dockThemes';
 import DockTabBar from './components/DockTabBar';
+import MusicDockBar from './components/MusicDockBar';
+import { leavesMusic } from './utils/musicMini';
 import { CHIP_SLIDE_BASE_MS, TAB_SWITCH_SPEC, forTabTurn } from './components/dockMotion';
 import { buttonMayAsk, requestTabWhenClear, useDockSettle } from './components/dockNav';
 import { useDockMotionProbe } from './components/dockMotionProbe';
@@ -170,6 +172,7 @@ function TabNavigator() {
   // branches on the theme.
   const {
     theme, hideVaultButton, dockStyle, dockColor, dockInk, dockTheme, dockIndicator, dockInkColor,
+    musicMini,
   } = useTheme();
   const skin = resolveDockSkin({ dockTheme, dockStyle, dockColor }, dockSkin);
   // The ACTIVE glyph's ink. It depends on what the glyph is sitting on — the
@@ -272,18 +275,24 @@ function TabNavigator() {
       // changing tabs is a thumb sliding along the capsule and not only a tap.
       // Everything about how the bar looks still comes from screenOptions
       // below — see DockTabBar for why it wraps rather than replaces.
+      // What is playing stands over it, before it in the tree so that the dock
+      // is painted on top and keeps every touch that is its own.
       tabBar={(props) => (
-        <DockTabBar
-          {...props}
-          dragSlot={dragSlot}
-          leadSlot={leadSlot}
-          slideMs={slideMs}
-          pressLift={dockPressLift}
-          navSlot={navSlot}
-          probe={dockProbe}
-          settle={settleDock}
-          suppressTap={suppressDockTap}
-        />
+        <>
+          <ErrorBoundary label="music bar" fallback={null}><MusicDockBar tab={props.state.index} /></ErrorBoundary>
+          <DockTabBar
+            {...props}
+            dragSlot={dragSlot}
+            leadSlot={leadSlot}
+            slideMs={slideMs}
+            pressLift={dockPressLift}
+            navSlot={navSlot}
+            probe={dockProbe}
+            settle={settleDock}
+            suppressTap={suppressDockTap}
+            sinksPlayer={leavesMusic(musicMini)}
+          />
+        </>
       )}
       // EVERY TAB STAYS ATTACHED. This is the fix for the dock lagging on a
       // long move, and the reason is in how the navigator hides a tab.

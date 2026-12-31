@@ -16,7 +16,7 @@
  * be a page and read the hook.
  */
 import React from 'react';
-import { Text } from 'react-native';
+import { Animated, Text } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -46,7 +46,10 @@ jest.mock('../../context/ThemeContext', () => ({
 }));
 
 let mockMusicOn = false;
-jest.mock('../../utils/musicBarUp', () => ({ useMusicBarShown: () => mockMusicOn }));
+let mockMusicDock = false;
+jest.mock('../../utils/musicBarUp', () => ({
+  useMusicBarPlace: () => (mockMusicOn ? 'top' : mockMusicDock ? 'dock' : null),
+}));
 jest.mock('../MusicTopBar', () => {
   const ReactLib = require('react');
   const { Text: T } = require('react-native');
@@ -58,7 +61,9 @@ jest.mock('../MusicTopBar', () => {
 });
 
 import FocusChrome from '../FocusChrome';
-import { OutsideChrome, useScreenInsets } from '../../utils/focusChromeShare';
+import { OutsideChrome, useChromeRoom, useDockInset, useScreenInsets } from '../../utils/focusChromeShare';
+import { DOCK_BAR_ROOM, dockBarRoom } from '../../utils/dockBar';
+import { frontHeader } from '../../utils/frontHeader';
 import FocusBarOverlay from '../FocusBarOverlay';
 import { FOCUS_BAR_HEIGHT } from '../FocusTopBar';
 
@@ -88,6 +93,7 @@ beforeEach(() => {
   mockView = null;
   mockFocusSession = null;
   mockMusicOn = false;
+  mockMusicDock = false;
   seen = null;
 });
 
@@ -266,6 +272,56 @@ describe('the song stands there too', () => {
     expect(view.getByTestId('music-top-bar')).toBeTruthy();
     expect(view.getByTestId('focus-chrome-hood')).toBeTruthy();
     expect(view.queryByTestId('focus-top-bar')).toBeNull();
+  });
+
+  /**
+   * Mark, 2026-12-31: a bar over the dock, and "ensure when on that pages and
+   * tabs scroll to make space for it". The top does not move for it.
+   */
+  test('over the dock: no page comes down, and every page gets its room at the bottom', async () => {
+    mockMusicDock = true;
+    let room = null;
+    let foot = null;
+    function Foot() { room = useChromeRoom(); foot = useDockInset(); return <Page />; }
+    const view = await render(
+      <SafeAreaInsetsContext.Provider value={PHONE}>
+        <FocusChrome><Foot /></FocusChrome>
+      </SafeAreaInsetsContext.Provider>,
+    );
+    expect(seen).toEqual(PHONE);
+    expect(room).toEqual({ rise: 0, below: DOCK_BAR_ROOM });
+    expect(foot).toBe(PHONE.bottom + DOCK_BAR_ROOM);
+    // What floats over the whole app is told as well.
+    expect(dockBarRoom.get()).toBe(DOCK_BAR_ROOM);
+    expect(view.queryByTestId('music-top-bar')).toBeNull();
+  });
+
+  test('at the top it goes up with the header in front, and no further than itself', async () => {
+    jest.useFakeTimers();
+    try {
+      mockMusicOn = true;
+      const hidden = new Animated.Value(0);
+      const view = await mount();
+      // The phone moves it without React; here a render reads where it is.
+      const lift = async () => {
+        await view.rerender(
+          <SafeAreaInsetsContext.Provider value={PHONE}><FocusChrome><Page /></FocusChrome></SafeAreaInsetsContext.Provider>,
+        );
+        return flat(view.getByTestId('music-chrome-ride')).transform[0].translateY;
+      };
+      expect(await lift()).toBeCloseTo(0);
+      let leave;
+      await act(async () => { leave = frontHeader.enter({}, hidden); });
+      await act(async () => { jest.advanceTimersByTime(400); });
+      await act(async () => { hidden.setValue(20); jest.advanceTimersByTime(32); });
+      expect(await lift()).toBeCloseTo(-20);
+      await act(async () => { hidden.setValue(146); jest.advanceTimersByTime(32); });
+      expect(await lift()).toBeCloseTo(-44);
+      // The calendar, or a page that says nothing: it stays out.
+      await act(async () => { leave(); });
+      await act(async () => { jest.advanceTimersByTime(400); });
+      expect(await lift()).toBeCloseTo(0);
+    } finally { jest.useRealTimers(); }
   });
 
   // A page that took the new top only once it was opened went blank on the iPhone and stayed so.

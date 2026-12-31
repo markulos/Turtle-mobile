@@ -9,6 +9,8 @@ import {
 } from 'react-native';
 import { useTheme } from '../../../context/ThemeContext';
 import FocusBarOverlay from '../../../components/FocusBarOverlay';
+import { bringBarOut } from '../../../utils/dockBar';
+import { useFrontHeader } from '../../../utils/slidingHeader';
 import { useEdgeSwipeSuppressed } from '../../../utils/edgeSwipeGuard';
 import { BACK_SWIPE_ZONE_PX, BackSwipeZoneProvider } from '../../../utils/backSwipeZone';
 
@@ -53,8 +55,13 @@ const COMMIT_VX = 0.5;
  *               whole left panel (EDGE_ZONE_PX); only narrow it for a page whose
  *               left side needs raw horizontal drags a child can't claim.
  */
-export default function EdgeSwipePage({ visible, onClose, children, overlay = false, swipeEnabled = true, edgeZone = EDGE_ZONE_PX }) {
+export default function EdgeSwipePage({ visible, onClose, children, overlay = false, swipeEnabled = true, edgeZone = EDGE_ZONE_PX, headerSlides = false }) {
   const { theme } = useTheme();
+  // This page's header is the one in front now, and it stays put, unless the
+  // page says it has one that goes up and reports it itself (utils/frontHeader).
+  useFrontHeader(null, { over: true, active: overlay && visible && !headerSlides });
+  // Another page in front, or the one under it again: the music bar is out.
+  useEffect(() => { bringBarOut(); }, [visible]);
   const tx = useRef(new Animated.Value(SCREEN_W)).current;
   const [mounted, setMounted] = useState(false);
 

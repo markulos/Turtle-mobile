@@ -28,6 +28,9 @@ jest.mock('../../../TurtleScreen/components/EdgeSwipePage', () => {
   return { __esModule: true, default: ({ children }) => <View>{children}</View> };
 });
 jest.mock('../../../../components/DirectMessageIcon', () => 'DirectMessageIcon');
+jest.mock('../../../../context/ThemeContext', () => ({
+  useTheme: () => ({ isDark: true, theme: { mode: 'dark', colors: { background: '#101010', border: '#333' } } }),
+}));
 
 // The pond, answering on a Tailscale name — so a RELATIVE avatar path has to
 // be joined to this origin and not to whatever was baked in when it was

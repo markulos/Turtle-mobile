@@ -34,7 +34,9 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 // sheets. Owns nothing about the data — see PhotoViewer/PhotoViewer.jsx.
 import PhotoViewer from './PhotoViewer';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useScreenInsets } from '../../../utils/focusChromeShare';
+import { andBarScroll, noteBarScroll } from '../../../utils/dockBar';
+import { useChromeRoom, useDockInset, useScreenInsets } from '../../../utils/focusChromeShare';
+import { useFrontHeader } from '../../../utils/slidingHeader';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import * as MediaLibrary from 'expo-media-library';
@@ -370,6 +372,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // measurement: measured, it was wrong for the first frame and cost a render
   // of this whole screen to put right.
   const vaultHeaderH = insets.top + SCREEN_HEADER_H;
+  // What stays when it has gone up: the strip under the clock, without the
+  // music bar, which leaves with the header (utils/slidingHeader).
+  const vaultHood = insets.top - useChromeRoom().rise;
+  const vaultHeaderTravel = vaultHeaderH - vaultHood;
   // The audio library and the transport, for the BOARDS page: a board whose
   // every item is audio is a playlist, and it says so and plays from the grid.
   // Read here rather than inside the boards page so that page stays a
@@ -396,7 +402,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // describe a margin-based floating card (it left the chat composer a whole
   // card-height too high). Zero when this screen renders outside a tab — the
   // share target and the chat's /vault page — where there is no dock at all.
-  const tabBarH = navBarH > 0 ? dockOccupied(insets.bottom) : 0;
+  const dockInset = useDockInset();
+  const tabBarH = navBarH > 0 ? dockOccupied(dockInset) : 0;
 
   // === TAB & DATA STATE ===
   // The pager holds Boards and Music. The photo grid is NOT a pager page any
@@ -774,7 +781,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // travels, not their sum: they move together, and each clamps to its own.
   const [boardsDockH, setBoardsDockH] = useState(0);
   const chromeTravel = Math.max(
-    Math.max(0, vaultHeaderH - insets.top),
+    vaultHeaderTravel,
     boardsDockH,
   );
 
@@ -803,6 +810,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     ));
     return weighted.reduce((a, b) => Animated.add(a, b));
   }, [albumsScrollAnim, musicScrollAnim, filesScrollAnim, pageScrollX, chromeTravel]);
+  // The one in front, for the music bar at the top. Something open over the
+  // pages (a board, the photos, a search) has a header of its own that stays.
+  useFrontHeader(photosOpen || vaultHeaderCollapsed ? null : vaultChromePx);
 
   // The back-to-top button that comes with this model is declared beside the
   // boards list refs it drives — see `showBoardsTop`.
@@ -2403,6 +2413,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     probeMark('scroll');
     const at = probeNow();
     handleGridScroll(e);
+    noteBarScroll(e);
     probeAdd('events');
     probeAdd('handler_ms', probeNow() - at);
     probeMark('after_scroll');
@@ -2604,9 +2615,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // moves the chrome; the rail's bookkeeping rides along as a plain listener.
   // Memoized because Animated.event builds a native event mapping, and
   // rebuilding it every render would re-attach it mid-gesture.
+  const handleFilesScrollEvent = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { y: filesScrollAnim } } }],
+    { useNativeDriver: true, listener: noteBarScroll },
+  ), [filesScrollAnim]);
   const handleAlbumsScrollEvent = useMemo(() => Animated.event(
     [{ nativeEvent: { contentOffset: { y: albumsScrollAnim } } }],
-    { useNativeDriver: true, listener: handleAlbumsScroll },
+    { useNativeDriver: true, listener: andBarScroll(handleAlbumsScroll) },
   ), [albumsScrollAnim, handleAlbumsScroll]);
 
   // ── Tag×time "jump" ──────────────────────────────────────────────────
@@ -6179,10 +6194,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               // and lifts its own dock by the same node — otherwise the header
               // parks off screen above a page still reserving its height.
               chromePx={vaultChromePx}
-              onScroll={Animated.event(
-                [{ nativeEvent: { contentOffset: { y: filesScrollAnim } } }],
-                { useNativeDriver: true },
-              )}
+              onScroll={handleFilesScrollEvent}
               topInset={vaultHeaderH}
               bottomInset={tabBarH}
               // The bare safe area the page keeps once the vault header has
@@ -6805,7 +6817,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       )}
 
       {/* Notch Shield */}
-      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: theme.colors.background, zIndex: 30, overflow: 'hidden' }}>
+      <View style={{ position: 'absolute', top: 0, left: 0, right: 0, height: vaultHood, backgroundColor: theme.colors.background, zIndex: 30, overflow: 'hidden' }}>
         {/* The header under it carries the same tint, so the strip has to; and it
             goes as the header does, or a search leaves it with a hard lower edge. */}
         <Animated.View style={{ flex: 1, opacity: headerThere }}><HeaderTint /></Animated.View>
@@ -6842,8 +6854,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 // element's own travel, so the header stops when IT is hidden
                 // even if the dock below it has further to go.
                 vaultChromePx.interpolate({
-                  inputRange: [0, Math.max(1, Math.max(0, vaultHeaderH - insets.top))],
-                  outputRange: [0, -Math.max(0, vaultHeaderH - insets.top)],
+                  inputRange: [0, Math.max(1, vaultHeaderTravel)],
+                  outputRange: [0, -vaultHeaderTravel],
                   extrapolate: 'clamp',
                 }),
               ),

@@ -51,7 +51,11 @@ import { depth, insetRule } from '../../utils/surfaceDepth';
 // with, overlapping behind. Its own file so it can be rendered in a test.
 import NoteByline from './NoteByline';
 import ClaudeWorkChip from './ClaudeWorkChip';
-import ScreenHeader, { HeaderTint } from '../../components/ScreenHeader';
+import ScreenHeader from '../../components/ScreenHeader';
+import SlidingHeader from '../../components/SlidingHeader';
+import { useFrontHeader, useSlidingHeader } from '../../utils/slidingHeader';
+import { SCREEN_HEADER_H } from '../../utils/headerType';
+import { noteBarScroll } from '../../utils/dockBar';
 import AppTextInput from '../../components/AppTextInput';
 // expo-image for the link card's remote thumbnail (disk+memory cache + a soft
 // fade-in), aliased so it doesn't clash with the RN <Image> used by NoteRow.
@@ -81,6 +85,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { dockOccupied } from '../../components/tabBarLayout';
 import EdgeSwipePage from '../TurtleScreen/components/EdgeSwipePage';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../context/ThemeContext';
 // getApiAuthToken: the vault upload streams natively (expo-file-system's
@@ -215,7 +220,7 @@ import { sendOrQueue } from '../../services/offlineQueue';
 // key. They used to be two rails of chips under the title; see the panel's own
 // header for why they are not any more.
 import NotesFilterPanel from './NotesFilterPanel';
-import { SCROLL_INDICATOR } from '../../utils/scrollIndicator';
+import { SCROLL_INDICATOR, scrollIndicator } from '../../utils/scrollIndicator';
 
 const FILTER_ALL = 'all';
 const FILTER_NOTE = 'note';
@@ -376,7 +381,7 @@ export default function NotesScreen() {
   // value left the last note trapped under the dock — no scroll could bring it
   // clear, which is the one thing the underlay rule forbids.
   const insets = useSafeAreaInsets();
-  const dockH = dockOccupied(insets.bottom);
+  const dockH = dockOccupied(useDockInset());
   const { theme, isDark, grain } = useTheme();
   const { api, isConnected, getBaseUrl, getMediaBaseUrl } = useServer();
   // Cross-device change pings off the app-level socket (context/DownloadsContext).
@@ -1229,6 +1234,14 @@ export default function NotesScreen() {
   const { width: windowWidth } = useWindowDimensions();
   const [pagerBox, setPagerBox] = useState({ width: windowWidth, height: 0 });
   const pagerWidth = pagerBox.width;
+  // The header lies over the three lists and goes up with whichever is in
+  // front (utils/slidingHeader). Its height is a sum, except for the search
+  // field and the chips, which come and go and are measured.
+  const [extrasH, setExtrasH] = useState(0);
+  const slide = useSlidingHeader({
+    rows: SCREEN_HEADER_H + extrasH, pages: NOTE_PAGES.length, scrollX: pagerScrollX, pageWidth: pagerWidth,
+  });
+  useFrontHeader(slide.hidden);
   const filterRef = useRef(filter);
   filterRef.current = filter;
   // The pages that have been in front. One that has not keeps only its first
@@ -1333,14 +1346,23 @@ export default function NotesScreen() {
       </View>
     );
     return (
-      <FlatList {...SCROLL_INDICATOR}
+      <FlatList {...scrollIndicator({ top: slide.height })}
+        ref={slide.list(NOTE_PAGES.indexOf(filterKey))}
         data={data}
         keyExtractor={(item) => item.id}
-        style={{ flex: 1 }}
+        style={styles.pageList}
+        onScroll={noteBarScroll}
+        scrollEventThrottle={16}
+        // The spinner comes out from under the header, not from behind it.
+        progressViewOffset={slide.height}
         // paddingBottom clears the floating tab dock, which reserves no space
         // for itself. +28 keeps the last card a comfortable gap clear rather
         // than resting right on the dock's top edge.
-        contentContainerStyle={[styles.list, { paddingBottom: dockH + 28 }, data.length === 0 && { flexGrow: 1 }]}
+        contentContainerStyle={[
+          styles.list,
+          { paddingTop: slide.height + LIST_TOP_GAP, paddingBottom: dockH + 28 },
+          data.length === 0 && { flexGrow: 1 },
+        ]}
         // The chrome is fixed above the pager, so the only thing that rides
         // here is the inbox line — and only on the to-do tabs, where it names
         // what the tab is for: the things captured but not yet given a day.
@@ -1523,17 +1545,15 @@ export default function NotesScreen() {
     <View
       style={[
         styles.root,
-        { paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right },
+        { paddingLeft: insets.left, paddingRight: insets.right },
       ]}
     >
-      <HeaderTint />
-
-      {/* Header chrome — FIXED: the title and its
-          two keys stay put while only the list below translates. It used to
-          ride as each page's ListHeaderComponent, so all three copies swiped
-          sideways with the pager and scrolled away with the notes. Rendered
-          once here instead of three times inside the pages. */}
+      {/* Header chrome: once, over the three pages, never as each list's own
+          header, or all three copies would swipe sideways with the pager. It
+          goes up with the list in front and comes back at the same rate. */}
+      <SlidingHeader slide={slide}>
       {renderChrome()}
+      <View onLayout={(e) => setExtrasH(Math.round(e.nativeEvent.layout.height))}>
 
       {/* Expandable search bar — Everything-style live filter over the current
           kind/topic view; see visibleNotes + matchesNoteSearch above. BELOW the
@@ -1594,11 +1614,13 @@ export default function NotesScreen() {
           </ScrollView>
         </View>
       )}
+      </View>
+      </SlidingHeader>
 
       {/* Body — THREE PAGES, swiped between (Mark, 2026-11-18). The chrome
-          above is rendered once and stays put; only the lists translate. */}
+          above is rendered once; only the lists translate. */}
       {error ? (
-        <View style={styles.center}>
+        <View style={[styles.center, { paddingTop: slide.height }]}>
           <Icon name="cloud-off-outline" size={32} color={theme.colors.textMuted} />
           <Text style={styles.errorText}>{error}</Text>
           <TouchableOpacity onPress={refresh} style={styles.retryBtn}>
@@ -1606,7 +1628,7 @@ export default function NotesScreen() {
           </TouchableOpacity>
         </View>
       ) : loading && notes.length === 0 ? (
-        <View style={styles.center}>
+        <View style={[styles.center, { paddingTop: slide.height }]}>
           <ActivityIndicator color={theme.colors.primary} />
         </View>
       ) : (
@@ -1632,7 +1654,7 @@ export default function NotesScreen() {
           onMomentumScrollEnd={onPagerSettle}
           testID="notes-pager"
         >
-          {NOTE_PAGES.map((kind) => (
+          {NOTE_PAGES.map((kind, i) => (
             <View key={kind} style={{ width: pagerBox.width, height: pagerBox.height || undefined }}>
               {/* THE READING SURFACE. Mark, 2026-11-19, with Apple Notes
                   beside it: "make the notes list more easy to read with
@@ -1649,11 +1671,22 @@ export default function NotesScreen() {
                   And it is PAPER, which is the whole reason the grain is
                   on it: a flat near-white rectangle on a warm page reads
                   as plastic, and the tooth is what makes a lighter surface
-                  look lit rather than cut out. */}
-              <View style={styles.readingPanel}>
+                  look lit rather than cut out.
+
+                  It lies UNDER the list and goes up with it: its rounded top
+                  is the top of the page, so it leaves with the header at the
+                  rate of the notes written on it. */}
+              <Animated.View
+                pointerEvents="none"
+                style={[styles.readingPanel, {
+                  top: slide.height,
+                  bottom: -slide.travel,
+                  transform: [{ translateY: Animated.multiply(slide.offsets[i], -1) }],
+                }]}
+              >
                 <Grain level={grain} fine radius={PANEL_RADIUS} />
-                {renderPageBody(kind)}
-              </View>
+              </Animated.View>
+              {renderPageBody(kind)}
             </View>
           ))}
         </Animated.ScrollView>
@@ -2321,6 +2354,9 @@ const CHECK_BOX = 20;
 
 /** The space between that column and the note's words. */
 const ICON_GAP = 12;
+
+/** Between the header, which lies over the list, and the first card. */
+const LIST_TOP_GAP = 12;
 
 /**
  * A note is a ROW ON THE PAGE, not a card.
@@ -3025,7 +3061,7 @@ function ComposerModal({
   // resting clearance. dockOccupied, NOT useBottomTabBarHeight(): the hook
   // reports only the card's own height, so anything positioned from it lands
   // under the dock — which is what buried the settings panel's Done button.
-  const dockH = dockOccupied(insets.bottom);
+  const dockH = dockOccupied(useDockInset());
 
   // Which option group the settings panel is showing (null = panel closed).
   // Everything that isn't the note itself — kind, feedback target, tags — lives
@@ -4366,13 +4402,16 @@ const createStyles = (theme, isDark) => StyleSheet.create({
    * final row short for it.
    */
   readingPanel: {
-    flex: 1,
-    marginHorizontal: 10,
+    position: 'absolute',
+    left: 10,
+    right: 10,
     borderTopLeftRadius: PANEL_RADIUS,
     borderTopRightRadius: PANEL_RADIUS,
     overflow: 'hidden',
     backgroundColor: PANEL_SURFACE(theme, isDark),
   },
+  // The list is as wide as the panel under it.
+  pageList: { flex: 1, marginHorizontal: 10 },
   // The groove between two notes. A View whose ONLY job is to be the two
   // hairlines insetRule draws — it takes no height of its own, because the
   // borders already give it exactly the height it should have.
@@ -4404,8 +4443,7 @@ const createStyles = (theme, isDark) => StyleSheet.create({
     paddingHorizontal: 14,
     // The gap between the chrome and the first card. It used to come from the
     // topic rail's bottom padding; with the rails gone the list has to carry
-    // its own, or an unfiltered timeline starts flush against the rule.
-    paddingTop: 12,
+    // its own (LIST_TOP_GAP, under the header the list runs beneath).
     paddingBottom: 100,
   },
   // What the Todos tab is for, said once at the top of it.

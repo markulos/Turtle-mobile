@@ -33,7 +33,7 @@
  * everything a screen draws — so the panel could never be on top of the
  * navbar from in there. Out here it is.
  */
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import NowPlayingCard from '../screens/TurtleScreen/components/NowPlayingCard';
 import { useMusicPlayer, useMusicProgress } from '../context/MusicPlayerContext';
@@ -42,7 +42,7 @@ import { useTheme } from '../context/ThemeContext';
 import { dockOccupied } from './tabBarLayout';
 import { UNKNOWN_TRACK, titleOf, sourceOf } from '../services/musicTrackMapper';
 import { preparingLabel } from '../services/preparingProgress';
-import { leavesMusic } from '../utils/musicMini';
+import { hasStrip, leavesMusic } from '../utils/musicMini';
 
 /**
  * ── THE PLAYHEAD, READ WHERE IT IS DRAWN ─────────────────────────────────
@@ -125,6 +125,12 @@ function NowPlayingBar() {
   const pressCaption = ball?.pressCaption;
   const setExpanded = ball?.setExpanded;
   const onExpandedChange = useCallback((open) => { setExpanded?.(open); }, [setExpanded]);
+  const inPlace = !hasStrip(musicMini);
+  const expanded = !!ball?.expanded;
+  // The song went away under the open player: it does not open by itself with
+  // the next one.
+  const lost = inPlace && expanded && !activeTrack;
+  useEffect(() => { if (lost) setExpanded?.(false); }, [lost, setExpanded]);
 
   const colors = theme?.colors;
   const tint = useMemo(() => musicTint(colors), [colors]);
@@ -166,7 +172,13 @@ function NowPlayingBar() {
    * `balled` from its OWN settle, by which point it has already finished
    * morphing and is tucked off-screen. Nothing visible is cut short.
    */
-  if (!activeTrack || !vault || balled) return null;
+  /**
+   * …unless the player is the bar over the dock (utils/musicMini, the default
+   * since 2026-12-31). Then there is no strip at all: this mounts when that bar
+   * is opened, over whatever page it was opened on, and goes when it closes.
+   */
+  if (!activeTrack) return null;
+  if (inPlace ? !expanded : (!vault || balled)) return null;
 
   /**
    * ── WHAT TO CALL IT ──────────────────────────────────────────────────
@@ -196,7 +208,9 @@ function NowPlayingBar() {
       title={title}
       subtitle={vault?.subtitle
         || (preparing ? waiting : (sourceOf(activeTrack) || 'Audio'))}
-      artworkUri={vault?.artworkUri || null}
+      // Off the Music page there is nobody to ask for the large one but the song.
+      artworkUri={vault?.artworkUri
+        || (inPlace ? activeTrack.extras?.coverUrl || activeTrack.artworkUrl : null) || null}
       artworkBlurhash={vault?.artworkBlurhash || null}
       isPlaying={isPlaying}
       preparing={preparing}
@@ -245,6 +259,7 @@ function NowPlayingBar() {
       grain={grain}
       bubbleEnabled={leavesMusic(musicMini)}
       closesTo={musicMini}
+      inPlace={inPlace}
       onExpandedChange={onExpandedChange}
       testID="now-playing-bar"
     />

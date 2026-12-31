@@ -2,6 +2,9 @@ import React from 'react';
 import { Linking } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 59, right: 0, bottom: 34, left: 0 }),
+}));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 jest.mock('../../../../utils/haptics', () => ({ tapHaptic: jest.fn() }));
 jest.mock('../../../TurtleScreen/components/EdgeSwipePage', () => {

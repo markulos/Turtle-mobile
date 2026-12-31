@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useChromeRoom } from '../../utils/focusChromeShare';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import { useServer } from '../../context/ServerContext';
 import { useTheme } from '../../context/ThemeContext';
@@ -45,7 +46,7 @@ export default function PasswordsScreen({ onBack }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   // The tab bar floats over the page now, so lists clear it themselves.
-  const tabBarHeight = useBottomTabBarHeight();
+  const tabBarHeight = useBottomTabBarHeight() + useChromeRoom().below;
   const { isConnected, getBaseUrl } = useServer();
   
   const {

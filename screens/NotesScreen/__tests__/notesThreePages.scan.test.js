@@ -36,7 +36,7 @@ describe('the three pages', () => {
     expect(SRC).toMatch(/pagingEnabled/);
     expect(SRC).toMatch(/testID="notes-pager"/);
     // One page per kind, from the one array that decides the order.
-    expect(SRC).toMatch(/\{NOTE_PAGES\.map\(\(kind\) => \(/);
+    expect(SRC).toMatch(/\{NOTE_PAGES\.map\(\(kind, i\) => \(/);
     expect(SRC).toMatch(/renderPageBody\(kind\)/);
   });
 

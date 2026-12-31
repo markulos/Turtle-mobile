@@ -74,7 +74,6 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import Reanimated, { useAnimatedStyle } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { Image } from 'expo-image';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
@@ -114,6 +113,9 @@ import { KEYBOARD_GAP, keyboardLift, useKeyboardFrame } from '../../../utils/key
 import { resolveAvatarUrl } from '../../../utils/avatarUrl';
 import { copyText } from '../../../utils/copyText';
 import { FROST_OVERLAP } from '../../../utils/frostedChat';
+import SlidingHeader from '../../../components/SlidingHeader';
+import { bothRefs, useFrontHeader, useSlidingChatHeader } from '../../../utils/slidingHeader';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import { viewerImageUrl, viewerVideoUrl } from '../../../utils/mediaAttachments';
 import { firstLinkUrl, linkSegments } from '../../../utils/messageLinks';
 import { scrollIndicator } from '../../../utils/scrollIndicator';
@@ -124,6 +126,9 @@ import {
 
 /** How long a copy confirmation stays up. */
 const TOAST_MS = 1800;
+// The header's row: the gap every panel leaves under the clock, a key, a gap.
+const HEADER_PAD_TOP = panelTopInset(0);
+const HEADER_ROW_H = HEADER_PAD_TOP + 36 + 10;
 
 /**
  * The newest message sits at the ABSOLUTE BOTTOM, and stays there.
@@ -168,7 +173,7 @@ function FriendChatPage({
   serverBase,
 }) {
   const c = theme.colors;
-  const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const { api, getBaseUrl } = useServer();
   // A track in a bubble is played by the app's ONE player, not by a second
   // one living in the chat — so the lock screen, the now-playing bar and the
@@ -186,6 +191,12 @@ function FriendChatPage({
   const [error, setError] = useState(null);
 
   const listRef = useRef(null);
+  // The header goes up as older messages are read back down to newer ones, and
+  // is always there at the newest (utils/scrollChrome, chatChromeNode).
+  const [rowsH, setRowsH] = useState(HEADER_ROW_H);
+  const slide = useSlidingChatHeader({ rows: rowsH });
+  useFrontHeader(slide.hidden, { over: true, active: visible });
+  const threadListRef = useMemo(() => bothRefs(slide.list, listRef), [slide.list]);
   const seq = useRef(0);
   const friendId = friend?.id || null;
 
@@ -227,7 +238,7 @@ function FriendChatPage({
   // (CHAT_PINNED_TO_BOTTOM — a short conversation rests against the composer,
   // not against the header), so what rises is always the newest messages and
   // what slides under the header is always the oldest.
-  const dockRest = panelBottomInset(insets.bottom);
+  const dockRest = panelBottomInset(dockInset);
   // The keyboard is read the way the main chat reads it (Reanimated's live
   // keyboard height) and lifted by the main chat's formula — by the owner's
   // request, so the two chats are the same mechanism end to end rather than
@@ -242,8 +253,8 @@ function FriendChatPage({
   // that re-rendered this page while the keyboard was moving made the
   // messages re-settle in the middle of the ride.
   const listContentStyle = useMemo(
-    () => ({ paddingVertical: 10, paddingBottom: dockHeight + FROST_OVERLAP }),
-    [dockHeight],
+    () => ({ paddingTop: slide.height + 10, paddingBottom: dockHeight + FROST_OVERLAP }),
+    [slide.height, dockHeight],
   );
 
   const thread = useMemo(() => mergeThread(rows, locals), [rows, locals]);
@@ -924,11 +935,12 @@ function FriendChatPage({
   const avatar = resolveAvatarUrl(friend?.avatarUrl, serverBase);
 
   return (
-    <EdgeSwipePage overlay visible={visible} onClose={onClose}>
+    <EdgeSwipePage overlay visible={visible} onClose={onClose} headerSlides>
       <View style={[s.page, { backgroundColor: c.background }]}>
         {/* The back key is IN the row, so the name lays out beside it rather
             than under it (STYLE-RULES §4b). */}
-        <View style={[s.header, { paddingTop: panelTopInset(insets.top), backgroundColor: c.background }]}>
+        <SlidingHeader slide={slide} tint={false} onRows={setRowsH}>
+        <View style={s.header}>
           <Pressable
             onPressIn={() => tapHaptic()}
             onPress={onClose}
@@ -947,6 +959,7 @@ function FriendChatPage({
           )}
           <Text style={s.title} numberOfLines={1}>{friend?.name || 'Message'}</Text>
         </View>
+        </SlidingHeader>
 
         {/* ONE column, ONE transform — the main chat's arrangement. The
             conversation and the composer are children of the same lifted
@@ -964,7 +977,7 @@ function FriendChatPage({
         ) : (
           <View style={s.listWrap} testID="friend-chat-list-wrap">
           <FlashList
-            ref={listRef}
+            ref={threadListRef}
             data={thread}
             keyExtractor={(m) => String(m.localId || m.id)}
             renderItem={renderItem}
@@ -977,7 +990,7 @@ function FriendChatPage({
             keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             // The scrollbar stops at the composer rather than running under it.
-            {...scrollIndicator({ bottom: dockHeight })}
+            {...scrollIndicator({ top: slide.height, bottom: dockHeight })}
             indicatorStyle={isDark ? 'white' : 'black'}
             ListEmptyComponent={(
               <View style={s.centre}>
@@ -1133,8 +1146,7 @@ const makeStyles = (theme) => {
     // keyboard and its oldest lines pass UNDER this bar, not over it.
     header: {
       flexDirection: 'row', alignItems: 'center', gap: 8,
-      paddingHorizontal: 12, paddingBottom: 10,
-      zIndex: 2,
+      paddingHorizontal: 12, paddingTop: HEADER_PAD_TOP, paddingBottom: 10,
     },
     backKey: { width: 30, height: 36, marginLeft: -6, alignItems: 'center', justifyContent: 'center' },
     avatar: { width: 32, height: 32, borderRadius: 16 },

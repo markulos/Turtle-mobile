@@ -33,6 +33,18 @@ describe('musicTrackMapper', () => {
     });
   });
 
+  // The full player opened over another page has only the song to ask.
+  test('the large picture goes with the song, but only where there is a picture at all', () => {
+    const row = { id: 'a', rawUrl: '/raw/a', thumbnailUrl: '/t/a_sm.webp', thumbnailLgUrl: '/t/a_lg.webp' };
+    expect(mapMediaRowToTrack(row, 'https://pond.example').extras).toEqual({
+      turtleMediaId: 'a', coverUrl: 'https://pond.example/t/a_lg.webp',
+    });
+    // No cover is an empty address (services/blankCover on the pond), and a large
+    // one beside it would be the black square.
+    expect(mapMediaRowToTrack({ ...row, thumbnailUrl: '' }, 'https://pond.example').extras)
+      .toEqual({ turtleMediaId: 'a' });
+  });
+
   test('filters unplayable rows and preserves the selected item index', () => {
     const rows = [
       { id: 'bad', originalName: 'Missing URL.mp3' },

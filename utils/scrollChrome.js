@@ -49,6 +49,69 @@ export function chromeOffsetNode(scrollY, maxTravel) {
 }
 
 /**
+ * pagedChromeNode — one header over several pages side by side.
+ *
+ * Each page hides the header by its own scroll, and the pages are blended by
+ * where the pager is rather than switched when it lands: a page's say fades to
+ * nothing as it leaves, so the header grows back as PART of the swipe and
+ * nothing snaps into place at the end of it. A page given as null never moves
+ * the header, so it comes back in full as that page arrives.
+ */
+export function pagedChromeNode(offsets, scrollX, pageWidth) {
+  const still = () => new Animated.Value(0, { useNativeDriver: true });
+  if (offsets.length === 1) return offsets[0] || still();
+  if (!scrollX || !(pageWidth > 0)) return offsets.find(Boolean) || still();
+  return offsets
+    .map((offset, i) => offset && Animated.multiply(offset, scrollX.interpolate({
+      inputRange: [(i - 1) * pageWidth, i * pageWidth, (i + 1) * pageWidth],
+      outputRange: [0, 1, 0],
+      extrapolate: 'clamp',
+    })))
+    .filter(Boolean)
+    .reduce((a, b) => Animated.add(a, b), still());
+}
+
+/** How much of the end of a conversation always has its header. */
+export const CHAT_REST = 300;
+
+/**
+ * chatChromeNode — the same header over a conversation, which begins at its END.
+ *
+ * A chat opens on its newest message with everything older above it, so "how
+ * far from the top" says nothing: the header has to answer to the way the
+ * messages MOVE. Messages going up take it with them, messages coming down
+ * bring it back, both at the page's own rate; and it is always there at the
+ * newest message, because that is where a chat is at rest.
+ *
+ * Everything is measured from the end (`content - view - y`), which does not
+ * change when older messages are added above. Measured from the top, each page
+ * of history would have been one long scroll and thrown the header away.
+ *
+ *   walked  how far it would be gone by movement alone, within the travel
+ *   left    what is still to come before the last `rest` points
+ *
+ * and it is the smaller of the two, so it is back before the end arrives and
+ * stays. `rest` is there for sending: a new message makes the page longer and
+ * the list then glides to the new end, which is movement like any other, and
+ * the header would have dipped and come back at every message.
+ */
+export function chatChromeNode({ y, content, view }, maxTravel, rest = CHAT_REST) {
+  const max = Math.max(0, Number(maxTravel) || 0);
+  if (max <= 0) return new Animated.Value(0, { useNativeDriver: true });
+  const within = { inputRange: [0, max], outputRange: [0, max], extrapolate: 'clamp' };
+  // Pulled past the oldest message and let go, the list comes back UP on its
+  // own. That is not somebody scrolling, so nothing above 0 counts.
+  const from = y.interpolate({
+    inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: 'clamp', extrapolateRight: 'extend',
+  });
+  const toEnd = Animated.subtract(Animated.subtract(content, view), from);
+  const walked = Animated.diffClamp(Animated.multiply(toEnd, -1), 0, max);
+  const left = toEnd.interpolate({ ...within, inputRange: [rest, rest + max] });
+  const over = Animated.subtract(walked, left).interpolate(within);
+  return Animated.subtract(walked, over).interpolate(within);
+}
+
+/**
  * backToTopIntent — should the "back to top" button be offered?
  *
  * The chrome only comes back at the top, so a long way down the list the way

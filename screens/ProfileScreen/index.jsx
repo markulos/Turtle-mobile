@@ -8,6 +8,7 @@ import Grain from '../../components/Grain';
 import { navBlockSurface } from '../../components/navSurface';
 import AppTextInput from '../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../utils/focusChromeShare';
 import { useScreenInsets } from '../../utils/focusChromeShare';
 import useKeyboardHeight from '../../utils/useKeyboardHeight';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -110,6 +111,7 @@ export default function ProfileScreen() {
 
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const screenInsets = useScreenInsets();
   // Name edit keyboard: pad the page so the field can scroll clear of it.
   const navigation = useNavigation();
@@ -559,7 +561,7 @@ export default function ProfileScreen() {
           paddingTop: Math.max(screenInsets.top + 44, insets.top),
           // Scrollable, so it may pass UNDER the dock — but it must be able to
           // scroll clear of it (turtle-chrome-underlay).
-          paddingBottom: dockOccupied(insets.bottom) + 24 + keyboardHeight,
+          paddingBottom: dockOccupied(dockInset) + 24 + keyboardHeight,
         }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -842,7 +844,6 @@ export default function ProfileScreen() {
         onClose={() => setMessagesOpen(false)}
         onOpenThread={setChatFriend}
         theme={theme}
-        insets={insets}
       />
 
       {/* Task notifications. Before the chat page for the same reason the
@@ -918,7 +919,7 @@ export default function ProfileScreen() {
             <Text style={[styles.pushTitle, styles.pushTitleCentered]}>Updates</Text>
             <View style={styles.pushHeaderSlot} />
           </View>
-          <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ padding: 16, paddingBottom: dockOccupied(insets.bottom) + 24 }}>
+          <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ padding: 16, paddingBottom: dockOccupied(dockInset) + 24 }}>
             {/* Same guard Settings gives it: a native-module throw in here
                 must not take the profile down with it. */}
             {updatesOpen ? <ErrorBoundary label="App updates" compact><UpdatesPanel /></ErrorBoundary> : null}
@@ -948,7 +949,7 @@ export default function ProfileScreen() {
             <Text style={[styles.pushTitle, styles.pushTitleCentered]}>Analytics</Text>
             <View style={styles.pushHeaderSlot} />
           </View>
-          <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ padding: 16, paddingBottom: dockOccupied(insets.bottom) + 24 }}>
+          <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ padding: 16, paddingBottom: dockOccupied(dockInset) + 24 }}>
             {/* Same guard the other pushed panels get: a throw in here must
                 not take the profile down with it. */}
             {analyticsOpen ? (
@@ -1198,6 +1199,7 @@ const MEDAL = { 1: '#F5B301', 2: '#A8B3BD', 3: '#C9773F' };
 function FriendsPage({
   visible, onClose, leaderboard, pending, serverBase, refreshing, onRefresh, onOpenChat, theme, insets, styles,
 }) {
+  const dockInset = useDockInset();
   const c = theme.colors;
   const tint = c.accent || c.accentInfo;
   // The same colour conditioned to be READ — see STYLE-RULES §10. `tint`
@@ -1224,7 +1226,7 @@ function FriendsPage({
           <Text style={styles.pushTitle}>Friends</Text>
         </View>
         <ScrollView
-          contentContainerStyle={{ paddingBottom: dockOccupied(insets.bottom) + 24 }}
+          contentContainerStyle={{ paddingBottom: dockOccupied(dockInset) + 24 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textSecondary} />
@@ -1365,6 +1367,7 @@ function StatDetailPage({
   metric, detail, loading, headline, rank, fieldSize, refreshing, onRefresh,
   onClose, onOpenTasks, onOpenFriends, theme, insets, styles,
 }) {
+  const dockInset = useDockInset();
   const [sub, setSub] = useState(null);
   const c = theme.colors;
   const tint = c.accent || c.accentInfo;
@@ -1494,7 +1497,7 @@ function StatDetailPage({
         </View>
 
         <ScrollView
-          contentContainerStyle={{ paddingBottom: dockOccupied(insets.bottom) + 24 }}
+          contentContainerStyle={{ paddingBottom: dockOccupied(dockInset) + 24 }}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textSecondary} />
@@ -1807,7 +1810,7 @@ function StatDetailPage({
               </TouchableOpacity>
               <Text style={styles.pushTitle}>{meta.logTitle}</Text>
             </View>
-            <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ paddingBottom: dockOccupied(insets.bottom) + 24 }}>
+            <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ paddingBottom: dockOccupied(dockInset) + 24 }}>
               {log.length === 0 ? (
                 <Text style={styles.empty}>
                   {metric === 'focus' ? 'No focus blocks finished yet.' : 'No completed tasks yet.'}
@@ -1846,7 +1849,7 @@ function StatDetailPage({
               </TouchableOpacity>
               <Text style={styles.pushTitle}>How points are scored</Text>
             </View>
-            <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ paddingBottom: dockOccupied(insets.bottom) + 24, paddingHorizontal: 16 }}>
+            <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={{ paddingBottom: dockOccupied(dockInset) + 24, paddingHorizontal: 16 }}>
               <Text style={[statStyles.ledgerNote, { color: c.textSecondary }]}>
                 Points are computed by the server from two actions. The weights
                 below are the live ones — change them there and this page follows.

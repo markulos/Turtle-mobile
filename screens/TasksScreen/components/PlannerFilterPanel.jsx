@@ -34,6 +34,7 @@ import {
   BackHandler, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
 import VaultSearchPanel from '../../TurtleScreen/components/VaultSearchPanel';
@@ -192,6 +193,7 @@ export default function PlannerFilterPanel({
   bottomInset = 0,
 }) {
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const s = useMemo(() => chipStyles(theme), [theme]);
 
   // How much of each long section is unfolded, and which one the search page
@@ -442,7 +444,7 @@ export default function PlannerFilterPanel({
             no layout space — its Show key and its count were sitting behind the
             capsule, two slivers poking out either side. See panelBottomInset;
             useBottomTabBarHeight() is the trap here, not the answer. */}
-        <View style={[s.foot, { paddingBottom: panelBottomInset(insets.bottom) }]}>
+        <View style={[s.foot, { paddingBottom: panelBottomInset(dockInset) }]}>
           <Text style={s.footCount} numberOfLines={1} testID="planner-filter-count">
             {matchCount === 1 ? '1 item' : `${matchCount} items`}
             {scoped ? ' match' : ' in the Planner'}

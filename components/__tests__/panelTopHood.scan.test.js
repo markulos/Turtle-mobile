@@ -54,7 +54,8 @@ const pages = sources()
 // A page clears the hood by naming the inset somehow: the helper, the raw
 // `insets.top`, or a prop it hands down to the page that renders the chrome
 // (`topInset` / `insetTop` / `pageTopInset` are the names already in use).
-const CLEARS_HOOD = /panelTopInset|insets\.top|\btopInset\b|\binsetTop\b|\bpageTopInset\b|\bsafeTop\b/;
+// …or it hands its chrome to SlidingHeader, which pads the hood itself.
+const CLEARS_HOOD = /<SlidingHeader|panelTopInset|insets\.top|\btopInset\b|\binsetTop\b|\bpageTopInset\b|\bsafeTop\b/;
 
 /**
  * Comments stripped, because this file is full of prose ABOUT the hood and a

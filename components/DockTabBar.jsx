@@ -186,7 +186,7 @@ const PRESS_IN = { duration: PRESS_IN_MS, easing: Easing.bezier(...PRESS_BEZIER)
 const PRESS_OUT = { duration: PRESS_OUT_MS, easing: Easing.bezier(...PRESS_BEZIER) };
 
 export default function DockTabBar({
-  dragSlot, leadSlot, navSlot, slideMs, pressLift, probe, settle, suppressTap, ...props
+  dragSlot, leadSlot, navSlot, slideMs, pressLift, probe, settle, suppressTap, sinksPlayer = true, ...props
 }) {
   const { state, navigation } = props;
   const insets = useSafeAreaInsets();
@@ -290,7 +290,10 @@ export default function DockTabBar({
      */
     // One call: the landing spot has to be set before the ball appears,
     // or it shows up in the old place for a frame and slides.
-    ball?.sink?.(slotCenterX(i, width, count));
+    // Only where there is a strip that becomes something else (utils/musicMini):
+    // the bar over the dock stays, and telling it to sink rendered every reader
+    // of the player's state in the middle of a change of page.
+    if (sinksPlayer) ball?.sink?.(slotCenterX(i, width, count));
     // A LONG-PRESS is a different gesture with its own meaning: on Turtle it
     // opens the console. The finger that did it still has to come off the
     // glass, and that lift is not a tap. App.js raises this flag from
@@ -302,7 +305,7 @@ export default function DockTabBar({
       return;
     }
     requestTabWhenClear(navigation, i, answerAndRelease, stateRef.current);
-  }, [answerAndRelease, navigation, suppressTap, ball, width, count]);
+  }, [answerAndRelease, navigation, suppressTap, ball, width, count, sinksPlayer]);
 
   // Held for the duration of a touch so that nothing deferred runs under the
   // thumb. The chip tracks the finger 1:1, which means every frame of the

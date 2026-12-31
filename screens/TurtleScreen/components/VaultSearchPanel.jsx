@@ -27,6 +27,7 @@ import {
   View, Text, FlatList, Pressable, StyleSheet, BackHandler, ActivityIndicator, Keyboard,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import AppTextInput from '../../../components/AppTextInput';
 import EdgeSwipePage from './EdgeSwipePage';
@@ -75,6 +76,7 @@ export default function VaultSearchPanel({
   fullScreen = false,
 }) {
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const topPad = insetTop == null ? insets.top : insetTop;
   const inputRef = useRef(null);
   const styles = panelStyles(theme, isDark);
@@ -201,7 +203,7 @@ export default function VaultSearchPanel({
             // Ends ABOVE the dock, never behind it (STYLE-RULES §3). Automatic
             // per caller: an in-tree overlay is covered by the floating bar, a
             // full-screen Modal presents over the whole navigator and is not.
-            { paddingBottom: panelBottomInset(insets.bottom, !fullScreen) },
+            { paddingBottom: panelBottomInset(fullScreen ? insets.bottom : dockInset, !fullScreen) },
             (!items || items.length === 0) && { flexGrow: 1 },
           ]}
           ListEmptyComponent={(

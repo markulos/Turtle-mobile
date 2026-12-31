@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated, Easing, LayoutAnimation, Platform, StyleSheet, UIManager, View,
 } from 'react-native';
@@ -7,8 +7,12 @@ import { useTheme } from '../context/ThemeContext';
 import { useServer } from '../context/ServerContext';
 import { useSyncSignals } from '../context/DownloadsContext';
 import { focusCardFor } from '../utils/pomodoroState';
-import { FocusChromeContext } from '../utils/focusChromeShare';
-import { useMusicBarShown } from '../utils/musicBarUp';
+import { dockBarRoom, DOCK_BAR_ROOM } from '../utils/dockBar';
+import { ChromeRoomContext, FocusChromeContext } from '../utils/focusChromeShare';
+import { frontHeader } from '../utils/frontHeader';
+import { useLiveValue } from '../utils/liveValue';
+import { useMusicBarPlace } from '../utils/musicBarUp';
+import useReveal, { REVEAL_MS } from '../utils/useReveal';
 import FocusTopBar, { FOCUS_BAR_HEIGHT } from './FocusTopBar';
 import MusicTopBar, { MUSIC_BAR_HEIGHT } from './MusicTopBar';
 
@@ -105,9 +109,6 @@ import MusicTopBar, { MUSIC_BAR_HEIGHT } from './MusicTopBar';
  * it wraps itself in `OutsideChrome` (utils/focusChromeShare).
  */
 
-/** The reveal's length. One number for the page's slide and the bar's. */
-const REVEAL_MS = 260;
-
 // Android needs LayoutAnimation switched on before it will animate anything.
 // Two other modules say this too (TurtleScreen, ClaudeConsole) and the call is
 // idempotent — but both of those live inside the LAZY Turtle tab, so on a
@@ -116,23 +117,61 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-/** A bar's coming and going: 0 to 1 on the native driver, and mounted until gone. */
-function useReveal(on) {
-  const [mounted, setMounted] = useState(on);
-  const reveal = useRef(new Animated.Value(on ? 1 : 0)).current;
+/** The song's bar while the header in front stays put, or a page says nothing. */
+const STILL = new Animated.Value(0, { useNativeDriver: true });
+const liftOf = (hidden) => (hidden
+  ? hidden.interpolate({ inputRange: [0, MUSIC_BAR_HEIGHT], outputRange: [0, -MUSIC_BAR_HEIGHT], extrapolate: 'clamp' })
+  : STILL);
+const HANDOVER_MS = 200;
+
+/**
+ * THE SONG GOES UP WITH THE PAGE'S HEADER, and comes down with it.
+ *
+ * Mark, 2026-12-31, of the headers that slide: "make this also the default
+ * behaviour for the top bar for music". It is the first 44 points of the same
+ * movement (utils/slidingHeader counts them in), read off the header in front
+ * (utils/frontHeader), so the two move as one piece on the UI thread. The strip
+ * under the clock and the focus block stay.
+ *
+ * Another page in front has its header somewhere else, and its own scroll says
+ * where. The bar glides from the one to the other instead of jumping, and lets
+ * go of the old page's scroll when it is there.
+ *
+ * Its own component, so that a change of page renders this and not the app.
+ */
+const Riding = memo(function Riding({ children }) {
+  const front = useLiveValue(frontHeader.current);
+  const [, settle] = useState(0);
+  const at = useRef(null);
+  if (at.current === null) at.current = { front, node: liftOf(front), blend: null };
+  else if (at.current.front !== front) {
+    const blend = new Animated.Value(0, { useNativeDriver: true });
+    at.current = {
+      front,
+      blend,
+      node: Animated.add(
+        Animated.multiply(at.current.node, blend.interpolate({ inputRange: [0, 1], outputRange: [1, 0] })),
+        Animated.multiply(liftOf(front), blend),
+      ),
+    };
+  }
   useEffect(() => {
-    if (on) setMounted(true);
-    const anim = Animated.timing(reveal, {
-      toValue: on ? 1 : 0,
-      duration: REVEAL_MS,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
+    const { blend } = at.current;
+    if (!blend) return;
+    Animated.timing(blend, {
+      toValue: 1, duration: HANDOVER_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true,
+    }).start(({ finished }) => {
+      if (!finished || at.current.blend !== blend) return;
+      at.current = { front, node: liftOf(front), blend: null };
+      settle((n) => n + 1);
     });
-    anim.start(({ finished }) => { if (finished && !on) setMounted(false); });
-    return () => anim.stop();
-  }, [on, reveal]);
-  return { mounted: mounted || on, reveal };
-}
+  }, [front]);
+  return (
+    <Animated.View testID="music-chrome-ride" style={{ transform: [{ translateY: at.current.node }] }}>
+      {children}
+    </Animated.View>
+  );
+});
 
 export default function FocusChrome({ children }) {
   const { theme } = useTheme();
@@ -173,7 +212,12 @@ export default function FocusChrome({ children }) {
   const lastCard = useRef(card);
   if (card) lastCard.current = card;
 
-  const musicOn = useMusicBarShown();
+  // The song's bar: at the top (drawn here), over the dock (MusicDockBar draws
+  // that one, off the room given below), or not at all.
+  const musicAt = useMusicBarPlace();
+  const musicOn = musicAt === 'top';
+  const below = musicAt === 'dock' ? DOCK_BAR_ROOM : 0;
+  useEffect(() => { dockBarRoom.set(below); }, [below]);
 
   // Mounted spans the block AND its exit. `active` alone is the layout.
   const { mounted, reveal } = useReveal(active);
@@ -196,18 +240,20 @@ export default function FocusChrome({ children }) {
    * too late and miss the move it is meant to animate. Same shape as the chat
    * header's `chatTopLayoutSig`.
    */
-  const prevBarsH = useRef(barsH);
-  if (prevBarsH.current !== barsH) {
+  const taken = barsH + below;
+  const prevTaken = useRef(taken);
+  if (prevTaken.current !== taken) {
     LayoutAnimation.configureNext({
       duration: REVEAL_MS,
       update: { type: LayoutAnimation.Types.easeInEaseOut },
     });
-    prevBarsH.current = barsH;
+    prevTaken.current = taken;
   }
 
   /**
    * The hood, as every page below reads it. The bar's height goes on `top`
-   * and nothing else moves — the dock, which reads `bottom`, must not.
+   * and nothing else moves — the dock, which reads `bottom`, must not. (What the
+   * bar over the dock needs is handed down beside it, as `below`.)
    *
    * EVERY tab takes it at once, the ones behind too. Holding it back for them
    * until they were opened saved a few milliseconds of the slide and cost the
@@ -220,6 +266,9 @@ export default function FocusChrome({ children }) {
     [insets, barsH],
   );
 
+  /** What part of that room is the song's: see utils/focusChromeShare. */
+  const room = useMemo(() => ({ rise: musicOn ? MUSIC_BAR_HEIGHT : 0, below }), [musicOn, below]);
+
   /** What a page inside its own native root needs to draw the band itself. */
   const share = useMemo(
     () => ({ card, stop, theme, hoodTop: insets.top, insets, MusicBar: musicOn ? MusicTopBar : null }),
@@ -230,7 +279,9 @@ export default function FocusChrome({ children }) {
     <View style={styles.root}>
       <FocusChromeContext.Provider value={share}>
         <SafeAreaInsetsContext.Provider value={shifted}>
-          {children}
+          <ChromeRoomContext.Provider value={room}>
+            {children}
+          </ChromeRoomContext.Provider>
         </SafeAreaInsetsContext.Provider>
       </FocusChromeContext.Provider>
       {(mounted || musicMounted) && (
@@ -260,7 +311,7 @@ export default function FocusChrome({ children }) {
           testID="music-chrome-bar"
         >
           <Animated.View style={{ opacity: musicReveal, transform: [{ translateY: musicY }] }}>
-            <MusicTopBar />
+            <Riding><MusicTopBar /></Riding>
           </Animated.View>
         </View>
       )}

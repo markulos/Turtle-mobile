@@ -48,7 +48,10 @@ describe('the notes list reads as paper', () => {
     // the DIRECTION that matters — a named light fill in light mode, and dark
     // mode reaching for a rung it already has.
     expect(panel).toMatch(/backgroundColor: PANEL_SURFACE\(theme, isDark\)/);
-    expect(panel).toMatch(/marginHorizontal: 10/);
+    // As wide as the list on it, which is a layer of its own since the header
+    // began to go up with the page: the paper lies under the list and rides.
+    expect(panel).toMatch(/left: 10,\s*right: 10/);
+    expect(block('pageList')).toMatch(/marginHorizontal: 10/);
     // Square at the foot: the list runs under the floating dock, and a
     // rounded bottom would be a corner nobody sees cutting the last row.
     expect(panel).toMatch(/borderTopLeftRadius: PANEL_RADIUS/);

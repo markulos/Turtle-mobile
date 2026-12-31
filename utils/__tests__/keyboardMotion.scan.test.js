@@ -341,6 +341,7 @@ describe('the main chat and messaging move the same thing', () => {
   test('the root column and the header have NO keyboard style, not a zero one', () => {
     const c = code(chat);
     expect(c).toContain('style={[styles.container, { flex: 1 }]}');
-    expect(c).toMatch(/style=\{\[styles\.chatHeader, \{ paddingTop: insets\.top \+ HEADER_PAD_TOP \}\]\}/);
+    // What moves it is the scroll (utils/slidingHeader), and nothing else.
+    expect(c).toMatch(/styles\.chatHeader,\s*\{ paddingTop: insets\.top \+ HEADER_PAD_TOP, transform: \[\{ translateY: Animated\.multiply\(slide\.hidden, -1\) \}\] \},\s*\]\}/);
   });
 });

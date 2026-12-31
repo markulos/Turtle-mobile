@@ -43,7 +43,14 @@ import { useSyncSignals } from '../../../context/DownloadsContext';
 import usePondPeople from '../../../utils/usePondPeople';
 import { messagePreviewLine } from '../../../utils/messageAttachments';
 import { threadRows, threadWhen } from '../../../utils/messageThreads';
-import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
+import { scrollIndicator } from '../../../utils/scrollIndicator';
+import SlidingHeader from '../../../components/SlidingHeader';
+import { useFrontHeader, useSlidingHeader } from '../../../utils/slidingHeader';
+import { useDockInset } from '../../../utils/focusChromeShare';
+import { noteBarScroll } from '../../../utils/dockBar';
+
+/** The header's row before it has been measured: 6 over, 28 of key, 10 under. */
+const HEADER_ROW_H = 44;
 
 function ThreadRow({ row, theme, onPress, baseUrl }) {
   const c = theme.colors;
@@ -113,8 +120,13 @@ function ThreadRow({ row, theme, onPress, baseUrl }) {
   );
 }
 
-export default function MessagesPage({ visible, onClose, onOpenThread, theme, insets }) {
+export default function MessagesPage({ visible, onClose, onOpenThread, theme }) {
   const c = theme.colors;
+  // The header goes up with the threads, like every other page's.
+  const [rowsH, setRowsH] = useState(HEADER_ROW_H);
+  const slide = useSlidingHeader({ rows: rowsH });
+  useFrontHeader(slide.hidden, { over: true, active: visible });
+  const dockInset = useDockInset();
   const { api, getBaseUrl } = useServer();
   // Where a relative avatar path hangs off. The pond answers on several names
   // (a LAN ip, a Tailscale name, app.t3d.ca), so the origin is whichever one
@@ -153,9 +165,10 @@ export default function MessagesPage({ visible, onClose, onOpenThread, theme, in
   }, [onOpenThread]);
 
   return (
-    <EdgeSwipePage overlay visible={visible} onClose={onClose}>
+    <EdgeSwipePage overlay visible={visible} onClose={onClose} headerSlides>
       <View style={[styles.page, { backgroundColor: c.background }]}>
-        <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
+        <SlidingHeader slide={slide} tint={false} onRows={setRowsH}>
+        <View style={styles.header}>
           <Pressable onPress={onClose} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back" testID="messages-back">
             <Icon name="chevron-left" size={28} color={c.textPrimary} />
           </Pressable>
@@ -163,18 +176,21 @@ export default function MessagesPage({ visible, onClose, onOpenThread, theme, in
           {loading && rows.length > 0 ? <ActivityIndicator size="small" color={c.textMuted} /> : null}
         </View>
         <View style={insetRule(theme)} />
+        </SlidingHeader>
 
-        <FlatList {...SCROLL_INDICATOR}
+        <FlatList {...scrollIndicator({ top: slide.height })}
+          ref={slide.list(0)}
+          onScroll={noteBarScroll}
+          scrollEventThrottle={16}
           data={rows}
           keyExtractor={(r) => r.userId}
           contentContainerStyle={[
-            styles.list,
-            { paddingBottom: dockOccupied(insets.bottom) + 24 },
+            { paddingTop: slide.height + 4, paddingBottom: dockOccupied(dockInset) + 24 },
             rows.length === 0 && styles.listEmpty,
           ]}
           ItemSeparatorComponent={() => <View style={[insetRule(theme), styles.sep]} />}
           refreshControl={
-            <RefreshControl refreshing={loading && rows.length > 0} onRefresh={load} tintColor={c.textSecondary} />
+            <RefreshControl refreshing={loading && rows.length > 0} onRefresh={load} tintColor={c.textSecondary} progressViewOffset={slide.height} />
           }
           ListEmptyComponent={
             loading ? (
@@ -207,9 +223,8 @@ const styles = StyleSheet.create({
   // the two layers one box to share.
   avatar: { width: 44, height: 44, borderRadius: 22, overflow: 'hidden' },
   page: { flex: 1 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingBottom: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
   title: { flex: 1, fontSize: 17, fontWeight: '700' },
-  list: { paddingTop: 4 },
   listEmpty: { flexGrow: 1, justifyContent: 'center' },
   sep: { marginLeft: 72 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 11 },

@@ -56,6 +56,7 @@ import { boardLabel } from '../utils/taskHelpers';
 import { focusStats, formatMinutes } from '../utils/focusStats';
 import { orderWithPins, prunePins, recentFocusTasks, searchTasks } from '../utils/focusList';
 import { rangeSummaries } from '../utils/focusRanges';
+import { noteBarScroll } from '../../../utils/dockBar';
 import FocusStatsPanel from './FocusStatsPanel';
 import FocusDayPanel from './FocusDayPanel';
 
@@ -739,6 +740,10 @@ function FocusPage({
   // ThemeContext (see Grain), and this page already takes its chrome.
   grain = 1,
   bottomInset = 0,
+  // The header that lies over this page, and the ref that ties it to the
+  // scroller (utils/slidingHeader).
+  topInset = 0,
+  listRef = null,
   // Injected in tests; the page is otherwise a clock and would be untestable.
   nowMs,
 }) {
@@ -936,7 +941,12 @@ function FocusPage({
       <Grain level={grain} fine />
     <ScrollView
       style={styles.page}
-      contentContainerStyle={[styles.body, { paddingBottom: 32 + bottomInset }]}
+      ref={listRef}
+      onScroll={noteBarScroll}
+      scrollEventThrottle={16}
+      contentContainerStyle={[
+        styles.body, { paddingTop: topInset + NEU_PAGE_TOP, paddingBottom: 32 + bottomInset },
+      ]}
       showsVerticalScrollIndicator={false}
       // All of it stays mounted, three screens of it: see OverviewPage.
       removeClippedSubviews

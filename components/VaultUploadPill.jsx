@@ -20,6 +20,8 @@ import React from 'react';
 import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, Linking } from 'react-native';
 import { NO_OFFER_IOS_DOCUMENTS, NO_OFFER_PHOTO_ACCESS } from '../utils/originalDeletion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { dockBarRoom } from '../utils/dockBar';
+import { useLiveValue } from '../utils/liveValue';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../context/ThemeContext';
 import { useVaultUploadState, useVaultUploadActions } from '../context/VaultUploadContext';
@@ -37,6 +39,8 @@ export default function VaultUploadPill() {
   const { state, hidden } = useVaultUploadState();
   const { hide, show, resume, deleteOriginals, dismiss } = useVaultUploadActions();
   const insets = useSafeAreaInsets();
+  // Drawn over the whole app, outside the pages' own room (utils/dockBar).
+  const dockInset = insets.bottom + useLiveValue(dockBarRoom);
 
   if (!state) return null;
 
@@ -55,7 +59,7 @@ export default function VaultUploadPill() {
     return (
       <View
         pointerEvents="box-none"
-        style={[styles.container, { bottom: dockOccupied(insets.bottom) + PILL_GAP, alignItems: 'flex-end' }]}
+        style={[styles.container, { bottom: dockOccupied(dockInset) + PILL_GAP, alignItems: 'flex-end' }]}
       >
         <TouchableOpacity
           onPressIn={() => tapHaptic()}
@@ -80,7 +84,7 @@ export default function VaultUploadPill() {
   return (
     <View
       pointerEvents="box-none"
-      style={[styles.container, { bottom: dockOccupied(insets.bottom) + PILL_GAP }]}
+      style={[styles.container, { bottom: dockOccupied(dockInset) + PILL_GAP }]}
     >
       <View
         style={[styles.card, {

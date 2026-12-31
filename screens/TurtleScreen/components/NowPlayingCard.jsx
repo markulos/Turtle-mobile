@@ -347,6 +347,9 @@ export const MINI = -1;
 export const STRIP = 0;
 export const FULL = 1;
 
+/** Opened in place, it is fully there this far up (see `inPlace`). */
+const SEEN_BY = 0.12;
+
 /** How big the chat head is, and how far it floats clear of the walls. */
 export const BUBBLE_SIZE = 62;
 export const BUBBLE_MARGIN = 12;
@@ -1274,6 +1277,12 @@ export default function NowPlayingCard({
   /** What it becomes when it is closed (utils/musicMini): names the close key. */
   closesTo = 'ball',
   /**
+   * Opened from the bar over the dock, over whatever page is there: it comes up
+   * by itself when it is mounted, and collapsed it is that bar again, so the
+   * strip is never seen. Its host takes it down on `onExpandedChange(false)`.
+   */
+  inPlace = false,
+  /**
    * Told the screen x of a press that landed on the dock, just before the
    * bar balls itself out of the way, so the ball can appear there.
    */
@@ -1390,7 +1399,8 @@ export default function NowPlayingCard({
    * must not cost a render, and it fades in over a tenth of a second so the
    * arrival is a soft one rather than a pop.
    */
-  const measured = useSharedValue(0);
+  // In place there is nothing to hide while it measures: it starts unseen.
+  const measured = useSharedValue(inPlace ? 1 : 0);
   const sawSurface = useRef(false);
   const sawStrip = useRef(false);
   const noteMeasured = useCallback(() => {
@@ -1622,6 +1632,22 @@ export default function NowPlayingCard({
 
   const collapse = useCallback(() => { tapHaptic(); snap(STRIP); }, [snap]);
 
+  // In place: up when it is mounted, and gone the moment it is down. Not when
+  // the spring has finished settling, a third of a second later: until then it
+  // lies unseen over the bar and the dock, and takes their touches.
+  const openedHere = useRef(false);
+  useEffect(() => {
+    if (!inPlace || openedHere.current) return;
+    openedHere.current = true;
+    snap(FULL);
+  }, [inPlace, snap]);
+  const gone = useCallback(() => { announce(false); }, [announce]);
+  useAnimatedReaction(
+    () => sheet.value > 0.01,
+    (up, was) => { if (inPlace && was === true && !up) runOnJS(gone)(); },
+    [inPlace, gone],
+  );
+
   const pan = useMemo(() => Gesture.Pan()
     .withTestId('now-playing-drag')
     /**
@@ -1817,7 +1843,7 @@ export default function NowPlayingCard({
   const surfaceStyle = useAnimatedStyle(() => {
     const travel = travelOf(surfaceH.value, stripH.value, footerH.value);
     return {
-      opacity: 1 - tuckedOf(sheet.value),
+      opacity: (1 - tuckedOf(sheet.value)) * (inPlace ? Math.min(1, held(sheet.value) / SEEN_BY) : 1),
       transform: [{ translateY: travel * (1 - held(sheet.value)) }],
     };
   });
@@ -2228,9 +2254,10 @@ export default function NowPlayingCard({
   // Where the ball grows FROM, republished only when the numbers move.
   const publishBarRect = ball?.publishBarRect;
   useEffect(() => {
+    if (inPlace) return undefined;
     publishBarRect?.(barRect);
     return () => publishBarRect?.(null);
-  }, [publishBarRect, barRect]);
+  }, [publishBarRect, barRect, inPlace]);
 
   /**
    * THE TWO HALVES AGREE ON ONE BOOLEAN.

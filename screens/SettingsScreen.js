@@ -122,10 +122,15 @@ const GRAIN_LEVELS = [
 
 /** What the closed player can be, as Settings says it (utils/musicMini). */
 const MUSIC_MINI_ROWS = {
+  dock: {
+    label: 'Bottom bar',
+    icon: 'dock-bottom',
+    says: 'A bar over the navbar on every page while music is on: what is playing, previous, pause and next. Touch it for the full player. It gets small while you scroll.',
+  },
   bar: {
     label: 'Top bar',
     icon: 'dock-top',
-    says: 'A slim bar at the top of every page while music is on: what is playing, previous, pause and next. Touch the name to open the player.',
+    says: 'A slim bar at the top of every page while music is on: what is playing, previous, pause and next. It goes up with the page\'s header. Touch the name to open the player.',
   },
   ball: {
     label: 'Ball',
@@ -153,7 +158,7 @@ const SETTING_TERMS = {
   shareUploads: 'share link upload limit size drive host visitors drop box unlimited megabytes guests',
   notifications: 'notifications push alerts reminders test sms text badge sound',
   soundwave: 'soundwave spectrum analyser analyzer visualizer visualiser bars music equaliser equalizer now playing artwork mp3',
-  musicMini: 'closed player bar top header now playing mini player floating ball bubble chat head pause next previous every page keep in music only turn off',
+  musicMini: 'closed player bar bottom dock navbar top header now playing mini player floating ball bubble chat head pause next previous every page keep in music only turn off',
   gestureProbe: 'gesture probe debug developer performance lag jank stalls diagnostics',
   timeFormat: '24 hour time format clock twelve twenty four am pm military',
   deviceCalendars: 'calendars from this phone import iCloud google outlook exchange work events device sync bring in',
@@ -1412,7 +1417,7 @@ export default function SettingsScreen({ active = true }) {
                     <Text style={styles.settingDescription}>{MUSIC_MINI_ROWS[musicMini].says}</Text>
                   </View>
                 </View>
-                <View style={styles.modeRow}>
+                <View style={[styles.modeRow, styles.modeRowOfFour]}>
                   {MUSIC_MINIS.map((mini) => {
                     const selected = musicMini === mini;
                     const ink = selected ? inkOn(theme.colors.accent) : theme.colors.textSecondary;
@@ -1425,7 +1430,7 @@ export default function SettingsScreen({ active = true }) {
                         accessibilityLabel={MUSIC_MINI_ROWS[mini].label}
                         onPress={() => { if (!selected) { tapHaptic(); setMusicMini(mini); } }}
                         style={[
-                          styles.modeKey,
+                          styles.modeKey, styles.modeKeyOfFour,
                           {
                             borderColor: selected ? theme.colors.accent : theme.colors.border,
                             backgroundColor: selected ? theme.colors.accent : 'transparent',
@@ -2232,6 +2237,9 @@ const createStyles = (theme) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   modeKeyLabel: { fontSize: 13, fontWeight: '600' },
+  // Four do not fit side by side with their words whole: two and two.
+  modeRowOfFour: { flexWrap: 'wrap' },
+  modeKeyOfFour: { flexGrow: 1, flexShrink: 0, flexBasis: '46%' },
   // The navbar-style previews. Same 4pt side breathing room as the accent
   // swatches above them, so the two controls in this screen that are made of
   // tiles line up with each other.

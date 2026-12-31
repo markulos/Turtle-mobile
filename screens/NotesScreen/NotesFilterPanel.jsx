@@ -30,6 +30,7 @@ import {
   BackHandler, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import EdgeSwipePage from '../TurtleScreen/components/EdgeSwipePage';
 import { tapHaptic } from '../../utils/haptics';
@@ -123,6 +124,7 @@ export default function NotesFilterPanel({
   onClearAll,
 }) {
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const s = useMemo(() => panelStyles(theme, isDark), [theme, isDark]);
 
   // The kind is not one of these any more — it is the page you are on.
@@ -288,7 +290,7 @@ export default function NotesFilterPanel({
             whether what you just picked left anything at all. The footer clears
             the DOCK, which floats over this panel and reserves no layout space
             (see panelBottomInset). */}
-        <View style={[s.foot, { paddingBottom: panelBottomInset(insets.bottom) }]}>
+        <View style={[s.foot, { paddingBottom: panelBottomInset(dockInset) }]}>
           <Text style={s.footCount} numberOfLines={1} testID="notes-filter-count">
             {matchCount === 1 ? '1 item' : `${matchCount} items`}
             {scoped ? ' match' : ' in Notes'}

@@ -53,6 +53,7 @@ import { Image as ExpoImage } from 'expo-image';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
 import AnimalAvatar from '../../../components/AnimalAvatar';
 import { dockOccupied } from '../../../components/tabBarLayout';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import { tapHaptic } from '../../../utils/haptics';
 import { TAP_ONLY } from '../../../utils/pressBehavior';
 import { insetRule } from '../../../utils/surfaceDepth';
@@ -164,6 +165,7 @@ function NotificationRow({ row, theme, onPress, thumb }) {
 }
 
 export default function NotificationsPage({ visible, onClose, onOpenTask, onOpenShare, theme, insets }) {
+  const dockInset = useDockInset();
   const c = theme.colors;
   const { api, getBaseUrl, getMediaBaseUrl } = useServer();
   const [payload, setPayload] = useState(null);
@@ -248,7 +250,7 @@ export default function NotificationsPage({ visible, onClose, onOpenTask, onOpen
           keyExtractor={(r) => r.id}
           contentContainerStyle={[
             styles.list,
-            { paddingBottom: dockOccupied(insets.bottom) + 24 },
+            { paddingBottom: dockOccupied(dockInset) + 24 },
             rows.length === 0 && styles.listEmpty,
           ]}
           ItemSeparatorComponent={() => <View style={[insetRule(theme), styles.sep]} />}

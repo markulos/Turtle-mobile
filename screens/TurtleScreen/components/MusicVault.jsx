@@ -31,7 +31,8 @@ import PlaylistActionsSheet from './PlaylistActionsSheet';
 import NowPlayingCard, { BUBBLE_MARGIN, BUBBLE_SIZE, restingBandOf } from './NowPlayingCard';
 import FloatingBubble, { boundsFor } from '../../../components/FloatingBubble';
 import { useMusicBall } from '../../../context/MusicBallContext';
-import { leavesMusic } from '../../../utils/musicMini';
+import { andBarScroll, noteBarScroll } from '../../../utils/dockBar';
+import { hasStrip, leavesMusic } from '../../../utils/musicMini';
 
 /**
  * The focus chat head's own ground — a near-black that the accent can be
@@ -868,7 +869,10 @@ export default function MusicVault({
    * function the fallback already used, which is why this is a
    * simplification rather than a guess. Zero when nothing is playing.
    */
-  const nowBarH = nowTrack
+  // With the bar over the dock there is no player strip on this page: the bar
+  // is the same one every page has, and its room is already in `bottomInset`.
+  const strip = !!nowTrack && hasStrip(musicMini);
+  const nowBarH = strip
     ? restingBandOf(Math.max(insets.bottom, bottomInset))
     : 0;
 
@@ -1044,11 +1048,11 @@ export default function MusicVault({
    * there would push the WRONG list's offsets into the scrubber's shared value.
    */
   const chromeScrollMain = useMemo(() => (chromeScrollAnim
-    ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true, listener: handleMusicScroll })
-    : handleMusicScroll), [chromeScrollAnim, handleMusicScroll]);
+    ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true, listener: andBarScroll(handleMusicScroll) })
+    : andBarScroll(handleMusicScroll)), [chromeScrollAnim, handleMusicScroll]);
   const chromeScroll = useMemo(() => (chromeScrollAnim
-    ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true })
-    : undefined), [chromeScrollAnim]);
+    ? Animated.event([{ nativeEvent: { contentOffset: { y: chromeScrollAnim } } }], { useNativeDriver: true, listener: noteBarScroll })
+    : noteBarScroll), [chromeScrollAnim]);
 
   // Plain top-down list, so the drag fraction maps straight to a scroll offset.
   const handleMusicScrubJump = useCallback((dataFrac) => {
@@ -2363,7 +2367,7 @@ export default function MusicVault({
    * last track in the library sat behind the bar until something forced a
    * re-render.
    */
-  const listPadBottom = nowTrack
+  const listPadBottom = strip
     ? (nowBarH || restingBandOf(Math.max(insets.bottom, bottomInset))) + 16
     : Math.max(insets.bottom, bottomInset) + 24;
 

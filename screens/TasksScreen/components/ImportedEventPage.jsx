@@ -13,6 +13,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import EdgeSwipePage from '../../TurtleScreen/components/EdgeSwipePage';
 import { dockOccupied, panelTopInset } from '../../../components/tabBarLayout';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import { tapHaptic } from '../../../utils/haptics';
 import { insetRule } from '../../../utils/surfaceDepth';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
@@ -31,6 +32,7 @@ function Line({ icon, children, c }) {
 }
 
 export default function ImportedEventPage({ item, visible, onClose, theme, insets, use24h = false }) {
+  const dockInset = useDockInset();
   const c = theme.colors;
   const about = item && item.meta && item.meta.imported;
   const color = (item && item.meta && item.meta.color) || c.accentInk || c.textSecondary;
@@ -48,7 +50,7 @@ export default function ImportedEventPage({ item, visible, onClose, theme, inset
         {about ? (
           <ScrollView
             {...SCROLL_INDICATOR}
-            contentContainerStyle={[styles.body, { paddingBottom: dockOccupied(insets ? insets.bottom : 0) + 24 }]}
+            contentContainerStyle={[styles.body, { paddingBottom: dockOccupied(dockInset) + 24 }]}
           >
             <View style={styles.titleRow}>
               <View style={[styles.bar, { backgroundColor: color }]} />

@@ -1,6 +1,7 @@
 import React, { memo, useEffect } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../utils/focusChromeShare';
 import Reanimated, {
   Easing, cancelAnimation, useAnimatedStyle, useSharedValue, withRepeat, withTiming,
 } from 'react-native-reanimated';
@@ -209,6 +210,7 @@ function Body({ kind, fill, width }) {
 function TabSkeleton({ kind, live = true, testID = `tab-skeleton:${kind}` }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   const { width } = useWindowDimensions();
   const breath = useSharedValue(0.45);
 
@@ -238,7 +240,7 @@ function TabSkeleton({ kind, live = true, testID = `tab-skeleton:${kind}` }) {
       accessibilityLabel="Loading"
     >
       <Reanimated.View
-        style={[styles.breathe, pulse, { paddingBottom: dockOccupied(insets.bottom) }]}
+        style={[styles.breathe, pulse, { paddingBottom: dockOccupied(dockInset) }]}
         // The real screen is one frame behind this; nothing here is pressable,
         // and a tap must not be swallowed by a page that is about to go.
         pointerEvents="none"

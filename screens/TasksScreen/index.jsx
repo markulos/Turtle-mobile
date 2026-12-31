@@ -20,7 +20,12 @@ import { depth } from '../../utils/surfaceDepth';
 import { NEU_GAP } from '../../utils/neumorph';
 import { panelBottomInset } from '../../components/tabBarLayout';
 import { PAGE_WASH_COLORS, PAGE_WASH_LOCATIONS, PAGE_WASH_START, PAGE_WASH_END, pageColor } from '../../utils/pageWash';
-import ScreenHeader, { HeaderTint } from '../../components/ScreenHeader';
+import ScreenHeader from '../../components/ScreenHeader';
+import SlidingHeader from '../../components/SlidingHeader';
+import { bothRefs, useFrontHeader, useSlidingHeader } from '../../utils/slidingHeader';
+import { useChromeRoom, useDockInset } from '../../utils/focusChromeShare';
+import { SCREEN_HEADER_H } from '../../utils/headerType';
+import { noteBarScroll } from '../../utils/dockBar';
 import AppTextInput from '../../components/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
@@ -204,7 +209,7 @@ import { useUsagePage } from '../../services/usageReport';
 import { mergeFocusLog } from './utils/focusStats';
 // So a block started from the Focus tab still pings THIS device when it ends.
 import { getExpoPushTokenSafe } from '../../services/vaultPush';
-import { SCROLL_INDICATOR } from '../../utils/scrollIndicator';
+import { SCROLL_INDICATOR, scrollIndicator } from '../../utils/scrollIndicator';
 import { createScrollStorm } from '../../utils/scrollStorm';
 
 const agendaStorm = createScrollStorm('agenda');
@@ -225,6 +230,8 @@ const boardOf = (t) => (t?.project && t.project !== 'No Project' ? t.project : n
 // card — that is the pointer's virtual lead, and it nets this off so the two
 // cannot double-count (see agendaVirtualLead).
 const AGENDA_TOP_PAD = 12;
+// The calendar: the header never leaves it (see useSlidingHeader).
+const PAGES_THAT_STAY = [1];
 
 // The header's side margin. The vault's, and the title row and the tab track
 // share it so the title's first letter and the first tab's slot line up.
@@ -492,7 +499,7 @@ function UpcomingSkeleton({ theme, rows = 6 }) {
 // Fading overlay: shows the skeleton during a cold load, then cross-fades to the
 // real agenda when data arrives and unmounts. Sits above the SectionList so the
 // misleading "No tasks yet" empty state never flashes on a cold start.
-function UpcomingSkeletonOverlay({ visible, theme }) {
+function UpcomingSkeletonOverlay({ visible, theme, top = 0 }) {
   const [mounted, setMounted] = useState(visible);
   const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
   useEffect(() => {
@@ -513,7 +520,7 @@ function UpcomingSkeletonOverlay({ visible, theme }) {
   return (
     <Animated.View
       pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { opacity, backgroundColor: theme.colors.background, zIndex: 5 }]}
+      style={[StyleSheet.absoluteFill, { top, opacity, backgroundColor: theme.colors.background, zIndex: 5 }]}
     >
       <UpcomingSkeleton theme={theme} rows={6} />
     </Animated.View>
@@ -564,7 +571,8 @@ export default function TasksScreen() {
   const { theme, timeFormat, grain } = useTheme();
   const insets = useSafeAreaInsets();
   // The tab bar floats over the page now, so lists clear it themselves.
-  const tabBarHeight = useBottomTabBarHeight();
+  // The dock, and the music bar over it whenever that is there.
+  const tabBarHeight = useBottomTabBarHeight() + useChromeRoom().below;
   const { isConnected, api, getBaseUrl } = useServer();
   // Cross-device change pings off the app-level socket (context/DownloadsContext).
   // Counters, not payloads: the server deliberately sends nothing, so the answer
@@ -734,7 +742,7 @@ export default function TasksScreen() {
   // and come back to. The views' own gestures are vertical (the agenda's list,
   // the calendar's month FlatList and its bottom-sheet drag), so a horizontal
   // page-swipe never fights them.
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const pagerRef = useRef(null);
   // Live horizontal offset of the calendar⇄list pager, tracked on the native
   // thread so the header segmented-control slider tracks the swipe 1:1 — the
@@ -745,6 +753,38 @@ export default function TasksScreen() {
   // measured (a ScrollView's children need a bounded height for the nested
   // SectionList / calendar FlatList to scroll).
   const [pagerSize, setPagerSize] = useState({ width: windowWidth, height: 0 });
+  // The header lies over the pages and goes up with the one in front
+  // (utils/slidingHeader), except on the calendar, which is one fixed screen
+  // (Mark, 2026-12-31). Its height is a sum; only the chips are measured,
+  // because they come and go. It comes back while a board is open under it.
+  const [chipsH, setChipsH] = useState(0);
+  // Where the agenda begins. Not offset 0: the past is above Upcoming, and the
+  // header is part of the page from Upcoming down (see syncAgendaHome).
+  const [agendaHome] = useState(() => new Animated.Value(0, { useNativeDriver: true }));
+  const slide = useSlidingHeader({
+    rows: SCREEN_HEADER_H + chipsH,
+    pages: 4,
+    stays: PAGES_THAT_STAY,
+    home: { 0: agendaHome },
+    scrollX: pagerScrollX,
+    pageWidth: pagerSize.width || windowWidth,
+    pinned: boardsDrilled,
+  });
+  useFrontHeader(slide.hidden);
+  const dockInset = useDockInset();
+  const headerHRef = useRef(slide.height);
+  headerHRef.current = slide.height;
+  // The page's own wash, as it is behind the header: the header is opaque now
+  // and has to be the same paper as the page it lies on.
+  const headerWash = useMemo(() => (
+    <LinearGradient
+      colors={PAGE_WASH_COLORS}
+      locations={PAGE_WASH_LOCATIONS}
+      start={PAGE_WASH_START}
+      end={PAGE_WASH_END}
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, height: windowHeight }}
+    />
+  ), [windowHeight]);
   // Tap the header toggle → set the mode AND glide the pager to that page.
   const goToView = useCallback((mode) => {
     setViewMode(mode);
@@ -801,6 +841,7 @@ export default function TasksScreen() {
 
   // Ref for scrolling to items when keyboard appears
   const listRef = useRef(null);
+  const agendaListRef = useMemo(() => bothRefs(slide.list(0), listRef), [slide.list]);
   const scrollY = useRef(0);
   
   // Keyboard handling
@@ -1999,6 +2040,27 @@ export default function TasksScreen() {
   // "Scroll to today" reads the CURRENT seam index, not a captured one.
   const upcomingHeaderIndexRef = useRef(-1);
   upcomingHeaderIndexRef.current = agenda.upcomingHeaderIndex;
+  /**
+   * Tell the header where this page begins: at Upcoming, with the past above
+   * it. In the same layout pass as the rows that moved it, so that a past
+   * landing above (which moves the list's offset by its whole height) is not
+   * read as somebody having scrolled a long way down.
+   */
+  const agendaHomeAt = useRef(0);
+  const syncAgendaHome = useCallback(() => {
+    const idx = upcomingHeaderIndexRef.current;
+    let at = 0;
+    if (idx > 0) {
+      let row = null;
+      try { row = listRef.current?.getLayout?.(idx); } catch (e) { /* not laid out yet */ }
+      if (!row) return;
+      at = row.y + AGENDA_TOP_PAD;
+    }
+    if (Math.abs(at - agendaHomeAt.current) < 0.5) return;
+    agendaHomeAt.current = at;
+    agendaHome.setValue(at);
+  }, [agendaHome]);
+  useLayoutEffect(syncAgendaHome, [agenda.items, syncAgendaHome]);
 
   // Re-arm the filler once a dispatched batch has actually committed — the
   // paired clear lives inside loadOlderPast. Keyed on the slice length so an
@@ -2106,7 +2168,10 @@ export default function TasksScreen() {
   // Position is a fraction of the list's height (an upper-third playhead),
   // clamped so it stays sane on a very short or very tall viewport.
   const [listH, setListH] = useState(0);
-  const pointerTop = Math.max(110, Math.min(280, Math.round(listH * 0.3)));
+  // Measured under the header, which lies over the top of this list. It stays
+  // put on the screen when the header goes: a mark that moved would be reading
+  // a different row for no reason of the person's.
+  const pointerTop = slide.height + Math.max(110, Math.min(280, Math.round((listH - slide.height) * 0.3)));
   // ── The lead-in above the first card, no longer drawn ─────────────────────
   //
   // The mark is pinned `pointerTop` into the list and the list scrolls past it,
@@ -2132,7 +2197,7 @@ export default function TasksScreen() {
     pointerTop,
     chromeAbove: AGENDA_BAND_HEAD_H + PAST_DIVIDER_H,
     cardHeight: UNIFORM_CARD_H,
-    drawnPad: AGENDA_TOP_PAD,
+    drawnPad: AGENDA_TOP_PAD + slide.height,
   });
   const agendaVirtualLeadRef = useRef(agendaVirtualLead);
   agendaVirtualLeadRef.current = agendaVirtualLead;
@@ -2339,6 +2404,8 @@ export default function TasksScreen() {
   // going quiet for a beat closes it again.
   const onAgendaScroll = useCallback((e) => {
     scrollY.current = e.nativeEvent.contentOffset.y;
+    syncAgendaHome();
+    noteBarScroll(e);
     // Says so, by name, if this list ever scrolls itself without end. See utils/scrollStorm.
     agendaStorm(scrollY.current);
     // The list is moving, so no touch feedback may fire off it (STYLE-RULES §3,
@@ -2351,7 +2418,7 @@ export default function TasksScreen() {
     }
     armScrubClose();
     resolvePointer();
-  }, [resolvePointer, armScrubClose, mark]);
+  }, [resolvePointer, armScrubClose, mark, syncAgendaHome]);
 
   /**
    * A finger is on the agenda — touching it, not necessarily scrolling it.
@@ -2512,7 +2579,10 @@ export default function TasksScreen() {
     requestAnimationFrame(() => {
       try {
         if (idx >= 0) {
-          const p = listRef.current?.scrollToIndex({ index: idx, animated: false });
+          // Under the header, which is back by the time Upcoming is.
+          const p = listRef.current?.scrollToIndex({
+            index: idx, animated: false, viewOffset: -headerHRef.current,
+          });
           if (p && typeof p.then === 'function') {
             // FlashList resolves once its step-walk lands; release then. The
             // timeout is a bounded fallback ONLY (no correction loops).
@@ -3258,8 +3328,9 @@ export default function TasksScreen() {
         style={styles.backgroundGradient}
         pointerEvents="none"
       />
-    <HeaderTint />
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    {/* Not collapsable: a flattened view hands its children's zIndex up to the
+        frame, and the header would be drawn over the raised day planner. */}
+    <View style={styles.container} collapsable={false}>
       {/* No notch strip and no screen-level StatusBar here any more. Both
           existed for one case — the planner covering the whole screen, safe
           area included, so the band at the top had to follow the sheet's colour
@@ -3271,6 +3342,7 @@ export default function TasksScreen() {
           portalled over it (CalendarView), so nothing here is gated on it.
           The title is the board picker — the scope it names is the one thing on
           this row that can be changed. */}
+      <SlidingHeader slide={slide} wash={headerWash} testID="planner-header">
       <ScreenHeader
         title="Planner"
         scope={{
@@ -3300,28 +3372,11 @@ export default function TasksScreen() {
         scrollX={pagerScrollX}
         pageWidth={pagerWidth}
       />
-
-      {/* Project-picker overlay host. The picker (rendered at the bottom of
-          this host) is an absolute overlay pinned just below the header.
-          Everything else lives in the sibling "shift layer" below, which the
-          reveal translates DOWN by the picker's height — a compositor-only
-          transform, so the heavy list/calendar never relayouts (that was the
-          stutter). overflow:hidden clips the shifted layer's bottom so it
-          can't spill over the tab bar / FAB. Modals inside render via RN
-          portals, so the transform doesn't touch them. */}
-      <View style={styles.dropdownHost}>
-      <View style={styles.dropdownShiftLayer}>
-
       {/* Active Filters. The BOARD scope rides here too now: the header key
           that used to state it is gone, and a silently-filtered agenda with
           nothing on screen saying so is the one thing that change must not
-          cost. Tapping the chip clears the scope, the way the others do.
-
-          Hidden under the raised planner, with the header above it: it would
-          otherwise be a band of chips between the notch and a sheet that is
-          supposed to be the whole screen. The sheet is not silently narrowed
-          by what it hides — the day it shows is filtered by the same scope,
-          and the chips are back the moment the sheet is docked. */}
+          cost. Tapping the chip clears the scope, the way the others do. */}
+      <View onLayout={(e) => setChipsH(Math.round(e.nativeEvent.layout.height))}>
       {(hasActiveFilters || selectedProject !== 'All') && (
         <View style={styles.activeFiltersBar}>
           <Animated.ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -3380,6 +3435,19 @@ export default function TasksScreen() {
           </Animated.ScrollView>
         </View>
       )}
+      </View>
+      </SlidingHeader>
+
+      {/* Project-picker overlay host. The picker (rendered at the bottom of
+          this host) is an absolute overlay pinned just below the header.
+          Everything else lives in the sibling "shift layer" below, which the
+          reveal translates DOWN by the picker's height — a compositor-only
+          transform, so the heavy list/calendar never relayouts (that was the
+          stutter). overflow:hidden clips the shifted layer's bottom so it
+          can't spill over the tab bar / FAB. Modals inside render via RN
+          portals, so the transform doesn't touch them. */}
+      <View style={styles.dropdownHost}>
+      <View style={styles.dropdownShiftLayer}>
 
       {/* Modals — ProjectDropdown is no longer here; it lives inline
           below the header so it reveals as part of the page flow. */}
@@ -3643,12 +3711,12 @@ export default function TasksScreen() {
             onTouchCancel={onAgendaTouchCancel}
             testID="agenda-touch-surface"
           >
-          <FlashList {...SCROLL_INDICATOR}
+          <FlashList {...scrollIndicator({ top: slide.height })}
             // Remount per scope: a fresh list opens on Upcoming at offset 0
             // (see agendaScopeKey) instead of inheriting the previous scope's
             // offset + position-hold anchor.
             key={agendaScopeKey}
-            ref={listRef}
+            ref={agendaListRef}
             data={agenda.items}
             // No `extraData` for the row under the mark: each row asks for
             // itself (MarkedTaskRow), so passing one renders two rows rather
@@ -3825,7 +3893,7 @@ export default function TasksScreen() {
               // underline the band header had nothing to sit in. The depth the
               // MARK needs is separate and is handed to the pointer instead
               // (agendaVirtualLead), which already nets this padding off.
-              paddingTop: AGENDA_TOP_PAD,
+              paddingTop: slide.height + AGENDA_TOP_PAD,
               // Clears the floating tab bar (which no longer reserves space)
               // or the keyboard, whichever is taller.
               paddingBottom: Math.max(tabBarHeight + 24, keyboardHeight + 20),
@@ -3875,7 +3943,7 @@ export default function TasksScreen() {
               UpcomingSkeletonOverlay). pointerEvents none; unmounts after the
               fade. Only ever visible on a genuine cold start (nothing cached);
               a warm cache paints instantly and this never mounts. */}
-          <UpcomingSkeletonOverlay visible={initializing} theme={theme} />
+          <UpcomingSkeletonOverlay visible={initializing} theme={theme} top={slide.height} />
           {/* Floating "Scroll to today" pill — appears while you've scrolled UP
               into the history band; tap to glide (animated) back down to today's
               tasks at the top of Upcoming. box-none so it never blocks list taps. */}
@@ -3886,7 +3954,7 @@ export default function TasksScreen() {
               // (STYLE-RULES §3). panelBottomInset is the dock's measured
               // height plus the house gap, so the small margin is the same one
               // every other panel in the app leaves.
-              style={[styles.goToLatestWrap, { bottom: panelBottomInset(insets.bottom, true) }]}
+              style={[styles.goToLatestWrap, { bottom: panelBottomInset(dockInset, true) }]}
               pointerEvents="box-none"
             >
               <TouchableOpacity
@@ -3909,7 +3977,7 @@ export default function TasksScreen() {
             An ordinary page: the day planner inside it reaches the top of the
             screen by being PORTALLED over everything (ScreenPortal), not by
             this page growing. */}
-        <View style={{ width: pagerSize.width, height: pagerSize.height }}>
+        <View style={{ width: pagerSize.width, height: pagerSize.height, paddingTop: slide.height }}>
         <CalendarView
           tasks={calendarItems}
           selectedProject={selectedProject}
@@ -4009,6 +4077,8 @@ export default function TasksScreen() {
               it: the header already says which board you are on. */}
           <OverviewPage
             embedded
+            topInset={slide.height}
+            listRef={slide.list(2)}
             grain={grain}
             // The capture field and its list go INSIDE the page's scroller (see
             // OverviewPage's `header`). As siblings above it they were outside
@@ -4127,6 +4197,8 @@ export default function TasksScreen() {
             HERE instead of handing you to the chat. */}
         <View style={{ width: pagerSize.width, height: pagerSize.height }}>
           <FocusPage
+            topInset={slide.height}
+            listRef={slide.list(3)}
             grain={grain}
             sessions={pomoLog}
             // Every task, for the deck list's search: the recent rows come

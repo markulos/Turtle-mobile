@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback, useContext } from 'react';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../../utils/focusChromeShare';
 import { dockOccupied, panelBottomInset, panelTopInset } from '../../../components/tabBarLayout';
 import { ScreenPortal } from '../../../components/ScreenPortal';
 import {
@@ -2322,9 +2323,10 @@ export const CalendarView = ({
   // calendar still renders outside a tab navigator; absent ⇒ 0, unchanged.
   const tabBarH = useContext(BottomTabBarHeightContext) ?? 0;
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   // Exact dock occupancy from the dock's own constants — see dockOccupied.
   // Zero when there's no tab bar (the calendar also renders outside one).
-  const dockH = tabBarH > 0 ? dockOccupied(insets.bottom) : 0;
+  const dockH = tabBarH > 0 ? dockOccupied(dockInset) : 0;
   // What the calendar must keep clear at the bottom. The docked sheet parks at
   // `containerH - headerH - dockH` (see sheetStyle), so the reserve has to be
   // the header's MEASURED height — a flat SHEET_PEEK_RESERVE left the last week
@@ -2338,7 +2340,7 @@ export const CalendarView = ({
   // breath — the same helper every other panel in the app ends above, which
   // also covers the no-dock case (the calendar renders outside a tab
   // navigator too, where the home indicator is still there to clear).
-  const sheetBottomInset = panelBottomInset(insets.bottom, tabBarH > 0);
+  const sheetBottomInset = panelBottomInset(tabBarH > 0 ? dockInset : insets.bottom, tabBarH > 0);
   // Where the RAISED card's top edge lands. Its host is an absolute fill of
   // the screen and so covers the status bar; the card clears the hood itself,
   // with the formula every other full-screen panel in the app uses.

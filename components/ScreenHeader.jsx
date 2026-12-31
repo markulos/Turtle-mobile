@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../context/ThemeContext';
 import { insetRule } from '../utils/surfaceDepth';
+import { bringBarOut } from '../utils/dockBar';
 import { tapHaptic } from '../utils/haptics';
 import {
   HEADER_PAD_X, HEADER_RULE_H, HEADER_TABS_GAP, HEADER_TABS_H, HEADER_TITLE_H,
@@ -230,6 +231,8 @@ export default function ScreenHeader({
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
+  // Another page beside this one: it starts with the music bar out, like the header.
+  useEffect(() => { bringBarOut(); }, [active]);
   const name = (
     <Text
       style={[styles.name, { color: c.textPrimary }]}

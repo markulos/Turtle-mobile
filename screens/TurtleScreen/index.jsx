@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
+  Animated,
   View,
   Text,
   StyleSheet,
@@ -44,6 +45,8 @@ import DownWash from '../../components/DownWash';
 import { frostBorderColor, FROST_OVERLAP, blurProps, frostOverlayColor } from '../../utils/frostedChat';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../utils/haptics';
 import { dockOccupied } from '../../components/tabBarLayout';
+import { useDockInset } from '../../utils/focusChromeShare';
+import { bothRefs, useFrontHeader, useSlidingChatHeader } from '../../utils/slidingHeader';
 import { useMusicBall } from '../../context/MusicBallContext';
 
 /**
@@ -815,7 +818,8 @@ export default function TurtleScreen() {
   // margin is dockOccupied (card + float gap + safe area); subtracting the
   // navigator's smaller tabBarHeight instead left the difference — ~40pt — as a
   // permanent gap over the keyboard, which is why 2pt never appeared.
-  const dockH = dockOccupied(insets.bottom);
+  const dockInset = useDockInset();
+  const dockH = dockOccupied(dockInset);
   // Where the header's bottom edge actually is. Falls back to the seed for the
   // single frame before onLayout lands.
   const headerBottom = chatHeaderH || (insets.top + CHAT_HEADER_BAR_HEIGHT);
@@ -826,6 +830,16 @@ export default function TurtleScreen() {
   // True whenever the Claude console is on screen (a live session OR the login
   // flow).
   const inClaudeSession = !!claudeUiMode;
+  // The header goes up as the conversation is read back down, and is always
+  // there at the newest message (utils/scrollChrome, chatChromeNode). It stays
+  // put in a Claude session, whose console hangs from its bottom edge.
+  const slide = useSlidingChatHeader({ rows: headerBottom - insets.top, pinned: inClaudeSession });
+  useFrontHeader(slide.hidden);
+  // Only once it has begun to go: at rest the header's own wash runs up behind
+  // the clock, and a flat strip over it would cut that off.
+  const hoodOpacity = useMemo(() => slide.hidden.interpolate({
+    inputRange: [0, 12], outputRange: [0, 1], extrapolate: 'clamp',
+  }), [slide.hidden]);
   /**
    * IS SOMEBODY TYPING RIGHT NOW — which is what the mark in the corner reads
    * to drop his head to the line — and, on the notes header, to jump up
@@ -1419,6 +1433,7 @@ export default function TurtleScreen() {
   
   const inputRef = useRef(null);
   const scrollViewRef = useRef(null);
+  const chatListRef = useMemo(() => bothRefs(slide.list, scrollViewRef), [slide.list]);
 
   // Fetch slash commands on mount
   useEffect(() => {
@@ -2561,7 +2576,7 @@ export default function TurtleScreen() {
           gets a matching top inset (CHAT_HEADER_BAR_HEIGHT) so the oldest
           visible message clears the bar. zIndex stays 101 (below the vault
           overlay at 200, so the vault still covers the header). */}
-      <Reanimated.View
+      <Animated.View
         // The measured height feeds the transcript's top padding, the Claude
         // console's room math and the history strip — so all three sit exactly
         // one gap below the header's REAL bottom edge instead of below an
@@ -2571,7 +2586,10 @@ export default function TurtleScreen() {
           const h = Math.round(e.nativeEvent.layout.height);
           if (h > 0) setChatHeaderH((prev) => (prev === h ? prev : h));
         }}
-        style={[styles.chatHeader, { paddingTop: insets.top + HEADER_PAD_TOP }]}
+        style={[
+          styles.chatHeader,
+          { paddingTop: insets.top + HEADER_PAD_TOP, transform: [{ translateY: Animated.multiply(slide.hidden, -1) }] },
+        ]}
       >
         {/* OPAQUE surface, built in layers rather than a flat fill — the chat no
             longer reads through it, so the depth has to come from the header
@@ -2799,7 +2817,12 @@ export default function TurtleScreen() {
             session opened. They are in the composer's top-right corner now
             (see the topSlot below), and the header is ONE height always:
             the line under the title is in the same place, open or closed. */}
-      </Reanimated.View>
+      </Animated.View>
+      <Animated.View
+        pointerEvents="none"
+        testID="chat-header-hood"
+        style={[styles.headerHood, { height: slide.hood, opacity: hoodOpacity }]}
+      />
 
       {/* History failed to load — an inline strip under the header rather than
           an alert, so it never blocks a chat that is otherwise usable (you can
@@ -3300,7 +3323,7 @@ export default function TurtleScreen() {
           live on the list now lives on this wrapper View. */}
       <View style={styles.messagesContainer}>
       <FlashList
-        ref={scrollViewRef}
+        ref={chatListRef}
         contentContainerStyle={chatContentStyle}
         showsVerticalScrollIndicator={false}
         // FlashList v2 has no `inverted`; this keeps the newest message pinned to
@@ -3630,7 +3653,7 @@ export default function TurtleScreen() {
       <View
         style={[
           styles.inputArea,
-          { marginBottom: dockOccupied(insets.bottom) + COMPOSER_MARGIN },
+          { marginBottom: dockH + COMPOSER_MARGIN },
           composerSkin && { backgroundColor: composerSkin.fill, borderColor: composerSkin.edge },
         ]}
         testID="composer-card"
@@ -3656,7 +3679,7 @@ export default function TurtleScreen() {
          */
         onLayout={(e) => {
           const h = e.nativeEvent.layout.height;
-          const foot = windowHeight - (dockOccupied(insets.bottom) + COMPOSER_MARGIN);
+          const foot = windowHeight - (dockH + COMPOSER_MARGIN);
           const rect = {
             left: COMPOSER_SIDE_INSET,
             right: windowWidth - COMPOSER_SIDE_INSET,
@@ -4141,6 +4164,11 @@ const createStyles = (theme, insets) =>
       shadowRadius: 12,
       shadowOffset: { width: 0, height: 4 },
       elevation: 8,
+    },
+    // What is left when the header has gone up: the strip under the clock.
+    headerHood: {
+      position: 'absolute', top: 0, left: 0, right: 0, zIndex: 102, elevation: 9,
+      backgroundColor: theme.colors.background,
     },
     // Bottom edge: a hairline washed with the accent, matching how ThemeContext
     // tints every other rule in the app. Now that the header is opaque it needs

@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { depth } from '../../utils/surfaceDepth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDockInset } from '../../utils/focusChromeShare';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useTheme } from '../../context/ThemeContext';
 import { useServer } from '../../context/ServerContext';
@@ -73,6 +74,7 @@ export default function Turtle3DPanel({ onClose }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const insets = useSafeAreaInsets();
+  const dockInset = useDockInset();
   // serverIP / isConnected are deliberately not taken: the app server's own
   // address and reachability live in Settings → Connection, not here.
   const { api } = useServer();
@@ -265,7 +267,7 @@ export default function Turtle3DPanel({ onClose }) {
       </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingBottom: dockOccupied(insets.bottom) + 24, paddingHorizontal: 16 }}
+        contentContainerStyle={{ paddingBottom: dockOccupied(dockInset) + 24, paddingHorizontal: 16 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.textSecondary} />

@@ -33,6 +33,9 @@ const mockPlayer = {
 jest.mock('../../../../context/MusicPlayerContext', () => ({
   useMusicPlayer: () => mockPlayer,
 }));
+jest.mock('../../../../context/ThemeContext', () => ({
+  useTheme: () => ({ isDark: true, theme: { mode: 'dark', colors: { background: '#101010', border: '#333' } } }),
+}));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 59, right: 0, bottom: 34, left: 0 }),
 }));
@@ -437,7 +440,8 @@ describe('the chat scrolls BEHIND the frosted composer', () => {
       fireEvent(screen.getByTestId('friend-chat-dock'), 'layout', { nativeEvent: { layout: { height: 180 } } });
     });
     expect(screen.getByTestId('friend-chat-list').props.scrollIndicatorInsets)
-      .toEqual({ right: 1, bottom: 180 });
+      // …and under the header, which lies over the list since it slides away.
+      .toEqual({ right: 1, bottom: 180, top: expect.any(Number) });
   });
 
   test('the dock does not eat presses meant for the chat showing through it', async () => {

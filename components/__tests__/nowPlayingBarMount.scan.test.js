@@ -29,7 +29,8 @@ const CARD = fs.readFileSync(
  */
 describe('when the now playing widget stops existing', () => {
   test('THE PRESS ENDS IT, not the blur', () => {
-    expect(BAR).toContain('if (!activeTrack || !vault || balled) return null;');
+    expect(BAR).toContain('if (!activeTrack) return null;');
+    expect(BAR).toContain('if (inPlace ? !expanded : (!vault || balled)) return null;');
     expect(BAR).toContain('const balled = ball?.balled ?? false;');
   });
 
@@ -44,6 +45,8 @@ describe('when the now playing widget stops existing', () => {
       'utf8',
     );
     expect(DOCK).toContain('ball?.sink?.(slotCenterX(i, width, count));');
+    // …where there is a strip to put away. The bar over the dock stays.
+    expect(DOCK).toContain('if (sinksPlayer) ball?.sink');
   });
 
   /**

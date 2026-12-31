@@ -35,7 +35,7 @@ import fs from 'fs';
 // repo, and every anchor below is indentation after a line break.
 const SCREEN = fs.readFileSync('screens/TasksScreen/index.jsx', 'utf8').replace(/\r\n/g, '\n');
 
-const CONTAINER = '<View style={[styles.container, { paddingTop: insets.top }]}>';
+const CONTAINER = '<View style={styles.container} collapsable={false}>';
 const HOST = '<ScreenPortalHost />';
 
 /** The three search callers, by the state each one is opened with. */

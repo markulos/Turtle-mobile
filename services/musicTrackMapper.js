@@ -86,6 +86,11 @@ export function mapMediaRowToTrack(row, mediaBase, localUris) {
     mediaBase
   );
   if (artworkUrl) item.artworkUrl = artworkUrl;
+  // The large one, for the full player when it is opened away from the Music
+  // page. Beside the song and not instead of its picture: the lock screen and
+  // the bars are small.
+  const coverUrl = row.artworkUrl ? null : resolveMediaUrl(row.thumbnailLgUrl, mediaBase);
+  if (artworkUrl && coverUrl) item.extras.coverUrl = coverUrl;
   if (Number.isFinite(Number(row.duration)) && Number(row.duration) > 0) {
     item.duration = Number(row.duration);
   }

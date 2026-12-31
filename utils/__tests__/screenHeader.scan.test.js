@@ -40,7 +40,12 @@ describe.each(Object.entries(PAGES))('%s', (title, file) => {
   });
 
   test('carries the same tint behind it', () => {
-    expect(src).toMatch(/<HeaderTint \/>/);
+    // Library draws its own strip; the others get it from the shared shell.
+    expect(src).toMatch(/<HeaderTint \/>|<SlidingHeader\b/);
+  });
+
+  test('goes up with the page, and says so to the music bar', () => {
+    expect(src).toMatch(/<SlidingHeader\b|vaultChromePx/);
   });
 });
 
