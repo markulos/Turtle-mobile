@@ -28,6 +28,12 @@ import ClaudeTurtleBuddy, {
 } from '../ClaudeTurtleBuddy';
 import { POKE_LIMIT, SULK_MS } from '../turtlePoke';
 import { CLAUDE_POINT_AT, eyeDots, ledgeOffset } from '../ClaudeTurtleMark';
+import * as nativeLoop from '../../utils/nativeLoop';
+
+const mockTab = {};
+jest.mock('../../utils/useScreenFocusRef', () => ({
+  useScreenFocusRef: (on) => { Object.assign(mockTab, on); return { current: true }; },
+}));
 
 const SRC = fs.readFileSync(path.resolve(__dirname, '..', 'ClaudeTurtleBuddy.jsx'), 'utf8');
 const CODE = SRC.slice(SRC.indexOf('import React'));
@@ -184,8 +190,35 @@ describe('ClaudeTurtleBuddy', () => {
     for (const what of [/look\(pick\(GLANCES\)/, /to\(nod, way/, /beat\(drum/, /beat\(tap/, /look\(pick\(THINK_DRIFT\)/]) {
       expect(CODE).toMatch(what);
     }
-    // Breathing never stops.
-    expect(CODE).toMatch(/Animated\.loop\(Animated\.sequence\(\[\s*Animated\.timing\(breath/);
+    // Breathing never stops while he is looked at, and is one native loop
+    // (utils/nativeLoop). Behind another tab he rests.
+    expect(CODE).toMatch(/repeat\(breath, BREATH\)/);
+    expect(CODE.match(/if \(!shown \|\| away\) return undefined;/g)).toHaveLength(2);
+  });
+
+  test('behind another tab he rests, and starts again when it is back in front', async () => {
+    const runs = [];
+    const repeat = jest.spyOn(nativeLoop, 'repeat').mockImplementation(() => {
+      const run = { start: jest.fn(), stop: jest.fn() };
+      runs.push(run);
+      return run;
+    });
+    const { unmount } = await render(<ClaudeTurtleBuddy size={80} tilt={2.3} />);
+    expect(runs).toHaveLength(1);
+    await act(async () => { mockTab.onBlur(); });
+    expect(runs[0].stop).toHaveBeenCalled();
+    // No blink and no glance comes either: every one that ends updates the app.
+    // (Up to 16 ms is the stand-in for a native animation ending.)
+    const later = jest.spyOn(global, 'setTimeout');
+    await act(async () => { jest.advanceTimersByTime(60000); });
+    expect(later.mock.calls.filter(([, ms]) => ms > 16)).toHaveLength(0);
+    later.mockRestore();
+    expect(runs).toHaveLength(1);
+    await act(async () => { mockTab.onFocus(); });
+    expect(runs).toHaveLength(2);
+    expect(runs[1].start).toHaveBeenCalled();
+    await unmount();
+    repeat.mockRestore();
   });
 
   test('the eyes are two Views on the face, each closing about its own middle', async () => {

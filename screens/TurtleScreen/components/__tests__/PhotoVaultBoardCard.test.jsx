@@ -2,6 +2,7 @@ import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 import PhotoVaultBoardCard, { picturesHeightFor, overlayCogOpacity } from '../PhotoVaultBoardCard';
+import * as nativeLoop from '../../../../utils/nativeLoop';
 
 jest.mock('expo-image', () => ({ Image: 'ExpoImage' }));
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
@@ -559,7 +560,7 @@ describe('PhotoVaultBoardCard', () => {
     });
 
     test('a sleeping card moves nothing and draws the same', async () => {
-      const loop = jest.spyOn(Animated, 'loop');
+      const loop = jest.spyOn(nativeLoop, 'repeat');
       const card = (awake) => (
         <PhotoVaultBoardCard
           board={{ ...board, isLive: true }}

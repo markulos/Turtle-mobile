@@ -34,6 +34,9 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { impactHaptic, notifyHaptic, tapHaptic } from '../../../utils/haptics';
 import { useSheetDismiss } from '../../../utils/useSheetDismiss';
 import { INPUT_FIELD } from '../../../utils/inputField';
+import { along, breathPath, repeat } from '../../../utils/nativeLoop';
+
+const LIVE_BREATH = breathPath(900);
 
 // Same presentation curve as the music vault's track menu, so every card in
 // the app enters with one motion signature.
@@ -136,12 +139,8 @@ export default function AlbumActionsSheet({
   const pulse = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (!isLive || !mounted) return undefined;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 900, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
-    );
+    pulse.setValue(0);
+    const loop = repeat(pulse, LIVE_BREATH);
     loop.start();
     return () => loop.stop();
   }, [isLive, mounted]);
@@ -286,8 +285,8 @@ export default function AlbumActionsSheet({
                           styles.liveDot,
                           {
                             backgroundColor: liveTint,
-                            opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.25] }),
-                            transform: [{ scale: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) }],
+                            opacity: along(pulse, LIVE_BREATH, 1, 0.25),
+                            transform: [{ scale: along(pulse, LIVE_BREATH, 1, 1.45) }],
                           },
                         ]}
                       />

@@ -1,11 +1,12 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Easing } from 'react-native';
+import { Animated } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
+import { along, breathPath, repeat } from '../../../utils/nativeLoop';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 
 /** A hint is read once. Three breaths, then the arrows rest where they are. */
 export const HINT_BREATHS = 3;
-const HALF_BREATH_MS = 1500;
+const BREATH = breathPath(1500);
 
 /**
  * The calendar's two faint arrows: up for the month before, down for the next.
@@ -17,8 +18,8 @@ const HALF_BREATH_MS = 1500;
  * be seen, and every scroll had to share the frame with them (iPhone 13,
  * 2026-12-31: a third of the main thread, at rest).
  *
- * Now they move only while the calendar is the page in front, on the native
- * driver, which touches these two views and nothing else, and they stop.
+ * Now they move only while the calendar is the page in front, as a native loop
+ * (utils/nativeLoop), which touches these two views and nothing else, and stop.
  */
 export default function SwipeHints({ active = true, bottom, color, topStyle, bottomStyle }) {
   const breath = useRef(new Animated.Value(0)).current;
@@ -33,10 +34,7 @@ export default function SwipeHints({ active = true, bottom, color, topStyle, bot
   };
   const start = () => {
     stop();
-    const half = (toValue) => Animated.timing(breath, {
-      toValue, duration: HALF_BREATH_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true,
-    });
-    running.current = Animated.loop(Animated.sequence([half(1), half(0)]), { iterations: HINT_BREATHS });
+    running.current = repeat(breath, BREATH, HINT_BREATHS);
     running.current.start();
   };
 
@@ -50,10 +48,10 @@ export default function SwipeHints({ active = true, bottom, color, topStyle, bot
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const opacity = breath.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.32] });
+  const opacity = along(breath, BREATH, 0.12, 0.32);
   const drift = (to) => ({
     opacity,
-    transform: [{ translateY: breath.interpolate({ inputRange: [0, 1], outputRange: [0, to] }) }],
+    transform: [{ translateY: along(breath, BREATH, 0, to) }],
   });
   return (
     <>

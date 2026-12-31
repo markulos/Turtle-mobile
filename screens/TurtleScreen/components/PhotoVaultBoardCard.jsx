@@ -5,6 +5,7 @@ import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { FONTS } from '../../../utils/fonts';
 import { TAP_ONLY_PRESSABLE } from '../../../utils/pressBehavior';
 import { depth } from '../../../utils/surfaceDepth';
+import { along, pathOf, repeat } from '../../../utils/nativeLoop';
 import FaceStack from '../../../components/FaceStack';
 
 // How far a cover drifts inside its pane as the row crosses the screen, each
@@ -91,25 +92,26 @@ const withAlpha = (color, hexAlpha) => (
 // exactly this reason.
 //
 // `awake` is the card's: a dot nobody can see does not flash.
+//
+// A FLASH, not a breath: fade down fast, hold dark for a beat, come back, then
+// rest lit for longer than it was out. The long lit rest is what keeps a grid
+// full of badges from reading as strobing noise.
+const FLASH = pathOf([
+  [260, 1, Easing.out(Easing.quad)],
+  [140, 1],
+  [260, 0, Easing.in(Easing.quad)],
+  [700, 0],
+]);
 const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compact = false, awake = true }) {
   const tint = theme.colors.accentInfo || theme.colors.primary;
   const flash = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!awake) return undefined;
-    // A FLASH, not a breath: fade down fast, hold dark for a beat, come back,
-    // then rest lit for longer than it was out. The long lit rest is what keeps
-    // a grid full of badges from reading as strobing noise.
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(flash, { toValue: 1, duration: 260, easing: Easing.out(Easing.quad), useNativeDriver: true }),
-        Animated.delay(140),
-        Animated.timing(flash, { toValue: 0, duration: 260, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-        Animated.delay(700),
-      ]),
-    );
+    flash.setValue(0);
+    const loop = repeat(flash, FLASH);
     loop.start();
-    return () => loop.stop();
+    return () => { loop.stop(); flash.setValue(0); };
   }, [flash, awake]);
 
   return (
@@ -131,8 +133,8 @@ const SharedBadge = memo(function SharedBadge({ theme, boardName, onPress, compa
           styles.sharedDot,
           {
             backgroundColor: tint,
-            opacity: flash.interpolate({ inputRange: [0, 1], outputRange: [1, 0.15] }),
-            transform: [{ scale: flash.interpolate({ inputRange: [0, 1], outputRange: [1, 0.7] }) }],
+            opacity: along(flash, FLASH, 1, 0.15),
+            transform: [{ scale: along(flash, FLASH, 1, 0.7) }],
           },
         ]}
       />

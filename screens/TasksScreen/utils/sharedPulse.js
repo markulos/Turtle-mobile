@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { Animated } from 'react-native';
+import { Animated, Easing } from 'react-native';
+import { along, breathPath, repeat } from '../../../utils/nativeLoop';
 
 /**
  * ONE soft pulse for every placeholder row of the Planner, so a list of them
@@ -14,18 +15,18 @@ import { Animated } from 'react-native';
  */
 export const PULSE_BREATHS = 8;
 const REST = 0.45;
-const HALF_MS = 620;
+const BREATH = breathPath(620, Easing.inOut(Easing.ease));
 
-const value = new Animated.Value(REST);
+const value = new Animated.Value(0);
+const opacity = along(value, BREATH, REST, 1);
 let users = 0;
 let loop = null;
 let another = false;
 
-const half = (toValue) => Animated.timing(value, { toValue, duration: HALF_MS, useNativeDriver: true });
-
 function run() {
   another = false;
-  const mine = Animated.loop(Animated.sequence([half(1), half(REST)]), { iterations: PULSE_BREATHS });
+  value.setValue(0);
+  const mine = repeat(value, BREATH, PULSE_BREATHS);
   loop = mine;
   mine.start(({ finished }) => {
     if (loop !== mine) return;
@@ -44,12 +45,12 @@ export function useSharedPulse(rowKey) {
       const last = loop;
       loop = null;
       last.stop();
-      value.setValue(REST);
+      value.setValue(0);
     };
   }, []);
   useEffect(() => {
     if (loop) another = true;
     else run();
   }, [rowKey]);
-  return value;
+  return opacity;
 }

@@ -24,7 +24,7 @@
  */
 import React from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { across, useBreath } from '../../utils/useBreath';
+import { useBreath } from '../../utils/nativeLoop';
 
 /** The two things a note can be while Claude holds it, and what each says. */
 export const CLAUDE_WORK_LABELS = {
@@ -35,10 +35,10 @@ export const CLAUDE_WORK_LABELS = {
 const DOT = 6;
 const BREATH_MS = 820;
 
-/** The breathing dot. On the native driver: see useBreath for why. */
+/** The breathing dot. A native loop: see utils/nativeLoop for why. */
 function LiveDot({ color }) {
-  const v = useBreath({ halfMs: BREATH_MS });
-  const style = { opacity: across(v, 0.45, 1), transform: [{ scale: across(v, 0.8, 1.15) }] };
+  const breath = useBreath({ halfMs: BREATH_MS });
+  const style = { opacity: breath(0.45, 1), transform: [{ scale: breath(0.8, 1.15) }] };
   return <Animated.View testID="claude-work-dot-live" style={[styles.dot, { backgroundColor: color }, style]} />;
 }
 

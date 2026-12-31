@@ -12,10 +12,10 @@
  *
  * ── IT IS RN Animated, NOT A WORKLET, AND THAT IS DELIBERATE ─────────────
  *
- * Four transforms on the native driver, which is the same choice MarqueeText
- * and ClaudeTurtleBuddy's header note explain: no shared value, no frame
- * callback, nothing that needs the UI runtime. Once started these run
- * entirely on the native side and cost the JS thread nothing at all.
+ * Four transforms, each one native loop (utils/nativeLoop), which is what makes
+ * them cost the JS thread nothing at all. They were loops of steps until
+ * 2026-12-31, and this note said the same: but every step that ended was an
+ * update of the whole app, eight a second, on every page, while music played.
  *
  * It also only runs while something is PLAYING. A looping animation over a
  * translucent surface is the mood wash's old mistake in miniature — see
@@ -24,6 +24,7 @@
  */
 import React, { useEffect, useMemo, useRef } from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { along, pathOf, repeat } from '../utils/nativeLoop';
 
 /** How tall a bar gets, as a fraction of the box, at each end of its swing. */
 export const BAR_MIN = 0.28;
@@ -51,6 +52,14 @@ export function barTiming(i) {
   return { period: PERIODS[i % n], delay: PHASES[i % n] };
 }
 
+/** One swing of a bar as a curve: its head start, up to the top, down again. */
+const SWINGS = PERIODS.map((_, i) => {
+  const { period, delay } = barTiming(i);
+  const ease = Easing.inOut(Easing.sin);
+  return pathOf([[delay, 0], [period, 1, ease], [period, 0, ease]]);
+});
+const swingOf = (i) => SWINGS[i % SWINGS.length];
+
 function SoundBars({
   count = 4,
   /** The box the bars fill. */
@@ -61,40 +70,43 @@ function SoundBars({
   playing = true,
   testID = 'sound-bars',
 }) {
-  // One value per bar, 0 → 1 of the box's height.
-  const levels = useRef(null);
-  if (!levels.current || levels.current.length !== count) {
-    levels.current = Array.from({ length: count }, () => new Animated.Value(BAR_REST));
+  // Where each bar is in its swing, and how much of the swing shows: 0 is the
+  // resting line, 1 the full wave.
+  const clocks = useRef(null);
+  if (!clocks.current || clocks.current.length !== count) {
+    clocks.current = Array.from({ length: count }, () => new Animated.Value(0));
   }
-  const values = levels.current;
+  const values = clocks.current;
+  const lively = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    if (!playing) {
-      // Down to the resting line together, rather than freezing mid-wave —
-      // a stopped equaliser caught at random heights reads as broken.
-      const settle = values.map((v) => Animated.timing(v, {
-        toValue: BAR_REST, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }));
-      const all = Animated.parallel(settle);
-      all.start();
-      return () => all.stop();
-    }
-
-    const loops = values.map((v, i) => {
-      const { period, delay } = barTiming(i);
-      return Animated.loop(Animated.sequence([
-        Animated.delay(delay),
-        Animated.timing(v, {
-          toValue: BAR_MAX, duration: period, easing: Easing.inOut(Easing.sin), useNativeDriver: true,
-        }),
-        Animated.timing(v, {
-          toValue: BAR_MIN, duration: period, easing: Easing.inOut(Easing.sin), useNativeDriver: true,
-        }),
-      ]));
+    // Up from the resting line together, and back down to it together, rather
+    // than freezing mid-wave: a stopped equaliser caught at random heights
+    // reads as broken.
+    const settle = Animated.timing(lively, {
+      toValue: playing ? 1 : 0, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true,
     });
+    settle.start();
+    return () => settle.stop();
+  }, [playing, lively]);
+
+  const stopping = useRef(null);
+  useEffect(() => {
+    if (!playing) return undefined;
+    // Stopping acts on the VALUE, so a late stop from before would end these.
+    clearTimeout(stopping.current);
+    const loops = values.map((v, i) => { v.setValue(0); return repeat(v, swingOf(i)); });
     loops.forEach((l) => l.start());
-    return () => loops.forEach((l) => l.stop());
+    return () => {
+      // After they have come down to the line: they are not seen to stop.
+      stopping.current = setTimeout(() => loops.forEach((l) => l.stop()), 240);
+    };
   }, [playing, values]);
+
+  const heights = useMemo(() => values.map((v, i) => Animated.add(
+    BAR_REST,
+    Animated.multiply(lively, along(v, swingOf(i), BAR_MIN - BAR_REST, BAR_MAX - BAR_REST)),
+  )), [values, lively]);
 
   const barW = useMemo(
     () => Math.max(1, (width - gap * (count - 1)) / count),
@@ -121,7 +133,7 @@ function SoundBars({
               // scaleY, NOT height: only a transform can go on the native
               // driver, and a height animation would re-lay-out four views
               // sixty times a second on the JS thread.
-              transform: [{ scaleY: v }],
+              transform: [{ scaleY: heights[i] }],
             },
           ]}
         />

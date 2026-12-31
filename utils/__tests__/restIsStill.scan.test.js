@@ -31,6 +31,24 @@ test('every repeat for ever is one of these', () => {
   expect(found.sort()).toEqual(Object.keys(MAY_REPEAT).sort());
 });
 
+// A native loop of STEPS is run by JavaScript, and every step that ends is an
+// update of the whole app (utils/nativeLoop). Fine for a second of loading,
+// not for anything that stays. New ones use `repeat`.
+const LOOPS_OF_STEPS = {
+  'components/MarqueeText.jsx': 'a long song name, two steps in some ten seconds',
+  'components/VaultMatchCode.jsx': 'the code on screen while a phone is asked',
+  'screens/TasksScreen/components/FocusPage.jsx': 'a running block, two steps in four seconds',
+  'screens/TasksScreen/index.jsx': 'gone when the Planner has loaded',
+  'screens/TurtleScreen/components/TerminalConsole.jsx': 'the cursor of an open terminal',
+};
+
+test('every loop of steps is one of these', () => {
+  const found = ['components', 'screens', 'context', 'utils'].flatMap(files)
+    .filter((f) => f !== 'utils/nativeLoop.js')
+    .filter((f) => /Animated\.loop\(\s*Animated\.sequence/.test(fs.readFileSync(f, 'utf8')));
+  expect(found.sort()).toEqual(Object.keys(LOOPS_OF_STEPS).sort());
+});
+
 test('a list that keeps its place never starts looking past its first row', () => {
   // …unless the first row is always there: see claudeLogRunaway.test.
   const found = ['components', 'screens'].flatMap(files)

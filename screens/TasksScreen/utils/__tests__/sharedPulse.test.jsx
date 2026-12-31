@@ -1,7 +1,8 @@
 import React from 'react';
-import { Animated, Text } from 'react-native';
+import { Text } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { PULSE_BREATHS, useSharedPulse } from '../sharedPulse';
+import * as nativeLoop from '../../../../utils/nativeLoop';
 
 /**
  * The Agenda opens on today with the past above it, and those placeholders
@@ -10,8 +11,8 @@ import { PULSE_BREATHS, useSharedPulse } from '../sharedPulse';
 let loops;
 beforeEach(() => {
   loops = [];
-  jest.spyOn(Animated, 'loop').mockImplementation((animation, config) => {
-    const loop = { config, start: jest.fn((done) => { loop.done = done; }), stop: jest.fn(() => loop.done?.({ finished: false })) };
+  jest.spyOn(nativeLoop, 'repeat').mockImplementation((value, path, rounds) => {
+    const loop = { rounds, start: jest.fn((done) => { loop.done = done; }), stop: jest.fn(() => loop.done?.({ finished: false })) };
     loops.push(loop);
     return loop;
   });
@@ -25,7 +26,7 @@ const end = async (loop) => act(async () => { loop.done({ finished: true }); });
 test('many rows share one pulse, and it ends', async () => {
   const view = await render(<Rows ids={['a']} />);
   expect(loops).toHaveLength(1);
-  expect(loops[0].config).toEqual({ iterations: PULSE_BREATHS });
+  expect(loops[0].rounds).toBe(PULSE_BREATHS);
   await end(loops[0]);
   expect(loops).toHaveLength(1);
   await view.unmount();

@@ -4,13 +4,13 @@
  * the way every messenger signals a reply on its way. Sits where the next
  * assistant bubble will land (left-aligned, same radius as messageBubble).
  *
- * All motion is on the native driver (utils/useBreath), so it keeps ticking
+ * All motion is native loops (utils/nativeLoop), so it keeps ticking
  * while the JS thread is busy with the reply itself.
  */
 import React from 'react';
 import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { across, useBreath } from '../utils/useBreath';
+import { useBreath } from '../utils/nativeLoop';
 
 const turtleIcon = require('../assets/turtle-icon.png');
 
@@ -20,10 +20,10 @@ const DOT_STAGGER_MS = 140;
 const BOB_MS = 900;
 
 function Dot({ color, delay }) {
-  const v = useBreath({ halfMs: DOT_MS, delay });
+  const breath = useBreath({ halfMs: DOT_MS, delay });
   const style = {
-    opacity: across(v, 0.35, 1),
-    transform: [{ translateY: across(v, 0, -3) }, { scale: across(v, 0.85, 1.1) }],
+    opacity: breath(0.35, 1),
+    transform: [{ translateY: breath(0, -3) }, { scale: breath(0.85, 1.1) }],
   };
   return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />;
 }
@@ -32,7 +32,7 @@ export default function TypingIndicator({ theme, testID = 'typing-indicator' }) 
   const c = theme?.colors || {};
   const bob = useBreath({ halfMs: BOB_MS, easing: Easing.inOut(Easing.sin) });
   const bobStyle = {
-    transform: [{ translateY: across(bob, 0, -2) }, { rotate: across(bob, '-4deg', '4deg') }],
+    transform: [{ translateY: bob(0, -2) }, { rotate: bob(-4, 4, 'deg') }],
   };
 
   return (

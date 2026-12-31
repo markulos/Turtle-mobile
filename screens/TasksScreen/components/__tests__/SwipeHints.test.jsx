@@ -1,7 +1,7 @@
 import React from 'react';
-import { Animated } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import SwipeHints, { HINT_BREATHS } from '../SwipeHints';
+import * as nativeLoop from '../../../../utils/nativeLoop';
 
 jest.mock('react-native-vector-icons/MaterialCommunityIcons', () => 'Icon');
 
@@ -19,8 +19,8 @@ let loops;
 beforeEach(() => {
   loops = [];
   mockScreen.focused = true;
-  jest.spyOn(Animated, 'loop').mockImplementation((animation, config) => {
-    const loop = { config, start: jest.fn(), stop: jest.fn() };
+  jest.spyOn(nativeLoop, 'repeat').mockImplementation((value, path, rounds) => {
+    const loop = { rounds, start: jest.fn(), stop: jest.fn() };
     loops.push(loop);
     return loop;
   });
@@ -39,7 +39,7 @@ test('they breathe a few times when the calendar comes to the front, and end', a
   await view.rerender(<SwipeHints active bottom={10} color="#000" />);
   expect(loops).toHaveLength(1);
   expect(loops[0].start).toHaveBeenCalled();
-  expect(loops[0].config).toEqual({ iterations: HINT_BREATHS });
+  expect(loops[0].rounds).toBe(HINT_BREATHS);
   expect(HINT_BREATHS).toBeGreaterThan(0);
 });
 

@@ -69,6 +69,8 @@ import ClaudeTurtleMark, {
 } from './ClaudeTurtleMark';
 import { SULK_MS, nextPoke } from './turtlePoke';
 import { impactHaptic } from '../utils/haptics';
+import { along, breathPath, pathOf, repeat } from '../utils/nativeLoop';
+import { useScreenFocusRef } from '../utils/useScreenFocusRef';
 
 /** Blink timing, in ms. A blink is fast to shut and a touch slower to open. */
 export const BLINK = {
@@ -219,6 +221,8 @@ const RIGHT = ['rightHand'];
 const POINT = ['pointHand'];
 
 const SOFT = Easing.inOut(Easing.sin);
+/** One breath, as a curve the native side repeats (utils/nativeLoop). */
+const BREATH = breathPath(1900, SOFT);
 const OUT = Easing.out(Easing.cubic);
 
 export default function ClaudeTurtleBuddy({
@@ -293,6 +297,12 @@ export default function ClaudeTurtleBuddy({
   // Reduce Motion. State, not a ref: every loop below has to stand down when
   // the answer comes back, and it comes back after they have started.
   const [still, setStill] = useState(false);
+  // His tab is not the one in front. Tabs stay mounted, so he went on breathing
+  // and blinking behind the others, and the end of every blink is an update of
+  // the whole app: 35 ms of JavaScript about once a second, on every other page,
+  // once the chat had been opened (2026-12-31). He holds his pose and rests.
+  const [away, setAway] = useState(false);
+  useScreenFocusRef({ onFocus: () => setAway(false), onBlur: () => setAway(true) });
   // Poked once too often. Local, because it is his business and not the
   // screen's — the header keeps its ridge and its title while he is gone.
   const [sulking, setSulking] = useState(false);
@@ -302,6 +312,12 @@ export default function ClaudeTurtleBuddy({
   const sulkTimer = useRef(null);
 
   const eyes = useMemo(() => eyeDots(size, tilt), [size, tilt]);
+
+  // One nod, at the track's own rate: up quick, down slower.
+  const bob = useMemo(() => {
+    const { up: rising, down } = bobTiming(typeof grooving === 'number' ? grooving : GROOVE.period);
+    return pathOf([[rising, 1, Easing.out(Easing.quad)], [down, 0, Easing.in(Easing.quad)]]);
+  }, [grooving]);
 
   // The right hand's trip to the mouth, in points: from where it rests to
   // where the pointing hand's fist sits. Follows `tilt` — the hands are drawn
@@ -356,19 +372,11 @@ export default function ClaudeTurtleBuddy({
   // running behind the ledge is heat for a figure nobody can see, and this
   // one sits over a blurred surface where a moving layer is not free.
   useEffect(() => {
-    if (!grooving || !shown || still) { groove.setValue(0); return undefined; }
-    const { up, down } = bobTiming(grooving === true ? GROOVE.period : grooving);
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(groove, {
-        toValue: 1, duration: up, easing: Easing.out(Easing.quad), useNativeDriver: true,
-      }),
-      Animated.timing(groove, {
-        toValue: 0, duration: down, easing: Easing.in(Easing.quad), useNativeDriver: true,
-      }),
-    ]));
+    if (!grooving || !shown || still || away) { groove.setValue(0); return undefined; }
+    const loop = repeat(groove, bob);
     loop.start();
     return () => { loop.stop(); groove.setValue(0); };
-  }, [grooving, shown, still, groove]);
+  }, [grooving, shown, still, away, groove, bob]);
 
   // ── breathing, and blinking ───────────────────────────────────────────
   useEffect(() => {
@@ -377,15 +385,15 @@ export default function ClaudeTurtleBuddy({
     // a breath every 1.9 s and a blink timer for a figure nobody can see is
     // the same heat the nodding loop above already declines to make. Nothing
     // is reset here — he keeps whatever he was mid-way through while he sinks.
-    if (!shown) return undefined;
+    if (!shown || away) return undefined;
     let alive = true;
     let timer = null;
     let running = null;
 
-    const breathing = Animated.loop(Animated.sequence([
-      Animated.timing(breath, { toValue: 1, duration: 1900, easing: SOFT, useNativeDriver: true }),
-      Animated.timing(breath, { toValue: 0, duration: 1900, easing: SOFT, useNativeDriver: true }),
-    ]));
+    // Eyes open: he may have been stopped in the middle of a blink.
+    lid.setValue(1);
+    breath.setValue(0);
+    const breathing = repeat(breath, BREATH);
     breathing.start();
 
     const blinkOnce = () => Animated.sequence([
@@ -411,7 +419,7 @@ export default function ClaudeTurtleBuddy({
       breathing.stop();
       if (running) running.stop();
     };
-  }, [still, shown, breath, lid]);
+  }, [still, shown, away, breath, lid]);
 
   // ── the pose: hand to mouth, head toward it ───────────────────────────
   useEffect(() => {
@@ -451,7 +459,7 @@ export default function ClaudeTurtleBuddy({
       return undefined;
     }
     // …and no glances or drumming from behind the ledge either.
-    if (!shown) return undefined;
+    if (!shown || away) return undefined;
     let alive = true;
     let timer = null;
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
@@ -506,7 +514,7 @@ export default function ClaudeTurtleBuddy({
       if (timer) clearTimeout(timer);
       if (running) running.stop();
     };
-  }, [posing, reading, still, shown, unit, gazeX, gazeY, nod, tap, drum]);
+  }, [posing, reading, still, shown, away, unit, gazeX, gazeY, nod, tap, drum]);
 
   // ── a poke ────────────────────────────────────────────────────────────
   const onPoke = useCallback(() => {
@@ -559,8 +567,8 @@ export default function ClaudeTurtleBuddy({
             Animated.add(
               think.interpolate({ inputRange: [0, 1], outputRange: [0, -0.8] }),
               Animated.add(
-                breath.interpolate({ inputRange: [0, 1], outputRange: [0, -0.5] }),
-                groove.interpolate({ inputRange: [0, 1], outputRange: [0, -GROOVE.lift] }),
+                along(breath, BREATH, 0, -0.5),
+                along(groove, bob, 0, -GROOVE.lift),
               ),
             ),
           ),
@@ -569,7 +577,7 @@ export default function ClaudeTurtleBuddy({
       { rotate: think.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${THINK_TILT_DEG}deg`] }) },
       { rotate: read.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${TYPE_TILT_DEG}deg`] }) },
       { rotate: nod.interpolate({ inputRange: [-1, 1], outputRange: [`${-NOD_DEG}deg`, `${NOD_DEG}deg`] }) },
-      { rotate: groove.interpolate({ inputRange: [0, 1], outputRange: ['0deg', `${GROOVE.tilt}deg`] }) },
+      { rotate: along(groove, bob, 0, GROOVE.tilt, 'deg') },
     ],
   };
   // Both hands arrive the same way: down onto the ledge, just after the face.
