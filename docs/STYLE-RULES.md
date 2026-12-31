@@ -518,6 +518,36 @@ A page WITHOUT tabs (a board opened, a settings page) is a pushed page: a 44 pt 
 - Figures on the Overview page: small caps 10.5 pt / letter-spacing 0.9 for labels, bold tabular 18 pt for the
   figure. One accent per card (the board dot).
 
+## 4c. The bars over every page: a focus block, and the song
+
+Two things follow a person around the app, and each is one row at the very top: the focus block (40,
+`components/FocusTopBar`) and, under it, the song (44, `components/MusicTopBar`). `components/FocusChrome`
+draws both and makes the room for both.
+
+- **A page never makes room for a bar itself.** FocusChrome adds their height to `useSafeAreaInsets().top`, which is
+  the number every page already starts from. A page that hangs from that number is right with no bar, one or two.
+- **A page that kept air at the top gives it to the bar.** Profile has 44 points above its card because it has no title. With
+  a bar there that air is the bar: `Math.max(screenInsets.top + 44, insets.top)`, and the card does not move.
+- **A window of its own that draws no bars** (photo viewer, editor, terminal, a full-screen Modal) reads the phone's
+  own insets: `<OutsideChrome>` around it, or `useScreenInsets()`. Otherwise it leaves a gap with nothing in it.
+- **A page inside a Modal draws the bars again** (`FocusBarOverlay`), and there the song's name does not open the player,
+  which would open underneath.
+- **A bar says the same on every page.** What only one page knows (the Music page's list) may improve it, never
+  decide what is there: the second line and the live keys need an answer without it.
+- **It comes and goes in one move** (260 ms, the page and the bar together) and waits 320 ms after a tab change, so
+  opening a tab is never two things at once. What ticks on it (how far the song is) is a native value fed by the clock.
+- The closed player is the bar unless the person chose the ball or nothing in Settings, Music. The ball explains itself once,
+  the first time it is seen, on a card with three lines and one key (`components/BallHint`). A gesture nobody can see
+  needs that: hold to pause has no key of its own.
+
+## 4d. Where there can be a picture, there is one
+
+- A row that stands for pictures or songs shows one: a playlist its covers (one, or four, never two or three;
+  `PlaylistSleeve`), a board its first photo, a song its cover, a file its first page. The glyph is for what has none.
+- **Nothing to show is not a black square.** The pond gives every file a thumbnail address, also those it could not draw. A
+  song's rule is `trackCoverUri`, a file's is `pictureOf`: a picture without a blurhash is no picture.
+- The picture comes after the words and never moves them: its square is there from the first frame.
+
 ## 5. Inputs
 
 - An inline `TextInput` in an icon row: explicit `height`, `paddingVertical: 0`,
@@ -576,6 +606,11 @@ A page WITHOUT tabs (a board opened, a settings page) is a pushed page: a 44 pt 
 - Never animate a layout prop (`height`, `width`, `padding`) on the JS thread; use a transform, or
   a Reanimated shared value if the layout genuinely has to move.
 - Sheets enter in 240 ms ease-out-cubic and leave in 200 ms ease-in-quad.
+
+- **Something sent answers in the place it was sent from**, once, in under half a second (`utils/sentMotion`): the arrow
+  flies off the key, the message rises into its place, a heart or a download pops when it turns on, a sheet shows its tick
+  before it closes. All on the native driver, nothing that repeats, and nothing at all under Reduce Motion. Only what was
+  JUST made moves: old rows that scroll into view do not. A spinner appears only when the answer takes over 400 ms.
 
 ## 7. State and data
 
