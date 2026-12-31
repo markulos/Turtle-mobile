@@ -41,6 +41,13 @@ export const formatBoardItemLabel = (count) => {
   return `${safe} item${safe === 1 ? '' : 's'}`;
 };
 
+/**
+ * How many there are of what is on screen, or null while nobody knows. `of` says
+ * which board (and filters) the pond counted: the last board's number is not a
+ * first guess at this one's. An empty board used to open on "36,512 Items".
+ */
+export const totalFor = (total, of) => (total && total.of === of ? total.count : null);
+
 // Single string, used for the accessibility label and by any caller that wants
 // one blob. The CARD renders itemLabel and recency separately so the count and
 // the age can carry different weights, as in the reference design.
@@ -98,7 +105,10 @@ export const buildPhotoVaultBoards = ({
       // A music board counts in TRACKS. The word is the quietest half of the
       // indicator and the one that is always read: it sits where the item
       // count already was, so it costs no room and no second glance.
-      const itemLabel = isMusic ? formatTrackLabel(trackCount) : formatBoardItemLabel(count);
+      // A name the pond has not counted (it came from a tag on a loaded photo, or
+      // the counts are still on their way) says nothing. "0 items" is an answer.
+      const counted = Object.prototype.hasOwnProperty.call(objectMap(countsByName), name);
+      const itemLabel = isMusic ? formatTrackLabel(trackCount) : counted ? formatBoardItemLabel(count) : ' ';
       const recency = formatBoardRecency(latestDate, now);
       return {
         name,

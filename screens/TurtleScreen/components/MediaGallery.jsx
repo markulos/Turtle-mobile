@@ -147,6 +147,7 @@ import SharedBoardPage from './SharedBoardPage';
 import {
   buildPhotoVaultBoards, keepSameBoards,
   formatBoardMetadata,
+  totalFor,
   normalizeAlbumsPayload,
 } from '../../../utils/photoVaultBoards';
 // A board whose every item is audio is a PLAYLIST — the pond models both as
@@ -517,12 +518,9 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // === PAGINATION STATE ===
   const [hasMoreUploads, setHasMoreUploads] = useState(true);
   const [uploadOffset, setUploadOffset] = useState(0);
-  const [globalUploadsTotal, setGlobalUploadsTotal] = useState(0);
-  // Whether the server has answered yet. Until it has, 0 means "not asked",
-  // and the All Photos card must not print it as a count: on a cold open it
-  // read "0 items" over a library of 33,000 for half a second (iPhone 13,
-  // 2026-12-11).
-  const [globalUploadsTotalKnown, setGlobalUploadsTotalKnown] = useState(false);
+  // The pond's own count, and what it was counted for: { of: boardKey, count }.
+  // Read it through `shownTotal` (null = not answered yet for what is on screen).
+  const [uploadsTotal, setUploadsTotal] = useState(null);
   const LIMIT = 60; // Micro-batching for zero-stutter appends
 
   // === VIEWER STATE ===
@@ -1784,6 +1782,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
   // otherwise close over a stale board name.
   const selectedAlbumRef = useRef(selectedAlbum);
   selectedAlbumRef.current = selectedAlbum;
+  const boardKey = `${selectedAlbum}|${filterSignature}`;
+  const boardKeyRef = useRef(boardKey);
+  boardKeyRef.current = boardKey;
+  const shownTotal = totalFor(uploadsTotal, boardKey);
+  // The All Photos card keeps the library's number while a board is open.
+  const libraryTotalRef = useRef(null);
+  if (selectedAlbum === 'All' && shownTotal != null) libraryTotalRef.current = shownTotal;
+  const libraryTotal = libraryTotalRef.current;
 
   // Does the open board have a live public link? Drives the header's "on the
   // web" cue. Declared here, after selectedAlbum — liveAlbums is filled far
@@ -1916,13 +1922,13 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       name: 'All Photos',
       covers,
       heroHiRes,
-      count: globalUploadsTotal,
-      metadata: formatBoardMetadata(globalUploadsTotal, 0),
+      count: libraryTotal ?? 0,
+      metadata: formatBoardMetadata(libraryTotal ?? 0, 0),
       // A blank line, not no line: the caption keeps its height, so the doors
       // under the card do not shift when the real count lands.
-      ...(globalUploadsTotalKnown ? null : { itemLabel: ' ' }),
+      ...(libraryTotal != null ? null : { itemLabel: ' ' }),
     };
-  }, [uploadItems, globalUploadsTotal, globalUploadsTotalKnown]);
+  }, [uploadItems, libraryTotal]);
 
 
 
@@ -2743,6 +2749,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       
       const currentOffset = isRefresh ? 0 : uploadOffset;
       const epoch = galleryEpochRef.current;
+      const of = boardKeyRef.current;
       // sortBy=original orders by the photo's TAKEN date (Google-Photos style),
       // so the month/year timeline spans the real capture history instead of
       // the upload date (which clusters at import time for a bulk-uploaded
@@ -2761,8 +2768,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
 
       if (response.success) {
         // Safely capture the true total count from the server response
-        setGlobalUploadsTotal(response.pagination?.total || response.total || response.items?.length || 0);
-        setGlobalUploadsTotalKnown(true);
+        setUploadsTotal({ of, count: response.pagination?.total || response.total || response.items?.length || 0 });
         
         if (isRefresh) {
           // Pure refresh - just set the items. FOLDED IN (utils/softReload):
@@ -2880,13 +2886,14 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
       // ANY filter moved while the request was in flight — not just the sort
       // basis, which is all this used to check.
       const filtersAtRequest = filtersRef.current;
+      const of = boardKeyRef.current;
       const r = await api.get(buildGalleryUrl({ ...filtersAtRequest, q: '' }, {
         limit: win, offset: 0, album: selectedAlbum, kind,
       }));
-      if (filtersRef.current !== filtersAtRequest) return;
+      // …or if another board was opened: its rows are not these.
+      if (filtersRef.current !== filtersAtRequest || boardKeyRef.current !== of) return;
       if (r?.success) {
-        setGlobalUploadsTotal(r.pagination?.total || r.total || r.items?.length || 0);
-        setGlobalUploadsTotalKnown(true);
+        setUploadsTotal({ of, count: r.pagination?.total || r.total || r.items?.length || 0 });
         // FOLDED IN, not swapped in. Most of these refetches are prompted by
         // a `media:updated` for a row that is not even in this window, and
         // the answer is the list already on screen under new object
@@ -5066,7 +5073,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     const now = {
       sparseVersion, uploadItems, uploadTimeline, loading, refreshing, isPaginating,
       selectedMedia, isSelectMode, selectedGridItems, activeTab, hasMoreUploads,
-      uploadOffset, globalUploadsTotal, facets, gridCols, theme, vaultHeaderH,
+      uploadOffset, uploadsTotal, facets, gridCols, theme, vaultHeaderH,
       mediaVersion, albumCovers, globalAlbums, filters,
     };
     const before = galleryRenderCauseRef.current.seen;
@@ -6620,8 +6627,10 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                     <View style={[styles.bottomContainer, { paddingBottom: 16 }]}>
                     <View style={styles.countContainer}>
                       <Text style={[styles.countText, { color: theme.colors.textSecondary }]}>
-                        {activeTab === 'uploads' && globalUploadsTotal > 0
-                          ? `${globalUploadsTotal.toLocaleString()} Items`
+                        {activeTab === 'uploads' && shownTotal == null
+                          ? ' '
+                          : activeTab === 'uploads' && shownTotal > 0
+                          ? `${shownTotal.toLocaleString()} ${shownTotal === 1 ? 'Item' : 'Items'}`
                           : photoCount > 0 && videoCount > 0
                             ? `${photoCount} Photos, ${videoCount} Videos`
                             : photoCount > 0 ? `${photoCount} ${photoCount === 1 ? 'Photo' : 'Photos'}`
@@ -6713,7 +6722,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
             facets={facets}
             resultCount={uploadDisplayItems.length}
             totalCount={selectedAlbum === 'All'
-              ? (uploadTimeline.total || globalUploadsTotal)
+              ? (uploadTimeline.total || shownTotal || 0)
               : albumCounts[selectedAlbum]}
             autoFocusSearch={filterSheetFocusSearch}
             // Clear the floating dock, not just the home indicator. This was

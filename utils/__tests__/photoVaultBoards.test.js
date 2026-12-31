@@ -2,6 +2,7 @@ import {
   keepSameBoards,
   buildPhotoVaultBoards,
   formatBoardMetadata,
+  totalFor,
   formatBoardRecency,
   normalizeAlbumsPayload,
   normalizeBoardSearch,
@@ -110,6 +111,24 @@ describe('photoVaultBoards', () => {
       latestDate: 0,
       metadata: '0 items',
     })]);
+  });
+
+  // Instagram, 2026-12-30: seven videos, and the card said "0 items". The name
+  // came from a tag on a loaded photo; the pond had never counted it.
+  test('a board nobody has counted yet says nothing, and one counted empty says 0', () => {
+    const [counted, uncounted] = buildPhotoVaultBoards({
+      names: ['Empty', 'instagram'], countsByName: { Empty: 0 }, sortMode: 'alphabetical', now: NOW,
+    });
+    expect([counted.itemLabel, counted.metadata]).toEqual(['0 items', '0 items']);
+    expect([uncounted.itemLabel.trim(), uncounted.metadata.trim()]).toEqual(['', '']);
+  });
+
+  test('a total answers only for the board it was counted for', () => {
+    const total = { of: 'All', count: 36512 };
+    expect(totalFor(total, 'All')).toBe(36512);
+    expect(totalFor(total, 'Job search')).toBeNull();
+    expect(totalFor({ of: 'Job search', count: 0 }, 'Job search')).toBe(0);
+    expect(totalFor(null, 'All')).toBeNull();
   });
 
   test('normalizes current and older /media/albums payloads', () => {
