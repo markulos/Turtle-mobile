@@ -3748,6 +3748,10 @@ export default function MusicVault({
             onScroll={noteBarScroll}
             scrollEventThrottle={16}
             data={shownPlaylists}
+            // The field above filters it: a drag lowers the keyboard, and the
+            // first press on a playlist opens it.
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
             keyExtractor={(name) => name}
             renderItem={renderPlaylistRow}
             contentContainerStyle={{ paddingBottom: listPadBottom }}

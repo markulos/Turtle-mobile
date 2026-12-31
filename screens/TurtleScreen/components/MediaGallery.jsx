@@ -6580,7 +6580,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
                 stride={2}
                 // Drag-to-dismiss the keyboard when scrolling the grid
                 // while the per-tab search input is up.
-                keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+                keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
                 // --- DOUBLE-FLIP WORKAROUND ---
                 // scaleY(-1): inverts vertically so newest sits at the BOTTOM

@@ -609,6 +609,7 @@ export default function VaultShareSheet({ visible, subject, api, theme, onClose,
         <ScrollView
           style={s.scroll}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           {...SCROLL_INDICATOR}
           {...scrollProps}
         >

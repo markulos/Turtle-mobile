@@ -506,6 +506,7 @@ export default function FolderPage({ visible, parent, onClose, onOpenFolder, onO
             // all. Worth trying on a phone, not worth guessing at.
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); try { await refresh(); } finally { setRefreshing(false); } }} tintColor={c.textSecondary} />}
             keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
             {...SCROLL_INDICATOR}
             indicatorStyle={theme.mode === 'dark' ? 'white' : 'default'}
           />

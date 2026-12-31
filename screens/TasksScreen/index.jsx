@@ -3738,11 +3738,10 @@ export default function TasksScreen() {
             // mount; with the agenda's order FROZEN between boundaries there
             // is no relocation case left to toggle it off for, and FlashList
             // pauses its own offset correction during scrollToIndex jumps.
-            // Drag-to-dismiss the keyboard (iMessage-style) when the
-            // user scrolls a task list with the search keyboard up.
-            // Without these props the keyboard sticks and the user has
-            // no obvious gesture to close it.
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            // The drag itself lowers the keyboard, as on every other list
+            // (STYLE-RULES 4): 'interactive' waits until the finger is down
+            // at the keys, so an ordinary scroll left them over the tasks.
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             // Scrolling still carries NO fill logic — fills are
             // visibility-driven. It tracks the offset for the keyboard-scroll
@@ -4319,7 +4318,7 @@ export default function TasksScreen() {
             ref={boardsListRef}
             sections={collapsible.groupedData}
             keyExtractor={(item, index) => (item ? `${item.id || index}` : `board-section-${index}`)}
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             stickySectionHeadersEnabled={false}
             onScroll={(e) => { boardsScrollY.current = e.nativeEvent.contentOffset.y; }}

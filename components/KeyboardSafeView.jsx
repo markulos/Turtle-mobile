@@ -31,6 +31,7 @@ export const KeyboardSafeScreen = ({
     style={[styles.screen, style]}
     contentContainerStyle={[styles.screenContent, contentContainerStyle]}
     keyboardShouldPersistTaps="handled"
+    keyboardDismissMode="on-drag"
     enableOnAndroid={enableOnAndroid}
     extraScrollHeight={Platform.OS === 'ios' ? 40 : extraScrollHeight}
     enableResetScrollToCoords={false}
@@ -54,6 +55,7 @@ export const KeyboardSafeModal = ({
       style={[styles.modalScroll, style]}
       contentContainerStyle={[styles.modalContent, contentContainerStyle]}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       enableOnAndroid={true}
       extraScrollHeight={Platform.OS === 'ios' ? 80 : 120}
       enableResetScrollToCoords={false}
@@ -120,15 +122,11 @@ export function DismissKeyboardView({ children, style }) {
 
 /**
  * Spread these props onto any scrollable container (ScrollView /
- * FlatList / SectionList / FlashList) to enable the iMessage-style
- * "drag down to dismiss keyboard" + "taps on other elements pass
- * through" combo.
+ * FlatList / SectionList / FlashList) for the house rule: a drag lowers the
+ * keyboard, and taps on other elements pass through.
  *
- *   keyboardDismissMode:
- *     iOS 'interactive'  — keyboard follows the user's drag finger
- *     Android 'on-drag'  — keyboard hides as soon as the drag begins
- *     (iOS 'interactive' isn't supported on Android — falls back to
- *      'on-drag' there.)
+ *   keyboardDismissMode 'on-drag': the keyboard goes as the drag begins, on
+ *     both platforms (STYLE-RULES 4).
  *
  *   keyboardShouldPersistTaps='handled':
  *     A tap on a child onPress handler runs AND the keyboard dismisses

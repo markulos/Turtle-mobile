@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Modal,
   Animated,
+  Keyboard,
   PanResponder,
   Dimensions,
   StyleSheet,
@@ -31,6 +32,15 @@ const EDGE_ZONE_PX = BACK_SWIPE_ZONE_PX;
 // fast enough.
 const COMMIT_DX = SCREEN_W * 0.3;
 const COMMIT_VX = 0.5;
+// A flick back to the left as the finger lets go is a change of mind, however
+// far the page had come. iOS reads its own back swipe the same way.
+const CANCEL_VX = -0.3;
+
+/** Does a back drag that ends here close the page? `dx` in points, `vx` in points a ms. */
+export function backSwipeCloses(dx, vx) {
+  if (vx < CANCEL_VX) return false;
+  return dx > COMMIT_DX || vx > COMMIT_VX;
+}
 
 /**
  * EdgeSwipePage — an Instagram-style pushed PAGE (vs a sheet). It's a
@@ -138,11 +148,16 @@ export default function EdgeSwipePage({ visible, onClose, children, overlay = fa
             Math.abs(g.dx) > Math.abs(g.dy) * 1.5
           );
         },
+        // The page is leaving, so the keyboard leaves with it. Without this it
+        // stood still over a page sliding out from under it, and only went once
+        // the field it belonged to had been taken apart. A page let go of
+        // before it closed is one press away from having it back.
+        onPanResponderGrant: () => { Keyboard.dismiss(); },
         onPanResponderMove: (_, g) => {
           tx.setValue(Math.max(0, g.dx));
         },
         onPanResponderRelease: (_, g) => {
-          if (g.dx > COMMIT_DX || g.vx > COMMIT_VX) {
+          if (backSwipeCloses(g.dx, g.vx)) {
             // Continue the motion straight off the right edge from EXACTLY where
             // the finger let go — don't wait for the parent's `visible`
             // round-trip to start the exit (that left a frame of stall

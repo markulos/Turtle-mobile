@@ -191,7 +191,9 @@ export default function TaskFinderOverlay({
             style={s.list}
             contentContainerStyle={s.listContent}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="none"
+            // Reading the results is what a drag here is for, and the keys
+            // cover half of them: down they go. The words stay in the field.
+            keyboardDismissMode="on-drag"
             testID="finder-overlay-list"
           >
             {trimmed.length === 0 ? (

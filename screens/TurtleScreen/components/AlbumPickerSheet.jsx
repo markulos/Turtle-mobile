@@ -210,6 +210,7 @@ export default function AlbumPickerSheet({
           keyExtractor={(a) => a.name}
           style={styles.list}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           ItemSeparatorComponent={() => <View style={[styles.sep, { backgroundColor: c.border }]} />}
           ListEmptyComponent={(
             <Text style={[styles.empty, { color: c.textTertiary }]}>

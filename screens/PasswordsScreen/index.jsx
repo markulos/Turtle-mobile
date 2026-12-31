@@ -262,6 +262,10 @@ export default function PasswordsScreen({ onBack }) {
           windowing for. */}
       <FlatList {...SCROLL_INDICATOR}
         style={styles.list}
+        // The search field above and the forms inside it: a drag lowers the
+        // keyboard, and a press on a row is a press the first time.
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         // Clears the floating tab bar, which no longer reserves space.
         contentContainerStyle={[styles.listContent, { paddingBottom: tabBarHeight + 24 }]}
         data={filteredEntries}

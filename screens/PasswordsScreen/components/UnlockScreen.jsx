@@ -221,7 +221,7 @@ export const UnlockScreen = ({
 
   return (
     <View style={styles.container}>
-      <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <ScrollView {...SCROLL_INDICATOR} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
         <View style={styles.content}>
           <View style={styles.iconContainer}>
             <Icon

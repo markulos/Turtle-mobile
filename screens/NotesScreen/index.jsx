@@ -3985,6 +3985,7 @@ export function ComposerModal({
               <ScrollView
                 contentContainerStyle={[styles.settingsBody, { paddingBottom: 28 + dockH }]}
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 showsVerticalScrollIndicator={false}
               >
           {/* Mode toggle — note / todo / feedback */}

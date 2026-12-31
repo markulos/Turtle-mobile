@@ -950,6 +950,9 @@ function FocusPage({
       showsVerticalScrollIndicator={false}
       // All of it stays mounted, three screens of it: see OverviewPage.
       removeClippedSubviews
+      // Two fields live on it, the parked thought and the search over tasks.
+      keyboardDismissMode="on-drag"
+      keyboardShouldPersistTaps="handled"
       testID="focus-page"
     >
       {/* The countdown, the bar, and the one control that matters. */}

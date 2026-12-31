@@ -712,6 +712,7 @@ export default function TrackActionsSheet({
             <Animated.ScrollView
               style={[styles.playlistScroll, { maxHeight: listMaxH }]}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               {...SCROLL_INDICATOR}
               {...scrollProps}
             >
@@ -854,6 +855,7 @@ export default function TrackActionsSheet({
             <Animated.ScrollView
               style={[styles.playlistScroll, { maxHeight: listMaxH }]}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               {...SCROLL_INDICATOR}
               {...scrollProps}
             >
