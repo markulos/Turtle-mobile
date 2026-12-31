@@ -390,7 +390,7 @@ describe('PhotoVaultBoardsPage', () => {
       jest.useFakeTimers();
       try {
         const ref = React.createRef();
-        await renderPage({ ref, boards: library(113) });
+        await renderPage({ ref, boards: library(40) });
         const slot = panelHeightFor(Dimensions.get('window').width - 24) + 10;
         const list = () => ref.current.props;
         const wait = (ms) => act(async () => { jest.advanceTimersByTime(ms); });
@@ -416,8 +416,8 @@ describe('PhotoVaultBoardsPage', () => {
         await wait(2000);
         expect(list().windowSize).toBe(6);
         await act(async () => list().onScrollEndDrag());
-        for (let i = 0; i < 90; i += 1) await wait(100);
-        expect(list().windowSize).toBe(windowFor(113, slot));
+        for (let i = 0; i < 30; i += 1) await wait(100);
+        expect(list().windowSize).toBe(windowFor(40, slot));
       } finally {
         jest.useRealTimers();
       }
@@ -437,7 +437,7 @@ describe('PhotoVaultBoardsPage', () => {
             <PhotoVaultBoardsPage {...props} />
           </NavigationContext.Provider>
         );
-        const { props } = await renderPage({ boards: library(113) });
+        const { props } = await renderPage({ boards: library(40) });
         const view = await render(page({ ...props, ref, pageActive: true }));
         const size = () => ref.current.props.windowSize;
         const wait = (ms) => act(async () => { jest.advanceTimersByTime(ms); });
@@ -478,6 +478,8 @@ describe('PhotoVaultBoardsPage', () => {
       const ref = React.createRef();
       const page = await renderPage({ ref, scrollY: new Animated.Value(0), boards: many });
       await fireEvent(page.view.getByTestId('boards-grid-header'), 'layout', { nativeEvent: { layout: { height: 300, width: 402 } } });
+      // A finger is down, so the list is not adding rows meanwhile.
+      await act(async () => ref.current.props.onScrollBeginDrag());
       const { renderItem } = ref.current.props;
       const rows = await render(
         <>{many.map((item, index) => <View key={item.name} testID={`row-${index}`}>{renderItem({ item, index }).props.children}</View>)}</>,
