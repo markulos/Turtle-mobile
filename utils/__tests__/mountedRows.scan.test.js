@@ -16,6 +16,7 @@ const KEEPS_ALL = [
   ['screens/NotesScreen/index.jsx', 'ListEmptyComponent={empty}'],
   ['screens/TurtleScreen/components/PhotoVaultBoardsPage.jsx', 'windowSize={panels'],
   ['screens/TurtleScreen/components/MusicVault.jsx', 'removeClippedSubviews'],
+  ['screens/TurtleScreen/components/FilesVault/FilesVault.jsx', 'testID="files-scroll"'],
   ['screens/TasksScreen/components/CalendarView.jsx', 'windowSize={13}'],
 ];
 

@@ -535,8 +535,12 @@ export default function FilesVault({ topInset = 0, bottomInset = 0, searchTopIns
       <Animated.View style={[styles.lift, { marginBottom: -lift }, search.liftStyle]}>
         {loading && !data ? <ActivityIndicator style={{ marginTop: 40 }} color={c.textSecondary} /> : (
           <Animated.ScrollView
+            testID="files-scroll"
             onScroll={onScroll}
             scrollEventThrottle={16}
+            // Every folder stays mounted here, and iOS visits every mounted row
+            // on every update of ANY page unless told to skip the hidden ones.
+            removeClippedSubviews
             contentContainerStyle={[
               // ONE SHAPE, searching or not: the root is a list now, so results
               // are the same rows in the same place rather than a grid rearranging

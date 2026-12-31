@@ -9,6 +9,7 @@ import { useTheme } from '../../../context/ThemeContext';
 import { itemTypeOf, formatDueDate } from '../utils/taskHelpers';
 import notchGeometry from '../../../utils/notchProfile';
 import { tapHaptic } from '../../../utils/haptics';
+import { useLiveSelector, useLiveValue } from '../../../utils/liveValue';
 import TaskCountdownBadge from './TaskCountdownBadge';
 import { HatchBackdrop } from './HatchBackdrop';
 import { boardCardPalette } from '../utils/cardPalette';
@@ -1212,3 +1213,26 @@ export const TimelineTaskRow = ({ item, onPress, onLongPress, onToggleComplete, 
     </Animated.View>
   );
 };
+
+/**
+ * A row that knows by itself whether the mark is on it.
+ *
+ * `markedId` is a live value (utils/liveValue) holding the id of the row under
+ * the mark. Each row asks "is it me?", so when the mark moves on, the row it
+ * left and the row it reached render, and nothing else on the screen does.
+ */
+export const MarkedTaskRow = ({ markedId, ...row }) => {
+  const id = row.item?.id;
+  const active = useLiveSelector(markedId, (on) => !!on && on === id);
+  return <TimelineTaskRow {...row} active={active} />;
+};
+
+/** The pointer, reading what it shows the same way: `mark` is four live values. */
+export const LiveTimelinePointer = ({ mark, ...rest }) => (
+  <TimelinePointer
+    {...rest}
+    label={useLiveValue(mark.label)}
+    scrubbing={useLiveValue(mark.scrubbing)}
+    beat={useLiveValue(mark.beat)}
+  />
+);

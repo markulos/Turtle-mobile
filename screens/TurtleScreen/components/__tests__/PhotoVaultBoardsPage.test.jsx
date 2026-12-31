@@ -2,6 +2,7 @@ import React from 'react';
 import { Animated, Dimensions, Keyboard, StyleSheet } from 'react-native';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { NavigationContext } from '@react-navigation/native';
 import PhotoVaultBoardsPage from '../PhotoVaultBoardsPage';
 import { panelHeightFor, picturesHeightFor } from '../PhotoVaultBoardCard';
 
@@ -407,6 +408,49 @@ describe('PhotoVaultBoardsPage', () => {
         await act(async () => list().onScrollEndDrag());
         for (let i = 0; i < 60; i += 1) await wait(100);
         expect(list().windowSize).toBe(41);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    test('nothing is built while another page or another tab is in front', async () => {
+      jest.useFakeTimers();
+      try {
+        const ref = React.createRef();
+        const told = {};
+        const nav = {
+          isFocused: () => true,
+          addListener: (name, fn) => { told[name] = fn; return () => {}; },
+        };
+        const page = (props) => (
+          <NavigationContext.Provider value={nav}>
+            <PhotoVaultBoardsPage {...props} />
+          </NavigationContext.Provider>
+        );
+        const { props } = await renderPage();
+        const view = await render(page({ ...props, ref, pageActive: true }));
+        const size = () => ref.current.props.windowSize;
+        const wait = (ms) => act(async () => { jest.advanceTimersByTime(ms); });
+        await wait(300);
+        expect(size()).toBe(6);
+
+        // Off to the Planner: it stops where it is, whatever the list says…
+        await act(async () => told.blur());
+        await act(async () => ref.current.props.onMomentumScrollEnd());
+        await wait(3000);
+        expect(size()).toBe(6);
+        // …and carries on when the Library is back.
+        await act(async () => told.focus());
+        await wait(300);
+        expect(size()).toBe(7);
+
+        // The same for a board opened over it, or Music beside it.
+        await view.rerender(page({ ...props, ref, pageActive: false }));
+        await wait(3000);
+        expect(size()).toBe(7);
+        await view.rerender(page({ ...props, ref, pageActive: true }));
+        await wait(300);
+        expect(size()).toBe(8);
       } finally {
         jest.useRealTimers();
       }

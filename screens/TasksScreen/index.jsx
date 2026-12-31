@@ -153,7 +153,6 @@ import {
   TaskForm,
   TaskDetail,
   TaskItem,
-  TimelineTaskRow,
   UNIFORM_CARD_H,
   SectionHeader,
   CalendarView,
@@ -161,7 +160,7 @@ import {
 // The x the agenda's thread is drawn at — shared with the rows so the
 // dividers' segments and the rows' segments are one line.
 import {
-  RAIL_ABS_X, RAIL_W, threadColor, TimelineGutter, TimelinePointer,
+  RAIL_ABS_X, RAIL_W, threadColor, TimelineGutter, LiveTimelinePointer, MarkedTaskRow,
   // The band's width and the card column's left edge — the agenda's own chrome
   // aligns to these so it clears the gutter and matches the rows exactly.
   GUTTER_W, MARGIN_EDGE_X, CARD_COL_X, ROW_PAD,
@@ -171,7 +170,7 @@ import {
   setScrubbing as setGutterScrubbing,
 } from './components/TimelineTaskRow';
 import { clockLabel } from './components/ScheduleCard';
-// `pointerLabel` is aliased: the screen already has state by that name.
+import { createLiveValue } from '../../utils/liveValue';
 import { indexAtContentY, dayKeyAt, pointerParts, activeRowIdAt, markContentY, virtualLeadFor, nearestCardCenter, magnetPull } from './utils/timelinePointer';
 import { VIEW_PAGES, DEFAULT_VIEW, VIEW_SEGMENTS, viewIndex, viewAtOffset } from './utils/viewPages';
 import { buildTaskIndex } from './utils/taskSearch';
@@ -2175,16 +2174,19 @@ export default function TasksScreen() {
   agendaVirtualLeadRef.current = agendaVirtualLead;
   const pointerTopRef = useRef(pointerTop);
   pointerTopRef.current = pointerTop;
-  const [pointerLabel, setPointerLabel] = useState(null);
-  // The row the mark is on. State rather than a ref because the list has to
-  // re-render to move the emphasis — but it changes once per row you pass, not
-  // once per frame, and the DIMMING of the others is a shared animated value
-  // that costs no render at all (see scrubDim).
-  const [activeRowId, setActiveRowId] = useState(null);
-  const [scrubbing, setScrubbing] = useState(false);
-  // Bumped on each day crossing — the pointer springs on the change, so the
-  // kick and the buzz land on the same frame.
-  const [dayBeat, setDayBeat] = useState(0);
+  // What the mark reads, OUTSIDE this screen's state (utils/liveValue). Each of
+  // these moves while the list is moving: as state they rendered this whole
+  // screen, and every row on it, once for every row that passed, and the JS
+  // thread was busy 900 ms of every second of a fling (iPhone 13, 2026-12-31).
+  // Now the pointer and the two rows whose answer changed are what renders.
+  const [mark] = useState(() => ({
+    label: createLiveValue(null),
+    rowId: createLiveValue(null),
+    scrubbing: createLiveValue(false),
+    // Bumped on each day crossing — the pointer springs on the change, so the
+    // kick and the buzz land on the same frame.
+    beat: createLiveValue(0),
+  }));
   // `armed` keeps the FIRST resolution silent: landing on the agenda is not a
   // day crossing, and buzzing on mount would be a phantom.
   const pointerRef = useRef({ dateKey: null, label: null, armed: false, activeId: null });
@@ -2193,7 +2195,7 @@ export default function TasksScreen() {
   // than closing over it so it never has to be rebuilt as the list changes.
   const agendaRef = useRef(agenda.items);
   agendaRef.current = agenda.items;
-  // Mirrors `scrubbing` so the handler can tell "already open" without
+  // Mirrors `mark.scrubbing` so the handler can tell "already open" without
   // depending on state it may not have re-rendered with yet.
   const scrubbingRef = useRef(false);
   // Is a finger on the agenda RIGHT NOW? Not "is it scrolling" — a finger
@@ -2317,7 +2319,7 @@ export default function TasksScreen() {
       // Subtle tick on every new day the timeline crosses.
       if (pointerRef.current.armed) {
         selectionHaptic();
-        setDayBeat((b) => b + 1);
+        mark.beat.set(mark.beat.get() + 1);
       }
       pointerRef.current.dateKey = dateKey;
       pointerRef.current.armed = true;
@@ -2330,15 +2332,15 @@ export default function TasksScreen() {
     const activeId = activeRowIdAt(items, hit, pointerRef.current.activeId);
     if (activeId !== pointerRef.current.activeId) {
       pointerRef.current.activeId = activeId;
-      setActiveRowId(activeId);
+      mark.rowId.set(activeId);
     }
-    // Only ever setState when the printed string actually changes — this runs
-    // on every scroll frame.
+    // Only when the printed string actually changes — this runs on every
+    // scroll frame.
     if (label !== pointerRef.current.label) {
       pointerRef.current.label = label;
-      setPointerLabel({ ...parts, offsetDays });
+      mark.label.set({ ...parts, offsetDays });
     }
-  }, [timeFormat]);
+  }, [timeFormat, mark]);
 
   /**
    * Close the pointer: the mark, the readout and the band headers go.
@@ -2355,14 +2357,14 @@ export default function TasksScreen() {
     scrubTimer.current = setTimeout(() => {
       scrubbingRef.current = false;
       setGutterScrubbing(false);
-      setScrubbing(false);
+      mark.scrubbing.set(false);
       // Let the emphasis go with the scrub. `scrubDim` returns to 1 on its
       // own, but the bold title would otherwise stay on whichever row the
       // mark happened to stop over.
       pointerRef.current.activeId = null;
-      setActiveRowId(null);
+      mark.rowId.set(null);
     }, 650);
-  }, []);
+  }, [mark]);
 
   // A scroll opens the pointer (and hands it the margin, see `scrubFade`);
   // going quiet for a beat closes it again.
@@ -2376,11 +2378,11 @@ export default function TasksScreen() {
     if (!scrubbingRef.current) {
       scrubbingRef.current = true;
       setGutterScrubbing(true);
-      setScrubbing(true);
+      mark.scrubbing.set(true);
     }
     armScrubClose();
     resolvePointer();
-  }, [resolvePointer, armScrubClose]);
+  }, [resolvePointer, armScrubClose, mark]);
 
   /**
    * A finger is on the agenda — touching it, not necessarily scrolling it.
@@ -3679,13 +3681,9 @@ export default function TasksScreen() {
             key={agendaScopeKey}
             ref={listRef}
             data={agenda.items}
-            // LOAD-BEARING. `renderItem` closes over `activeRowId` to mark the
-            // row under the pointer, but the list recycles cells and will not
-            // re-run renderItem just because a closed-over value changed — so
-            // without this every row keeps the `active={false}` it was first
-            // rendered with, and the card under the mark dims along with all
-            // the others instead of standing at full strength.
-            extraData={activeRowId}
+            // No `extraData` for the row under the mark: each row asks for
+            // itself (MarkedTaskRow), so passing one renders two rows rather
+            // than all of them.
             keyExtractor={(item, index) => (item ? `${item.__past ? 'past-' : ''}${item.__upcoming ? 'upcoming-' : ''}${item.id || index}` : `cell-${index}`)}
             // Recycling pools by cell shape — the FlashList (chat-grade) win.
             getItemType={(item) => {
@@ -3818,12 +3816,12 @@ export default function TasksScreen() {
               // ── Rows. Past = `uniform` (fixed footprint, swaps invisible);
               // upcoming = natural height. ─────────────────────────────────
               return (
-                <TimelineTaskRow
+                <MarkedTaskRow
                   uniform={!!item.__past}
-                  // The row under the mark. Only ever true for one row, and
-                  // only while a scrub is in flight — `scrubDim` rests at 1,
-                  // so a still list shows no emphasis at all.
-                  active={!!activeRowId && item.id === activeRowId}
+                  // Which row the mark is on. Only ever one, and only while a
+                  // scrub is in flight — `scrubDim` rests at 1, so a still
+                  // list shows no emphasis at all.
+                  markedId={mark.rowId}
                   item={item}
                   onPress={openDetail}
                   onLongPress={openEditForm}
@@ -3901,13 +3899,7 @@ export default function TasksScreen() {
               without ever catching a scroll. Needs the list measured first —
               its position is a fraction of that height. */}
           {agenda.items.length > 0 && listH > 0 && (
-            <TimelinePointer
-              theme={theme}
-              label={pointerLabel}
-              scrubbing={scrubbing}
-              beat={dayBeat}
-              top={pointerTop}
-            />
+            <LiveTimelinePointer theme={theme} mark={mark} top={pointerTop} />
           )}
           {/* Cold-load skeleton for the Upcoming agenda — a fading overlay that
               cross-fades to the real rows the moment /tasks resolves (see

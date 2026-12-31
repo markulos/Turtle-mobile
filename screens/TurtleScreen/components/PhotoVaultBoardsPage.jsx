@@ -19,6 +19,7 @@ import PhotoVaultBoardCard, { panelHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { useStableHandler } from '../../../utils/useStableHandler';
+import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { insetRule, listGlyphInk } from '../../../utils/surfaceDepth';
 import {
@@ -102,6 +103,10 @@ const LIST_WINDOW = 41;
  * Measured on an iPhone 13 with 113 boards: all of them in one go froze the
  * page for 811 ms, and building from the moment it opened ran the first
  * seconds' flings at 26 to 42 frames a second in tens, 40 to 51 in threes.
+ *
+ * And only while it is the page in front. Growing takes about ten seconds, and
+ * someone who has gone on to the Planner by then was paying for it there: the
+ * Agenda lost 5.4 frames a second to rows nobody could see (2026-12-31).
  */
 const OPENING_WINDOW = 5;
 const BUILD_ROWS = 3;
@@ -214,6 +219,10 @@ const PhotoVaultBoardsPage = forwardRef(({
   loading,
   error,
   hasLoadedAlbums = false,
+  /** Is this the page being looked at, as far as the Library knows? False with
+   *  Music or Files in front, or a board open over it. Which TAB is in front
+   *  the page asks the navigator itself. */
+  pageActive = true,
   query,
   sortMode,
   theme,
@@ -352,9 +361,16 @@ const PhotoVaultBoardsPage = forwardRef(({
   const [screens, setScreens] = useState(OPENING_WINDOW);
   const size = useRef(OPENING_WINDOW);
   const growTimer = useRef(null);
+  const inFront = useRef(pageActive);
+  inFront.current = pageActive;
   const moving = useCallback(() => clearTimeout(growTimer.current), []);
+  const tabInFront = useScreenFocusRef({
+    onFocus: () => { if (panels && hasLoadedAlbums) resting(); },
+    onBlur: moving,
+  });
   const resting = useCallback(() => {
     clearTimeout(growTimer.current);
+    if (!inFront.current || !tabInFront.current) return;
     const grow = () => {
       if (size.current >= LIST_WINDOW) return;
       size.current += 1;
@@ -362,13 +378,19 @@ const PhotoVaultBoardsPage = forwardRef(({
       growTimer.current = setTimeout(grow, GROW_EVERY_MS);
     };
     growTimer.current = setTimeout(grow, REST_MS);
-  }, []);
+  }, [tabInFront]);
   useEffect(() => {
     size.current = OPENING_WINDOW;
     setScreens(OPENING_WINDOW);
     if (panels && hasLoadedAlbums) resting();
     return moving;
   }, [panels, hasLoadedAlbums, moving, resting]);
+  // Picks up where it was when a board is closed or the pager comes back.
+  useEffect(() => {
+    if (!pageActive) moving();
+    else if (panels && hasLoadedAlbums) resting();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageActive]);
 
   /**
    * Opening a result ends the typing, so the keyboard goes — the board you were

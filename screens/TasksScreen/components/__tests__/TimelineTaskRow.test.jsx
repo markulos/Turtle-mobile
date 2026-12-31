@@ -1286,3 +1286,58 @@ describe('the ruler in the gutter', () => {
     expect(tick.bottom).toBeUndefined();
   });
 });
+
+// The Agenda used to keep "which row is under the mark" in the SCREEN's state,
+// so every row that passed rendered the whole screen and every row on it: the
+// JS thread was busy 900 ms of every second of a fling (iPhone 13, 2026-12-31).
+describe('the row under the mark', () => {
+  const { MarkedTaskRow, LiveTimelinePointer } = require('../TimelineTaskRow');
+  const { createLiveValue } = require('../../../../utils/liveValue');
+  const weight = (node) => Object.assign({}, ...[node.props.style].flat(3).filter(Boolean)).fontWeight;
+
+  test('moving the mark renders the row it left and the row it reached, no other', async () => {
+    const marked = createLiveValue('a');
+    const drawn = { a: 0, b: 0, c: 0 };
+    const view = await render(
+      <>
+        {['a', 'b', 'c'].map((id) => (
+          <React.Profiler key={id} id={id} onRender={(who) => { drawn[who] += 1; }}>
+            <MarkedTaskRow item={{ id, title: `Row ${id}` }} markedId={marked} hideCountdown />
+          </React.Profiler>
+        ))}
+      </>,
+    );
+    expect(weight(view.getByText('Row a'))).toBe('800');
+    const before = { ...drawn };
+
+    await act(async () => { marked.set('b'); });
+    expect(weight(view.getByText('Row a'))).toBe('600');
+    expect(weight(view.getByText('Row b'))).toBe('800');
+    expect(drawn.a).toBe(before.a + 1);
+    expect(drawn.b).toBe(before.b + 1);
+    expect(drawn.c).toBe(before.c);
+
+    // The scrub ends: nobody is marked, and a row with no id is never "it".
+    await act(async () => { marked.set(null); });
+    expect(weight(view.getByText('Row b'))).toBe('600');
+  });
+
+  test('the pointer prints a new reading without its screen', async () => {
+    const mark = {
+      label: createLiveValue({ day: 'Today', time: null, offsetDays: 0 }),
+      scrubbing: createLiveValue(false),
+      beat: createLiveValue(0),
+    };
+    const view = await render(<LiveTimelinePointer theme={{ mode: 'light', colors: {} }} mark={mark} top={140} />);
+    expect(view.getByText('Today')).toBeTruthy();
+    await act(async () => { mark.label.set({ day: 'Tomorrow', time: null, offsetDays: 1 }); });
+    expect(view.getAllByText('Tomorrow').length).toBeGreaterThan(0);
+  });
+
+  test('the Agenda keeps none of it in its own state', () => {
+    const src = require('fs').readFileSync('screens/TasksScreen/index.jsx', 'utf8');
+    expect(src).toContain('<MarkedTaskRow');
+    expect(src).toContain('<LiveTimelinePointer');
+    expect(src).not.toMatch(/useLiveValue\(|useLiveSelector\(|setActiveRowId|setPointerLabel/);
+  });
+});

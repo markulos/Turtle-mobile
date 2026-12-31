@@ -5997,6 +5997,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               loading={isAlbumsLoading}
               error={albumsLoadError}
               hasLoadedAlbums={hasLoadedAlbums}
+              pageActive={activeTab === 'albums'}
               query={albumSearchQuery}
               sortMode={boardSortMode}
               theme={theme}
