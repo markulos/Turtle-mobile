@@ -399,6 +399,36 @@ describe('PhotoVaultBoardsPage', () => {
       expect([20, 35, 45, 55].map(awakeAt)).toEqual([true, true, true, true]);
     });
 
+    test('the last board can scroll clear of the dock', async () => {
+      const ref = React.createRef();
+      await renderPage({ ref, bottomInset: 111 });
+      // No header to hide here, so no lift: the dock and a breath.
+      expect(StyleSheet.flatten(ref.current.props.contentContainerStyle).paddingBottom).toBe(111 + 24);
+    });
+
+    test('new handlers and one changed board redraw one card, and the newest handler answers', async () => {
+      const three = ['A', 'B', 'C'].map((name) => ({ ...boards[0], name, covers: [`/${name}`] }));
+      const resolveCoverUrl = jest.fn((path) => path);
+      const first = jest.fn();
+      const second = jest.fn();
+      const { props, view } = await renderPage({ boards: three, resolveCoverUrl, onOpenBoard: first });
+      resolveCoverUrl.mockClear();
+
+      await view.rerender(
+        <PhotoVaultBoardsPage
+          {...props}
+          boards={[three[0], { ...three[1], count: 48 }, three[2]]}
+          onOpenBoard={second}
+          onLongPressBoard={jest.fn()}
+        />,
+      );
+      expect([...new Set(resolveCoverUrl.mock.calls.map(([path]) => path))]).toEqual(['/B']);
+
+      await fireEvent.press(view.getByLabelText(/^A, /));
+      expect(first).not.toHaveBeenCalled();
+      expect(second).toHaveBeenCalledWith('A');
+    });
+
     test('two-up never drifts — that much travel inside a small pane is a wobble', async () => {
       const scrollY = new Animated.Value(0);
       const withCovers = [{ ...boards[0], covers: ['/a', '/b', '/c', '/d'] }];

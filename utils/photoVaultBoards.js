@@ -139,3 +139,21 @@ export const buildPhotoVaultBoards = ({
     return compare(a, b);
   });
 };
+
+/**
+ * The boards just built, with every one that did not change swapped for the
+ * object it already was.
+ *
+ * The page's data lands in several replies (the albums, who has them, which
+ * are on the web, the music), and each builds all the boards again. A card is
+ * memoized on its board object, so without this every reply redrew every card
+ * in the library, in the first seconds of the page being open.
+ */
+export const keepSameBoards = (previous, next) => {
+  const before = new Map(previous.map((board) => [board.name, board]));
+  const kept = next.map((board) => {
+    const old = before.get(board.name);
+    return old && JSON.stringify(old) === JSON.stringify(board) ? old : board;
+  });
+  return kept.length === previous.length && kept.every((board, i) => board === previous[i]) ? previous : kept;
+};

@@ -144,7 +144,7 @@ import ImageEditor from './ImageEditor';
 import ShareInsightsPage from './ShareInsightsPage';
 import SharedBoardPage from './SharedBoardPage';
 import {
-  buildPhotoVaultBoards,
+  buildPhotoVaultBoards, keepSameBoards,
   formatBoardMetadata,
   normalizeAlbumsPayload,
 } from '../../../utils/photoVaultBoards';
@@ -1860,7 +1860,8 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     [musicTracks, musicRecordings],
   );
 
-  const boardModels = useMemo(() => buildPhotoVaultBoards({
+  const lastBoardModels = useRef([]);
+  const boardModels = useMemo(() => (lastBoardModels.current = keepSameBoards(lastBoardModels.current, buildPhotoVaultBoards({
     names: albumIndex.map((album) => album.name),
     coversByName: albumCovers,
     countsByName: albumCounts,
@@ -1874,7 +1875,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
     // …and the faces of the people inside the pond who have it. A public link
     // and a member grant are different things and the card shows both.
     sharedByName: albumAccess,
-  }), [
+  }))), [
     albumIndex,
     albumCovers,
     albumCounts,
@@ -6017,6 +6018,7 @@ export default function MediaGallery({ onClose, autoUpload = false, kind = null 
               sortMode={boardSortMode}
               theme={theme}
               topInset={vaultHeaderH || insets.top + 90}
+              bottomInset={tabBarH}
               searchTopInset={insets.top}
               chromePx={vaultChromePx}
               // The raw offset, for the covers' parallax. `chromePx` above is

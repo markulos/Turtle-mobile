@@ -1,4 +1,5 @@
 import {
+  keepSameBoards,
   buildPhotoVaultBoards,
   formatBoardMetadata,
   formatBoardRecency,
@@ -173,5 +174,35 @@ describe('photoVaultBoards', () => {
       board.sharedWith.push(cal);
       expect(map.trip).toHaveLength(1);
     });
+  });
+});
+
+describe('keepSameBoards', () => {
+  const build = (over = {}) => buildPhotoVaultBoards({
+    names: ['Trip', 'House'],
+    countsByName: { Trip: 3, House: 2 },
+    latestDatesByName: { Trip: 2, House: 1 },
+    now: 10,
+    ...over,
+  });
+
+  test('nothing changed is the very same list', () => {
+    const before = build();
+    expect(keepSameBoards(before, build())).toBe(before);
+  });
+
+  test('one board changed keeps the others as they were', () => {
+    const before = build();
+    const after = keepSameBoards(before, build({ liveAlbumNames: ['trip'] }));
+    expect(after[0]).not.toBe(before[0]);
+    expect(after[0].isLive).toBe(true);
+    expect(after[1]).toBe(before[1]);
+  });
+
+  test('a new order, a new board or a missing one is a new list', () => {
+    const before = build();
+    expect(keepSameBoards(before, build({ sortMode: 'alphabetical' })).map((x) => x.name)).toEqual(['House', 'Trip']);
+    expect(keepSameBoards(before, build({ names: ['Trip'] }))).toEqual([before[0]]);
+    expect(keepSameBoards(before, build({ names: ['Trip', 'House', 'New'] }))).toHaveLength(3);
   });
 });

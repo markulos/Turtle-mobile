@@ -18,6 +18,7 @@ import { tapHaptic } from '../../../utils/haptics';
 import PhotoVaultBoardCard, { panelHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
+import { useStableHandler } from '../../../utils/useStableHandler';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { insetRule, listGlyphInk } from '../../../utils/surfaceDepth';
 import {
@@ -90,6 +91,16 @@ const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
  * Forty is twenty a side, about 180 panels. A longer library is still windowed.
  */
 const LIST_WINDOW = 41;
+
+/**
+ * Rows built at a time while the page fills in, and how long between.
+ *
+ * A row costs the main thread about 2ms, so the default ten at a time is a
+ * frame and a half: a fling in the page's first seconds ran at 26 to 42 frames
+ * a second. Three fit inside a frame, with room for the scroll.
+ */
+const BUILD_ROWS = 3;
+const BUILD_EVERY_MS = 16;
 
 /** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
 const STRETCH = 10;
@@ -201,6 +212,9 @@ const PhotoVaultBoardsPage = forwardRef(({
   sortMode,
   theme,
   topInset,
+  // How much of the bottom of the screen the floating dock covers. The list
+  // may run under it, but its last board has to be able to scroll clear.
+  bottomInset = 0,
   resolveCoverUrl,
   onQueryChange,
   onSortModeChange,
@@ -338,10 +352,18 @@ const PhotoVaultBoardsPage = forwardRef(({
    * board and your query and its results are still there to pick the next one
    * from, instead of a page that threw the search away behind your back.
    */
-  const openBoard = useCallback((name) => {
+  const openBoard = useStableHandler((name) => {
     Keyboard.dismiss();
     onOpenBoard(name);
-  }, [onOpenBoard]);
+  });
+
+  // What the cards are given to call. Stable, because the gallery remakes
+  // these whenever its data moves and a card redraws for a new one.
+  const longPressBoard = useStableHandler(onLongPressBoard);
+  const cardPressIn = useStableHandler(onCardPressIn);
+  const pressShared = useStableHandler(onOpenShareInsights);
+  const pressShareSettings = useStableHandler(onOpenShareSettings);
+  const pressPlay = useStableHandler(onPlayBoard);
 
   const openAllPhotos = useCallback((name) => {
     Keyboard.dismiss();
@@ -745,16 +767,18 @@ const PhotoVaultBoardsPage = forwardRef(({
             // line and a drift that size inside a 125pt pane is a wobble,
             // not depth.
             scrollY={columns === 1 ? scrollY : null}
-            anchorY={anchorFor(index)}
+            // Only to a row that moves by it: the anchors all change when the
+            // header above them grows, and that would redraw every card.
+            anchorY={isAwake(index) ? anchorFor(index) : null}
             awake={columns !== 1 || isAwake(index)}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
             onPress={openBoard}
-            onLongPress={onLongPressBoard}
-            onPressIn={onCardPressIn}
-            onPressShared={onOpenShareInsights}
-            onPressShareSettings={onOpenShareSettings}
-            onPressPlay={onPlayBoard}
+            onLongPress={longPressBoard}
+            onPressIn={cardPressIn}
+            onPressShared={pressShared}
+            onPressShareSettings={pressShareSettings}
+            onPressPlay={pressPlay}
             playing={!!item.isMusic && playingBoard === item.name}
             baseUrl={baseUrl}
           />
@@ -773,7 +797,7 @@ const PhotoVaultBoardsPage = forwardRef(({
         // entirely, but the sort chips would still churn.)
         ListHeaderComponent={searching ? null : renderGridHeader()}
         ListEmptyComponent={renderEmpty()}
-        contentContainerStyle={[styles.content, { backgroundColor: theme.colors.background, paddingTop: dockH, paddingBottom: 24 + lift }]}
+        contentContainerStyle={[styles.content, { backgroundColor: theme.colors.background, paddingTop: dockH, paddingBottom: 24 + lift + bottomInset }]}
         // Only a multi-column list may carry one — RN warns on a single-column
         // list, which one-up boards and the search rows both are.
         columnWrapperStyle={!searching && columns > 1 && displayBoards.length ? styles.gridRow : undefined}
@@ -785,6 +809,8 @@ const PhotoVaultBoardsPage = forwardRef(({
         // Panels only: two-up cards and search rows are other shapes, and far
         // fewer of them are ever mounted.
         windowSize={!searching && columns === 1 ? LIST_WINDOW : undefined}
+        maxToRenderPerBatch={!searching && columns === 1 ? BUILD_ROWS : undefined}
+        updateCellsBatchingPeriod={!searching && columns === 1 ? BUILD_EVERY_MS : undefined}
         // The third part of keeping every row mounted. On each commit and each
         // step of a scroll React Native walks every view in the list; told
         // this, it takes a row that is off screen out of the page and does not
