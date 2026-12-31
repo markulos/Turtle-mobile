@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
+import React, { forwardRef, memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -19,7 +19,7 @@ import PhotoVaultBoardCard, { panelHeightFor } from './PhotoVaultBoardCard';
 import SharedWithYouStrip from './SharedWithYouStrip';
 import { useBoardColumns } from '../../../utils/boardColumns';
 import { useStableHandler } from '../../../utils/useStableHandler';
-import { createLiveValue } from '../../../utils/liveValue';
+import { createLiveValue, useLiveSelector } from '../../../utils/liveValue';
 import { useScreenFocusRef } from '../../../utils/useScreenFocusRef';
 import { SCROLL_INDICATOR } from '../../../utils/scrollIndicator';
 import { insetRule, listGlyphInk } from '../../../utils/surfaceDepth';
@@ -52,7 +52,7 @@ const EDGE_PAD = 7;
 const COLUMN_GAP = 7;
 // Long-press does nothing on All Photos: it is not renameable or deletable.
 const NOOP = () => {};
-const SCREEN_WIDTH = Dimensions.get('window').width;
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 /**
  * ONE BOARD TO A PANEL, which is the default (Mark, 2026-12-30: "change each
@@ -90,9 +90,17 @@ const cardWidth = (columns) => (columns === 2 ? TWO_UP_WIDTH : PANEL_WIDTH);
  * still built and dropped rows at its edges all the way down. Five screens in
  * all was no better, because then every fling builds rows.
  *
- * Forty is twenty a side, about 180 panels. A longer library is still windowed.
+ * All of it, from either end, up to KEEP_WHOLE boards. At the top only the half
+ * below counts, and a fixed twenty screens fell six short of the library: each
+ * trip up threw the last boards away, each way down built them again, and that
+ * was 0.8 to 1.5 lost frames a second (2026-12-31). A longer library is
+ * windowed, for its memory.
  */
+const KEEP_WHOLE = 400;
 const LIST_WINDOW = 41;
+export const windowFor = (rows, step) => (rows > KEEP_WHOLE
+  ? LIST_WINDOW
+  : Math.max(OPENING_WINDOW, 2 * (Math.ceil((rows * step) / SCREEN_HEIGHT) + 1) + 1));
 
 /**
  * …but not while it is moving. The page opens with the rows around the screen
@@ -122,6 +130,20 @@ const GROW_EVERY_MS = 80;
 
 /** Boards to a STRETCH: about one screen of panels. See `isAwake`. */
 const STRETCH = 10;
+/** Within a stretch behind the screen or two ahead of it. */
+const isAwake = (index, stretch) => {
+  const ahead = Math.floor(index / STRETCH) - stretch;
+  return ahead >= -1 && ahead <= 2;
+};
+
+/** A panel that hears for itself when it comes near the screen, or leaves it. */
+const Panel = memo(function Panel({ index, stretch, anchorY, ...card }) {
+  const awake = useLiveSelector(stretch, (at) => isAwake(index, at));
+  // The anchors all change when the header above them grows, so only a row that
+  // moves by its own is told it: that would redraw every card.
+  return <PhotoVaultBoardCard {...card} awake={awake} anchorY={awake ? anchorY : null} />;
+});
+
 /** Told at once: the default waits until a row has been up for 250ms. */
 const VIEWABILITY = { minimumViewTime: 0, itemVisiblePercentThreshold: 1 };
 const LOAD_ERROR_COPY = 'Unable to load boards';
@@ -330,18 +352,14 @@ const PhotoVaultBoardsPage = forwardRef(({
    * React Native moves an animated view on every frame whether or not it is on
    * screen. 113 drifting rows were a third of the main thread in a fling.
    *
-   * Counted in stretches so this state changes about once a screen of travel,
-   * and each change renders only the rows that fell asleep or woke. They do it
-   * a full screen away, where nobody sees the drift being put down.
+   * Counted in stretches, so it changes about once a screen of travel, and a
+   * live value, so a change draws the rows that fell asleep or woke and nothing
+   * else. They do it a full screen away, where nobody sees the drift put down.
    */
-  const [stretch, setStretch] = useState(0);
+  const [stretch] = useState(() => createLiveValue(0));
   const noteVisible = useCallback(({ viewableItems }) => {
-    if (viewableItems.length) setStretch(Math.floor(viewableItems[0].index / STRETCH));
-  }, []);
-  const isAwake = (index) => {
-    const ahead = Math.floor(index / STRETCH) - stretch;
-    return ahead >= -1 && ahead <= 2;
-  };
+    if (viewableItems.length) stretch.set(Math.floor(viewableItems[0].index / STRETCH));
+  }, [stretch]);
 
   // ── The lift ────────────────────────────────────────────────────────────
   // How far the page rises when search takes over: exactly the height of the
@@ -367,6 +385,8 @@ const PhotoVaultBoardsPage = forwardRef(({
   const panels = !searching && columns === 1;
   const [screens, setScreens] = useState(OPENING_WINDOW);
   const size = useRef(OPENING_WINDOW);
+  const enough = useRef(OPENING_WINDOW);
+  enough.current = windowFor(displayBoards.length, panelH + PANEL_GAP);
   const growTimer = useRef(null);
   const inFront = useRef(pageActive);
   inFront.current = pageActive;
@@ -381,7 +401,7 @@ const PhotoVaultBoardsPage = forwardRef(({
     clearTimeout(growTimer.current);
     if (!inFront.current || !tabInFront.current) return;
     const grow = () => {
-      if (size.current >= LIST_WINDOW) return;
+      if (size.current >= enough.current) return;
       size.current += 1;
       setScreens(size.current);
       growTimer.current = setTimeout(grow, GROW_EVERY_MS);
@@ -820,7 +840,9 @@ const PhotoVaultBoardsPage = forwardRef(({
             testID="board-slot"
             style={columns === 1 ? [styles.panelSlot, { height: panelH }] : null}
           >
-          <PhotoVaultBoardCard
+          <Panel
+            index={index}
+            stretch={stretch}
             board={item}
             width={cardW}
             wide={columns === 1}
@@ -829,10 +851,7 @@ const PhotoVaultBoardsPage = forwardRef(({
             // line and a drift that size inside a 125pt pane is a wobble,
             // not depth.
             scrollY={columns === 1 ? scrollY : null}
-            // Only to a row that moves by it: the anchors all change when the
-            // header above them grows, and that would redraw every card.
-            anchorY={isAwake(index) ? anchorFor(index) : null}
-            awake={isAwake(index)}
+            anchorY={anchorFor(index)}
             front={front}
             theme={theme}
             resolveCoverUrl={resolveCoverUrl}
