@@ -54,7 +54,8 @@ import { importedSourceLine, isImported } from '../../../utils/importedEvents';
 import { monthLayout } from '../utils/monthLayout';
 import { topFadeStops } from '../utils/topFadeStops';
 import { pageColor } from '../../../utils/pageWash';
-import { LinearGradient } from 'expo-linear-gradient';
+import DownWash from '../../../components/DownWash';
+import MonthGridLines from './MonthGridLines';
 import ScheduleCard, { clockLabel, TIME_COL_W, TIME_LABEL_CENTER_Y } from './ScheduleCard';
 import { buildCompactRows, gapHourMarks, gapKey, gapNowOffset, gapNowSpans, minutesToTimeString } from '../utils/compactSchedule';
 import { insetCardPalette } from '../utils/cardPalette';
@@ -1854,9 +1855,9 @@ const MonthPage = React.memo(function MonthPage({
   // (boardName) => colour, for the day-cell pills.
   boardColor,
 }) {
-  // Very faint hairline colour for the in-between grid segments (see the
-  // per-cell top/left borders below). Kept low-alpha so it reads as a whisper
-  // of a table, not a hard rule.
+  // Very faint hairline colour for the lines between the cells
+  // (MonthGridLines). Kept low-alpha so it reads as a whisper of a table, not a
+  // hard rule.
   const gridLineColor = theme.mode === 'dark' ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.06)';
   return (
     <View style={[styles.monthPage, { height: monthH }]}>
@@ -1881,18 +1882,9 @@ const MonthPage = React.memo(function MonthPage({
       </View>
 
       <View style={styles.calendarGrid}>
-        {cells.map((cell, idx) => {
-          // Minimalist internal grid: a hairline on each cell's TOP + LEFT edge,
-          // skipped on the first row (idx < 7) and first column (idx % 7 === 0).
-          // That paints only the in-between segments — never the outer perimeter
-          // — so the grid reads as a faint table, uniform across empty + day cells.
-          const gridLine = {
-            borderColor: gridLineColor,
-            borderTopWidth: idx >= 7 ? StyleSheet.hairlineWidth : 0,
-            borderLeftWidth: (idx % 7) !== 0 ? StyleSheet.hairlineWidth : 0,
-          };
+        {cells.map((cell) => {
           if (cell.type === 'empty') {
-            return <View key={cell.key} style={[styles.emptyCell, { height: cellH }, gridLine]} />;
+            return <View key={cell.key} style={[styles.emptyCell, { height: cellH }]} />;
           }
           const projectCount = getProjectCount(cell.tasks);
           const heat = getContributionColor(cell.tasks.length);
@@ -1912,7 +1904,6 @@ const MonthPage = React.memo(function MonthPage({
               style={[
                 styles.dayCell,
                 { height: cellH },
-                gridLine,
                 showCalendarDayTasks && styles.dayCellList,
               ]}
             >
@@ -2026,6 +2017,7 @@ const MonthPage = React.memo(function MonthPage({
             </Pressable>
           );
         })}
+        <MonthGridLines cellH={cellH} top={GRID_PADDING_TOP} color={gridLineColor} />
       </View>
     </View>
   );
@@ -3618,8 +3610,7 @@ export const CalendarView = ({
               So: clear, ramp, opaque exactly on the cut, gone a few points
               later — above the title's text, never across it. */}
           {monthTopInset > 0 && (
-            <LinearGradient
-              pointerEvents="none"
+            <DownWash
               colors={topFade.alphas.map((a) => hexToRgba(pageColor(theme), a))}
               locations={topFade.locations}
               style={[styles.topFade, { height: monthTopInset + TOP_FADE_FEATHER }]}
@@ -3724,13 +3715,7 @@ export const CalendarView = ({
         <BlurView pointerEvents="none" style={StyleSheet.absoluteFill} {...blurProps(sheetTheme)} intensity={SHEET_BLUR} />
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: sheetFrost(sheetTheme) }]} />
         {/* The sheen, over the tint and under everything else — see sheetSheen. */}
-        <LinearGradient
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-          {...sheetSheen(sheetTheme)}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 0, y: 1 }}
-        />
+        <DownWash {...sheetSheen(sheetTheme)} />
         {/* Only the header is the docked "peek" (its measured height drives the
             sheet travel). The week strip lives BELOW it, so it's off-screen
             when docked and slides into view only as the sheet is brought up. */}

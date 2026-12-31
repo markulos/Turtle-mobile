@@ -25,7 +25,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
+import DownWash from './DownWash';
 import Grain from './Grain';
 import MoodWash from '../screens/TurtleScreen/components/MoodWash';
 import { dimBlurProps, panelFrostDim, panelSheen } from '../utils/frostedChat';
@@ -76,13 +76,7 @@ function PlayerGlass({
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, { backgroundColor: panelFrostDim(theme) }]}
       />
-      <LinearGradient
-        pointerEvents="none"
-        style={StyleSheet.absoluteFill}
-        {...panelSheen(DIM)}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-      />
+      <DownWash {...panelSheen(DIM)} />
       {/* THE LIGHT IN THE ROOM — the track's own colour, sweeping slowly
           across as the song plays. Over the sheen and under everything
           else, so it tints the glass rather than the album or the type.

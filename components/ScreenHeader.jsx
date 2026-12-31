@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
 import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -11,6 +10,7 @@ import {
   HEADER_PAD_X, HEADER_RULE_H, HEADER_TABS_GAP, HEADER_TABS_H, HEADER_TITLE_H,
   SCREEN_HEADER_H, SCREEN_TITLE,
 } from '../utils/headerType';
+import DownWash from './DownWash';
 
 /**
  * ScreenHeader — the top of every page that has tabs (Planner, Notes, Library).
@@ -210,10 +210,9 @@ export const HeaderTint = memo(function HeaderTint() {
   const { isDark } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <LinearGradient
+    <DownWash
       colors={isDark ? TINT_DARK : TINT_LIGHT}
-      style={[styles.tint, { height: insets.top + SCREEN_HEADER_H }]}
-      pointerEvents="none"
+      style={{ height: insets.top + SCREEN_HEADER_H }}
     />
   );
 });
@@ -343,5 +342,4 @@ const styles = StyleSheet.create({
   tabTextOn: { fontWeight: '700' },
   // The dark line is one point and the light one two; the box is always two.
   ruleBox: { height: HEADER_RULE_H, justifyContent: 'flex-end' },
-  tint: { position: 'absolute', top: 0, left: 0, right: 0 },
 });

@@ -40,7 +40,7 @@ import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { BlurView } from 'expo-blur';
-import { LinearGradient } from 'expo-linear-gradient';
+import DownWash from '../../components/DownWash';
 import { frostBorderColor, FROST_OVERLAP, blurProps, frostOverlayColor } from '../../utils/frostedChat';
 import { tapHaptic, impactHaptic, notifyHaptic } from '../../utils/haptics';
 import { dockOccupied } from '../../components/tabBarLayout';
@@ -2584,18 +2584,15 @@ export default function TurtleScreen() {
               4) accent hairline   — the bottom edge (see styles.headerEdge)
             All four are bounded to 100% height so nothing overflows, which lets
             the header keep a real drop shadow instead of clipping it. */}
-        <LinearGradient
-          pointerEvents="none"
+        <DownWash
           colors={[
             (theme.colors.accent || theme.colors.accentInfo) + '24',
             (theme.colors.accent || theme.colors.accentInfo) + '0A',
             'transparent',
           ]}
           locations={[0, 0.55, 1]}
-          style={StyleSheet.absoluteFill}
         />
-        <LinearGradient
-          pointerEvents="none"
+        <DownWash
           colors={theme.mode === 'dark'
             ? ['rgba(255,255,255,0.10)', 'rgba(255,255,255,0.03)', 'transparent']
             : ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.16)', 'transparent']}
