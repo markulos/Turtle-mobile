@@ -39,6 +39,7 @@ import {
   useWindowDimensions,
   StyleSheet,
   Platform,
+  Pressable,
   ActivityIndicator,
   Alert,
   Keyboard,
@@ -100,6 +101,8 @@ import { DOUBLE_TAP, TAP_ONLY } from '../../utils/pressBehavior';
 import { tapHaptic, impactHaptic } from '../../utils/haptics';
 import { useScreenFocusRef } from '../../utils/useScreenFocusRef';
 import { useKeyboardEvents } from '../../utils/keyboardEvents';
+import { caretScrollTarget, roomIsOutOfSight } from '../../utils/caretReveal';
+import CaretWatch from '../../components/CaretWatch';
 import { inkOn, mixHex, neutralInk } from '../../utils/accentColor';
 // Tier-3 fuzzy fallback (trigram/Dice) for the header search — mirrors web.
 import { fuzzyRank } from '../../utils/trigram';
@@ -128,6 +131,7 @@ import { APP_TAGS, PLATFORM_TAGS, isFeedbackNote, matchesFilter, topicChipsFor }
 import * as Clipboard from 'expo-clipboard';
 import MarkdownText from '../../components/MarkdownText';
 import { insertLink, isUrlish, wrapSelection } from './richText';
+import { hasUnsaved, titleAndBody } from './noteDraft';
 // The three pages and the arithmetic the pager shares with its pill.
 import {
   DEFAULT_NOTE_PAGE, NOTE_PAGES, NOTE_SEGMENTS, pageAtOffset, pageIndex,
@@ -880,9 +884,49 @@ export default function NotesScreen() {
 
   // Single tap → open the note/todo straight in the editor composer.
   const openEditNote = useCallback((note) => {
+    // Written a moment ago (or with no pond in reach) and not filed yet: it has
+    // no id to save a change under, so a change would go nowhere.
+    if (String(note?.id || '').startsWith('local_')) {
+      Alert.alert('Still being saved', 'This one is on its way to your pond. Open it again in a moment.');
+      return;
+    }
     setEditingNote(note);
     setComposerOpen(true);
   }, []);
+
+  // The composer closes at once and is saved behind it. What the pond refuses
+  // comes back: the page reopens with what was typed, as soon as no other note
+  // is open, so a failure never costs anyone their writing.
+  const [composerDraft, setComposerDraft] = useState(null);
+  const [refused, setRefused] = useState([]);
+  const closeComposer = async (payload) => {
+    const note = editingNote;
+    setComposerOpen(false);
+    setEditingNote(null);
+    setComposerDraft(null);
+    if (!payload) return;
+    // Which store a save lands in follows the KIND the composer settled
+    // on, not which tab it was opened from: write a to-do and it is a
+    // task, on the calendar, whatever page you started from. Editing
+    // keeps the row where it already lives.
+    let ok;
+    if (note) {
+      ok = isTaskTodo(note)
+        ? await editTodo(note.id, payload, note.__meta)
+        : await editNote(note.id, payload);
+    } else {
+      ok = payload.type === 'todo' ? await createTodo(payload) : await createNote(payload);
+    }
+    if (!ok) setRefused((cur) => [...cur, { note, payload }]);
+  };
+  useEffect(() => {
+    if (composerOpen || refused.length === 0) return;
+    const [{ note, payload }, ...rest] = refused;
+    setRefused(rest);
+    setComposerDraft(payload);
+    setEditingNote(note);
+    setComposerOpen(true);
+  }, [composerOpen, refused]);
 
   // A note handed over from elsewhere (global search) opens in the composer
   // exactly as a tap here would; the loaded row wins over the handed hit.
@@ -930,7 +974,7 @@ export default function NotesScreen() {
       note.type === 'todo' ? 'Todo' : 'Note',
       note.content?.slice(0, 80) || '',
       [
-        { text: 'Edit', onPress: () => { setEditingNote(note); setComposerOpen(true); } },
+        { text: 'Edit', onPress: () => openEditNote(note) },
         // Above Share and Delete: it is the action you will reach for most on a
         // note you are holding, and the only one of the three that is reversible
         // with the same press.
@@ -1772,23 +1816,8 @@ export default function NotesScreen() {
         // press while the note is open and the icon here empties too.
         pinned={!!editingNote && pinnedSet.has(String(editingNote.id))}
         onTogglePin={editingNote ? () => togglePin(editingNote) : undefined}
-        onClose={() => { setComposerOpen(false); setEditingNote(null); }}
-        onSubmit={async (payload) => {
-          // Which store a save lands in follows the KIND the composer settled
-          // on, not which tab it was opened from: write a to-do and it is a
-          // task, on the calendar, whatever page you started from. Editing
-          // keeps the row where it already lives.
-          const isTodoKind = payload.type === 'todo';
-          let ok;
-          if (editingNote) {
-            ok = isTaskTodo(editingNote)
-              ? await editTodo(editingNote.id, payload, editingNote.__meta)
-              : await editNote(editingNote.id, payload);
-          } else {
-            ok = isTodoKind ? await createTodo(payload) : await createNote(payload);
-          }
-          if (ok) { setComposerOpen(false); setEditingNote(null); }
-        }}
+        draft={composerDraft}
+        onClose={closeComposer}
         onPersistMedia={persistNoteMedia}
         theme={theme}
         isDark={isDark}
@@ -2945,14 +2974,17 @@ const linkCardStyles = (theme, isDark) => StyleSheet.create({
 });
 
 // ── Composer modal ──────────────────────────────────────────
-function ComposerModal({
+export function ComposerModal({
   visible, initialNote, initialMode = 'todo', activeTopic = null, allTags = [],
   // Is the note being edited pinned to the top of the list, and the way to
   // change that. The same pair the rows take (NoteRow, LinkNoteCard), from the
   // same store — so the pin here and the pin in the list are one state, not
   // two that have to be kept in step.
   pinned = false, onTogglePin,
-  onClose, onSubmit, onPersistMedia, theme, isDark,
+  /** A page that could not be saved, handed back to be tried again. */
+  draft = null,
+  /** (payload | null) => void. The page is closing; the payload is what is new in it. */
+  onClose, onPersistMedia, theme, isDark,
 }) {
   const [content, setContent] = useState('');
   const [description, setDescription] = useState('');
@@ -3004,7 +3036,6 @@ function ComposerModal({
   // add, and selected ones tapped to remove.
   const [tags, setTags] = useState([]);
   const [tagDraft, setTagDraft] = useState('');
-  const [busy, setBusy] = useState(false);
   // Who else is on this to-do, as pond user ids. Only a TO-DO has them: it is a
   // task, and participants are a task's idea — a plain note is shared a
   // different way and does not go near the tasks endpoint.
@@ -3225,42 +3256,59 @@ function ComposerModal({
   const contentRef = useRef(null);
 
   // On open, prefill from the note being edited (or clear for a new one), so
-  // a cancelled draft never leaks into the next open.
+  // one page's text never leaks into the next. `draft` is a page that could not
+  // be saved, handed back: what was typed wins over what the pond has.
+  // What the page opened with is kept beside it (openedRef), which is how
+  // leaving knows whether there is anything to save.
+  const openedRef = useRef({});
   useEffect(() => {
     if (visible) {
-      setContent(initialNote?.content || '');
-      setDescription(initialNote?.description || '');
+      const from = draft || initialNote;
       // Editing keeps the note's real kind; a fresh capture inherits the KIND OF
       // THE TAB it was started from (Notes tab → note, Todos tab → to-do), the
       // same "context you're standing in wins" rule as the active-topic tag.
-      setMode(initialNote ? (initialNote.type === 'todo' ? 'todo' : 'note') : initialMode);
-      setApp('turtle-app');
-      setPlatform('web');
+      const kindOf = (n) => (n ? (n.type === 'todo' ? 'todo' : 'note') : initialMode);
       // A fresh capture inherits the active topic (board) as a pre-selected
       // chip — visible and removable, so the inheritance is never silent.
-      setTags(Array.isArray(initialNote?.tags)
-        ? initialNote.tags.filter(Boolean)
-        : (activeTopic ? [activeTopic] : []));
+      const tagsOf = (n) => (Array.isArray(n?.tags) ? n.tags.filter(Boolean) : (activeTopic ? [activeTopic] : []));
+      const peopleOf = (n) => (Array.isArray(n?.involvedUsers)
+        ? n.involvedUsers.filter((x) => typeof x === 'string' && x)
+        : []);
+      openedRef.current = {
+        content: initialNote?.content || '',
+        description: initialNote?.description || '',
+        mode: kindOf(initialNote),
+        tags: tagsOf(initialNote),
+        involvedUsers: peopleOf(initialNote),
+        readOnly: !!initialNote?.readOnly,
+      };
+      setContent(from?.content || '');
+      setDescription(from?.description || '');
+      setMode(kindOf(from));
+      setApp('turtle-app');
+      setPlatform('web');
+      setTags(tagsOf(from));
       setTagDraft('');
-      setBusy(false);
       setSettingsOpen(false);
       setViewer(null);
+      // A new page starts in writing: a preview of nothing has nowhere to type.
+      if (!from) setPreview(false);
+      setBodySelection(null);
+      bodySelRef.current = { start: 0, end: 0 };
       // A fresh capture starts with nothing attached; an edit starts with
       // whatever the note already carries. The ref is seeded too — the upload
       // loop reads it, and it runs before any re-render has happened.
-      const seeded = Array.isArray(initialNote?.mediaIds)
-        ? initialNote.mediaIds.filter(Boolean).map(String)
+      const seeded = Array.isArray(from?.mediaIds)
+        ? from.mediaIds.filter(Boolean).map(String)
         : [];
       mediaIdsRef.current = seeded;
       setMediaIds(seeded);
       setUploads([]);
       // The people already on the task being edited; nobody, for a new one.
-      setInvolvedUsers(Array.isArray(initialNote?.involvedUsers)
-        ? initialNote.involvedUsers.filter((x) => typeof x === 'string' && x)
-        : []);
+      setInvolvedUsers(peopleOf(from));
       setReadOnly(!!initialNote?.readOnly);
     }
-  }, [visible, initialNote, initialMode, activeTopic]);
+  }, [visible, draft, initialNote, initialMode, activeTopic]);
 
   // EdgeSwipePage owns the slide-in, the mount/unmount and the swipe-back, so
   // the composer no longer runs its own reveal animation, backdrop dim or
@@ -3278,62 +3326,137 @@ function ComposerModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
-  const closePage = useCallback(() => {
-    Keyboard.dismiss();
-    onClose?.();
-  }, [onClose]);
-
-  // Settled keyboard state on the JS thread — used ONLY to bound the scroll
-  // area's height (below) so a long note can't shove the card's top (title,
-  // mode toggles) off-screen with no way back. The smooth frame-for-frame lift
-  // still rides the UI-thread shared value; this is just a height cap. iOS reads
-  // the will* events so the cap is already in place as the sheet rises.
-  const [kb, setKb] = useState({ visible: false, height: 0 });
-  const kbVisibleRef = useRef(false);
-  kbVisibleRef.current = kb.visible;
-
-  // ── The caret stays above the keyboard ───────────────────
-  // The body is ONE long multiline input (scrollEnabled={false}) inside the
-  // page's ScrollView, so nothing native keeps the caret in view: write past the
-  // fold and the line you're typing slides under the keyboard. Two halves fix it:
-  //   1. the scroll area reserves the keyboard's height at its bottom (below), so
-  //      the text CAN be scrolled clear of it — iOS Notes' "push it all the way
-  //      up" feel instead of a dead 120pt pad;
-  //   2. whenever the content grows while the caret sits at the END of the body
-  //      (what writing normally is), we ride the scroll to the bottom, so the
-  //      live line is always the one you can see.
-  // Caret mid-note is left alone — auto-scrolling then would yank the page away
-  // from where the user is editing.
+  // ── Writing on a long page ───────────────────────────────
+  // The body is ONE tall field inside the page's scroller, so nothing native
+  // keeps the caret clear of what lies over the page's foot. Three rules, and
+  // the page moves for no other reason:
+  //   1. Scrolling lowers the keyboard as the finger sets off (`on-drag` below),
+  //      and the page stays where it is.
+  //   2. Pressing a line raises it again, and the page comes up only if that
+  //      line would be covered, and only until it is not (utils/caretReveal).
+  //      It used to go to the END of the note, whatever line was pressed.
+  //   3. Writing keeps the line being written in view, wherever in the note it is.
   const scrollRef = useRef(null);
-  const bodyFocusedRef = useRef(false);
-  const caretAtEndRef = useRef(true);
+  const bodyRef = useRef(null);
   const descriptionRef = useRef('');
   descriptionRef.current = description;
-  const keepCaretVisible = useCallback(() => {
-    if (!bodyFocusedRef.current || !caretAtEndRef.current) return;
-    requestAnimationFrame(() => scrollRef.current?.scrollToEnd({ animated: true }));
-  }, []);
+  /** Which field is being written in: 'title', 'body' or null. */
+  const fieldRef = useRef(null);
+  /** Where each field starts in the scroller's content. */
+  const fieldTopRef = useRef({ title: 0, body: 0 });
+  const bodyHRef = useRef(0);
+  /** The caret's line, from the top of its field. */
+  const caretRef = useRef(null);
+  /** Until when the finger's own answer to "which line" stands, see onFieldTouch. */
+  const touchedUntilRef = useRef(0);
+  const scrollYRef = useRef(0);
+  const viewHRef = useRef(0);
+  const contentHRef = useRef(0);
+  /** The keyboard's height now; 0 when it is down. */
+  const kbUpRef = useRef(0);
+  /** The room kept under the text so its last line can clear the keyboard. */
+  const [kbRoom, setKbRoom] = useState(0);
+  const kbRoomRef = useRef(0);
+  kbRoomRef.current = kbRoom;
+
+  const revealCaret = useCallback(() => {
+    const caret = caretRef.current;
+    const field = fieldRef.current;
+    if (!caret || !field) return;
+    const from = fieldTopRef.current[field];
+    const y = caretScrollTarget({
+      caretTop: from + caret.top,
+      caretBottom: from + caret.bottom,
+      scrollY: scrollYRef.current,
+      viewH: viewHRef.current,
+      covered: Math.max(kbUpRef.current, dockH) + COMPOSER_TOOLBAR_H,
+    });
+    if (y !== null) scrollRef.current?.scrollTo({ y, animated: true });
+  }, [dockH]);
+
+  const onCaret = useCallback((top, bottom) => {
+    if (Date.now() < touchedUntilRef.current) return;
+    caretRef.current = { top, bottom };
+    revealCaret();
+  }, [revealCaret]);
+
+  // The press that opens the keyboard says which line it is about before the
+  // field does: the field first reports where the caret was LAST, and only
+  // then moves it. So for the length of the keyboard's rise the finger is right.
+  const pointCaret = (top, bottom) => {
+    caretRef.current = { top: Math.max(0, top), bottom };
+    touchedUntilRef.current = Date.now() + 700;
+  };
+  const onFieldTouch = (field, e) => {
+    const y = e.nativeEvent?.locationY;
+    // Already being written in: the field reports its own caret, exactly.
+    if (fieldRef.current === field || !Number.isFinite(y)) return;
+    pointCaret(y - 14, y + 14);
+  };
+  const onFieldFocus = (field) => { fieldRef.current = field; revealCaret(); };
+  const onFieldBlur = (field) => { if (fieldRef.current === field) fieldRef.current = null; };
+
+  // The room under the text goes only when nobody can see it go; until then
+  // the page would drop by the height of a keyboard, by itself.
+  const dropRoom = useCallback(() => {
+    if (kbUpRef.current || !kbRoomRef.current) return;
+    if (roomIsOutOfSight({
+      scrollY: scrollYRef.current,
+      viewH: viewHRef.current,
+      contentH: contentHRef.current,
+      shrinkBy: Math.max(kbRoomRef.current - dockH, 0),
+    })) setKbRoom(0);
+  }, [dockH]);
 
   // Heard only while the Notes tab is the focused one (utils/keyboardEvents):
   // this editor is always mounted, and it used to re-render whenever the
   // keyboard opened anywhere in the app.
   useKeyboardEvents(
     (e) => {
-      setKb({ visible: true, height: e.endCoordinates?.height || 0 });
-      // The reserved room lands with this state, so the scroll can only follow on
-      // a later frame — after the taller content is laid out.
-      setTimeout(keepCaretVisible, 60);
+      kbUpRef.current = e.endCoordinates?.height || 0;
+      setKbRoom(kbUpRef.current);
+      // The room lands with this state, so the page can only follow on a later
+      // frame, after the taller content is laid out.
+      setTimeout(revealCaret, 60);
     },
-    () => setKb({ visible: false, height: 0 }),
+    () => { kbUpRef.current = 0; dropRoom(); },
   );
-  // Double-tap the page to TOGGLE the keyboard — closed → focus the note body,
-  // open → dismiss. A quick, low-effort open/close that coexists with scrolling
-  // (a scroll moves; a double-tap is stationary) and with the buttons (they
-  // only need a single tap).
-  const toggleKeyboard = useCallback(() => {
-    if (kbVisibleRef.current) Keyboard.dismiss();
-    else contentRef.current?.focus();
+  const onPageScroll = useCallback((e) => { scrollYRef.current = e.nativeEvent.contentOffset.y; }, []);
+  const onPageRest = useCallback((e) => {
+    scrollYRef.current = e.nativeEvent.contentOffset.y;
+    dropRoom();
+  }, [dropRoom]);
+
+  // The page is built anew each time it opens, and starts at its top.
+  useEffect(() => {
+    if (!visible) return;
+    fieldRef.current = null;
+    caretRef.current = null;
+    scrollYRef.current = 0;
+    kbUpRef.current = 0;
+    setKbRoom(0);
+  }, [visible]);
+
+  /** Carry on where the note ends: what pressing the empty paper under it means. */
+  const writeAtEnd = useCallback(() => {
+    const end = (descriptionRef.current || '').length;
+    pointCaret(bodyHRef.current - 24, bodyHRef.current);
+    if (bodySelRef.current.end !== end || bodySelRef.current.start !== end) {
+      setBodySelection({ start: end, end });
+      // Let go even when the field was there already and reports no change: a
+      // selection held on to pins the caret.
+      setTimeout(() => setBodySelection(null), 150);
+    }
+    bodyRef.current?.focus();
   }, []);
+  // A double tap on the page raises the keyboard. It never lowers it: with the
+  // keyboard up two quick taps on a word are how a phone selects that word,
+  // and this used to close the keyboard in the middle of it. Scrolling lowers
+  // it, and so does the key in the toolbar.
+  const raiseKeyboard = useCallback(() => {
+    if (kbUpRef.current || fieldRef.current) return;
+    writeAtEnd();
+  }, [writeAtEnd]);
   const doubleTap = useMemo(() => Gesture.Tap()
     .numberOfTaps(2)
     // The limits are the point, not decoration. This gesture sits on the
@@ -3345,7 +3468,7 @@ function ComposerModal({
     .maxDuration(DOUBLE_TAP.maxDuration)
     .maxDelay(DOUBLE_TAP.maxDelay)
     .maxDistance(DOUBLE_TAP.maxDistance)
-    .onEnd(() => { 'worklet'; runOnJS(toggleKeyboard)(); }), [toggleKeyboard]);
+    .onEnd(() => { 'worklet'; runOnJS(raiseKeyboard)(); }), [raiseKeyboard]);
 
   // The page is full-screen and its body scrolls, so only the bottom TOOLBAR
   // has to move with the keyboard. Same expression as every other keyboard lift
@@ -3455,14 +3578,18 @@ function ComposerModal({
     </TouchableOpacity>
   );
 
-  const handleSubmit = async () => {
-    if (!content.trim()) return;
-    setBusy(true);
+  /** The page as the pond wants it, or null when there is nothing new to save. */
+  const unsaved = () => {
     // Fold any half-typed tag still in the draft into the selection so it's
-    // not silently dropped on Save.
+    // not silently dropped.
     const finalTags = [...tags];
-    const pending = tagDraft.trim();
-    if (pending && !finalTags.includes(pending)) finalTags.push(pending);
+    const typedTag = tagDraft.trim();
+    if (typedTag && !finalTags.includes(typedTag)) finalTags.push(typedTag);
+    if (!hasUnsaved({
+      isNew: !initialNote,
+      before: openedRef.current,
+      now: { content, description, mode, tags: finalTags, involvedUsers, readOnly },
+    })) return null;
     // Feedback persists as a to-do and gets the Turtle 3D + platform tags
     // (case-insensitive dedupe so we don't double-stamp).
     if (mode === 'feedback') {
@@ -3475,9 +3602,8 @@ function ComposerModal({
     // them persisted as they landed (see commitMediaIds), so this is a no-op
     // there; a brand-new note has no id to persist against, so the create is
     // the only chance to link what was uploaded while it was being written.
-    await onSubmit({
-      content,
-      description,
+    return {
+      ...titleAndBody({ content, description }),
       type,
       tags: finalTags,
       mediaIds: mediaIdsRef.current,
@@ -3485,9 +3611,18 @@ function ComposerModal({
       // means "leave the task's people alone" — sending [] from a participant's
       // edit, or from a plain note, would read as "take everyone off".
       ...(type === 'todo' && mayEditPeople ? { involvedUsers, readOnly } : null),
-    });
-    setBusy(false);
+    };
   };
+
+  // ONE way out, whichever door is used: Done, the back key and the swipe from
+  // the left edge. The page closes now, and what was written in it is saved
+  // behind it (nothing new, nothing sent). Back and the swipe used to throw it
+  // away, and a swipe is easy to make by accident.
+  const closePage = () => {
+    Keyboard.dismiss();
+    onClose?.(unsaved());
+  };
+  const written = !!(content.trim() || description.trim());
 
   // A pushed PAGE, sliding in from the right. `overlay` keeps it IN-TREE rather
   // than in a Modal's separate native window — that's non-negotiable here,
@@ -3548,15 +3683,13 @@ function ComposerModal({
           </TouchableOpacity>
           <TouchableOpacity
             onPressIn={() => impactHaptic('medium')}
-            onPress={() => { Keyboard.dismiss(); handleSubmit(); }}
-            disabled={busy || !content.trim()}
+            onPress={closePage}
+            disabled={!written}
             style={styles.navDone}
             accessibilityRole="button"
             accessibilityLabel="Save note"
           >
-            {busy
-              ? <ActivityIndicator color={theme.colors.accentInk} />
-              : <Text style={[styles.navDoneText, !content.trim() && styles.navDoneDisabled]}>Done</Text>}
+            <Text style={[styles.navDoneText, !written && styles.navDoneDisabled]}>Done</Text>
           </TouchableOpacity>
         </View>
 
@@ -3568,18 +3701,19 @@ function ComposerModal({
           <ScrollView
             ref={scrollRef}
             style={{ flex: 1 }}
-            // The bottom reserve is whatever is actually covering the page's
-            // bottom edge — the floating dock when the keyboard is down, the
-            // keyboard itself when it's up — plus the toolbar that rides on top
-            // of it. That's what lets the last line be scrolled clear of the
-            // keyboard instead of being stuck behind it.
-            contentContainerStyle={[
-              styles.pageBody,
-              { paddingBottom: (kb.visible ? kb.height : dockH) + COMPOSER_TOOLBAR_H + 24 },
-            ]}
-            onContentSizeChange={keepCaretVisible}
+            testID="note-page"
+            contentContainerStyle={styles.pageBody}
+            onLayout={(e) => { viewHRef.current = e.nativeEvent.layout.height; }}
+            // The line being written grew the note: only now is there somewhere to go.
+            onContentSizeChange={(_, h) => { contentHRef.current = h; revealCaret(); }}
+            onScroll={onPageScroll}
+            scrollEventThrottle={16}
+            onScrollEndDrag={onPageRest}
+            onMomentumScrollEnd={onPageRest}
             keyboardShouldPersistTaps="handled"
-            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+            // House rule, STYLE-RULES 4: the drag itself lowers the keyboard.
+            // 'interactive' did nothing until the finger reached the keys.
+            keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
           >
             <TouchableOpacity
@@ -3600,16 +3734,24 @@ function ComposerModal({
               {tags.length > 0 && <Text style={styles.kindChipText}>· {tags.length} tag{tags.length === 1 ? '' : 's'}</Text>}
             </TouchableOpacity>
 
-            <AppTextInput
-              ref={contentRef}
-              placeholder={mode === 'note' ? 'Title' : mode === 'feedback' ? 'Feedback for Claude' : 'Buy milk'}
-              placeholderTextColor={theme.colors.textPlaceholder}
-              value={content}
-              onChangeText={setContent}
-              style={styles.titleInput}
-              multiline
-              scrollEnabled={false}
-            />
+            <CaretWatch onCaret={onCaret} />
+            <View
+              onLayout={(e) => { fieldTopRef.current.title = e.nativeEvent.layout.y; }}
+              onTouchStart={(e) => onFieldTouch('title', e)}
+            >
+              <AppTextInput
+                ref={contentRef}
+                placeholder={mode === 'note' ? 'Title' : mode === 'feedback' ? 'Feedback for Claude' : 'Buy milk'}
+                placeholderTextColor={theme.colors.textPlaceholder}
+                value={content}
+                onChangeText={setContent}
+                style={styles.titleInput}
+                multiline
+                scrollEnabled={false}
+                onFocus={() => onFieldFocus('title')}
+                onBlur={() => onFieldBlur('title')}
+              />
+            </View>
 
             {/* The note's files, above the body — the same order the web
                 reading pane uses, so a note opened on either surface reads the
@@ -3667,30 +3809,47 @@ function ComposerModal({
                 )}
               </View>
             ) : (
-            <AppTextInput
-              placeholder="Start writing…"
-              placeholderTextColor={theme.colors.textPlaceholder}
-              value={description}
-              onChangeText={setDescription}
-              style={styles.bodyInput}
-              multiline
-              scrollEnabled={false}
-              onFocus={() => { bodyFocusedRef.current = true; keepCaretVisible(); }}
-              onBlur={() => { bodyFocusedRef.current = false; }}
-              // "Is the caret at the end of the note?" — the one condition under
-              // which auto-scrolling to the bottom is what the user wants.
-              selection={bodySelection || undefined}
-              onSelectionChange={(e) => {
-                const sel = e.nativeEvent?.selection || {};
-                caretAtEndRef.current = sel.start === sel.end && sel.end >= (descriptionRef.current?.length || 0);
-                bodySelRef.current = { start: sel.start, end: sel.end };
-                // Released once the field has taken it: a controlled
-                // selection that never lets go pins the caret and the field
-                // becomes impossible to type in.
-                if (bodySelection) setBodySelection(null);
+            <View
+              onLayout={(e) => {
+                fieldTopRef.current.body = e.nativeEvent.layout.y;
+                bodyHRef.current = e.nativeEvent.layout.height;
               }}
-            />
+              onTouchStart={(e) => onFieldTouch('body', e)}
+            >
+              <AppTextInput
+                ref={bodyRef}
+                placeholder="Start writing…"
+                placeholderTextColor={theme.colors.textPlaceholder}
+                value={description}
+                onChangeText={setDescription}
+                style={styles.bodyInput}
+                multiline
+                scrollEnabled={false}
+                onFocus={() => onFieldFocus('body')}
+                onBlur={() => onFieldBlur('body')}
+                selection={bodySelection || undefined}
+                onSelectionChange={(e) => {
+                  const sel = e.nativeEvent?.selection || {};
+                  bodySelRef.current = { start: sel.start, end: sel.end };
+                  // Released once the field has taken it: a controlled
+                  // selection that never lets go pins the caret and the field
+                  // becomes impossible to type in.
+                  if (bodySelection) setBodySelection(null);
+                }}
+              />
+            </View>
             )}
+            {/* The empty paper under the note. It is as tall as whatever covers
+                the page's foot (the dock, or the keyboard once it has been up)
+                plus the toolbar, which is what lets the last line be scrolled
+                clear of them. A press on it carries on where the note ends. */}
+            <Pressable
+              testID="note-paper"
+              onPress={writeAtEnd}
+              disabled={preview}
+              accessible={false}
+              style={[styles.paperEnd, { minHeight: Math.max(kbRoom, dockH) + COMPOSER_TOOLBAR_H + 24 }]}
+            />
           </ScrollView>
         </GestureDetector>
 
@@ -4076,7 +4235,8 @@ const composerStyles = (theme, isDark) => StyleSheet.create({
   // The paper. Generous side margins and no field chrome — the inputs ARE the
   // page, the way a note looks in iOS Notes.
   // paddingBottom is supplied inline — it tracks the keyboard (see the ScrollView).
-  pageBody: { paddingHorizontal: 20, paddingTop: 4 },
+  pageBody: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 4 },
+  paperEnd: { flexGrow: 1 },
   // The one bit of chrome on the paper: what this note will be filed as. Tapping
   // it is a second door into the settings panel.
   kindChip: {

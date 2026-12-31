@@ -68,7 +68,7 @@ describe('who may change who is on it', () => {
 
 describe('absent is not the same as empty', () => {
   test('the composer sends them only when it was offering the controls', () => {
-    const submit = region('const handleSubmit = async', 'setBusy(false);');
+    const submit = region('const unsaved = () =>', 'const closePage =');
     expect(submit).toMatch(/\.\.\.\(type === 'todo' && mayEditPeople \? \{ involvedUsers, readOnly \} : null\)/);
     // An unconditional `involvedUsers,` in the payload is the bug: it would
     // send [] for every plain note and every participant edit.
